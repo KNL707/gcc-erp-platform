@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.7" />
+    <PackageReference Include="Microsoft.Build.Tasks.Core" Version="18.4.0" />
+    <PackageReference Include="OpenIddict.AspNetCore" Version="5.4.0" />
+    <PackageReference Include="OpenIddict.EntityFrameworkCore" Version="5.4.0" />
+    <PackageReference Include="System.Security.Cryptography.Xml" Version="10.0.7" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\IESEnterprise.ServiceDefaults\IESEnterprise.ServiceDefaults.csproj" />
+    <ProjectReference Include="..\..\Platform\IESEnterprise.Platform.Provisioning\IESEnterprise.Platform.Provisioning.csproj" />
+    <ProjectReference Include="..\..\Foundation\IESEnterprise.EnterpriseStructure\IESEnterprise.EnterpriseStructure.csproj" />
+    <ProjectReference Include="..\..\Foundation\IESEnterprise.SecurityAndAccess\IESEnterprise.SecurityAndAccess.csproj" />
+    <ProjectReference Include="..\..\Financial\IESEnterprise.FinancialLedger\IESEnterprise.FinancialLedger.csproj" />
+    <ProjectReference Include="..\..\Engagement\IESEnterprise.CustomerRelationship\IESEnterprise.CustomerRelationship.csproj" />
+    <ProjectReference Include="..\..\Engagement\IESEnterprise.SalesManagement\IESEnterprise.SalesManagement.csproj" />
+    <ProjectReference Include="..\..\Engagement\IESEnterprise.CampaignManagement\IESEnterprise.CampaignManagement.csproj" />
+  </ItemGroup>
+
+</Project>

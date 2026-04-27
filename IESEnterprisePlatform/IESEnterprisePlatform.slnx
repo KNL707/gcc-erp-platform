@@ -1,0 +1,48 @@
+<Solution>
+  <Folder Name="/src/" />
+  <Folder Name="/src/Engagement/">
+    <Project Path="src/Engagement/IESEnterprise.CampaignManagement/IESEnterprise.CampaignManagement.csproj" />
+    <Project Path="src/Engagement/IESEnterprise.CustomerRelationship/IESEnterprise.CustomerRelationship.csproj" />
+    <Project Path="src/Engagement/IESEnterprise.SalesManagement/IESEnterprise.SalesManagement.csproj" />
+  </Folder>
+  <Folder Name="/src/Financial/">
+    <Project Path="src/Financial/IESEnterprise.AccountsPayable/IESEnterprise.AccountsPayable.csproj" />
+    <Project Path="src/Financial/IESEnterprise.AccountsReceivable/IESEnterprise.AccountsReceivable.csproj" />
+    <Project Path="src/Financial/IESEnterprise.FinancialLedger/IESEnterprise.FinancialLedger.csproj" />
+    <Project Path="src/Financial/IESEnterprise.TaxCompliance/IESEnterprise.TaxCompliance.csproj" />
+  </Folder>
+  <Folder Name="/src/Foundation/">
+    <Project Path="src/Foundation/IESEnterprise.EnterpriseStructure/IESEnterprise.EnterpriseStructure.csproj" />
+    <Project Path="src/Foundation/IESEnterprise.SecurityAndAccess/IESEnterprise.SecurityAndAccess.csproj" />
+  </Folder>
+  <Folder Name="/src/Platform/">
+    <Project Path="src/Platform/IESEnterprise.Platform.MigrationRunner/IESEnterprise.Platform.MigrationRunner.csproj" />
+    <Project Path="src/Platform/IESEnterprise.Platform.Multitenancy/IESEnterprise.Platform.Multitenancy.csproj" />
+    <Project Path="src/Platform/IESEnterprise.Platform.Provisioning/IESEnterprise.Platform.Provisioning.csproj" />
+    <Project Path="src/Platform/IESEnterprise.Platform.SharedKernel/IESEnterprise.Platform.SharedKernel.csproj" />
+  </Folder>
+  <Folder Name="/src/Presentation/">
+    <Project Path="src/Presentation/IESEnterprise.Api/IESEnterprise.Api.csproj" />
+    <Project Path="src/Presentation/IESEnterprise.AppHost/IESEnterprise.AppHost.csproj" />
+    <Project Path="src/Presentation/IESEnterprise.OpsPortal/IESEnterprise.OpsPortal.csproj" />
+    <Project Path="src/Presentation/IESEnterprise.ServiceDefaults/IESEnterprise.ServiceDefaults.csproj" />
+    <Project Path="src/Presentation/IESEnterprise.Web/IESEnterprise.Web.csproj" />
+  </Folder>
+  <Folder Name="/src/Supply/">
+    <Project Path="src/Supply/IESEnterprise.Inventory/IESEnterprise.Inventory.csproj" />
+    <Project Path="src/Supply/IESEnterprise.Procurement/IESEnterprise.Procurement.csproj" />
+  </Folder>
+  <Folder Name="/src/Workforce/">
+    <Project Path="src/Workforce/IESEnterprise.HumanCapitalManagement/IESEnterprise.HumanCapitalManagement.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/IESEnterprise.Architecture.Tests/IESEnterprise.Architecture.Tests.csproj" />
+    <Project Path="tests/IESEnterprise.CampaignManagement.Tests/IESEnterprise.CampaignManagement.Tests.csproj" />
+    <Project Path="tests/IESEnterprise.CustomerRelationship.Tests/IESEnterprise.CustomerRelationship.Tests.csproj" />
+    <Project Path="tests/IESEnterprise.EnterpriseStructure.Tests/IESEnterprise.EnterpriseStructure.Tests.csproj" />
+    <Project Path="tests/IESEnterprise.FinancialLedger.Tests/IESEnterprise.FinancialLedger.Tests.csproj" />
+    <Project Path="tests/IESEnterprise.Platform.Tests/IESEnterprise.Platform.Tests.csproj" />
+    <Project Path="tests/IESEnterprise.SalesManagement.Tests/IESEnterprise.SalesManagement.Tests.csproj" />
+    <Project Path="tests/IESEnterprise.SecurityAndAccess.Tests/IESEnterprise.SecurityAndAccess.Tests.csproj" />
+  </Folder>
+</Solution>
