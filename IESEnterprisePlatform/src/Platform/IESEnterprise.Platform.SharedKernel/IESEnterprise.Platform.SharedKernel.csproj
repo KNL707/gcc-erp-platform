@@ -18,7 +18,7 @@
     ArchUnit CI rule: Domain_must_not_reference_EfCore enforces this.
   -->
 	<ItemGroup>
-		<PackageReference Include="MediatR" Version="12.4.1" />
+		<PackageReference Include="MediatR" Version="14.1.0" />
 	</ItemGroup>
 
 </Project>

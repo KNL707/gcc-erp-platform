@@ -17,15 +17,15 @@ public sealed class CleanArchitectureTests
     private static readonly Assembly[] AllAssemblies =
     [
         typeof(IESEnterprise.Platform.SharedKernel.Domain.Primitives.IDomainEvent).Assembly,
-        // Sprint 2: typeof(IESEnterprise.Platform.Multitenancy.ITenantContext).Assembly,
+        // Sprint 2:         typeof(IESEnterprise.Platform.Multitenancy.ITenantContext).Assembly,
         // Sprint 5: typeof(IESEnterprise.EnterpriseStructure.Domain.Aggregates.Enterprise).Assembly,
     ];
 
     // ── Namespace patterns ────────────────────────────────────────────────
-    private const string DomainPattern          = "*.Domain*";
-    private const string ApplicationPattern     = "*.Application*";
-    private const string InfrastructurePattern  = "*.Infrastructure*";
-    private const string PresentationPattern    = "*.Presentation*";
+    private const string DomainPattern = @".*\.Domain.*";
+    private const string ApplicationPattern = @".*\.Application.*";
+    private const string InfrastructurePattern = @".*\.Infrastructure.*";
+    private const string PresentationPattern = @".*\.Presentation.*";
 
     // ── Forbidden infrastructure namespaces ───────────────────────────────
     private const string EfCoreNs      = "Microsoft.EntityFrameworkCore";
