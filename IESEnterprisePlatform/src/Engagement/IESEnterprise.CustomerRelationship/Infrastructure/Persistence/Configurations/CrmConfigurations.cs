@@ -1,0 +1,80 @@
+using IESEnterprise.CustomerRelationship.Domain.Aggregates;
+using IESEnterprise.CustomerRelationship.Domain.ValueObjects;
+using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+
+namespace IESEnterprise.CustomerRelationship.Infrastructure.Persistence.Configurations;
+
+internal sealed class AccountConfiguration : IEntityTypeConfiguration<Account>
+{
+    public void Configure(EntityTypeBuilder<Account> builder)
+    {
+        builder.ToTable("Accounts");
+        builder.HasKey(a => a.Id);
+        builder.Property(a => a.Id).HasConversion(id => id.Value, v => new AccountId(v)).HasColumnName("AccountId");
+        builder.Property(a => a.TenantId).HasConversion(id => id.Value, v => new TenantId(v)).HasColumnName("TenantId").IsRequired();
+        builder.Property(a => a.BusinessUnitId).IsRequired();
+        builder.Property(a => a.Name).HasMaxLength(200).IsRequired();
+        builder.Property(a => a.AccountType).HasConversion<string>().HasMaxLength(20).IsRequired();
+        builder.Property(a => a.Industry).HasConversion<string>().HasMaxLength(50).IsRequired();
+        builder.Property(a => a.Website).HasMaxLength(200);
+        builder.Property(a => a.IsActive).IsRequired();
+        builder.Property(a => a.CreatedAt).IsRequired();
+        builder.Property(a => a.LastModifiedAt).IsRequired();
+        builder.OwnsOne(a => a.Email, e => e.Property(x => x.Value).HasColumnName("Email").HasMaxLength(256));
+        builder.OwnsOne(a => a.Phone, p => { p.Property(x => x.Value).HasColumnName("Phone").HasMaxLength(50); p.Property(x => x.CountryCode).HasColumnName("PhoneCountryCode").HasMaxLength(5); });
+        builder.Property(a => a.BillingCity).HasMaxLength(100);
+        builder.Property(a => a.BillingCountry).HasMaxLength(100);
+        builder.HasIndex(a => new { a.TenantId, a.BusinessUnitId }).HasDatabaseName("IX_Accounts_Tenant_BU");
+        builder.HasIndex(a => a.Name).HasDatabaseName("IX_Accounts_Name");
+    }
+}
+
+internal sealed class ContactConfiguration : IEntityTypeConfiguration<Contact>
+{
+    public void Configure(EntityTypeBuilder<Contact> builder)
+    {
+        builder.ToTable("Contacts");
+        builder.HasKey(c => c.Id);
+        builder.Property(c => c.Id).HasConversion(id => id.Value, v => new ContactId(v)).HasColumnName("ContactId");
+        builder.Property(c => c.TenantId).HasConversion(id => id.Value, v => new TenantId(v)).HasColumnName("TenantId").IsRequired();
+        builder.Property(c => c.AccountId).HasConversion(id => id.Value, v => new AccountId(v)).HasColumnName("AccountId").IsRequired();
+        builder.Property(c => c.BusinessUnitId).IsRequired();
+        builder.Property(c => c.FirstName).HasMaxLength(100).IsRequired();
+        builder.Property(c => c.LastName).HasMaxLength(100).IsRequired();
+        builder.Property(c => c.JobTitle).HasMaxLength(200);
+        builder.Property(c => c.IsPrimary).IsRequired();
+        builder.Property(c => c.IsActive).IsRequired();
+        builder.Property(c => c.CreatedAt).IsRequired();
+        builder.Ignore(c => c.FullName);
+        builder.OwnsOne(c => c.Email, e => e.Property(x => x.Value).HasColumnName("Email").HasMaxLength(256));
+        builder.OwnsOne(c => c.Phone, p => { p.Property(x => x.Value).HasColumnName("Phone").HasMaxLength(50); p.Property(x => x.CountryCode).HasColumnName("PhoneCountryCode").HasMaxLength(5); });
+        builder.HasIndex(c => c.AccountId).HasDatabaseName("IX_Contacts_AccountId");
+        builder.HasIndex(c => new { c.TenantId, c.BusinessUnitId }).HasDatabaseName("IX_Contacts_Tenant_BU");
+    }
+}
+
+internal sealed class LeadConfiguration : IEntityTypeConfiguration<Lead>
+{
+    public void Configure(EntityTypeBuilder<Lead> builder)
+    {
+        builder.ToTable("Leads");
+        builder.HasKey(l => l.Id);
+        builder.Property(l => l.Id).HasConversion(id => id.Value, v => new LeadId(v)).HasColumnName("LeadId");
+        builder.Property(l => l.TenantId).HasConversion(id => id.Value, v => new TenantId(v)).HasColumnName("TenantId").IsRequired();
+        builder.Property(l => l.BusinessUnitId).IsRequired();
+        builder.Property(l => l.AccountId).HasConversion(id => id == null ? Guid.Empty : id.Value, v => v == Guid.Empty ? null : new AccountId(v)).HasColumnName("AccountId");
+        builder.Property(l => l.ContactId).HasConversion(id => id == null ? Guid.Empty : id.Value, v => v == Guid.Empty ? null : new ContactId(v)).HasColumnName("ContactId");
+        builder.Property(l => l.Description).HasMaxLength(2000).IsRequired();
+        builder.Property(l => l.Source).HasConversion<string>().HasMaxLength(50).IsRequired();
+        builder.Property(l => l.Status).HasConversion<string>().HasMaxLength(20).IsRequired();
+        builder.Property(l => l.DisqualificationReason).HasMaxLength(500);
+        builder.Property(l => l.QualifiedByUserId);
+        builder.Property(l => l.CreatedAt).IsRequired();
+        builder.Property(l => l.QualifiedAt);
+        builder.Property(l => l.DisqualifiedAt);
+        builder.HasIndex(l => new { l.TenantId, l.Status }).HasDatabaseName("IX_Leads_Tenant_Status");
+        builder.HasIndex(l => l.AccountId).HasDatabaseName("IX_Leads_AccountId");
+    }
+}

@@ -1,0 +1,29 @@
+using IESEnterprise.CustomerRelationship.Domain.Aggregates;
+using IESEnterprise.CustomerRelationship.Infrastructure.Persistence.Configurations;
+using IESEnterprise.Platform.Multitenancy;
+using Microsoft.EntityFrameworkCore;
+
+namespace IESEnterprise.CustomerRelationship.Infrastructure.Persistence;
+
+public sealed class CrmDbContext : DbContext
+{
+    private readonly string _schema;
+
+    public CrmDbContext(DbContextOptions<CrmDbContext> options, ITenantSchemaResolver schemaResolver)
+        : base(options)
+    {
+        _schema = schemaResolver.Resolve("crm");
+    }
+
+    public DbSet<Account> Accounts => Set<Account>();
+    public DbSet<Contact> Contacts => Set<Contact>();
+    public DbSet<Lead> Leads => Set<Lead>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.HasDefaultSchema(_schema);
+        modelBuilder.ApplyConfiguration(new AccountConfiguration());
+        modelBuilder.ApplyConfiguration(new ContactConfiguration());
+        modelBuilder.ApplyConfiguration(new LeadConfiguration());
+    }
+}
