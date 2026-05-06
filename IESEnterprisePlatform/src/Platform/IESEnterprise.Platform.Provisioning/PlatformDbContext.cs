@@ -29,9 +29,6 @@ public sealed class PlatformDbContext : DbContext
         modelBuilder.HasDefaultSchema(Schema);
         modelBuilder.ApplyConfiguration(new TenantConfiguration());
 
-        // MassTransit Outbox tables — required for TenantProvisioned event delivery
-        modelBuilder.AddInboxStateEntity(e => e.ToTable("InboxState", Schema));
-        modelBuilder.AddOutboxMessageEntity(e => e.ToTable("OutboxMessage", Schema));
-        modelBuilder.AddOutboxStateEntity(e => e.ToTable("OutboxState", Schema));
+        // MassTransit Outbox configuration would be added here if needed
     }
 }

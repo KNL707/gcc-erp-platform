@@ -1,4 +1,5 @@
 using IESEnterprise.CustomerRelationship.Domain.Aggregates;
+using IESEnterprise.CustomerRelationship.Domain.DomainEvents;
 using IESEnterprise.CustomerRelationship.Domain.Exceptions;
 using IESEnterprise.CustomerRelationship.Domain.Ports.Repositories;
 using IESEnterprise.CustomerRelationship.Domain.ValueObjects;
@@ -194,5 +195,62 @@ internal sealed class DisqualifyLeadHandler(
         await leadRepository.UpdateAsync(lead, ct);
 
         return Unit.Value;
+    }
+}
+
+// ── ConvertLeadCommand ────────────────────────────────────────────────────────
+
+/// <summary>
+/// Converts a Qualified Lead into an Opportunity.
+/// Precondition: Lead.Status must be Qualified.
+/// Raises LeadConverted and OpportunityCreated domain events.
+/// LeadConverted is published via MassTransit Outbox to SalesManagement context.
+/// </summary>
+[Permission("Lead:Convert")]
+public sealed record ConvertLeadCommand(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid LeadId,
+    string OpportunityTitle) : ICommand<Guid>, IBusinessUnitScoped
+{
+    Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
+}
+
+internal sealed class ConvertLeadHandler(
+    ILeadRepository leadRepository,
+    IOpportunityRepository opportunityRepository) : ICommandHandler<ConvertLeadCommand, Guid>
+{
+    public async Task<Guid> Handle(ConvertLeadCommand command, CancellationToken ct)
+    {
+        var tenantId = new TenantId(command.TenantId);
+        var leadId   = new LeadId(command.LeadId);
+
+        var lead = await leadRepository.FindByIdAsync(leadId, tenantId, ct)
+            ?? throw new LeadNotFoundException(leadId);
+
+        if (lead.Status != LeadStatus.Qualified)
+            throw new CrmDomainException(
+                $"Lead '{leadId}' must be Qualified before conversion to Opportunity. Current status: {lead.Status}");
+
+        if (lead.AccountId is null)
+            throw new CrmDomainException(
+                $"Lead '{leadId}' must have an associated Account to convert to Opportunity.");
+
+        // Create the Opportunity from the Qualified Lead
+        var opportunity = Opportunity.CreateFromLead(
+            leadId,
+            tenantId,
+            command.BusinessUnitId,
+            lead.AccountId,
+            lead.ContactId,
+            command.OpportunityTitle);
+
+        // Notify the Lead that it has been converted to an Opportunity
+        // This raises LeadConverted event to cross-context boundary
+        lead.ConvertToOpportunity(opportunity.Id.Value, command.OpportunityTitle);
+
+        await opportunityRepository.AddAsync(opportunity, ct);
+
+        return opportunity.Id.Value;
     }
 }

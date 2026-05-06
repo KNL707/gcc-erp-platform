@@ -51,3 +51,58 @@ public sealed record LeadDisqualified(
     Guid TenantId,
     string Reason,
     DateTimeOffset OccurredAt) : IDomainEvent;
+
+/// <summary>
+/// Published when a Qualified Lead is converted to an Opportunity.
+/// Consumed by SalesManagement context to establish SalesRepresentative assignment.
+/// Cross-context boundary — published via MassTransit Outbox.
+/// </summary>
+public sealed record LeadConverted(
+    Guid LeadId,
+    Guid OpportunityId,
+    Guid TenantId,
+    Guid AccountId,
+    Guid? ContactId,
+    string Title,
+    Guid BusinessUnitId,
+    DateTimeOffset OccurredAt) : IDomainEvent;
+
+public sealed record OpportunityCreated(
+    Guid OpportunityId,
+    Guid TenantId,
+    Guid LeadId,
+    Guid AccountId,
+    Guid? ContactId,
+    string Title,
+    Guid BusinessUnitId,
+    DateTimeOffset OccurredAt) : IDomainEvent;
+
+public sealed record OpportunityStageAdvanced(
+    Guid OpportunityId,
+    Guid TenantId,
+    Guid AccountId,
+    string PreviousStatus,
+    string NewStatus,
+    DateTimeOffset OccurredAt) : IDomainEvent;
+
+public sealed record OpportunityWon(
+    Guid OpportunityId,
+    Guid TenantId,
+    Guid AccountId,
+    Guid LeadId,
+    Guid? ContactId,
+    string CloseReason,
+    string? CloseNotes,
+    Guid? ClosedByUserId,
+    DateTimeOffset OccurredAt) : IDomainEvent;
+
+public sealed record OpportunityLost(
+    Guid OpportunityId,
+    Guid TenantId,
+    Guid AccountId,
+    Guid LeadId,
+    Guid? ContactId,
+    string CloseReason,
+    string? CloseNotes,
+    Guid? ClosedByUserId,
+    DateTimeOffset OccurredAt) : IDomainEvent;

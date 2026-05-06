@@ -37,3 +37,17 @@ public sealed class SqlServerLeadRepository(CrmDbContext db) : ILeadRepository
     public async Task AddAsync(Lead lead, CancellationToken ct = default) { await db.Leads.AddAsync(lead, ct); await db.SaveChangesAsync(ct); }
     public async Task UpdateAsync(Lead lead, CancellationToken ct = default) { db.Leads.Update(lead); await db.SaveChangesAsync(ct); }
 }
+
+public sealed class SqlServerOpportunityRepository(CrmDbContext db) : IOpportunityRepository
+{
+    public async Task<Opportunity?> FindByIdAsync(OpportunityId id, TenantId tenantId, CancellationToken ct = default) =>
+        await db.Opportunities.FirstOrDefaultAsync(o => o.Id == id && o.TenantId == tenantId, ct);
+    public async Task<Opportunity?> FindByLeadIdAsync(LeadId leadId, TenantId tenantId, CancellationToken ct = default) =>
+        await db.Opportunities.FirstOrDefaultAsync(o => o.LeadId == leadId && o.TenantId == tenantId, ct);
+    public async Task<IReadOnlyList<Opportunity>> GetByAccountIdAsync(AccountId accountId, TenantId tenantId, CancellationToken ct = default) =>
+        await db.Opportunities.Where(o => o.AccountId == accountId && o.TenantId == tenantId).ToListAsync(ct);
+    public async Task<IReadOnlyList<Opportunity>> GetByStatusAsync(OpportunityStatus status, Guid businessUnitId, TenantId tenantId, CancellationToken ct = default) =>
+        await db.Opportunities.Where(o => o.Status == status && o.BusinessUnitId == businessUnitId && o.TenantId == tenantId).ToListAsync(ct);
+    public async Task AddAsync(Opportunity opportunity, CancellationToken ct = default) { await db.Opportunities.AddAsync(opportunity, ct); await db.SaveChangesAsync(ct); }
+    public async Task UpdateAsync(Opportunity opportunity, CancellationToken ct = default) { db.Opportunities.Update(opportunity); await db.SaveChangesAsync(ct); }
+}

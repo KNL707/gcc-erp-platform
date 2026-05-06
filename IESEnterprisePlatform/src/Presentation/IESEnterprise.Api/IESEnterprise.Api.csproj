@@ -29,6 +29,7 @@
 	</ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\IESEnterprise.ServiceDefaults\IESEnterprise.ServiceDefaults.csproj" />
+	<ProjectReference Include="..\..\Platform\IESEnterprise.Platform.SharedKernel\IESEnterprise.Platform.SharedKernel.csproj" />
     <ProjectReference Include="..\..\Platform\IESEnterprise.Platform.Provisioning\IESEnterprise.Platform.Provisioning.csproj" />
     <ProjectReference Include="..\..\Foundation\IESEnterprise.EnterpriseStructure\IESEnterprise.EnterpriseStructure.csproj" />
     <ProjectReference Include="..\..\Foundation\IESEnterprise.SecurityAndAccess\IESEnterprise.SecurityAndAccess.csproj" />

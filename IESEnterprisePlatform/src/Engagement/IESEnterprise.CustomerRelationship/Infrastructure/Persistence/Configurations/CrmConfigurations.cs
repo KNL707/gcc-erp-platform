@@ -78,3 +78,31 @@ internal sealed class LeadConfiguration : IEntityTypeConfiguration<Lead>
         builder.HasIndex(l => l.AccountId).HasDatabaseName("IX_Leads_AccountId");
     }
 }
+
+internal sealed class OpportunityConfiguration : IEntityTypeConfiguration<Opportunity>
+{
+    public void Configure(EntityTypeBuilder<Opportunity> builder)
+    {
+        builder.ToTable("Opportunities");
+        builder.HasKey(o => o.Id);
+        builder.Property(o => o.Id).HasConversion(id => id.Value, v => new OpportunityId(v)).HasColumnName("OpportunityId");
+        builder.Property(o => o.TenantId).HasConversion(id => id.Value, v => new TenantId(v)).HasColumnName("TenantId").IsRequired();
+        builder.Property(o => o.BusinessUnitId).IsRequired();
+        builder.Property(o => o.LeadId).HasConversion(id => id.Value, v => new LeadId(v)).HasColumnName("LeadId").IsRequired();
+        builder.Property(o => o.AccountId).HasConversion(id => id.Value, v => new AccountId(v)).HasColumnName("AccountId").IsRequired();
+        builder.Property(o => o.ContactId).HasConversion(id => id == null ? Guid.Empty : id.Value, v => v == Guid.Empty ? null : new ContactId(v)).HasColumnName("ContactId");
+        builder.Property(o => o.Title).HasMaxLength(500).IsRequired();
+        builder.Property(o => o.Description).HasMaxLength(2000).IsRequired();
+        builder.Property(o => o.Status).HasConversion<string>().HasMaxLength(20).IsRequired();
+        builder.Property(o => o.CloseReason).HasConversion<string>().HasMaxLength(50);
+        builder.Property(o => o.CloseNotes).HasMaxLength(1000);
+        builder.Property(o => o.ClosedByUserId);
+        builder.Property(o => o.CreatedAt).IsRequired();
+        builder.Property(o => o.ClosedAt);
+        builder.HasIndex(o => new { o.TenantId, o.Status }).HasDatabaseName("IX_Opportunities_Tenant_Status");
+        builder.HasIndex(o => o.AccountId).HasDatabaseName("IX_Opportunities_AccountId");
+        builder.HasIndex(o => o.LeadId).HasDatabaseName("IX_Opportunities_LeadId");
+        builder.HasIndex(o => new { o.TenantId, o.BusinessUnitId }).HasDatabaseName("IX_Opportunities_Tenant_BU");
+    }
+}
+

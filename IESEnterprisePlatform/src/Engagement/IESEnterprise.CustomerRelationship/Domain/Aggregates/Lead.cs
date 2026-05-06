@@ -125,6 +125,32 @@ public sealed class Lead : AggregateRoot<LeadId>
         RaiseDomainEvent(new LeadDisqualified(
             Id.Value, TenantId.Value, reason, DateTimeOffset.UtcNow));
     }
+
+    /// <summary>
+    /// Converts this Qualified Lead into an Opportunity.
+    /// Raises LeadConverted event to cross-context boundary (SalesManagement).
+    /// Must only be called after Lead.Qualify().
+    /// </summary>
+    public void ConvertToOpportunity(Guid opportunityId, string opportunityTitle)
+    {
+        if (Status != LeadStatus.Qualified)
+            throw new CrmDomainException(
+                $"Lead '{Id}' must be Qualified before conversion. Current status: {Status}");
+
+        if (AccountId is null)
+            throw new CrmDomainException(
+                $"Lead '{Id}' must have an associated Account to convert to Opportunity.");
+
+        RaiseDomainEvent(new LeadConverted(
+            Id.Value,
+            opportunityId,
+            TenantId.Value,
+            AccountId.Value,
+            ContactId?.Value,
+            opportunityTitle,
+            BusinessUnitId,
+            DateTimeOffset.UtcNow));
+    }
 }
 
 public enum LeadStatus

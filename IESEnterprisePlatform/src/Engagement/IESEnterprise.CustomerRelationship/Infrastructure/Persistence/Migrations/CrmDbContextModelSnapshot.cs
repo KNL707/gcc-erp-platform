@@ -197,6 +197,80 @@ namespace IESEnterprise.CustomerRelationship.Infrastructure.Persistence.Migratio
                     b.ToTable("Leads", "crm");
                 });
 
+            modelBuilder.Entity("IESEnterprise.CustomerRelationship.Domain.Aggregates.Opportunity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("OpportunityId");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("AccountId");
+
+                    b.Property<Guid>("BusinessUnitId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("CloseNotes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("CloseReason")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<DateTimeOffset?>("ClosedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("ClosedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("ContactId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("ContactId");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<Guid>("LeadId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("LeadId");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("TenantId");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AccountId")
+                        .HasDatabaseName("IX_Opportunities_AccountId");
+
+                    b.HasIndex("LeadId")
+                        .HasDatabaseName("IX_Opportunities_LeadId");
+
+                    b.HasIndex("TenantId", "BusinessUnitId")
+                        .HasDatabaseName("IX_Opportunities_Tenant_BU");
+
+                    b.HasIndex("TenantId", "Status")
+                        .HasDatabaseName("IX_Opportunities_Tenant_Status");
+
+                    b.ToTable("Opportunities", "crm");
+                });
+
             modelBuilder.Entity("IESEnterprise.CustomerRelationship.Domain.Aggregates.Account", b =>
                 {
                     b.OwnsOne("IESEnterprise.CustomerRelationship.Domain.ValueObjects.EmailAddress", "Email", b1 =>

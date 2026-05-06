@@ -19,6 +19,7 @@
     <ProjectReference Include="..\IESEnterprise.Api\IESEnterprise.Api.csproj" />
     <ProjectReference Include="..\IESEnterprise.Web\IESEnterprise.Web.csproj" />
     <ProjectReference Include="..\IESEnterprise.OpsPortal\IESEnterprise.OpsPortal.csproj" />
+	<ProjectReference Include="..\IESEnterprise.CustomerRelationship\IESEnterprise.CustomerRelationship.csproj" />  
   </ItemGroup>
 
 </Project>

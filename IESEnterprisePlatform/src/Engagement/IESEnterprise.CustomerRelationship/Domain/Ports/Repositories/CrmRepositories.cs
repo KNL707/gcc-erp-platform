@@ -28,3 +28,13 @@ public interface ILeadRepository
     Task AddAsync(Lead lead, CancellationToken ct = default);
     Task UpdateAsync(Lead lead, CancellationToken ct = default);
 }
+
+public interface IOpportunityRepository
+{
+    Task<Opportunity?> FindByIdAsync(OpportunityId id, TenantId tenantId, CancellationToken ct = default);
+    Task<Opportunity?> FindByLeadIdAsync(LeadId leadId, TenantId tenantId, CancellationToken ct = default);
+    Task<IReadOnlyList<Opportunity>> GetByAccountIdAsync(AccountId accountId, TenantId tenantId, CancellationToken ct = default);
+    Task<IReadOnlyList<Opportunity>> GetByStatusAsync(OpportunityStatus status, Guid businessUnitId, TenantId tenantId, CancellationToken ct = default);
+    Task AddAsync(Opportunity opportunity, CancellationToken ct = default);
+    Task UpdateAsync(Opportunity opportunity, CancellationToken ct = default);
+}

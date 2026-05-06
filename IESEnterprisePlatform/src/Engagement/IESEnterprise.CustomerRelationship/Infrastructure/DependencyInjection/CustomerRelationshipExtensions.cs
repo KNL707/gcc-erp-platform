@@ -26,6 +26,7 @@ public static class CustomerRelationshipExtensions
         services.AddScoped<IAccountRepository, SqlServerAccountRepository>();
         services.AddScoped<IContactRepository, SqlServerContactRepository>();
         services.AddScoped<ILeadRepository,    SqlServerLeadRepository>();
+        services.AddScoped<IOpportunityRepository, SqlServerOpportunityRepository>();
         services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(typeof(CustomerRelationshipExtensions).Assembly));
         return services;
     }

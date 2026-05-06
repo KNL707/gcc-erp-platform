@@ -11,7 +11,7 @@
     <NoWarn>NU1903;NU1510</NoWarn>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\PlatformIESEnterprise.Platform.SharedKernel\IESEnterprise.Platform.SharedKernel.csproj" />
+    <ProjectReference Include="..\..\Platform\IESEnterprise.Platform.SharedKernel\IESEnterprise.Platform.SharedKernel.csproj" />
     <ProjectReference Include="..\..\Platform\IESEnterprise.Platform.Multitenancy\IESEnterprise.Platform.Multitenancy.csproj" />
   </ItemGroup>
   <ItemGroup>
@@ -35,7 +35,6 @@
     <Folder Include="Domain\Ports\Services\" />
     <Folder Include="Infrastructure\ExternalServices\" />
     <Folder Include="Infrastructure\Messaging\" />
-    <Folder Include="Infrastructure\Persistence\Migrations\" />
     <Folder Include="Presentation\Endpoints\" />
   </ItemGroup>
 
