@@ -14,7 +14,7 @@ public abstract class Entity<TId> : IEquatable<Entity<TId>>
     where TId : notnull
 {
     /// <summary>The stable, unique identifier of this entity.</summary>
-    public TId Id { get; }
+    public TId Id { get; set; } 
 
     /// <summary>
     /// Initialises the entity with its identity.

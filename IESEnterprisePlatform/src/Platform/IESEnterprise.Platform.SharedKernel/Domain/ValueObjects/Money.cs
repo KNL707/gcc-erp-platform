@@ -24,6 +24,7 @@ public sealed record Money
 
     /// <summary>The monetary amount.</summary>
     public decimal Amount { get; }
+    public string CurrencyCode { get; init; } = null!;
 
     /// <summary>The ISO 4217 currency code (e.g. "AED", "SAR", "USD").</summary>
     public string Currency { get; }
@@ -50,8 +51,12 @@ public sealed record Money
         Currency = upper;
     }
 
+
     /// <summary>Zero amount in the specified currency.</summary>
-    public static Money Zero(string currency) => new(0m, currency);
+    public static Money Zero(string currency)
+    {
+        return new(0m, currency);
+    }
 
     /// <summary>Zero AED — the most common GCC base currency.</summary>
     public static Money ZeroAed => Zero("AED");
@@ -80,7 +85,10 @@ public sealed record Money
     }
 
     /// <summary>Multiplies the amount by a scalar factor.</summary>
-    public Money Multiply(decimal factor) => new(Amount * factor, Currency);
+    public Money Multiply(decimal factor)
+    {
+        return new(Amount * factor, Currency);
+    }
 
     /// <summary>Returns true when the amount is greater than zero.</summary>
     public bool IsPositive => Amount > 0m;
@@ -101,7 +109,10 @@ public sealed record Money
     public static Money operator *(Money money, decimal factor) => money.Multiply(factor);
 
     /// <inheritdoc />
-    public override string ToString() => $"{Amount:N2} {Currency}";
+    public override string ToString()
+    {
+        return $"{Amount:N2} {Currency}";
+    }
 
     private void EnsureSameCurrency(Money other)
     {
