@@ -1,6 +1,6 @@
 using IESEnterprise.Platform.Multitenancy;
+using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using IESEnterprise.SalesManagement.Domain.Aggregates;
-using IESEnterprise.SalesManagement.Domain.ValueObjects;
 using Microsoft.EntityFrameworkCore;
 
 namespace IESEnterprise.SalesManagement.Infrastructure.Persistence;
@@ -11,7 +11,6 @@ public sealed class SalesDbContext : DbContext
     private readonly ITenantContext _tenantContext;
 
     private string Schema => _schemaResolver.Resolve("sales");
-    private string CurrentTenantId => _tenantContext.TenantSlug;
 
     public DbSet<SalesMethod> SalesMethods => Set<SalesMethod>();
     public DbSet<SalesTerritory> SalesTerritories => Set<SalesTerritory>();
@@ -26,7 +25,7 @@ public sealed class SalesDbContext : DbContext
         : base(options)
     {
         _schemaResolver = schemaResolver;
-        _tenantContext = tenantContext;
+        _tenantContext  = tenantContext;
     }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -34,21 +33,22 @@ public sealed class SalesDbContext : DbContext
         modelBuilder.HasDefaultSchema(Schema);
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(SalesDbContext).Assembly);
 
-        // ── Global query filters — every query automatically scoped to current tenant ──
+        // Global query filters — every query automatically scoped to current tenant.
+        // TenantId is stored as Guid (via HasConversion); compare VO to VO.
         modelBuilder.Entity<SalesMethod>()
-            .HasQueryFilter(x => x.TenantId == CurrentTenantId);
+            .HasQueryFilter(x => x.TenantId == _tenantContext.CurrentTenantId);
 
         modelBuilder.Entity<SalesTerritory>()
-            .HasQueryFilter(x => x.TenantId == CurrentTenantId);
+            .HasQueryFilter(x => x.TenantId == _tenantContext.CurrentTenantId);
 
         modelBuilder.Entity<Quote>()
-            .HasQueryFilter(x => x.TenantId == CurrentTenantId);
+            .HasQueryFilter(x => x.TenantId == _tenantContext.CurrentTenantId);
 
         modelBuilder.Entity<PriceList>()
-            .HasQueryFilter(x => x.TenantId == CurrentTenantId);
+            .HasQueryFilter(x => x.TenantId == _tenantContext.CurrentTenantId);
 
         modelBuilder.Entity<SalesPipelineEntry>()
-            .HasQueryFilter(x => x.TenantId == CurrentTenantId);
+            .HasQueryFilter(x => x.TenantId == _tenantContext.CurrentTenantId);
 
         base.OnModelCreating(modelBuilder);
     }

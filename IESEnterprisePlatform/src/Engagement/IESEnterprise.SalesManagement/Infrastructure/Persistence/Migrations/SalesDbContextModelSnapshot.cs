@@ -45,10 +45,17 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
 
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<int>("Version")
                         .HasColumnType("int");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "BusinessUnitId", "IsActive");
 
                     b.ToTable("PriceLists", "sales");
                 });
@@ -78,12 +85,19 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
 
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<DateOnly>("ValidUntil")
                         .HasColumnType("date");
 
                     b.HasKey("Id");
 
-                    b.HasIndex("QuoteNumber")
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "BusinessUnitId");
+
+                    b.HasIndex("TenantId", "QuoteNumber")
                         .IsUnique();
 
                     b.ToTable("Quotes", "sales");
@@ -92,6 +106,9 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("IESEnterprise.SalesManagement.Domain.Aggregates.SalesMethod", b =>
                 {
                     b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("BusinessUnitId")
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<string>("Description")
@@ -106,7 +123,14 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
 
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "BusinessUnitId");
 
                     b.ToTable("SalesMethods", "sales");
                 });
@@ -157,12 +181,17 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
                         .HasPrecision(5, 2)
                         .HasColumnType("decimal(5,2)");
 
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.HasKey("Id");
 
-                    b.HasIndex("BusinessUnitId");
+                    b.HasIndex("TenantId");
 
-                    b.HasIndex("OpportunityId")
+                    b.HasIndex("TenantId", "OpportunityId")
                         .IsUnique();
+
+                    b.HasIndex("TenantId", "BusinessUnitId", "IsWon", "IsLost");
 
                     b.ToTable("SalesPipelineEntries", "sales");
                 });
@@ -187,12 +216,19 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
 
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("Type")
                         .IsRequired()
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "BusinessUnitId");
 
                     b.ToTable("SalesTerritories", "sales");
                 });

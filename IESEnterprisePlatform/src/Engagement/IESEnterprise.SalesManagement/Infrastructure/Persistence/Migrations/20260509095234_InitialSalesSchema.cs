@@ -20,12 +20,13 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
                 columns: table => new
                 {
                     Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    TenantId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    BusinessUnitId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
                     Name = table.Column<string>(type: "nvarchar(200)", maxLength: 200, nullable: false),
                     Version = table.Column<int>(type: "int", nullable: false),
                     EffectiveFrom = table.Column<DateOnly>(type: "date", nullable: false),
                     EffectiveTo = table.Column<DateOnly>(type: "date", nullable: true),
-                    IsActive = table.Column<bool>(type: "bit", nullable: false),
-                    BusinessUnitId = table.Column<Guid>(type: "uniqueidentifier", nullable: false)
+                    IsActive = table.Column<bool>(type: "bit", nullable: false)
                 },
                 constraints: table =>
                 {
@@ -38,6 +39,7 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
                 columns: table => new
                 {
                     Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    TenantId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
                     OpportunityId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
                     BusinessUnitId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
                     QuoteNumber = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: false),
@@ -56,6 +58,8 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
                 columns: table => new
                 {
                     Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    TenantId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    BusinessUnitId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
                     Name = table.Column<string>(type: "nvarchar(200)", maxLength: 200, nullable: false),
                     Description = table.Column<string>(type: "nvarchar(1000)", maxLength: 1000, nullable: true),
                     IsActive = table.Column<bool>(type: "bit", nullable: false)
@@ -71,6 +75,7 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
                 columns: table => new
                 {
                     Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    TenantId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
                     OpportunityId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
                     AccountId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
                     BusinessUnitId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
@@ -94,9 +99,10 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
                 columns: table => new
                 {
                     Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    TenantId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    BusinessUnitId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
                     Name = table.Column<string>(type: "nvarchar(200)", maxLength: 200, nullable: false),
                     Type = table.Column<string>(type: "nvarchar(50)", maxLength: 50, nullable: false),
-                    BusinessUnitId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
                     Scope = table.Column<string>(type: "nvarchar(500)", maxLength: 500, nullable: true),
                     IsActive = table.Column<bool>(type: "bit", nullable: false)
                 },
@@ -206,29 +212,71 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
                 column: "PriceListId");
 
             migrationBuilder.CreateIndex(
+                name: "IX_PriceLists_TenantId",
+                schema: "sales",
+                table: "PriceLists",
+                column: "TenantId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_PriceLists_TenantId_BusinessUnitId_IsActive",
+                schema: "sales",
+                table: "PriceLists",
+                columns: new[] { "TenantId", "BusinessUnitId", "IsActive" });
+
+            migrationBuilder.CreateIndex(
                 name: "IX_QuoteLines_QuoteId",
                 schema: "sales",
                 table: "QuoteLines",
                 column: "QuoteId");
 
             migrationBuilder.CreateIndex(
-                name: "IX_Quotes_QuoteNumber",
+                name: "IX_Quotes_TenantId",
                 schema: "sales",
                 table: "Quotes",
-                column: "QuoteNumber",
+                column: "TenantId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Quotes_TenantId_BusinessUnitId",
+                schema: "sales",
+                table: "Quotes",
+                columns: new[] { "TenantId", "BusinessUnitId" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Quotes_TenantId_QuoteNumber",
+                schema: "sales",
+                table: "Quotes",
+                columns: new[] { "TenantId", "QuoteNumber" },
                 unique: true);
 
             migrationBuilder.CreateIndex(
-                name: "IX_SalesPipelineEntries_BusinessUnitId",
+                name: "IX_SalesMethods_TenantId",
                 schema: "sales",
-                table: "SalesPipelineEntries",
-                column: "BusinessUnitId");
+                table: "SalesMethods",
+                column: "TenantId");
 
             migrationBuilder.CreateIndex(
-                name: "IX_SalesPipelineEntries_OpportunityId",
+                name: "IX_SalesMethods_TenantId_BusinessUnitId",
+                schema: "sales",
+                table: "SalesMethods",
+                columns: new[] { "TenantId", "BusinessUnitId" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_SalesPipelineEntries_TenantId",
                 schema: "sales",
                 table: "SalesPipelineEntries",
-                column: "OpportunityId",
+                column: "TenantId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_SalesPipelineEntries_TenantId_BusinessUnitId_IsWon_IsLost",
+                schema: "sales",
+                table: "SalesPipelineEntries",
+                columns: new[] { "TenantId", "BusinessUnitId", "IsWon", "IsLost" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_SalesPipelineEntries_TenantId_OpportunityId",
+                schema: "sales",
+                table: "SalesPipelineEntries",
+                columns: new[] { "TenantId", "OpportunityId" },
                 unique: true);
 
             migrationBuilder.CreateIndex(
@@ -242,6 +290,18 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
                 schema: "sales",
                 table: "SalesStages",
                 column: "SalesMethodId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_SalesTerritories_TenantId",
+                schema: "sales",
+                table: "SalesTerritories",
+                column: "TenantId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_SalesTerritories_TenantId_BusinessUnitId",
+                schema: "sales",
+                table: "SalesTerritories",
+                columns: new[] { "TenantId", "BusinessUnitId" });
         }
 
         /// <inheritdoc />

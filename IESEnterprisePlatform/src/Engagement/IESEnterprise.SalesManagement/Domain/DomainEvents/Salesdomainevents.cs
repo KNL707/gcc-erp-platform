@@ -1,56 +1,76 @@
-﻿using IESEnterprise.Platform.SharedKernel;
 using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
-using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
-using IESEnterprise.SalesManagement.Domain.ValueObjects;
 
 namespace IESEnterprise.SalesManagement.Domain.DomainEvents;
 
-public sealed record SalesMethodCreated(SalesMethodId MethodId, string Name) : IDomainEvent
-{
-    public DateTimeOffset OccurredAt { get; } = DateTimeOffset.UtcNow;
-}
+// Rules (ArchUnit enforced):
+//   - sealed records only
+//   - OccurredAt must be present
+//   - Primitive types only (Guid, string, decimal, DateTimeOffset) — no domain VOs
 
-public sealed record SalesMethodDeactivated(SalesMethodId MethodId) : IDomainEvent
-{
-    public DateTimeOffset OccurredAt { get; } = DateTimeOffset.UtcNow;
-}
+public sealed record SalesMethodCreated(
+    Guid MethodId,
+    Guid TenantId,
+    Guid BusinessUnitId,
+    string Name,
+    DateTimeOffset OccurredAt) : IDomainEvent;
 
-public sealed record SalesTerritoryCreated(SalesTerritoryId TerritoryId, string Name, Guid BusinessUnitId, TenantId TenantId) : IDomainEvent
-{
-    public DateTimeOffset OccurredAt { get; } = DateTimeOffset.UtcNow;
-}
+public sealed record SalesMethodDeactivated(
+    Guid MethodId,
+    Guid TenantId,
+    DateTimeOffset OccurredAt) : IDomainEvent;
 
-public sealed record SalesTerritoryDeactivated(SalesTerritoryId TerritoryId) : IDomainEvent
-{
-    public DateTimeOffset OccurredAt { get; } = DateTimeOffset.UtcNow;
-}
+public sealed record SalesTerritoryCreated(
+    Guid TerritoryId,
+    Guid TenantId,
+    Guid BusinessUnitId,
+    string Name,
+    string TerritoryType,
+    DateTimeOffset OccurredAt) : IDomainEvent;
 
-public sealed record RepresentativeAssigned(SalesTerritoryId TerritoryId, SalesRepresentativeId RepId, Guid UserId) : IDomainEvent
-{
-    public DateTimeOffset OccurredAt { get; } = DateTimeOffset.UtcNow;
-}
+public sealed record SalesTerritoryDeactivated(
+    Guid TerritoryId,
+    Guid TenantId,
+    DateTimeOffset OccurredAt) : IDomainEvent;
 
-public sealed record QuoteCreated(QuoteId QuoteId, Guid OpportunityId, Guid BusinessUnitId, TenantId TenantId) : IDomainEvent
-{
-    public DateTimeOffset OccurredAt { get; } = DateTimeOffset.UtcNow;
-}
+public sealed record RepresentativeAssigned(
+    Guid TerritoryId,
+    Guid TenantId,
+    Guid RepresentativeId,
+    Guid UserId,
+    DateTimeOffset OccurredAt) : IDomainEvent;
 
-public sealed record QuoteIssued(QuoteId QuoteId, Guid OpportunityId, decimal TotalAmount) : IDomainEvent
-{
-    public DateTimeOffset OccurredAt { get; } = DateTimeOffset.UtcNow;
-}
+public sealed record QuoteCreated(
+    Guid QuoteId,
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid OpportunityId,
+    string QuoteNumber,
+    DateTimeOffset OccurredAt) : IDomainEvent;
 
-public sealed record QuoteAccepted(QuoteId QuoteId, Guid OpportunityId, decimal TotalAmount) : IDomainEvent
-{
-    public DateTimeOffset OccurredAt { get; } = DateTimeOffset.UtcNow;
-}
+public sealed record QuoteIssued(
+    Guid QuoteId,
+    Guid TenantId,
+    Guid OpportunityId,
+    decimal TotalAmount,
+    DateTimeOffset OccurredAt) : IDomainEvent;
 
-public sealed record QuoteRejected(QuoteId QuoteId, Guid OpportunityId, string Reason) : IDomainEvent
-{
-    public DateTimeOffset OccurredAt { get; } = DateTimeOffset.UtcNow;
-}
+public sealed record QuoteAccepted(
+    Guid QuoteId,
+    Guid TenantId,
+    Guid OpportunityId,
+    decimal TotalAmount,
+    DateTimeOffset OccurredAt) : IDomainEvent;
 
-public sealed record PriceListCreated(PriceListId PriceListId, string Name, Guid BusinessUnitId, TenantId TenantId) : IDomainEvent
-{
-    public DateTimeOffset OccurredAt { get; } = DateTimeOffset.UtcNow;
-}
+public sealed record QuoteRejected(
+    Guid QuoteId,
+    Guid TenantId,
+    Guid OpportunityId,
+    string Reason,
+    DateTimeOffset OccurredAt) : IDomainEvent;
+
+public sealed record PriceListCreated(
+    Guid PriceListId,
+    Guid TenantId,
+    Guid BusinessUnitId,
+    string Name,
+    DateTimeOffset OccurredAt) : IDomainEvent;

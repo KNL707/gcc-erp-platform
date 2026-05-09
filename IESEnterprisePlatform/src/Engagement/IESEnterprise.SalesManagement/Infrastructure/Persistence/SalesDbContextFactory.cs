@@ -1,4 +1,5 @@
 using IESEnterprise.Platform.Multitenancy;
+using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 using Microsoft.Extensions.Configuration;
@@ -11,10 +12,12 @@ public sealed class SalesDbContextFactory : IDesignTimeDbContextFactory<SalesDbC
     {
         var apiPath = Path.Combine(Directory.GetCurrentDirectory(),
             "..", "..", "Presentation", "IESEnterprise.Api");
+
         var config = new ConfigurationBuilder()
             .SetBasePath(Path.GetFullPath(apiPath))
             .AddJsonFile("appsettings.Development.json", optional: true)
             .Build();
+
         var connString = config.GetConnectionString("Platform")
             ?? "Server=THUNDER-BIRD\\SQLML;Database=IES_Enterprise_Model;User Id=sa;Password=;TrustServerCertificate=True;";
 
@@ -36,14 +39,16 @@ public sealed class SalesDbContextFactory : IDesignTimeDbContextFactory<SalesDbC
     }
 
     /// <summary>
-    /// Stub tenant context used only during EF design-time migration generation.
-    /// The global query filter references CurrentTenantId as a closure over the
-    /// ITenantContext instance — using "__design__" means the filter compiles
-    /// correctly without a real HTTP request.
+    /// Stub satisfying ITenantContext at design-time (dotnet ef migrations add).
+    /// The global query filter closes over CurrentTenantId — this stub provides
+    /// a deterministic value so EF can snapshot the model without an HTTP request.
     /// </summary>
     private sealed class DesignTimeTenantContext : ITenantContext
     {
-        public string TenantSlug => "__design__";
-        public bool IsResolved => true;
+        private static readonly TenantId DesignTenantId = new(Guid.Empty);
+
+        public TenantId CurrentTenantId  => DesignTenantId;
+        public string CurrentTenantSlug  => "__design__";
+        public bool IsResolved           => true;
     }
 }

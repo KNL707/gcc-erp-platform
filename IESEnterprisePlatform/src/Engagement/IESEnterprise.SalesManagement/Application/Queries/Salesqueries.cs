@@ -1,10 +1,11 @@
-﻿using IESEnterprise.Platform.SharedKernel;
 using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
+using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using IESEnterprise.SalesManagement.Domain.Ports.Repositories;
+using MediatR;
 
 namespace IESEnterprise.SalesManagement.Application.Queries;
 
-// ─── DTOs ─────────────────────────────────────────────────────────────────────
+// ── DTOs ──────────────────────────────────────────────────────────────────────
 
 public sealed record PipelineEntryDto(
     Guid OpportunityId,
@@ -16,91 +17,112 @@ public sealed record PipelineEntryDto(
     decimal ProbabilityPercent,
     decimal WeightedValue,
     bool IsOpen,
-    DateTimeOffset LastUpdated
-);
+    DateTimeOffset LastUpdated);
 
 public sealed record ForecastDto(
     string Stage,
     decimal TotalEstimatedValue,
     decimal TotalWeightedValue,
-    int OpportunityCount
-);
+    int OpportunityCount);
 
 public sealed record QuoteSummaryDto(
     Guid QuoteId,
     string QuoteNumber,
     string Status,
     decimal TotalAmount,
-    DateOnly ValidUntil
-);
+    DateOnly ValidUntil);
 
-// ─── Queries ──────────────────────────────────────────────────────────────────
-
-[Permission("SalesTerritory:Read")]
-public sealed record GetPipelineQuery(Guid BusinessUnitId) : IQuery<IReadOnlyList<PipelineEntryDto>>;
+// ── Queries ───────────────────────────────────────────────────────────────────
 
 [Permission("SalesTerritory:Read")]
-public sealed record GetForecastQuery(Guid BusinessUnitId) : IQuery<IReadOnlyList<ForecastDto>>;
+public sealed record GetPipelineQuery(
+    Guid TenantId,
+    Guid BusinessUnitId) : IQuery<IReadOnlyList<PipelineEntryDto>>, IBusinessUnitScoped
+{
+    Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
+}
+
+[Permission("SalesTerritory:Read")]
+public sealed record GetForecastQuery(
+    Guid TenantId,
+    Guid BusinessUnitId) : IQuery<IReadOnlyList<ForecastDto>>, IBusinessUnitScoped
+{
+    Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
+}
 
 [Permission("Quote:Read")]
-public sealed record ListQuotesByOpportunityQuery(Guid OpportunityId) : IQuery<IReadOnlyList<QuoteSummaryDto>>;
+public sealed record ListQuotesByOpportunityQuery(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid OpportunityId) : IQuery<IReadOnlyList<QuoteSummaryDto>>, IBusinessUnitScoped
+{
+    Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
+}
 
-// ─── Query Handlers ───────────────────────────────────────────────────────────
+// ── Query Handlers ────────────────────────────────────────────────────────────
 
-internal sealed class GetPipelineQueryHandler(ISalesPipelineRepository repo)
-    : IQueryHandler<GetPipelineQuery, IReadOnlyList<PipelineEntryDto>>
+internal sealed class GetPipelineQueryHandler(
+    ISalesPipelineRepository pipelineRepository) : IRequestHandler<GetPipelineQuery, IReadOnlyList<PipelineEntryDto>>
 {
     public async Task<IReadOnlyList<PipelineEntryDto>> Handle(GetPipelineQuery query, CancellationToken ct)
     {
-        var entries = await repo.GetOpenByBusinessUnitAsync(query.BusinessUnitId, ct);
-        return entries.Select(e => new PipelineEntryDto(
-            e.OpportunityId,
-            e.AccountId,
-            e.AccountName,
-            e.OpportunityName,
-            e.CurrentStage,
-            e.EstimatedValue,
-            e.ProbabilityPercent,
-            e.WeightedValue,
-            e.IsOpen,
-            e.LastUpdated
-        )).ToList().AsReadOnly();
+        var tenantId = new TenantId(query.TenantId);
+        var entries  = await pipelineRepository.FindOpenByBusinessUnitAsync(query.BusinessUnitId, tenantId, ct);
+
+        return entries
+            .Select(e => new PipelineEntryDto(
+                e.OpportunityId,
+                e.AccountId,
+                e.AccountName,
+                e.OpportunityName,
+                e.CurrentStage,
+                e.EstimatedValue,
+                e.ProbabilityPercent,
+                e.WeightedValue,
+                e.IsOpen,
+                e.LastUpdated))
+            .ToList()
+            .AsReadOnly();
     }
 }
 
-internal sealed class GetForecastQueryHandler(ISalesPipelineRepository repo)
-    : IQueryHandler<GetForecastQuery, IReadOnlyList<ForecastDto>>
+internal sealed class GetForecastQueryHandler(
+    ISalesPipelineRepository pipelineRepository) : IRequestHandler<GetForecastQuery, IReadOnlyList<ForecastDto>>
 {
     public async Task<IReadOnlyList<ForecastDto>> Handle(GetForecastQuery query, CancellationToken ct)
     {
-        var entries = await repo.GetOpenByBusinessUnitAsync(query.BusinessUnitId, ct);
-        var grouped = entries
+        var tenantId = new TenantId(query.TenantId);
+        var entries  = await pipelineRepository.FindOpenByBusinessUnitAsync(query.BusinessUnitId, tenantId, ct);
+
+        return entries
             .GroupBy(e => e.CurrentStage)
             .Select(g => new ForecastDto(
                 g.Key,
                 g.Sum(e => e.EstimatedValue),
                 g.Sum(e => e.WeightedValue),
-                g.Count()
-            ))
+                g.Count()))
             .OrderBy(f => f.Stage)
             .ToList()
             .AsReadOnly();
-        return grouped;
     }
 }
 
-internal sealed class ListQuotesByOpportunityHandler(IQuoteRepository repo)
-    : IQueryHandler<ListQuotesByOpportunityQuery, IReadOnlyList<QuoteSummaryDto>>
+internal sealed class ListQuotesByOpportunityHandler(
+    IQuoteRepository quoteRepository) : IRequestHandler<ListQuotesByOpportunityQuery, IReadOnlyList<QuoteSummaryDto>>
 {
     public async Task<IReadOnlyList<QuoteSummaryDto>> Handle(ListQuotesByOpportunityQuery query, CancellationToken ct)
     {
-        var quotes = await repo.GetByOpportunityAsync(query.OpportunityId, ct);
-        return quotes.Select(q => new QuoteSummaryDto(
-            q.Id.Value,
-            q.QuoteNumber,
-            q.Status.ToString(),
-            q.TotalAmount,
-            q.ValidUntil
-        )).ToList().AsReadOnly();
+        var tenantId = new TenantId(query.TenantId);
+        var quotes   = await quoteRepository.FindByOpportunityAsync(query.OpportunityId, tenantId, ct);
+
+        return quotes
+            .Select(q => new QuoteSummaryDto(
+                q.Id.Value,
+                q.QuoteNumber,
+                q.Status.ToString(),
+                q.TotalAmount,
+                q.ValidUntil))
+            .ToList()
+            .AsReadOnly();
     }
 }

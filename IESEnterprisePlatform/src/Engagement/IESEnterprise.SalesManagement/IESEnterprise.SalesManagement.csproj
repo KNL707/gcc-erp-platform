@@ -32,6 +32,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Folder Include="Application\Behaviours\" />
+    <Folder Include="Application\DTOs\" />
+    <Folder Include="Application\Ports\" />
+    <Folder Include="Domain\Entities\" />
     <Folder Include="Infrastructure\Persistence\Migrations\" />
   </ItemGroup>
 </Project>
