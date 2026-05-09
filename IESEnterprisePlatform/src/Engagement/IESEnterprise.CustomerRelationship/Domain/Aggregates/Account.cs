@@ -96,24 +96,56 @@ public sealed class Account : AggregateRoot<AccountId>
         RaiseDomainEvent(new AccountUpdated(
             Id.Value, TenantId.Value, Name, DateTimeOffset.UtcNow));
     }
-
+    /// <summary>
+    /// Updates the account's contact email and phone.
+    /// Raises <see cref="AccountContactInfoUpdated"/> so downstream services
+    /// (notification, communication) can react to contact detail changes.
+    /// Either value may be null — callers may clear one without affecting the other
+    /// by passing the existing value unchanged.
+    /// </summary>
     public void SetContactInfo(EmailAddress? email, PhoneNumber? phone)
     {
-        Email          = email;
-        Phone          = phone;
+        Email = email;
+        Phone = phone;
         LastModifiedAt = DateTimeOffset.UtcNow;
+
+        RaiseDomainEvent(new AccountContactInfoUpdated(
+            Id.Value, TenantId.Value,
+            email?.Value,
+            phone?.Value,
+            DateTimeOffset.UtcNow));
     }
 
+    /// <summary>
+    /// Promotes the account type to Customer.
+    /// Idempotent — no-op and no event if already a Customer.
+    /// Raises <see cref="AccountConvertedToCustomer"/> so SalesManagement can
+    /// react to the Prospect → Customer transition independently of OpportunityWon.
+    /// </summary>
     public void ConvertToCustomer()
     {
         if (AccountType == AccountType.Customer) return;
-        AccountType    = AccountType.Customer;
+
+        AccountType = AccountType.Customer;
         LastModifiedAt = DateTimeOffset.UtcNow;
+
+        RaiseDomainEvent(new AccountConvertedToCustomer(
+            Id.Value, TenantId.Value, Name, DateTimeOffset.UtcNow));
     }
 
+    /// <summary>
+    /// Deactivates the account. Idempotent — no-op and no event if already inactive.
+    /// Raises <see cref="AccountDeactivated"/> so SalesManagement can suspend
+    /// active pipeline entries and the UI can reflect the inactive state.
+    /// </summary>
     public void Deactivate()
     {
-        IsActive       = false;
+        if (!IsActive) return;
+
+        IsActive = false;
         LastModifiedAt = DateTimeOffset.UtcNow;
+
+        RaiseDomainEvent(new AccountDeactivated(
+            Id.Value, TenantId.Value, Name, DateTimeOffset.UtcNow));
     }
 }

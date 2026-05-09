@@ -106,3 +106,40 @@ public sealed record OpportunityLost(
     string? CloseNotes,
     Guid? ClosedByUserId,
     DateTimeOffset OccurredAt) : IDomainEvent;
+
+/// <summary>
+/// Raised when an Account is deactivated.
+/// Consumed by SalesManagement to suspend any active pipeline entries
+/// associated with this account, and by the UI to reflect inactive state.
+/// </summary>
+public sealed record AccountDeactivated(
+    Guid AccountId,
+    Guid TenantId,
+    string AccountName,
+    DateTimeOffset OccurredAt) : IDomainEvent;
+
+/// <summary>
+/// Raised when an Account's type is promoted to Customer.
+/// Consumed by SalesManagement as a signal that the Prospect-to-Customer
+/// conversion has occurred at the CRM level — distinct from OpportunityWon,
+/// which is a Sales event. Both may fire for the same business transaction.
+/// </summary>
+public sealed record AccountConvertedToCustomer(
+    Guid AccountId,
+    Guid TenantId,
+    string AccountName,
+    DateTimeOffset OccurredAt) : IDomainEvent;
+
+/// <summary>
+/// Raised when an Account's contact information (email or phone) is updated.
+/// Deliberate decision: raising this event because contact info changes are
+/// relevant to downstream notification and communication services.
+/// Kept separate from AccountUpdated (which covers name/industry/billing)
+/// to allow consumers to subscribe selectively.
+/// </summary>
+public sealed record AccountContactInfoUpdated(
+    Guid AccountId,
+    Guid TenantId,
+    string? Email,
+    string? Phone,
+    DateTimeOffset OccurredAt) : IDomainEvent;
