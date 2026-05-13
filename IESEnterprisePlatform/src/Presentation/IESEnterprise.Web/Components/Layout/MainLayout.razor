@@ -1,23 +1,92 @@
-﻿@inherits LayoutComponentBase
+@inherits LayoutComponentBase
+@inject ICurrentUserContext CurrentUser
+@inject NavigationManager Nav
+@inject IMediator Mediator
+@inject NotificationService Notifications
 
-<div class="page">
-    <div class="sidebar">
+<RadzenLayout>
+
+    <RadzenHeader>
+        <RadzenStack Orientation="Orientation.Horizontal"
+                     AlignItems="AlignItems.Center"
+                     JustifyContent="JustifyContent.SpaceBetween"
+                     Style="width:100%; padding: 0 1rem;">
+
+            <RadzenText TextStyle="TextStyle.H6" Style="color:white; margin:0;">
+                IES Enterprise
+            </RadzenText>
+
+            <RadzenStack Orientation="Orientation.Horizontal"
+                         AlignItems="AlignItems.Center" Gap="1rem">
+
+                @if (_businessUnits.Count > 1)
+                {
+                    <RadzenDropDown @bind-Value="_activeBuId"
+                                    Data="_businessUnits"
+                                    TextProperty="Name"
+                                    ValueProperty="Id"
+                                    Style="min-width:180px;"
+                                    Change="@OnBusinessUnitChanged" />
+                }
+
+                <RadzenText TextStyle="TextStyle.Body2" Style="color:white;">
+                    @CurrentUser.DisplayName
+                </RadzenText>
+
+                <RadzenButton Text="Sign out"
+                              ButtonStyle="ButtonStyle.Light"
+                              Size="ButtonSize.Small"
+                              Click="@(() => Nav.NavigateTo("/logout", forceLoad: true))" />
+            </RadzenStack>
+
+        </RadzenStack>
+    </RadzenHeader>
+
+    <RadzenSidebar>
         <NavMenu />
-    </div>
+    </RadzenSidebar>
 
-    <main>
-        <div class="top-row px-4">
-            <a href="https://learn.microsoft.com/aspnet/core/" target="_blank">About</a>
-        </div>
+    <RadzenBody>
+        <RadzenContentContainer>
+            <CascadingValue Value="@CurrentUser"  Name="CurrentUserContext">
+            <CascadingValue Value="@_activeBuId"  Name="ActiveBusinessUnitId">
+                @Body
+            </CascadingValue>
+            </CascadingValue>
+        </RadzenContentContainer>
+    </RadzenBody>
 
-        <article class="content px-4">
-            @Body
-        </article>
-    </main>
-</div>
+</RadzenLayout>
 
-<div id="blazor-error-ui" data-nosnippet>
-    An unhandled error has occurred.
-    <a href="." class="reload">Reload</a>
-    <span class="dismiss">🗙</span>
-</div>
+@code {
+    private List<BuItem> _businessUnits = [];
+    private Guid _activeBuId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _activeBuId    = CurrentUser.BusinessUnitId;
+        _businessUnits = await LoadBusinessUnitsAsync();
+    }
+
+    private async Task<List<BuItem>> LoadBusinessUnitsAsync()
+    {
+        try
+        {
+            var result = await Mediator.Send(
+                new GetUserBusinessUnitsQuery(CurrentUser.UserId, CurrentUser.TenantId.Value));
+            return [.. result.Select(b => new BuItem(b.Id, b.Name))];
+        }
+        catch
+        {
+            return [new BuItem(CurrentUser.BusinessUnitId, "Default")];
+        }
+    }
+
+    private void OnBusinessUnitChanged(object _)
+        => Nav.NavigateTo(Nav.Uri, forceLoad: false);
+
+    private sealed record BuItem(Guid Id, string Name);
+
+    private sealed record GetUserBusinessUnitsQuery(Guid UserId, Guid TenantId)
+        : IRequest<IReadOnlyList<BuItem>>;
+}

@@ -38,23 +38,15 @@ public static class ProvisioningExtensions
         services.AddScoped<ITenantStore>(
             sp => sp.GetRequiredService<SqlServerTenantRepository>());
 
-        // Migration orchestrator
-        services.AddScoped<TenantMigrationOrchestrator>();
+        // Note: TenantMigrationOrchestrator requires IMigrationRunnerFactory
+        // which is only implemented in the Platform.MigrationRunner CLI tool.
+        // The orchestrator is NOT registered here to avoid DI validation errors in the API.
+        // It's used only during migrations via the CLI entry point.
 
         // MediatR — scans this assembly for command/query handlers
         services.AddMediatR(cfg =>
             cfg.RegisterServicesFromAssembly(
                 typeof(ProvisioningExtensions).Assembly));
-
-        // MassTransit Outbox — for TenantProvisioned event delivery
-        services.AddMassTransit(x =>
-        {
-            x.AddEntityFrameworkOutbox<PlatformDbContext>(o =>
-            {
-                o.UseSqlServer();
-                o.UseBusOutbox();
-            });
-        });
 
         return services;
     }

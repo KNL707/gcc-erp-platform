@@ -1,0 +1,33 @@
+/* IES Enterprise Ops Portal — custom styles */
+/* Built on top of Radzen default theme. Do not duplicate Radzen variables. */
+
+:root {
+    --ies-primary: #1a3a6c;       /* IES brand navy  */
+    --ies-accent:  #e8a020;       /* IES brand amber */
+}
+
+/* Top bar brand colour */
+.rz-header {
+    background-color: var(--ies-primary) !important;
+}
+
+/* Sidebar */
+.rz-sidebar {
+    border-right: 1px solid var(--rz-border-disabled-color);
+}
+
+/* Active nav item accent */
+.rz-navigation-item-active > .rz-navigation-item-wrapper {
+    border-left: 3px solid var(--ies-accent);
+    background-color: var(--rz-primary-lighter) !important;
+}
+
+/* Page content padding */
+.rz-body {
+    padding: 1.5rem;
+}
+
+/* Card consistent shadow */
+.rz-card {
+    box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+}

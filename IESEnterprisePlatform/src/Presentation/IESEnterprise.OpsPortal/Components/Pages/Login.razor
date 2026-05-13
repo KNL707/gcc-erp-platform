@@ -1,0 +1,37 @@
+@page "/login"
+@inject NavigationManager Nav
+
+<PageTitle>Sign In — IES Ops Portal</PageTitle>
+
+<div class="rz-d-flex rz-justify-content-center rz-align-items-center"
+     style="min-height:100vh; background:var(--rz-base-background-color);">
+    <RadzenCard Style="width:360px; padding:2rem;">
+        <RadzenStack Gap="1.5rem" AlignItems="AlignItems.Center">
+
+            <RadzenText TextStyle="TextStyle.H5" TextAlign="TextAlign.Center">
+                IES Enterprise
+            </RadzenText>
+            <RadzenText TextStyle="TextStyle.Body2"
+                        TextAlign="TextAlign.Center"
+                        Style="color:var(--rz-text-secondary-color);">
+                Operations Portal
+            </RadzenText>
+
+            <RadzenButton Text="Sign in with IES Identity"
+                          ButtonStyle="ButtonStyle.Primary"
+                          Size="ButtonSize.Large"
+                          Style="width:100%;"
+                          Click="@Challenge" />
+        </RadzenStack>
+    </RadzenCard>
+</div>
+
+@code {
+    [SupplyParameterFromQuery]
+    private string? ReturnUrl { get; set; }
+
+    private void Challenge()
+        => Nav.NavigateTo(
+            $"/signin-oidc?returnUrl={Uri.EscapeDataString(ReturnUrl ?? "/")}",
+            forceLoad: true);
+}

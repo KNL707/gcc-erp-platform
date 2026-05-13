@@ -1,0 +1,186 @@
+@page "/tenants/create"
+@attribute [Authorize]
+@inject IMediator Mediator
+@inject NavigationManager Nav
+@inject NotificationService Notifications
+
+<PageTitle>Create Tenant — IES Ops Portal</PageTitle>
+
+<RadzenStack Gap="1.5rem" Style="max-width:680px;">
+
+    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
+        <RadzenButton Icon="arrow_back" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                      Click="@(() => Nav.NavigateTo("/tenants"))" />
+        <RadzenText TextStyle="TextStyle.H4">Create Tenant</RadzenText>
+    </RadzenStack>
+
+    <RadzenCard>
+        <RadzenTemplateForm TItem="Model" Data="@_model" Submit="@SubmitAsync">
+            <RadzenStack Gap="1.25rem">
+
+                <!-- Company Name -->
+                <RadzenStack Gap="0.25rem">
+                    <RadzenLabel Text="Company Name *" />
+                    <RadzenTextBox @bind-Value="_model.CompanyName"
+                                   Placeholder="e.g. Acme Enterprises Ltd"
+                                   Style="width:100%;" />
+                    <RadzenRequiredValidator Component="CompanyName" Text="Company name is required." />
+                </RadzenStack>
+
+                <!-- Tenant Slug -->
+                <RadzenStack Gap="0.25rem">
+                    <RadzenLabel Text="Tenant Slug *" />
+                    <RadzenTextBox @bind-Value="_model.Slug"
+                                   Placeholder="e.g. acme-enterprises"
+                                   Style="width:100%;"
+                                   Change="@NormaliseSlug" />
+                    <RadzenText TextStyle="TextStyle.Caption"
+                                Style="color:var(--rz-text-secondary-color);">
+                        Used in the tenant subdomain: acme-enterprises.ies-enterprise.com.
+                        Lowercase letters, numbers and hyphens. 3–63 characters.
+                    </RadzenText>
+                    <RadzenRequiredValidator Component="Slug" Text="Slug is required." />
+                    <RadzenRegexValidator Component="Slug"
+                                          Pattern="^[a-z0-9][a-z0-9\-]{1,61}[a-z0-9]$"
+                                          Text="Must be 3–63 chars, lowercase, no leading/trailing hyphen." />
+                </RadzenStack>
+
+                <!-- Owner Email -->
+                <RadzenStack Gap="0.25rem">
+                    <RadzenLabel Text="Owner Email *" />
+                    <RadzenTextBox @bind-Value="_model.OwnerEmail"
+                                   Placeholder="owner@company.com"
+                                   Style="width:100%;" />
+                    <RadzenRequiredValidator Component="OwnerEmail" Text="Owner email is required." />
+                    <RadzenEmailValidator Component="OwnerEmail" Text="Please enter a valid email address." />
+                </RadzenStack>
+
+                <!-- Template -->
+                <RadzenStack Gap="0.25rem">
+                    <RadzenLabel Text="Provisioning Template *" />
+                    <RadzenDropDown @bind-Value="_model.TemplateCode"
+                                    Data="_templates"
+                                    TextProperty="DisplayName"
+                                    ValueProperty="Code"
+                                    Style="width:100%." />
+                    <RadzenText TextStyle="TextStyle.Caption"
+                                Style="color:var(--rz-text-secondary-color);">
+                        Defines jurisdiction, base currency and Chart of Accounts segments.
+                        Cannot be changed after provisioning.
+                    </RadzenText>
+                </RadzenStack>
+
+                <!-- Tier (Phase 1: Silo only) -->
+                <RadzenStack Gap="0.25rem">
+                    <RadzenLabel Text="Tenancy Tier" />
+                    <RadzenTextBox Value="Silo — Dedicated Database" Disabled="true" Style="width:100%;" />
+                    <RadzenText TextStyle="TextStyle.Caption"
+                                Style="color:var(--rz-text-secondary-color);">
+                        Phase 1: All tenants use dedicated databases (ADR-001).
+                    </RadzenText>
+                </RadzenStack>
+
+                <!-- Enabled Modules -->
+                <RadzenStack Gap="0.25rem">
+                    <RadzenLabel Text="Enabled Modules" />
+                    <RadzenCheckBoxList @bind-Value="_model.EnabledModules"
+                                        Data="_availableModules"
+                                        Style="display:flex; flex-wrap:wrap; gap:0.75rem;" />
+                </RadzenStack>
+
+                <!-- Actions -->
+                <RadzenStack Orientation="Orientation.Horizontal"
+                             JustifyContent="JustifyContent.End" Gap="0.75rem">
+                    <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
+                                  Click="@(() => Nav.NavigateTo("/tenants"))" />
+                    <RadzenButton Text="Create Tenant" ButtonStyle="ButtonStyle.Primary"
+                                  ButtonType="ButtonType.Submit"
+                                  IsBusy="_busy" BusyText="Provisioning..." />
+                </RadzenStack>
+
+            </RadzenStack>
+        </RadzenTemplateForm>
+    </RadzenCard>
+
+</RadzenStack>
+
+@code {
+    private readonly Model _model = new();
+    private bool _busy;
+
+    // Templates from TenantTemplate.All static list
+    private readonly List<TemplateOption> _templates =
+    [
+        new("UAE-Single",  "UAE — Single Legal Entity (AED)"),
+        new("UAE-Multi",   "UAE — Multiple Legal Entities (AED)"),
+        new("KSA-Single",  "KSA — Single Legal Entity (SAR)"),
+        new("KSA-Multi",   "KSA — Multiple Legal Entities (SAR)"),
+        new("GCC-Multi",   "GCC — Multi-Jurisdiction Group (AED)"),
+    ];
+
+    private readonly List<string> _availableModules =
+    [
+        "EnterpriseStructure",
+        "FinancialLedger",
+        "CRM",
+        "SalesManagement",
+        "CampaignManagement",
+    ];
+
+    private void NormaliseSlug(string v)
+        => _model.Slug = v.ToLowerInvariant().Replace(" ", "-").Trim();
+
+    private async Task SubmitAsync()
+    {
+        _busy = true;
+        try
+        {
+            var id = await Mediator.Send(new CreateTenantCommand(
+                _model.Slug,
+                _model.CompanyName,
+                _model.OwnerEmail,
+                _model.TierCode,
+                _model.TemplateCode,
+                _model.EnabledModules.ToList()));
+
+            Notifications.Notify(NotificationSeverity.Success, "Tenant created",
+                $"'{_model.CompanyName}' is being provisioned.");
+            Nav.NavigateTo($"/tenants/{id}");
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Creation failed", ex.Message);
+        }
+        finally { _busy = false; }
+    }
+
+    // ── Model ──────────────────────────────────────────────────────────────────
+
+    private sealed class Model
+    {
+        public string CompanyName   { get; set; } = string.Empty;
+        public string Slug          { get; set; } = string.Empty;
+        public string OwnerEmail    { get; set; } = string.Empty;
+        public string TierCode { get; set; } = "STANDARD"; 
+        public string TemplateCode  { get; set; } = "UAE-Single";
+        // public IList<string> EnabledModules { get; set; } =
+        //     ["EnterpriseStructure", "FinancialLedger", "CRM"];
+        // Change IList to IEnumerable here:
+        public IEnumerable<string> EnabledModules { get; set; } =
+            new List<string> { "EnterpriseStructure"};
+    }
+
+    private sealed record TemplateOption(string Code, string DisplayName);
+
+    // ── Command — matches CreateTenantCommand in Platform.Provisioning ─────────
+    // Parameters map to Tenant.Create(TenantSlug, companyName, ownerEmail,
+    //   TenantTier.Silo, TenantTemplate.FromCode(templateCode), enabledModules)
+
+    private sealed record CreateTenantCommand(
+        string Slug,
+        string CompanyName,
+        string OwnerEmail,
+        string TierCode,
+        string TemplateCode,
+        IList<string> EnabledModules) : IRequest<Guid>;
+}

@@ -12,6 +12,8 @@ namespace IESEnterprise.Platform.Provisioning.Infrastructure.Persistence.Configu
 /// </summary>
 internal sealed class TenantConfiguration : IEntityTypeConfiguration<Tenant>
 {
+    internal static readonly char[] separator = new[] { ',' };
+
     public void Configure(EntityTypeBuilder<Tenant> builder)
     {
         builder.ToTable("Tenants");
@@ -73,15 +75,21 @@ internal sealed class TenantConfiguration : IEntityTypeConfiguration<Tenant>
             .HasMaxLength(50)
             .IsRequired();
 
-        builder.Ignore(t => t.Template);
-
-        // EnabledModules — stored as comma-separated string
-        builder.Property<string>("EnabledModulesRaw")
+        builder.Property(t => t.EnabledModules) // Target your real property, NOT <string>("EnabledModulesRaw")
             .HasColumnName("EnabledModules")
             .HasMaxLength(2000)
-            .IsRequired();
+            .IsRequired()
+            .HasConversion(
+                // 1. Convert collection to comma-separated string for SQL Server
+                modules => string.Join(',', modules ?? Array.Empty<string>()), // Fixed typo here
 
-        builder.Ignore(t => t.EnabledModules);
+                // 2. Convert comma-separated string from SQL Server back to a List/IReadOnlyList
+                raw => (raw ?? string.Empty)
+                    .Split(',', StringSplitOptions.RemoveEmptyEntries)
+                    .ToList()
+            );
+
+        //builder.Ignore(t => t.EnabledModules);
 
         // Indexes
         builder.HasIndex(t => t.Status)

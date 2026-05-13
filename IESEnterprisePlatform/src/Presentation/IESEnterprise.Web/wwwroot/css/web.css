@@ -1,0 +1,52 @@
+/* IES Enterprise Web — custom styles */
+/* Built on top of Radzen default theme. */
+
+:root {
+    --ies-primary: #1a3a6c;
+    --ies-accent:  #e8a020;
+}
+
+.rz-header {
+    background-color: var(--ies-primary) !important;
+}
+
+.rz-sidebar {
+    border-right: 1px solid var(--rz-border-disabled-color);
+    width: 240px;
+}
+
+.rz-navigation-item-active > .rz-navigation-item-wrapper {
+    border-left: 3px solid var(--ies-accent);
+    background-color: var(--rz-primary-lighter) !important;
+}
+
+.rz-body {
+    padding: 1.5rem;
+}
+
+.rz-card {
+    box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+}
+
+/* Module dashboard cards */
+.ies-module-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    height: 100%;
+}
+
+.ies-module-icon {
+    font-size: 2rem;
+    color: var(--ies-primary);
+}
+
+/* Page header consistent spacing */
+.ies-page-header {
+    margin-bottom: 1.5rem;
+}
+
+/* Status badges */
+.ies-badge-active    { background: var(--rz-success-lighter); color: var(--rz-success-darker); }
+.ies-badge-inactive  { background: var(--rz-danger-lighter);  color: var(--rz-danger-darker); }
+.ies-badge-pending   { background: var(--rz-warning-lighter); color: var(--rz-warning-darker); }

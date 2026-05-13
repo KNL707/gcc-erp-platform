@@ -1,0 +1,143 @@
+@page "/tenants/{TenantId:guid}"
+@attribute [Authorize]
+@inject IMediator Mediator
+@inject NavigationManager Nav
+@inject NotificationService Notifications
+@inject DialogService Dialog
+
+<PageTitle>Tenant Detail — IES Ops Portal</PageTitle>
+
+@if (_loading)
+{
+    <RadzenStack AlignItems="AlignItems.Center" Style="padding:3rem;">
+        <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate" />
+    </RadzenStack>
+}
+else if (_tenant is null)
+{
+    <RadzenAlert AlertStyle="AlertStyle.Warning" ShowIcon="true">Tenant not found.</RadzenAlert>
+}
+else
+{
+    <RadzenStack Gap="1.5rem" Style="max-width:760px;">
+
+        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
+            <RadzenButton Icon="arrow_back" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                          Click="@(() => Nav.NavigateTo("/tenants"))" />
+            <RadzenText TextStyle="TextStyle.H4">@_tenant.Name</RadzenText>
+            <RadzenBadge BadgeStyle="@Badge(_tenant.Status)" Text="@_tenant.Status" />
+        </RadzenStack>
+
+        <RadzenCard>
+            <RadzenText TextStyle="TextStyle.H6" Style="margin-bottom:1rem;">Tenant Details</RadzenText>
+            <RadzenRow Gap="1rem">
+                <RadzenColumn Size="12" SizeMD="6">
+                    <RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-text-secondary-color);">TENANT ID</RadzenText>
+                    <RadzenText TextStyle="TextStyle.Body2">@_tenant.Id</RadzenText>
+                </RadzenColumn>
+                <RadzenColumn Size="12" SizeMD="6">
+                    <RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-text-secondary-color);">SLUG</RadzenText>
+                    <RadzenText TextStyle="TextStyle.Body2">@_tenant.Slug</RadzenText>
+                </RadzenColumn>
+                <RadzenColumn Size="12" SizeMD="6">
+                    <RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-text-secondary-color);">JURISDICTION</RadzenText>
+                    <RadzenText TextStyle="TextStyle.Body2">@_tenant.Jurisdiction</RadzenText>
+                </RadzenColumn>
+                <RadzenColumn Size="12" SizeMD="6">
+                    <RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-text-secondary-color);">ADMIN EMAIL</RadzenText>
+                    <RadzenText TextStyle="TextStyle.Body2">@_tenant.AdminEmail</RadzenText>
+                </RadzenColumn>
+                <RadzenColumn Size="12" SizeMD="6">
+                    <RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-text-secondary-color);">CREATED</RadzenText>
+                    <RadzenText TextStyle="TextStyle.Body2">@_tenant.CreatedAt.ToString("dd MMM yyyy HH:mm") UTC</RadzenText>
+                </RadzenColumn>
+            </RadzenRow>
+        </RadzenCard>
+
+        <RadzenCard>
+            <RadzenText TextStyle="TextStyle.H6" Style="margin-bottom:1rem;">Actions</RadzenText>
+            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.75rem">
+                @if (_tenant.Status == "Active")
+                {
+                    <RadzenButton Text="Suspend Tenant" Icon="pause_circle"
+                                  ButtonStyle="ButtonStyle.Warning" IsBusy="_busy"
+                                  Click="@ConfirmSuspendAsync" />
+                }
+                else if (_tenant.Status == "Suspended")
+                {
+                    <RadzenButton Text="Reactivate Tenant" Icon="play_circle"
+                                  ButtonStyle="ButtonStyle.Success" IsBusy="_busy"
+                                  Click="@ReactivateAsync" />
+                }
+            </RadzenStack>
+        </RadzenCard>
+
+    </RadzenStack>
+}
+
+@code {
+    [Parameter] public Guid TenantId { get; set; }
+
+    private TenantDetails? _tenant;
+    private bool _loading;
+    private bool _busy;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try   { _tenant = await Mediator.Send(new GetTenantDetailQuery(TenantId)); }
+        catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Load failed", ex.Message); }
+        finally { _loading = false; }
+    }
+
+    private async Task ConfirmSuspendAsync()
+    {
+        var ok = await Dialog.Confirm(
+            $"Suspend '{_tenant!.Name}'? All users will lose access immediately.",
+            "Suspend Tenant",
+            new ConfirmOptions { OkButtonText = "Suspend", CancelButtonText = "Cancel" });
+        if (ok == true) await SuspendAsync();
+    }
+
+    private async Task SuspendAsync()
+    {
+        _busy = true;
+        try
+        {
+            await Mediator.Send(new SuspendTenantCommand(TenantId));
+            Notifications.Notify(NotificationSeverity.Warning, "Suspended", $"'{_tenant!.Name}' has been suspended.");
+            await LoadAsync();
+        }
+        catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Failed", ex.Message); }
+        finally { _busy = false; }
+    }
+
+    private async Task ReactivateAsync()
+    {
+        _busy = true;
+        try
+        {
+            await Mediator.Send(new ReactivateTenantCommand(TenantId));
+            Notifications.Notify(NotificationSeverity.Success, "Reactivated", $"'{_tenant!.Name}' is now active.");
+            await LoadAsync();
+        }
+        catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Failed", ex.Message); }
+        finally { _busy = false; }
+    }
+
+    private static BadgeStyle Badge(string s) => s switch
+    {
+        "Active"    => BadgeStyle.Success,
+        "Pending"   => BadgeStyle.Warning,
+        "Suspended" => BadgeStyle.Danger,
+        _           => BadgeStyle.Light,
+    };
+
+
+    private sealed record TenantDetails(Guid Id, string Name, string Slug, string Status,string Jurisdiction, string AdminEmail, DateTimeOffset CreatedAt);
+    private sealed record GetTenantDetailQuery(Guid TenantId)      : IRequest<TenantDetails>;
+    private sealed record SuspendTenantCommand(Guid TenantId)      : IRequest<Unit>;
+    private sealed record ReactivateTenantCommand(Guid TenantId)   : IRequest<Unit>;
+}

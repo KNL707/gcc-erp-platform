@@ -1,23 +1,46 @@
-﻿@inherits LayoutComponentBase
+@inherits LayoutComponentBase
+@inject ICurrentUserContext CurrentUser
+@inject NavigationManager Nav
 
-<div class="page">
-    <div class="sidebar">
+<RadzenLayout>
+
+    <RadzenHeader>
+        <RadzenStack Orientation="Orientation.Horizontal"
+                     AlignItems="AlignItems.Center"
+                     JustifyContent="JustifyContent.SpaceBetween"
+                     Style="width:100%; padding: 0 1rem;">
+
+            <RadzenStack Orientation="Orientation.Horizontal"
+                         AlignItems="AlignItems.Center" Gap="0.75rem">
+                <RadzenText TextStyle="TextStyle.H6" Style="color:white; margin:0;">
+                    IES Enterprise — Ops Portal
+                </RadzenText>
+            </RadzenStack>
+
+            <RadzenStack Orientation="Orientation.Horizontal"
+                         AlignItems="AlignItems.Center" Gap="0.5rem">
+                <RadzenText TextStyle="TextStyle.Body2" Style="color:white;">
+                    @CurrentUser.DisplayName
+                </RadzenText>
+                <RadzenButton Text="Sign out"
+                              ButtonStyle="ButtonStyle.Light"
+                              Size="ButtonSize.Small"
+                              Click="@(() => Nav.NavigateTo("/logout", forceLoad: true))" />
+            </RadzenStack>
+
+        </RadzenStack>
+    </RadzenHeader>
+
+    <RadzenSidebar>
         <NavMenu />
-    </div>
+    </RadzenSidebar>
 
-    <main>
-        <div class="top-row px-4">
-            <a href="https://learn.microsoft.com/aspnet/core/" target="_blank">About</a>
-        </div>
+    <RadzenBody>
+        <RadzenContentContainer>
+            <CascadingValue Value="@CurrentUser" Name="CurrentUserContext">
+                @Body
+            </CascadingValue>
+        </RadzenContentContainer>
+    </RadzenBody>
 
-        <article class="content px-4">
-            @Body
-        </article>
-    </main>
-</div>
-
-<div id="blazor-error-ui" data-nosnippet>
-    An unhandled error has occurred.
-    <a href="." class="reload">Reload</a>
-    <span class="dismiss">🗙</span>
-</div>
+</RadzenLayout>

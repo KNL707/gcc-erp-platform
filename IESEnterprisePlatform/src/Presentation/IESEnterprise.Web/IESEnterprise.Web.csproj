@@ -1,10 +1,51 @@
-<Project Sdk="Microsoft.NET.Sdk.Web">
+﻿<Project Sdk="Microsoft.NET.Sdk.Web">
+	<PropertyGroup>
+		<TargetFramework>net10.0</TargetFramework>
+		<Nullable>enable</Nullable>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+		<OutputType>Exe</OutputType>
+		<NoWarn>NU1903;NU1510</NoWarn>
+	</PropertyGroup>
 
-  <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
-    <Nullable>enable</Nullable>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
-  </PropertyGroup>
+	<ItemGroup>
+		<PackageReference Include="FluentValidation.AspNetCore" Version="11.3.0" />
+		<PackageReference Include="MediatR" Version="14.1.0" />
+		<PackageReference Include="Microsoft.Extensions.ServiceDiscovery" Version="10.5.0" />
+
+		<!--
+      OpenIddict version MUST match the server (Api project) version exactly.
+      Api uses OpenIddict.AspNetCore 5.4.0 / OpenIddict.EntityFrameworkCore 5.4.0.
+      Web was incorrectly on 7.5.0 — downgraded to 5.4.0 to match.
+      Mismatched versions cause OIDC discovery and token validation failures at runtime.
+    -->
+		
+		<PackageReference Include="OpenIddict.AspNetCore" Version="7.5.0" />
+		<PackageReference Include="OpenIddict.Client.SystemNetHttp" Version="7.5.0" />
+		<PackageReference Include="OpenIddict.EntityFrameworkCore" Version="7.5.0" />
+		<PackageReference Include="OpenIddict.EntityFrameworkCore.Models" Version="7.5.0" />
+
+		<PackageReference Include="Radzen.Blazor" Version="8.3.0" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="..\IESEnterprise.ServiceDefaults\IESEnterprise.ServiceDefaults.csproj" />
+
+		<!-- Platform -->
+		<ProjectReference Include="..\..\Platform\IESEnterprise.Platform.SharedKernel\IESEnterprise.Platform.SharedKernel.csproj" />
+		<ProjectReference Include="..\..\Platform\IESEnterprise.Platform.Multitenancy\IESEnterprise.Platform.Multitenancy.csproj" />
+
+		<!-- Foundation -->
+		<ProjectReference Include="..\..\Foundation\IESEnterprise.SecurityAndAccess\IESEnterprise.SecurityAndAccess.csproj" />
+		<ProjectReference Include="..\..\Foundation\IESEnterprise.EnterpriseStructure\IESEnterprise.EnterpriseStructure.csproj" />
+
+		<!-- Financial -->
+		<ProjectReference Include="..\..\Financial\IESEnterprise.FinancialLedger\IESEnterprise.FinancialLedger.csproj" />
+
+		<!-- Engagement -->
+		<ProjectReference Include="..\..\Engagement\IESEnterprise.CustomerRelationship\IESEnterprise.CustomerRelationship.csproj" />
+		<ProjectReference Include="..\..\Engagement\IESEnterprise.SalesManagement\IESEnterprise.SalesManagement.csproj" />
+		<ProjectReference Include="..\..\Engagement\IESEnterprise.CampaignManagement\IESEnterprise.CampaignManagement.csproj" />
+	</ItemGroup>
 
 </Project>

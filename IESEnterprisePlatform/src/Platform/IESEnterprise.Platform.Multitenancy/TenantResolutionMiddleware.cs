@@ -12,9 +12,8 @@ namespace IESEnterprise.Platform.Multitenancy;
 ///   2. X-Tenant-Slug header (for API clients and integration tests)
 ///   3. JWT claim "tenant_slug" (resolved downstream by auth middleware)
 ///
-/// If resolution fails, the middleware returns HTTP 400 (Bad Request)
-/// for tenant-bearing endpoints. Platform/ops endpoints are excluded
-/// via the TenantResolutionOptions.ExcludedPaths configuration.
+/// If resolution fails the middleware returns HTTP 400 for tenant-bearing
+/// endpoints. Platform and Blazor infrastructure paths are excluded.
 ///
 /// Registration order in Program.cs:
 ///   app.UseAuthentication();
@@ -24,35 +23,55 @@ namespace IESEnterprise.Platform.Multitenancy;
 public sealed class TenantResolutionMiddleware
 {
     private readonly RequestDelegate _next;
-    private readonly ITenantStore _tenantStore;
     private readonly ILogger<TenantResolutionMiddleware> _logger;
 
-    // Paths that bypass tenant resolution (ops portal, health checks, auth endpoints)
+    // Paths that bypass tenant resolution
     private static readonly HashSet<string> ExcludedPathPrefixes =
     [
         "/health",
         "/alive",
-        "/connect",       // OpenIddict auth endpoints
-        "/ops",           // OpsPortal API
-        "/_aspire",       // Aspire dashboard
+        "/connect",               // OpenIddict auth endpoints
+        "/ops",                   // OpsPortal API
+        "/_aspire",               // Aspire dashboard
+        "/_blazor",               // Blazor Server SignalR hub
+        "/_framework",            // Blazor framework JS
+        "/_content",              // Blazor component library assets (Radzen etc.)
+        "/signin-oidc",           // OIDC redirect endpoint
+        "/signout-callback-oidc",
+        "/login",                 // Login page — accessible before tenant resolution
+        "/logout",
+        "/favicon.ico",
     ];
 
-    /// <summary>Initialises the middleware.</summary>
+    /// <summary>
+    /// Initialises the middleware with the next delegate and a logger.
+    /// </summary>
+    /// <param name="next">The next middleware in the ASP.NET Core pipeline.</param>
+    /// <param name="logger">The logger for tenant resolution diagnostics.</param>
     public TenantResolutionMiddleware(
         RequestDelegate next,
-        ITenantStore tenantStore,
         ILogger<TenantResolutionMiddleware> logger)
     {
-        _next        = next;
-        _tenantStore = tenantStore;
-        _logger      = logger;
+        _next = next;
+        _logger = logger;
     }
 
-    /// <summary>Invokes the middleware for each HTTP request.</summary>
-    public async Task InvokeAsync(HttpContext context, TenantContext tenantContext)
+    /// <summary>
+    /// Resolves the current tenant from the HTTP request and populates
+    /// <see cref="TenantContext"/> before passing control to the next middleware.
+    /// Returns HTTP 400 when the tenant slug cannot be resolved.
+    /// Returns HTTP 404 when the slug is resolved but the tenant does not exist.
+    /// </summary>
+    /// <param name="context">The current HTTP context.</param>
+    /// <param name="tenantContext">The scoped tenant context to populate.</param>
+    /// <param name="tenantStore">The tenant store used to look up the tenant by slug.</param>
+    public async Task InvokeAsync(
+        HttpContext context,
+        TenantContext tenantContext,
+        ITenantStore tenantStore)
     {
-        // Skip tenant resolution for excluded paths
         var path = context.Request.Path.Value ?? string.Empty;
+
         if (IsExcluded(path))
         {
             await _next(context);
@@ -69,11 +88,11 @@ public sealed class TenantResolutionMiddleware
             context.Response.StatusCode = StatusCodes.Status400BadRequest;
             await context.Response.WriteAsync(
                 "Tenant could not be resolved. " +
-                "Ensure you are accessing a valid tenant subdomain.");
+                "Ensure you are accessing a valid tenant subdomain or pass X-Tenant-Slug header.");
             return;
         }
 
-        var tenant = await _tenantStore.FindBySlugAsync(slug, context.RequestAborted);
+        var tenant = await tenantStore.FindBySlugAsync(slug, context.RequestAborted);
 
         if (tenant is null)
         {
@@ -96,18 +115,17 @@ public sealed class TenantResolutionMiddleware
 
     private static string? ResolveSlug(HttpContext context)
     {
-        // Priority 1: Subdomain (production mode)
-        // acme.ies-enterprise.com → "acme"
+        // Priority 1: Subdomain (production)
         var host = context.Request.Host.Host;
         var parts = host.Split('.');
         if (parts.Length >= 3)
             return parts[0].ToLowerInvariant();
 
-        // Priority 2: X-Tenant-Slug header (API clients, integration tests)
+        // Priority 2: X-Tenant-Slug header (dev, API clients, integration tests)
         if (context.Request.Headers.TryGetValue("X-Tenant-Slug", out var headerSlug))
             return headerSlug.ToString().ToLowerInvariant().Trim();
 
-        // Priority 3: JWT claim (resolved by OpenIddict, available post-authentication)
+        // Priority 3: JWT claim (post-authentication)
         var claim = context.User.FindFirst("tenant_slug");
         if (claim is not null)
             return claim.Value.ToLowerInvariant().Trim();

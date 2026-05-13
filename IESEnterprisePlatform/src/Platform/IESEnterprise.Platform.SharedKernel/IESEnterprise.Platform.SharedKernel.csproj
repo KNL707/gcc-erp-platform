@@ -19,6 +19,9 @@
   -->
 	<ItemGroup>
 		<PackageReference Include="MediatR" Version="14.1.0" />
+		<PackageReference Include="OpenIddict.AspNetCore" Version="7.5.0" />
+		<PackageReference Include="OpenIddict.EntityFrameworkCore" Version="7.5.0" />
+		<PackageReference Include="OpenIddict.EntityFrameworkCore.Models" Version="7.5.0" />
 	</ItemGroup>
 
 </Project>

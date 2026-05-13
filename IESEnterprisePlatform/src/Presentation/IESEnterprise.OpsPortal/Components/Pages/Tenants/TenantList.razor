@@ -1,0 +1,92 @@
+@page "/tenants"
+@attribute [Authorize]
+@inject IMediator Mediator
+@inject NavigationManager Nav
+@inject NotificationService Notifications
+
+<PageTitle>Tenants — IES Ops Portal</PageTitle>
+
+<RadzenStack Gap="1.5rem">
+
+    <RadzenStack Orientation="Orientation.Horizontal"
+                 AlignItems="AlignItems.Center"
+                 JustifyContent="JustifyContent.SpaceBetween">
+        <RadzenText TextStyle="TextStyle.H4">Tenants</RadzenText>
+        <RadzenButton Text="Create Tenant" Icon="add" ButtonStyle="ButtonStyle.Primary"
+                      Click="@(() => Nav.NavigateTo("/tenants/create"))" />
+    </RadzenStack>
+
+    <RadzenCard>
+        <RadzenRow AlignItems="AlignItems.End" Gap="1rem">
+            <RadzenColumn Size="12" SizeMD="4">
+                <RadzenLabel Text="Search" />
+                <RadzenTextBox @bind-Value="_search" Placeholder="Name or slug..."
+                               Style="width:100%;" Change="@(_ => LoadAsync())" />
+            </RadzenColumn>
+            <RadzenColumn Size="12" SizeMD="3">
+                <RadzenLabel Text="Status" />
+                <RadzenDropDown @bind-Value="_status" Data="_statusOptions"
+                                Style="width:100%;" Change="@(_ => LoadAsync())" />
+            </RadzenColumn>
+        </RadzenRow>
+    </RadzenCard>
+
+    <RadzenCard>
+        <RadzenDataGrid Data="_tenants" TItem="TenantRow" IsLoading="_loading"
+                        AllowPaging="true" PageSize="20" AllowSorting="true"
+                        EmptyText="No tenants found.">
+            <Columns>
+                <RadzenDataGridColumn TItem="TenantRow" Property="Name" Title="Name" Width="220px">
+                    <Template Context="row">
+                        <RadzenLink Text="@row.Name" Path="@($"/tenants/{row.Id}")" />
+                    </Template>
+                </RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="TenantRow" Property="Slug"   Title="Slug"   Width="160px" />
+                <RadzenDataGridColumn TItem="TenantRow" Property="Status" Title="Status" Width="120px">
+                    <Template Context="row">
+                        <RadzenBadge BadgeStyle="@Badge(row.Status)" Text="@row.Status" />
+                    </Template>
+                </RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="TenantRow" Property="CreatedAt" Title="Created"
+                                      Width="160px" FormatString="{0:dd MMM yyyy}" />
+                <RadzenDataGridColumn TItem="TenantRow" Title="" Width="80px" Sortable="false">
+                    <Template Context="row">
+                        <RadzenButton Icon="visibility" ButtonStyle="ButtonStyle.Light"
+                                      Size="ButtonSize.Small"
+                                      Click="@(() => Nav.NavigateTo($"/tenants/{row.Id}"))" />
+                    </Template>
+                </RadzenDataGridColumn>
+            </Columns>
+        </RadzenDataGrid>
+    </RadzenCard>
+
+</RadzenStack>
+
+@code {
+    private IReadOnlyList<TenantRow> _tenants = [];
+    private bool _loading;
+    private string _search = string.Empty;
+    private string _status = "All";
+    private readonly List<string> _statusOptions = ["All", "Pending", "Active", "Suspended"];
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try   { _tenants = await Mediator.Send(new ListTenantsQuery(_search, _status)); }
+        catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Load failed", ex.Message); }
+        finally { _loading = false; }
+    }
+
+    private static BadgeStyle Badge(string s) => s switch
+    {
+        "Active"    => BadgeStyle.Success,
+        "Pending"   => BadgeStyle.Warning,
+        "Suspended" => BadgeStyle.Danger,
+        _           => BadgeStyle.Light,
+    };
+
+    private sealed record TenantRow(Guid Id, string Name, string Slug, string Status, DateTimeOffset CreatedAt);
+    private sealed record ListTenantsQuery(string Search, string Status) : IRequest<IReadOnlyList<TenantRow>>;
+}

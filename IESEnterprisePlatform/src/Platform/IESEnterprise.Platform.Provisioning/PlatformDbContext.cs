@@ -1,34 +1,43 @@
+using IESEnterprise.Platform.Multitenancy;
 using IESEnterprise.Platform.Provisioning.Domain.Aggregates;
-using IESEnterprise.Platform.Provisioning.Infrastructure.Persistence.Configurations;
 using MassTransit;
+using MassTransit.EntityFrameworkCoreIntegration;
 using Microsoft.EntityFrameworkCore;
+using OpenIddict.EntityFrameworkCore;
 
 namespace IESEnterprise.Platform.Provisioning.Infrastructure.Persistence;
 
 /// <summary>
-/// EF Core DbContext for the Platform database.
-/// Stores the Tenant registry and MassTransit Outbox tables.
+/// The platform-level DbContext. Uses the "platform" schema.
+/// Owns: Tenants, MassTransit Outbox/Inbox tables, OpenIddict auth tables.
 ///
-/// This is NOT a tenant-scoped context — it uses the platform
-/// connection string, not ITenantConnectionResolver.
-/// Schema: platform (hardcoded — not tenant-specific)
-///
-/// Connection string key: "Platform"
+/// OpenIddict tables live here because the API is the embedded IDP (ADR-006).
+/// They are schema-scoped to "platform" alongside the Tenant and Outbox tables.
 /// </summary>
-public sealed class PlatformDbContext : DbContext
+public sealed class PlatformDbContext(
+    DbContextOptions<PlatformDbContext> options)
+    : DbContext(options)
 {
-    private const string Schema = "platform";
-
-    public PlatformDbContext(DbContextOptions<PlatformDbContext> options)
-        : base(options) { }
-
     public DbSet<Tenant> Tenants => Set<Tenant>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
-        modelBuilder.HasDefaultSchema(Schema);
-        modelBuilder.ApplyConfiguration(new TenantConfiguration());
+        modelBuilder.HasDefaultSchema("platform");
 
-        // MassTransit Outbox configuration would be added here if needed
+        // ── Tenant aggregate ──────────────────────────────────────────────────
+        modelBuilder.ApplyConfigurationsFromAssembly(typeof(PlatformDbContext).Assembly);
+
+        // ── MassTransit Transactional Outbox ──────────────────────────────────
+        modelBuilder.AddInboxStateEntity();
+        modelBuilder.AddOutboxMessageEntity();
+        modelBuilder.AddOutboxStateEntity();
+
+        // ── OpenIddict ────────────────────────────────────────────────────────
+        // Registers OpenIddictApplication, Authorization, Scope, Token entities
+        // into the "platform" schema alongside Tenant and Outbox tables.
+        // Required for OpenIddictEntityFrameworkCoreApplicationStore to resolve.
+        modelBuilder.UseOpenIddict();
+
+        base.OnModelCreating(modelBuilder);
     }
 }

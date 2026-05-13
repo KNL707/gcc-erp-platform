@@ -13,23 +13,20 @@ public static class MultitenancyExtensions
     /// <summary>
     /// Registers all multitenancy services into the DI container.
     /// </summary>
-    /// <param name="services">The service collection.</param>
-    /// <returns>The service collection for chaining.</returns>
     public static IServiceCollection AddMultitenancy(this IServiceCollection services)
     {
         // ITenantContext — scoped, one per HTTP request
-        // TenantContext is registered as both the interface and the concrete type
-        // so TenantResolutionMiddleware can access the internal Resolve() method
         services.AddScoped<TenantContext>();
         services.AddScoped<ITenantContext>(sp => sp.GetRequiredService<TenantContext>());
 
         // Schema resolver — singleton, stateless, reads from ContextRegistry
         services.AddSingleton<ITenantSchemaResolver, TenantSchemaResolver>();
 
-        // Connection resolver — singleton with in-process cache
-        // Phase 1: Silo only. Replace with HybridTenantConnectionResolver in Phase 2.
+        // Connection resolver — SCOPED (not Singleton) because SiloTenantConnectionResolver
+        // depends on ITenantStore which is Scoped. A Singleton cannot consume a Scoped
+        // service — .NET DI rejects this as a captive dependency at startup validation.
         services.AddMemoryCache();
-        services.AddSingleton<ITenantConnectionResolver, SiloTenantConnectionResolver>();
+        services.AddScoped<ITenantConnectionResolver, SiloTenantConnectionResolver>();
 
         return services;
     }
@@ -38,8 +35,6 @@ public static class MultitenancyExtensions
     /// Adds the TenantResolutionMiddleware to the ASP.NET Core request pipeline.
     /// Must be called after UseAuthentication() and before UseAuthorization().
     /// </summary>
-    /// <param name="app">The application builder.</param>
-    /// <returns>The application builder for chaining.</returns>
     public static IApplicationBuilder UseTenantResolution(this IApplicationBuilder app) =>
         app.UseMiddleware<TenantResolutionMiddleware>();
 }

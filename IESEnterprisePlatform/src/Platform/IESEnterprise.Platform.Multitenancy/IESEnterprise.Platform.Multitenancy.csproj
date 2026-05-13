@@ -13,6 +13,12 @@
 	</PropertyGroup>
 
 	<ItemGroup>
+	  <PackageReference Include="OpenIddict.AspNetCore" Version="7.5.0" />
+	  <PackageReference Include="OpenIddict.EntityFrameworkCore" Version="7.5.0" />
+	  <PackageReference Include="OpenIddict.EntityFrameworkCore.Models" Version="7.5.0" />
+	</ItemGroup>
+
+	<ItemGroup>
 		<ProjectReference Include="..\IESEnterprise.Platform.SharedKernel\IESEnterprise.Platform.SharedKernel.csproj" />
 	</ItemGroup>
 

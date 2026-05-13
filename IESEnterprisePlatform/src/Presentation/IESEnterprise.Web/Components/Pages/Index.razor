@@ -1,0 +1,66 @@
+@page "/"
+@attribute [Authorize]
+@inject ICurrentUserContext CurrentUser
+
+<PageTitle>Dashboard — IES Enterprise</PageTitle>
+
+<RadzenStack Gap="1.5rem">
+
+    <RadzenStack Gap="0.25rem">
+        <RadzenText TextStyle="TextStyle.H4">Dashboard</RadzenText>
+        <RadzenText TextStyle="TextStyle.Body1" Style="color:var(--rz-text-secondary-color);">
+            Welcome back, @CurrentUser.DisplayName
+        </RadzenText>
+    </RadzenStack>
+
+    <RadzenRow Gap="1rem">
+        <RadzenColumn Size="12" SizeMD="4">
+            <RadzenCard>
+                <RadzenStack Gap="0.5rem">
+                    <RadzenIcon Icon="people" Style="font-size:2rem; color:var(--rz-primary);" />
+                    <RadzenText TextStyle="TextStyle.H6">CRM</RadzenText>
+                    <RadzenText TextStyle="TextStyle.Body2">Accounts, Contacts, Leads and Opportunities.</RadzenText>
+                    <RadzenButton Text="Go to CRM" ButtonStyle="ButtonStyle.Primary"
+                                  Size="ButtonSize.Small" NavigateTo="/crm/accounts" />
+                </RadzenStack>
+            </RadzenCard>
+        </RadzenColumn>
+
+        <RadzenColumn Size="12" SizeMD="4">
+            <RadzenCard>
+                <RadzenStack Gap="0.5rem">
+                    <RadzenIcon Icon="show_chart" Style="font-size:2rem; color:var(--rz-primary);" />
+                    <RadzenText TextStyle="TextStyle.H6">Sales</RadzenText>
+                    <RadzenText TextStyle="TextStyle.Body2">Pipeline, Quotes, Price Lists and Territories.</RadzenText>
+                    <RadzenButton Text="Go to Sales" ButtonStyle="ButtonStyle.Primary"
+                                  Size="ButtonSize.Small" NavigateTo="/sales/pipeline" />
+                </RadzenStack>
+            </RadzenCard>
+        </RadzenColumn>
+
+        <RadzenColumn Size="12" SizeMD="4">
+            <RadzenCard>
+                <RadzenStack Gap="0.5rem">
+                    <RadzenIcon Icon="campaign" Style="font-size:2rem; color:var(--rz-primary);" />
+                    <RadzenText TextStyle="TextStyle.H6">Campaigns</RadzenText>
+                    <RadzenText TextStyle="TextStyle.Body2">Email campaigns, workflows and segments.</RadzenText>
+                    <RadzenButton Text="Go to Campaigns" ButtonStyle="ButtonStyle.Primary"
+                                  Size="ButtonSize.Small" NavigateTo="/campaigns" />
+                </RadzenStack>
+            </RadzenCard>
+        </RadzenColumn>
+
+        <RadzenColumn Size="12" SizeMD="4">
+            <RadzenCard>
+                <RadzenStack Gap="0.5rem">
+                    <RadzenIcon Icon="account_balance" Style="font-size:2rem; color:var(--rz-primary);" />
+                    <RadzenText TextStyle="TextStyle.H6">Finance</RadzenText>
+                    <RadzenText TextStyle="TextStyle.Body2">Ledger, Chart of Accounts and financial reporting.</RadzenText>
+                    <RadzenButton Text="Go to Finance" ButtonStyle="ButtonStyle.Primary"
+                                  Size="ButtonSize.Small" NavigateTo="/finance/ledger" />
+                </RadzenStack>
+            </RadzenCard>
+        </RadzenColumn>
+    </RadzenRow>
+
+</RadzenStack>
