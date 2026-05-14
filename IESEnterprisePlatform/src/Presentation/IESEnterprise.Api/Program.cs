@@ -20,7 +20,7 @@ builder.Services.AddMassTransit(x =>
         if (!string.IsNullOrEmpty(connectionString))
             cfg.Host(new Uri(connectionString));
         else
-            cfg.Host("localhost", "/", h =>
+            cfg.Host("localhost",5672, "/", h =>
             {
                 h.Username("guest");
                 h.Password("guest");
@@ -37,9 +37,24 @@ builder.Services.AddProvisioning(builder.Configuration);
 builder.Services.AddMemoryCache();
 
 // ── OpenIddict — IDP Server ───────────────────────────────────────────────────
-// Configures the API as the OpenID Connect authorization server.
-// PlatformDbContext stores applications, authorizations, scopes and tokens.
-// Web and OpsPortal apps are pre-seeded as client applications.
+//
+// ISSUER: must be a stable HTTPS URL that:
+//   a) the discovery document advertises as "issuer"
+//   b) matches exactly what the Blazor clients register as their Issuer
+//
+// We do NOT use services__api__https__0 here — Aspire assigns random ports and
+// those env vars are only reliable for the Blazor apps' own HTTP client calls,
+// not for pinning a stable OIDC issuer identity.
+//
+// Instead: set a fixed HTTPS URL in appsettings.Development.json:
+//   "OpenIddict": { "Issuer": "https://localhost:7262" }
+// The port 7262 must match the API's applicationUrl in launchSettings.json.
+//
+// Production: set via environment variable or Azure Key Vault — never hardcode.
+var issuerUrl =
+    builder.Configuration["OpenIddict:Issuer"]
+    ?? "https://localhost:7262";
+
 builder.Services.AddOpenIddict()
     .AddCore(options =>
     {
@@ -48,35 +63,34 @@ builder.Services.AddOpenIddict()
     })
     .AddServer(options =>
     {
-        // Token endpoints
+        // Pins the issuer in the discovery document to the stable configured URL.
+        // Without SetIssuer(), OpenIddict derives it from the incoming request,
+        // which varies with Aspire's random port assignment each restart.
+        options.SetIssuer(new Uri(issuerUrl));
+
+        // Endpoints — userinfo omitted (not available in OpenIddict 5.4.0)
         options.SetAuthorizationEndpointUris("/connect/authorize")
                .SetTokenEndpointUris("/connect/token")
-               .SetUserInfoEndpointUris("/connect/userinfo")
                .SetEndSessionEndpointUris("/connect/logout")
                .SetIntrospectionEndpointUris("/connect/introspect");
 
-        // Flows enabled
         options.AllowAuthorizationCodeFlow()
                .AllowRefreshTokenFlow()
                .AllowClientCredentialsFlow();
 
-        // Token lifetimes
         options.SetAccessTokenLifetime(TimeSpan.FromHours(8))
                .SetRefreshTokenLifetime(TimeSpan.FromDays(14))
                .SetAuthorizationCodeLifetime(TimeSpan.FromMinutes(5));
 
-        // Development certificates — replace with real certs in production
         options.AddDevelopmentEncryptionCertificate()
                .AddDevelopmentSigningCertificate();
 
         options.UseAspNetCore()
                .EnableAuthorizationEndpointPassthrough()
                .EnableTokenEndpointPassthrough()
-               .EnableUserInfoEndpointPassthrough()
                .EnableEndSessionEndpointPassthrough()
                .EnableStatusCodePagesIntegration();
 
-        // Register custom claims that will be included in tokens
         options.RegisterScopes(
             OpenIddictConstants.Scopes.OpenId,
             OpenIddictConstants.Scopes.Profile,
@@ -94,11 +108,7 @@ builder.Services.AddOpenApi();
 builder.Services.AddAuthentication();
 builder.Services.AddAuthorization();
 
-// ── Seed OpenIddict client applications on startup ────────────────────────────
 builder.Services.AddHostedService<OpenIddictSeeder>();
-
-// ── Seed dev tenant on first startup ─────────────────────────────────────────
-// Creates slug "demo" if no tenants exist. Dev only — no-op in production.
 builder.Services.AddHostedService<IESEnterprise.Platform.Provisioning.Infrastructure.DevTenantSeeder>();
 
 var app = builder.Build();
@@ -113,19 +123,22 @@ app.UseAuthentication();
 app.UseTenantResolution();
 app.UseAuthorization();
 
-// OpenIddict endpoints — must be mapped for the OIDC flow to work
-app.MapGet("/connect/authorize", () => Results.Challenge());
-app.MapPost("/connect/token", () => Results.Challenge());
-app.MapGet("/connect/userinfo", () => Results.Challenge());
-app.MapPost("/connect/logout", () => Results.SignOut());
+// OpenIddict passthrough stubs — OpenIddict middleware handles these before the
+// delegate executes. The delegate is a safety net that should never be reached.
+app.MapGet ("/connect/authorize", (HttpContext _) =>
+    Results.BadRequest("OpenIddict passthrough did not intercept this request."));
+app.MapPost("/connect/authorize", (HttpContext _) =>
+    Results.BadRequest("OpenIddict passthrough did not intercept this request."));
+app.MapPost("/connect/token",     (HttpContext _) =>
+    Results.BadRequest("OpenIddict passthrough did not intercept this request."));
+app.MapGet ("/connect/logout",    (HttpContext _) =>
+    Results.BadRequest("OpenIddict passthrough did not intercept this request."));
+app.MapPost("/connect/logout",    (HttpContext _) =>
+    Results.BadRequest("OpenIddict passthrough did not intercept this request."));
 
 app.Run();
 
 // ── OpenIddict application seeder ─────────────────────────────────────────────
-/// <summary>
-/// Seeds the ies-web and ies-opsportal client applications into the OpenIddict
-/// application store on first startup. Idempotent — skips if already registered.
-/// </summary>
 public sealed class OpenIddictSeeder(IServiceProvider serviceProvider) : IHostedService
 {
     public async Task StartAsync(CancellationToken cancellationToken)
@@ -134,16 +147,15 @@ public sealed class OpenIddictSeeder(IServiceProvider serviceProvider) : IHosted
         var manager = scope.ServiceProvider
             .GetRequiredService<IOpenIddictApplicationManager>();
 
-        // ── ies-web (Blazor tenant-facing app) ────────────────────────────────
         if (await manager.FindByClientIdAsync("ies-web", cancellationToken) is null)
         {
             await manager.CreateAsync(new OpenIddictApplicationDescriptor
             {
-                ClientId = "ies-web",
+                ClientId     = "ies-web",
                 ClientSecret = "WebAppSecret-Change-In-Production",
-                DisplayName = "IES Enterprise Web",
-                ClientType = OpenIddictConstants.ClientTypes.Confidential,
-                ConsentType = OpenIddictConstants.ConsentTypes.Implicit,
+                DisplayName  = "IES Enterprise Web",
+                ClientType   = OpenIddictConstants.ClientTypes.Confidential,
+                ConsentType  = OpenIddictConstants.ConsentTypes.Implicit,
                 RedirectUris =
                 {
                     new Uri("https://localhost:7111/signin-oidc"),
@@ -170,16 +182,15 @@ public sealed class OpenIddictSeeder(IServiceProvider serviceProvider) : IHosted
             }, cancellationToken);
         }
 
-        // ── ies-opsportal (Blazor ops admin app) ──────────────────────────────
         if (await manager.FindByClientIdAsync("ies-opsportal", cancellationToken) is null)
         {
             await manager.CreateAsync(new OpenIddictApplicationDescriptor
             {
-                ClientId = "ies-opsportal",
+                ClientId     = "ies-opsportal",
                 ClientSecret = "OpsPortalSecret-Change-In-Production",
-                DisplayName = "IES Enterprise Ops Portal",
-                ClientType = OpenIddictConstants.ClientTypes.Confidential,
-                ConsentType = OpenIddictConstants.ConsentTypes.Implicit,
+                DisplayName  = "IES Enterprise Ops Portal",
+                ClientType   = OpenIddictConstants.ClientTypes.Confidential,
+                ConsentType  = OpenIddictConstants.ConsentTypes.Implicit,
                 RedirectUris =
                 {
                     new Uri("https://localhost:7016/signin-oidc"),

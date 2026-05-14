@@ -14,43 +14,42 @@ public sealed record TenantTemplate
 
     /// <summary>Single UAE Legal Entity. Base currency: AED. FTA jurisdiction.</summary>
     public static readonly TenantTemplate UAESingle = new(
-        "UAE-Single",
-        "Single UAE Legal Entity",
-        ["UAE-Federal"],
-        "AED",
-        ["Company", "NaturalAccount", "CostCenter", "Project"]);
+                                                        "UAE-Single",
+                                                        "Single UAE Legal Entity",
+                                                        ["UAE-Federal"],
+                                                        "AED",
+                                                        ["Company", "NaturalAccount", "CostCenter", "Project"]);
 
     /// <summary>2–5 UAE Legal Entities with intercompany. Base currency: AED.</summary>
     public static readonly TenantTemplate UAEMulti = new(
-        "UAE-Multi",
-        "Multiple UAE Legal Entities",
-        ["UAE-Federal"],
-        "AED",
-        ["Company", "NaturalAccount", "CostCenter", "Intercompany", "Project"]);
+                                                        "UAE-Multi",
+                                                        "Multiple UAE Legal Entities",
+                                                        ["UAE-Federal"],
+                                                        "AED",
+                                                        ["Company", "NaturalAccount", "CostCenter", "Intercompany", "Project"]);
 
     /// <summary>Single KSA Legal Entity. Base currency: SAR. ZATCA jurisdiction.</summary>
     public static readonly TenantTemplate KSASingle = new(
         "KSA-Single",
-        "Single KSA Legal Entity",
-        ["KSA"],
-        "SAR",
-        ["Company", "NaturalAccount", "CostCenter", "Project"]);
-
+                                                        "Single KSA Legal Entity",
+                                                        ["KSA"],
+                                                        "SAR",
+                                                        ["Company", "NaturalAccount", "CostCenter", "Project"]);
     /// <summary>2–5 KSA Legal Entities. Base currency: SAR.</summary>
     public static readonly TenantTemplate KSAMulti = new(
-        "KSA-Multi",
-        "Multiple KSA Legal Entities",
-        ["KSA"],
-        "SAR",
-        ["Company", "NaturalAccount", "CostCenter", "Intercompany", "Project"]);
+                                                        "KSA-Multi",
+                                                        "Multiple KSA Legal Entities",
+                                                        ["KSA"],
+                                                        "SAR",
+                                                        ["Company", "NaturalAccount", "CostCenter", "Intercompany", "Project"]);
 
     /// <summary>Multi-jurisdiction GCC group. Reporting currency: AED.</summary>
     public static readonly TenantTemplate GCCMulti = new(
-        "GCC-Multi",
-        "Multi-Jurisdiction GCC Group",
-        ["UAE-Federal", "KSA", "Bahrain"],
-        "AED",
-        ["Company", "NaturalAccount", "CostCenter", "Intercompany", "Jurisdiction", "Project"]);
+                                                        "GCC-Multi",
+                                                        "Multi-Jurisdiction GCC Group",
+                                                        ["UAE-Federal", "KSA", "Bahrain"],
+                                                        "AED",
+                                                        ["Company", "NaturalAccount", "CostCenter", "Intercompany", "Jurisdiction", "Project"]);
 
     // ── Instance members ──────────────────────────────────────────────────
 
@@ -100,9 +99,9 @@ public sealed record TenantTemplate
             string.Equals(t.Code, code, StringComparison.OrdinalIgnoreCase));
 
         return template ?? throw new ArgumentException(
-            $"Template code '{code}' is not recognised. " +
-            $"Valid codes: {string.Join(", ", All.Select(t => t.Code))}",
-            nameof(code));
+                                                    $"Template code '{code}' is not recognised. " +
+                                                    $"Valid codes: {string.Join(", ", All.Select(t => t.Code))}",
+                                                    nameof(code));
     }
 
     public override string ToString() => $"{Code} ({DisplayName})";

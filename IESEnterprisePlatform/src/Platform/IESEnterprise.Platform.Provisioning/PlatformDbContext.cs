@@ -1,9 +1,9 @@
-using IESEnterprise.Platform.Multitenancy;
 using IESEnterprise.Platform.Provisioning.Domain.Aggregates;
+using IESEnterprise.Platform.Provisioning.Domain.ValueObjects;
 using MassTransit;
 using MassTransit.EntityFrameworkCoreIntegration;
 using Microsoft.EntityFrameworkCore;
-using OpenIddict.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 
 namespace IESEnterprise.Platform.Provisioning.Infrastructure.Persistence;
 
@@ -13,11 +13,38 @@ namespace IESEnterprise.Platform.Provisioning.Infrastructure.Persistence;
 ///
 /// OpenIddict tables live here because the API is the embedded IDP (ADR-006).
 /// They are schema-scoped to "platform" alongside the Tenant and Outbox tables.
+///
+/// TenantTemplate design note:
+/// TenantTemplate is a sealed record (rich VO) — EF cannot construct it from
+/// column values. We store only the Code string as shadow property "TemplateCode"
+/// and rehydrate via TenantTemplate.FromCode() after load, writing through
+/// Tenant.Template's private setter via reflection.
 /// </summary>
-public sealed class PlatformDbContext(
-    DbContextOptions<PlatformDbContext> options)
-    : DbContext(options)
+public sealed class PlatformDbContext : DbContext
 {
+    // Cached PropertyInfo for Tenant.Template — avoids repeated reflection lookups.
+    // Resolved once at class load time so a misconfigured property name fails fast.
+    private static readonly System.Reflection.PropertyInfo TemplateProp =
+        typeof(Tenant).GetProperty(
+            nameof(Tenant.Template),
+            System.Reflection.BindingFlags.Instance |
+            System.Reflection.BindingFlags.Public |
+            System.Reflection.BindingFlags.NonPublic)
+        ?? throw new InvalidOperationException(
+            "Tenant.Template property not found via reflection. " +
+            "Ensure the property exists with at least a private setter.");
+
+    public PlatformDbContext(DbContextOptions<PlatformDbContext> options)
+        : base(options)
+    {
+        // Subscribe here — NOT in OnConfiguring.
+        // OnConfiguring is called during context construction before the internal
+        // service provider (and therefore ChangeTracker) is available.
+        // The constructor body runs after base(options) completes, at which point
+        // ChangeTracker is fully initialised and safe to access.
+        ChangeTracker.Tracked += OnEntityTracked;
+    }
+
     public DbSet<Tenant> Tenants => Set<Tenant>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -34,10 +61,64 @@ public sealed class PlatformDbContext(
 
         // ── OpenIddict ────────────────────────────────────────────────────────
         // Registers OpenIddictApplication, Authorization, Scope, Token entities
-        // into the "platform" schema alongside Tenant and Outbox tables.
-        // Required for OpenIddictEntityFrameworkCoreApplicationStore to resolve.
+        // into the "platform" schema alongside the Tenant and Outbox tables.
         modelBuilder.UseOpenIddict();
 
         base.OnModelCreating(modelBuilder);
+    }
+
+    // ── TenantTemplate rehydration after load ─────────────────────────────────
+    // When EF materialises a Tenant from the DB the "TemplateCode" shadow property
+    // is populated but Tenant.Template remains null (EF cannot construct the VO).
+    // We rehydrate it immediately after load via the private setter.
+
+    private static void OnEntityTracked(object? sender, EntityTrackedEventArgs e)
+    {
+        // Only act on Tenant entities materialised FROM a database query
+        if (!e.FromQuery || e.Entry.Entity is not Tenant tenant)
+            return;
+
+        // Shadow property read: .Property("name").CurrentValue returns object?
+        var code = e.Entry.Property("TemplateCode").CurrentValue as string;
+        if (string.IsNullOrWhiteSpace(code))
+            return;
+
+        // Rehydrate the VO and write it through the private setter via reflection
+        TemplateProp.SetValue(tenant, TenantTemplate.FromCode(code));
+    }
+
+    // ── Sync TemplateCode shadow property before every save ───────────────────
+    // On Add or Modify, copy Template.Code into the shadow property so EF writes
+    // the correct string to the TemplateCode column.
+
+    public override async Task<int> SaveChangesAsync(
+        CancellationToken cancellationToken = default)
+    {
+        SyncTemplateCodeShadowProperty();
+        return await base.SaveChangesAsync(cancellationToken);
+    }
+
+    public override int SaveChanges()
+    {
+        SyncTemplateCodeShadowProperty();
+        return base.SaveChanges();
+    }
+
+    private void SyncTemplateCodeShadowProperty()
+    {
+        foreach (var entry in ChangeTracker.Entries<Tenant>())
+        {
+            if (entry.State is not (EntityState.Added or EntityState.Modified))
+                continue;
+
+            var template = entry.Entity.Template;
+            if (template is null)
+                continue;
+
+            // Correct shadow-property write: entry.Property("name").CurrentValue
+            // Do NOT use entry.Property<T>("name") — that overload requires an
+            // IProperty instance, not a string name, and causes CS0308.
+            entry.Property("TemplateCode").CurrentValue = template.Code;
+        }
     }
 }

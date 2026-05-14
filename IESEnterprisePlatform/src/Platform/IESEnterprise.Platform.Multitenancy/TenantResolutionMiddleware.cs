@@ -25,22 +25,34 @@ public sealed class TenantResolutionMiddleware
     private readonly RequestDelegate _next;
     private readonly ILogger<TenantResolutionMiddleware> _logger;
 
-    // Paths that bypass tenant resolution
+    // Paths that bypass tenant resolution entirely.
+    // Checked as prefixes (case-insensitive) — any path that STARTS WITH one
+    // of these values is passed through without attempting slug resolution.
+    //
+    // Rules for adding entries:
+    //   - OpenIddict auth flow paths must be here (/connect/*)
+    //   - All Blazor infrastructure paths must be here (_blazor, _framework, _content)
+    //   - Aspire health endpoints must be here (/health, /alive)
+    //   - The root path "/" must be here — Aspire pings and health probes use it
+    //   - OpenAPI / Swagger UI paths must be here
     private static readonly HashSet<string> ExcludedPathPrefixes =
     [
-        "/health",
-        "/alive",
-        "/connect",               // OpenIddict auth endpoints
-        "/ops",                   // OpsPortal API
+        "/",                      // Root path — Aspire health probes, dev pings
+        "/health",                // ASP.NET health endpoint
+        "/alive",                 // Aspire liveness probe
+        "/connect",               // OpenIddict OIDC endpoints (/connect/authorize etc.)
+        "/ops",                   // OpsPortal API — not tenant-scoped
         "/_aspire",               // Aspire dashboard
         "/_blazor",               // Blazor Server SignalR hub
-        "/_framework",            // Blazor framework JS
-        "/_content",              // Blazor component library assets (Radzen etc.)
-        "/signin-oidc",           // OIDC redirect endpoint
-        "/signout-callback-oidc",
-        "/login",                 // Login page — accessible before tenant resolution
-        "/logout",
-        "/favicon.ico",
+        "/_framework",            // Blazor framework JS bootstrap
+        "/_content",              // Blazor component library static assets (Radzen etc.)
+        "/signin-oidc",           // OIDC authorization code redirect
+        "/signout-callback-oidc", // OIDC logout redirect
+        "/login",                 // Login page — accessible before tenant is known
+        "/logout",                // Logout — clears session, no tenant needed
+        "/favicon.ico",           // Browser auto-request
+        "/openapi",               // OpenAPI JSON document (MapOpenApi default)
+        "/swagger",               // Swagger UI (if added later)
     ];
 
     /// <summary>
@@ -59,7 +71,8 @@ public sealed class TenantResolutionMiddleware
     /// <summary>
     /// Resolves the current tenant from the HTTP request and populates
     /// <see cref="TenantContext"/> before passing control to the next middleware.
-    /// Returns HTTP 400 when the tenant slug cannot be resolved.
+    /// Returns HTTP 400 when the tenant slug cannot be resolved for a
+    /// tenant-bearing endpoint.
     /// Returns HTTP 404 when the slug is resolved but the tenant does not exist.
     /// </summary>
     /// <param name="context">The current HTTP context.</param>
@@ -72,12 +85,16 @@ public sealed class TenantResolutionMiddleware
     {
         var path = context.Request.Path.Value ?? string.Empty;
 
-        if (IsExcluded(path))
+        // ── Fast path: excluded infrastructure routes ─────────────────────────
+        // Empty path (e.g. raw TCP health checks) and all registered prefixes
+        // bypass tenant resolution and pass straight through the pipeline.
+        if (string.IsNullOrEmpty(path) || IsExcluded(path))
         {
             await _next(context);
             return;
         }
 
+        // ── Attempt slug resolution ───────────────────────────────────────────
         var slug = ResolveSlug(context);
 
         if (string.IsNullOrWhiteSpace(slug))
@@ -88,16 +105,17 @@ public sealed class TenantResolutionMiddleware
             context.Response.StatusCode = StatusCodes.Status400BadRequest;
             await context.Response.WriteAsync(
                 "Tenant could not be resolved. " +
-                "Ensure you are accessing a valid tenant subdomain or pass X-Tenant-Slug header.");
+                "Ensure you are accessing a valid tenant subdomain or pass the X-Tenant-Slug header.");
             return;
         }
 
+        // ── Tenant lookup ─────────────────────────────────────────────────────
         var tenant = await tenantStore.FindBySlugAsync(slug, context.RequestAborted);
 
         if (tenant is null)
         {
             _logger.LogWarning(
-                "Tenant resolution failed — slug '{Slug}' not found.", slug);
+                "Tenant resolution failed — slug '{Slug}' not found in store.", slug);
 
             context.Response.StatusCode = StatusCodes.Status404NotFound;
             await context.Response.WriteAsync(
@@ -105,6 +123,7 @@ public sealed class TenantResolutionMiddleware
             return;
         }
 
+        // ── Populate scoped context ───────────────────────────────────────────
         tenantContext.Resolve(tenant.TenantId, tenant.Slug);
 
         _logger.LogDebug(
@@ -115,25 +134,46 @@ public sealed class TenantResolutionMiddleware
 
     private static string? ResolveSlug(HttpContext context)
     {
-        // Priority 1: Subdomain (production)
+        // Priority 1: Subdomain (production routing)
+        // acme.ies-enterprise.com → parts = ["acme", "ies-enterprise", "com"] → "acme"
         var host = context.Request.Host.Host;
         var parts = host.Split('.');
         if (parts.Length >= 3)
             return parts[0].ToLowerInvariant();
 
         // Priority 2: X-Tenant-Slug header (dev, API clients, integration tests)
-        if (context.Request.Headers.TryGetValue("X-Tenant-Slug", out var headerSlug))
+        if (context.Request.Headers.TryGetValue("X-Tenant-Slug", out var headerSlug)
+            && !string.IsNullOrWhiteSpace(headerSlug))
             return headerSlug.ToString().ToLowerInvariant().Trim();
 
-        // Priority 3: JWT claim (post-authentication)
+        // Priority 3: JWT claim "tenant_slug" (available post-authentication)
         var claim = context.User.FindFirst("tenant_slug");
-        if (claim is not null)
+        if (claim is not null && !string.IsNullOrWhiteSpace(claim.Value))
             return claim.Value.ToLowerInvariant().Trim();
 
         return null;
     }
 
-    private static bool IsExcluded(string path) =>
-        ExcludedPathPrefixes.Any(prefix =>
-            path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+    // Prefix-based exclusion — path starts with any excluded prefix (case-insensitive).
+    // The "/" entry in ExcludedPathPrefixes means ALL paths match it, which would
+    // exclude everything. We therefore check for exact "/" match separately and use
+    // StartsWith only for the other prefixes.
+    private static bool IsExcluded(string path)
+    {
+        // Exact root match
+        if (path == "/")
+            return true;
+
+        // Prefix match for all other excluded paths
+        foreach (var prefix in ExcludedPathPrefixes)
+        {
+            if (prefix == "/")
+                continue; // handled above — skip to avoid matching everything
+
+            if (path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        return false;
+    }
 }

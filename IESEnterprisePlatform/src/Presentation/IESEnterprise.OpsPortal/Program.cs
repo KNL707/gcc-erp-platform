@@ -5,25 +5,20 @@ using Radzen;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// ── Aspire service defaults ───────────────────────────────────────────────────
 builder.AddServiceDefaults();
 
-// ── Blazor Server ─────────────────────────────────────────────────────────────
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
-// ── Radzen UI services ────────────────────────────────────────────────────────
 builder.Services.AddRadzenComponents();
 builder.Services.AddScoped<NotificationService>();
 builder.Services.AddScoped<DialogService>();
 builder.Services.AddScoped<TooltipService>();
 builder.Services.AddScoped<ContextMenuService>();
 
-// ── MediatR ───────────────────────────────────────────────────────────────────
 builder.Services.AddMediatR(cfg =>
     cfg.RegisterServicesFromAssembly(typeof(Program).Assembly));
 
-// ── Authentication — Cookie + OpenIddict OIDC client ─────────────────────────
 builder.Services.AddAuthentication(options =>
 {
     options.DefaultScheme = CookieAuthenticationDefaults.AuthenticationScheme;
@@ -39,14 +34,22 @@ builder.Services.AddAuthentication(options =>
 });
 
 // ── OpenIddict OIDC client ────────────────────────────────────────────────────
-// HTTP preferred for inter-service OIDC discovery — avoids SSL trust failures in dev.
-// OpsPortal does NOT use Aspire service discovery for the API (no WithReference(api))
-// so we fall back to the hardcoded appsettings value or the known API port.
-var apiBaseUrl =
-    builder.Configuration["services__api__http__0"]     // Aspire service discovery (if wired)
-    ?? builder.Configuration["services__api__https__0"]
-    ?? builder.Configuration["OpenIddict:Client:Issuer"] // appsettings.json fallback
-    ?? "http://localhost:5193";                          // last resort
+// Issuer must be a stable HTTPS URL matching SetIssuer() on the API exactly.
+//
+// We do NOT use services__api__https__0 here. Aspire's ResolvingHttpDelegatingHandler
+// intercepts OpenIddict's internal HttpClient and corrupts the HTTPS URI, causing
+// "ResponseEnded" (plain HTTP sent to an HTTPS port). The ServiceDefaults
+// OpenIddictSslBypassHandlerFilter removes the Aspire discovery handler from
+// OpenIddict's HttpClient pipeline, but the Issuer URI must still be a direct
+// stable URL — not an Aspire-resolved one — so OpenIddict can reach it without
+// going through service discovery at all.
+//
+// Set in appsettings.Development.json:
+//   "OpenIddict": { "Client": { "Issuer": "https://localhost:7262" } }
+// Port 7262 must match the API's applicationUrl in launchSettings.json.
+var apiIssuer =
+    builder.Configuration["OpenIddict:Client:Issuer"]
+    ?? "https://localhost:7262";
 
 var opsHttpsPort = builder.Configuration["ASPNETCORE_HTTPS_PORT"] ?? "7016";
 var opsBaseUrl = $"https://localhost:{opsHttpsPort}";
@@ -66,21 +69,19 @@ builder.Services.AddOpenIddict()
                .EnablePostLogoutRedirectionEndpointPassthrough()
                .EnableStatusCodePagesIntegration();
 
-        //options.UseSystemNetHttp()
-        //       .SetHttpClientName("openiddict-ops");
-        // FIX: SetHttpClientName() does not exist on OpenIddictClientSystemNetHttpBuilder.
-        // Use ConfigureHttpClientHandler() directly — same pattern as Web project.
+        // SSL bypass applied by OpenIddictSslBypassHandlerFilter in ServiceDefaults.
+        // ConfigureHttpClientHandler here is a belt-and-suspenders backup.
         options.UseSystemNetHttp()
                .ConfigureHttpClientHandler(handler =>
                {
-                   // Accept dev self-signed cert from API — remove in production
-                   handler.ServerCertificateCustomValidationCallback =
-                       HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
+                   if (builder.Environment.IsDevelopment())
+                       handler.ServerCertificateCustomValidationCallback =
+                           HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
                });
 
         options.AddRegistration(new OpenIddict.Client.OpenIddictClientRegistration
         {
-            Issuer = new Uri(apiBaseUrl, UriKind.Absolute),
+            Issuer = new Uri(apiIssuer, UriKind.Absolute),
             ClientId = builder.Configuration["OpenIddict:Client:ClientId"] ?? "ies-opsportal",
             ClientSecret = builder.Configuration["OpenIddict:Client:ClientSecret"] ?? "OpsPortalSecret-Change-In-Production",
             Scopes = { "openid", "profile", "email", "roles", "offline_access" },
@@ -89,23 +90,11 @@ builder.Services.AddOpenIddict()
         });
     });
 
-// Dev-only SSL bypass for OpenIddict discovery HttpClient
-if (builder.Environment.IsDevelopment())
-{
-    builder.Services.AddHttpClient("openiddict-ops")
-        .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
-        {
-            ServerCertificateCustomValidationCallback =
-                HttpClientHandler.DangerousAcceptAnyServerCertificateValidator
-        });
-}
-
 builder.Services.AddAuthorization();
 builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddScoped<ICurrentUserContext, BlazorCurrentUserContext>();
 builder.Services.AddHttpContextAccessor();
 
-// ── Build ─────────────────────────────────────────────────────────────────────
 var app = builder.Build();
 
 if (!app.Environment.IsDevelopment())
@@ -133,8 +122,6 @@ app.MapGet("/signout-callback-oidc", () => Results.SignOut(
     [CookieAuthenticationDefaults.AuthenticationScheme]))
     .ExcludeFromDescription();
 
-// App.razor is at Components/Shared/App.razor
-// Confirmed from solution explorer screenshot
 app.MapRazorComponents<IESEnterprise.OpsPortal.Components.Shared.App>()
     .AddInteractiveServerRenderMode();
 
