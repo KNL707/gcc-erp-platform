@@ -50,6 +50,7 @@ public sealed class TenantResolutionMiddleware
         "/signout-callback-oidc", // OIDC logout redirect
         "/login",                 // Login page — accessible before tenant is known
         "/logout",                // Logout — clears session, no tenant needed
+        "/account",               
         "/favicon.ico",           // Browser auto-request
         "/openapi",               // OpenAPI JSON document (MapOpenApi default)
         "/swagger",               // Swagger UI (if added later)

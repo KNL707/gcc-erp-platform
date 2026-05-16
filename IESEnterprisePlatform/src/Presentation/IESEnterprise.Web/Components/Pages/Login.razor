@@ -1,5 +1,7 @@
 @page "/login"
+@using Microsoft.AspNetCore.Authentication
 @inject NavigationManager Nav
+@inject IHttpContextAccessor HttpContextAccessor
 
 <PageTitle>Sign In — IES Enterprise</PageTitle>
 
@@ -34,7 +36,13 @@
     private string? ReturnUrl { get; set; }
 
     private void Challenge()
-        => Nav.NavigateTo(
-            $"/signin-oidc?returnUrl={Uri.EscapeDataString(ReturnUrl ?? "/")}",
-            forceLoad: true);
+    {
+        // Navigate to the dedicated challenge endpoint (a minimal-API route on this app)
+        // which calls HttpContext.ChallengeAsync with the correct redirect URI.
+        // We cannot call ChallengeAsync directly from a Blazor component because
+        // Blazor Server runs on a SignalR circuit — the HttpContext is not the
+        // live request context and cannot write HTTP responses directly.
+        var returnUrl = Uri.EscapeDataString(ReturnUrl ?? "/");
+        Nav.NavigateTo($"/auth/challenge?returnUrl={returnUrl}", forceLoad: true);
+    }
 }

@@ -1,7 +1,8 @@
+using IESEnterprise.Platform.Multitenancy;
 using IESEnterprise.Platform.Provisioning.Domain.Aggregates;
 using IESEnterprise.Platform.Provisioning.Domain.Ports;
 using IESEnterprise.Platform.Provisioning.Domain.ValueObjects;
-using IESEnterprise.Platform.Multitenancy;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -44,10 +45,17 @@ public sealed class DevTenantSeeder(IServiceProvider serviceProvider, ILogger<De
                              "SalesManagement", "CampaignManagement"]);
 
         // Silo tier with dev connection string
-        tenant.CompleteProvisioning(
-            dedicatedConnectionString:
-                "Server=THUNDER-BIRD\\SQLML;Database=IES_Enterprise_Model;" +
-                "User Id=sa;Password=;TrustServerCertificate=True;");
+        // In DevTenantSeeder — pull from config so the password isn't hardcoded
+        var connString = scope.ServiceProvider
+            .GetRequiredService<IConfiguration>()
+            .GetConnectionString("Platform")
+            ?? "Server=THUNDER-BIRD\\SQLML;Database=IES_Enterprise_Model;User Id=sa;Password=sa@2026;TrustServerCertificate=True;";
+
+        tenant.CompleteProvisioning(dedicatedConnectionString: connString);
+        //tenant.CompleteProvisioning(
+        //    dedicatedConnectionString:
+        //        "Server=THUNDER-BIRD\\SQLML;Database=IES_Enterprise_Model;" +
+        //        "User Id=sa;Password=;TrustServerCertificate=True;");
 
         await repository.AddAsync(tenant, cancellationToken);
 

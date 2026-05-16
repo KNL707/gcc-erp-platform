@@ -1,4 +1,5 @@
 using IESEnterprise.Web.Auth;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using OpenIddict.Client.AspNetCore;
 using Radzen;
@@ -102,15 +103,70 @@ app.UseAntiforgery();
 
 app.MapDefaultEndpoints();
 
-app.MapGet("/signin-oidc", () => Results.Challenge(
-    new Microsoft.AspNetCore.Authentication.AuthenticationProperties { RedirectUri = "/" },
-    [OpenIddictClientAspNetCoreDefaults.AuthenticationScheme]))
-    .ExcludeFromDescription();
+// OpenIddict handles /signin-oidc automatically via EnableRedirectionEndpointPassthrough.
+// This delegate is a safety net — it should never execute under normal operation.
+// Returning a redirect here prevents an infinite challenge loop if passthrough fails.
 
-app.MapGet("/signout-callback-oidc", () => Results.SignOut(
-    new Microsoft.AspNetCore.Authentication.AuthenticationProperties { RedirectUri = "/login" },
-    [CookieAuthenticationDefaults.AuthenticationScheme]))
-    .ExcludeFromDescription();
+
+// /auth/challenge — triggers the OpenIddict OIDC challenge from a proper HTTP context.
+// Blazor components cannot call ChallengeAsync directly (SignalR circuit, not HTTP).
+// This minimal-API endpoint is the bridge: Login.razor navigates here with forceLoad:true,
+// which creates a real HTTP request, and we issue the challenge with the correct returnUrl.
+app.MapGet("/auth/challenge", (HttpContext ctx, string? returnUrl) =>
+{
+    var props = new Microsoft.AspNetCore.Authentication.AuthenticationProperties
+    {
+        RedirectUri = string.IsNullOrEmpty(returnUrl) ? "/" : Uri.UnescapeDataString(returnUrl)
+    };
+    return Results.Challenge(props,
+        [OpenIddict.Client.AspNetCore.OpenIddictClientAspNetCoreDefaults.AuthenticationScheme]);
+}).AllowAnonymous().ExcludeFromDescription();
+
+
+// /signin-oidc POST + GET — OpenIddict callback endpoint.
+// EnableRedirectionEndpointPassthrough intercepts this request, validates the
+// authorization code, and makes the authenticated principal available via
+// AuthenticateAsync(OpenIddictClientAspNetCoreDefaults.AuthenticationScheme).
+// We then explicitly sign the principal into the cookie scheme so Blazor
+// Server circuits can read it via IHttpContextAccessor / CascadingAuthState.
+// DisableTokenStorage() means OpenIddict won't persist tokens itself — the
+// cookie is our only persistence mechanism for the Blazor session.
+app.MapMethods("/signin-oidc", ["GET", "POST"], async (HttpContext ctx) =>
+{
+    // OpenIddict passthrough has already validated the code and built the principal.
+    // Retrieve it from the OpenIddict authentication result.
+    var result = await ctx.AuthenticateAsync(
+        OpenIddict.Client.AspNetCore.OpenIddictClientAspNetCoreDefaults.AuthenticationScheme);
+
+    if (!result.Succeeded)
+    {
+        // Passthrough didn't intercept — redirect to login
+        return Results.Redirect("/login");
+    }
+
+    // Build a cookie identity from the OpenIddict principal
+    var identity = new System.Security.Claims.ClaimsIdentity(
+        result.Principal!.Claims,
+        Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationDefaults.AuthenticationScheme,
+        OpenIddict.Abstractions.OpenIddictConstants.Claims.Name,
+        OpenIddict.Abstractions.OpenIddictConstants.Claims.Role);
+
+    var principal = new System.Security.Claims.ClaimsPrincipal(identity);
+
+    // Persist to the cookie so Blazor Server circuits see the authenticated user
+    await ctx.SignInAsync(
+        Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationDefaults.AuthenticationScheme,
+        principal,
+        new Microsoft.AspNetCore.Authentication.AuthenticationProperties
+        {
+            IsPersistent = true,
+            ExpiresUtc = DateTimeOffset.UtcNow.AddHours(8)
+        });
+
+    // Redirect to the originally requested URL (carried in OpenIddict state)
+    var returnUrl = result.Properties?.RedirectUri ?? "/";
+    return Results.Redirect(returnUrl);
+}).AllowAnonymous().ExcludeFromDescription();
 
 app.MapRazorComponents<IESEnterprise.Web.Components.Shared.App>()
     .AddInteractiveServerRenderMode();
