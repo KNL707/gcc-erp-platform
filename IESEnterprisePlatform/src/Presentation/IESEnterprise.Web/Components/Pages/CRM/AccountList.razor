@@ -1,0 +1,349 @@
+@page "/crm/accounts"
+@using IESEnterprise.Web.Auth
+@using IESEnterprise.CustomerRelationship.Application.Queries
+@using IESEnterprise.CustomerRelationship.Application.Commands
+@using MediatR
+@inject IMediator Mediator
+@inject ICurrentUserContext CurrentUser
+@inject NavigationManager Nav
+@inject NotificationService Notifications
+@rendermode InteractiveServer
+
+<PageTitle>Accounts — CRM</PageTitle>
+
+<div class="page-shell">
+
+    @* ── Header ──────────────────────────────────────────────────────────── *@
+    <div class="page-header">
+        <div>
+            <h1 class="page-title">Accounts</h1>
+            <p class="page-sub">Companies and organisations in your CRM</p>
+        </div>
+        <RadzenButton Text="New Account" Icon="add"
+                      ButtonStyle="ButtonStyle.Primary"
+                      Click="@(() => _showCreate = true)" />
+    </div>
+
+    @* ── Filters ──────────────────────────────────────────────────────────── *@
+    <div class="filter-bar">
+        <RadzenTextBox @bind-Value="_search"
+                       Placeholder="Search accounts…"
+                       @oninput="@OnSearch"
+                       Style="min-width:220px" />
+
+        <RadzenDropDown @bind-Value="_filterType"
+                        Data="@AccountTypes"
+                        Placeholder="All types"
+                        AllowClear="true"
+                        Style="min-width:160px"
+                        Change="@(_ => ApplyFilter())" />
+
+        <RadzenDropDown @bind-Value="_filterStatus"
+                        Data="@_statusOptions"
+                        Placeholder="All statuses"
+                        AllowClear="true"
+                        Style="min-width:140px"
+                        Change="@(_ => ApplyFilter())" />
+        <RadzenBadge Text="@($"{_filtered.Count} accounts")"
+                     BadgeStyle="BadgeStyle.Light" />
+    </div>
+
+    @* ── Grid ─────────────────────────────────────────────────────────────── *@
+    @if (_loading)
+    {
+        <div class="loading-state">
+            <RadzenProgressBarCircular ShowValue="false"
+                                       Mode="ProgressBarMode.Indeterminate"
+                                       Size="ProgressBarCircularSize.Medium" />
+            <span>Loading accounts…</span>
+        </div>
+    }
+    else if (_filtered.Count == 0)
+    {
+        <div class="empty-state">
+            <span class="material-icons empty-icon">business</span>
+            <p>No accounts found. Create your first account to get started.</p>
+        </div>
+    }
+    else
+    {
+        <RadzenDataGrid Data="@_filtered"
+                        TItem="AccountResponse"
+                        AllowSorting="true"
+                        AllowPaging="true"
+                        PageSize="20"
+                        PagerHorizontalAlign="HorizontalAlign.Right"
+                        class="crm-grid">
+
+            <Columns>
+                <RadzenDataGridColumn TItem="AccountResponse" Property="Name" Title="Account Name" Width="220px">
+                    <Template Context="a">
+                        <a class="grid-link" href="/crm/accounts/@a.AccountId">@a.Name</a>
+                    </Template>
+                </RadzenDataGridColumn>
+
+                <RadzenDataGridColumn TItem="AccountResponse" Property="AccountType" Title="Type" Width="120px">
+                    <Template Context="a">
+                        <span class="badge badge-@a.AccountType.ToLower()">@a.AccountType</span>
+                    </Template>
+                </RadzenDataGridColumn>
+
+                <RadzenDataGridColumn TItem="AccountResponse" Property="Industry" Title="Industry" Width="150px" />
+
+                <RadzenDataGridColumn TItem="AccountResponse" Property="BillingCity" Title="City" Width="130px">
+                    <Template Context="a">
+                        @(a.BillingCity ?? "—")
+                    </Template>
+                </RadzenDataGridColumn>
+
+                <RadzenDataGridColumn TItem="AccountResponse" Property="Email" Title="Email" Width="200px">
+                    <Template Context="a">
+                        @if (!string.IsNullOrEmpty(a.Email))
+                        { <a href="mailto:@a.Email" class="grid-link-muted">@a.Email</a> }
+                        else { <span class="muted">—</span> }
+                    </Template>
+                </RadzenDataGridColumn>
+
+                <RadzenDataGridColumn TItem="AccountResponse" Property="IsActive" Title="Status" Width="100px">
+                    <Template Context="a">
+                        <span class="badge @(a.IsActive ? "badge-active" : "badge-inactive")">
+                            @(a.IsActive ? "Active" : "Inactive")
+                        </span>
+                    </Template>
+                </RadzenDataGridColumn>
+
+                <RadzenDataGridColumn TItem="AccountResponse" Title="" Width="60px" Sortable="false">
+                    <Template Context="a">
+                        <RadzenButton Icon="chevron_right"
+                                      ButtonStyle="ButtonStyle.Light"
+                                      Variant="Variant.Text"
+                                      Size="ButtonSize.Small"
+                                      Click="@(() => Nav.NavigateTo($"/crm/accounts/{a.AccountId}"))" />
+                    </Template>
+                </RadzenDataGridColumn>
+            </Columns>
+
+        </RadzenDataGrid>
+    }
+
+</div>
+
+@* ── Create Account Dialog ────────────────────────────────────────────────── *@
+@if (_showCreate)
+{
+    <RadzenDialog>
+        <div class="dialog-shell">
+            <h2 class="dialog-title">New Account</h2>
+
+            <div class="field-group">
+                <label>Account Name <span class="req">*</span></label>
+                <RadzenTextBox @bind-Value="_form.Name" Placeholder="Company name" class="rz-w-full" />
+            </div>
+
+            <div class="field-row">
+                <div class="field-group">
+                    <label>Type <span class="req">*</span></label>
+                    <RadzenDropDown @bind-Value="_form.AccountType"
+                                    Data="@AccountTypes"
+                                    class="rz-w-full" />
+                </div>
+                <div class="field-group">
+                    <label>Industry</label>
+                    <RadzenDropDown @bind-Value="_form.Industry"
+                                    Data="@Industries"
+                                    class="rz-w-full" />
+                </div>
+            </div>
+
+            <div class="field-row">
+                <div class="field-group">
+                    <label>Email</label>
+                    <RadzenTextBox @bind-Value="_form.Email" Placeholder="contact@company.com" class="rz-w-full" />
+                </div>
+                <div class="field-group">
+                    <label>Phone</label>
+                    <RadzenTextBox @bind-Value="_form.Phone" Placeholder="+971 4 000 0000" class="rz-w-full" />
+                </div>
+            </div>
+
+            <div class="field-row">
+                <div class="field-group">
+                    <label>City</label>
+                    <RadzenTextBox @bind-Value="_form.BillingCity" Placeholder="Dubai" class="rz-w-full" />
+                </div>
+                <div class="field-group">
+                    <label>Country</label>
+                    <RadzenTextBox @bind-Value="_form.BillingCountry" Placeholder="UAE" class="rz-w-full" />
+                </div>
+            </div>
+
+            <div class="field-group">
+                <label>Website</label>
+                <RadzenTextBox @bind-Value="_form.Website" Placeholder="https://company.com" class="rz-w-full" />
+            </div>
+
+            @if (!string.IsNullOrEmpty(_formError))
+            { <div class="alert-error">@_formError</div> }
+
+            <div class="dialog-actions">
+                <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
+                              Click="@(() => { _showCreate = false; _formError = string.Empty; })"
+                              Disabled="@_saving" />
+                <RadzenButton Text="Create Account" ButtonStyle="ButtonStyle.Primary"
+                              Click="@CreateAccount"
+                              IsBusy="@_saving" BusyText="Creating…" />
+            </div>
+        </div>
+    </RadzenDialog>
+}
+
+<style>
+    .page-shell { max-width: 1200px; margin: 0 auto; }
+    .page-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 1.5rem; }
+    .page-title  { font-size: 1.5rem; font-weight: 700; color: var(--rz-text-color); margin: 0 0 .2rem; }
+    .page-sub    { color: var(--rz-text-secondary-color); font-size: .875rem; margin: 0; }
+
+    .filter-bar  { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; margin-bottom: 1.25rem; }
+
+    .loading-state { display: flex; align-items: center; gap: 1rem; padding: 3rem; color: var(--rz-text-secondary-color); }
+    .empty-state   { text-align: center; padding: 4rem 2rem; color: var(--rz-text-secondary-color); }
+    .empty-icon    { font-size: 3rem; display: block; margin-bottom: 1rem; opacity: .4; }
+
+    .grid-link      { color: var(--rz-primary); text-decoration: none; font-weight: 600; }
+    .grid-link:hover { text-decoration: underline; }
+    .grid-link-muted { color: var(--rz-text-secondary-color); text-decoration: none; font-size: .85rem; }
+    .muted           { color: var(--rz-text-secondary-color); }
+
+    .badge { padding: .2rem .6rem; border-radius: 999px; font-size: .75rem; font-weight: 600; }
+    .badge-prospect { background: #e0e7ff; color: #3730a3; }
+    .badge-customer { background: #d1fae5; color: #065f46; }
+    .badge-partner  { background: #fef3c7; color: #92400e; }
+    .badge-vendor   { background: #f3f4f6; color: #374151; }
+    .badge-active   { background: #d1fae5; color: #065f46; }
+    .badge-inactive { background: #fee2e2; color: #991b1b; }
+
+    .dialog-shell   { padding: 1.5rem; min-width: 520px; max-width: 640px; }
+    .dialog-title   { font-size: 1.1rem; font-weight: 700; margin: 0 0 1.25rem; }
+    .dialog-actions { display: flex; justify-content: flex-end; gap: .75rem; margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--rz-border-disabled-color); }
+    .field-row      { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+    .field-group    { display: flex; flex-direction: column; gap: .35rem; margin-bottom: 1rem; }
+    .field-group label { font-size: .75rem; font-weight: 600; color: var(--rz-text-secondary-color); text-transform: uppercase; letter-spacing: .04em; }
+    .req   { color: #ef4444; }
+    .alert-error { background: #fef2f2; border: 1px solid #fecaca; border-radius: 6px; color: #991b1b; font-size: .875rem; padding: .75rem 1rem; margin-bottom: 1rem; }
+</style>
+
+@code {
+    private bool   _loading    = true;
+    private bool   _showCreate = false;
+    private bool   _saving     = false;
+    private string _search     = string.Empty;
+    private string _filterType = string.Empty;
+    private string _filterStatus = string.Empty;
+    private string _formError  = string.Empty;
+    private static readonly string[] _statusOptions = ["Active", "Inactive"];
+
+    private List<AccountResponse> _all      = [];
+    private List<AccountResponse> _filtered = [];
+
+    private CreateForm _form = new();
+
+    private static readonly string[] AccountTypes = ["Prospect", "Customer", "Partner", "Vendor"];
+    private static readonly string[] Industries   =
+    [
+        "Unknown", "Technology", "Finance", "Healthcare", "Retail",
+        "Manufacturing", "RealEstate", "Energy", "Education",
+        "Hospitality", "Logistics", "Professional"
+    ];
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            _all = (await Mediator.Send(new ListAccountsQuery(
+                CurrentUser.TenantId.Value,
+                CurrentUser.BusinessUnitId))).ToList();
+            ApplyFilter();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Load failed", ex.Message);
+        }
+        finally { _loading = false; }
+    }
+
+    private void OnSearch(ChangeEventArgs e)
+    {
+        _search = e.Value?.ToString() ?? string.Empty;
+        ApplyFilter();
+    }
+
+    private void ApplyFilter()
+    {
+        _filtered = _all.Where(a =>
+        {
+            if (!string.IsNullOrWhiteSpace(_search) &&
+                !a.Name.Contains(_search, StringComparison.OrdinalIgnoreCase) &&
+                !(a.Email?.Contains(_search, StringComparison.OrdinalIgnoreCase) ?? false))
+                return false;
+
+            if (!string.IsNullOrWhiteSpace(_filterType) &&
+                !a.AccountType.Equals(_filterType, StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            if (_filterStatus == "Active" && !a.IsActive) return false;
+            if (_filterStatus == "Inactive" && a.IsActive) return false;
+
+            return true;
+        }).ToList();
+    }
+
+    private async Task CreateAccount()
+    {
+        _formError = string.Empty;
+        if (string.IsNullOrWhiteSpace(_form.Name))    { _formError = "Account name is required."; return; }
+        if (string.IsNullOrWhiteSpace(_form.AccountType)) { _formError = "Account type is required."; return; }
+
+        _saving = true;
+        try
+        {
+            await Mediator.Send(new CreateAccountCommand(
+                TenantId:       CurrentUser.TenantId.Value,
+                BusinessUnitId: CurrentUser.BusinessUnitId,
+                Name:           _form.Name.Trim(),
+                AccountType:    _form.AccountType,
+                Industry:       _form.Industry ?? "Unknown",
+                Website:        NullIfEmpty(_form.Website),
+                Email:          NullIfEmpty(_form.Email),
+                Phone:          NullIfEmpty(_form.Phone),
+                BillingCity:    NullIfEmpty(_form.BillingCity),
+                BillingCountry: NullIfEmpty(_form.BillingCountry)));
+
+            Notifications.Notify(NotificationSeverity.Success, "Account created", _form.Name);
+            _showCreate = false;
+            _form = new();
+            await LoadAsync();
+        }
+        catch (Exception ex) { _formError = ex.Message; }
+        finally { _saving = false; }
+    }
+
+    private static string? NullIfEmpty(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+
+    private sealed class CreateForm
+    {
+        public string  Name           = string.Empty;
+        public string  AccountType    = "Prospect";
+        public string  Industry       = "Unknown";
+        public string? Email;
+        public string? Phone;
+        public string? Website;
+        public string? BillingCity;
+        public string? BillingCountry;
+    }
+}

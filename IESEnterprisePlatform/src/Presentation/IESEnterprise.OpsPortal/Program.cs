@@ -155,11 +155,16 @@ app.MapMethods("/signin-oidc", ["GET", "POST"], async (HttpContext ctx) =>
     }
 
     // Build a cookie identity from the OpenIddict principal
+    //var identity = new System.Security.Claims.ClaimsIdentity(
+    //    result.Principal!.Claims,
+    //    Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationDefaults.AuthenticationScheme,
+    //    OpenIddict.Abstractions.OpenIddictConstants.Claims.Name,
+    //    OpenIddict.Abstractions.OpenIddictConstants.Claims.Role);
     var identity = new System.Security.Claims.ClaimsIdentity(
-        result.Principal!.Claims,
-        Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationDefaults.AuthenticationScheme,
-        OpenIddict.Abstractions.OpenIddictConstants.Claims.Name,
-        OpenIddict.Abstractions.OpenIddictConstants.Claims.Role);
+    result.Principal!.Claims,
+    CookieAuthenticationDefaults.AuthenticationScheme,
+    OpenIddict.Abstractions.OpenIddictConstants.Claims.Name,
+    System.Security.Claims.ClaimTypes.Role);   // ← fix this line
 
     var principal = new System.Security.Claims.ClaimsPrincipal(identity);
 

@@ -1,96 +1,56 @@
 namespace IESEnterprise.CampaignManagement.Domain.ValueObjects;
 
-/// <summary>
-/// Lifecycle state for a SingleSendCampaign (simple email / A/B).
-/// </summary>
-public enum SingleSendStatus
-{
-    Draft,
-    Scheduled,
-    Sent,
-    Completed
-}
-
-/// <summary>
-/// Lifecycle state for a WorkflowCampaign (multi-step / automated).
-/// </summary>
-public enum WorkflowStatus
-{
-    Draft,
-    Active,
-    Paused,
-    Completed
-}
-
-/// <summary>
-/// Indicates whether a campaign segment is derived from a CRM dynamic query
-/// or a static uploaded contact list snapshot.
-/// </summary>
 public enum SegmentSourceType
 {
-    /// <summary>A live CRM segment query — membership is resolved at execution time.</summary>
-    DynamicCrm,
-
-    /// <summary>A static uploaded list — membership is fixed at upload time.</summary>
-    StaticList
+    DynamicCrm = 1,
+    StaticList = 2
 }
 
-/// <summary>
-/// The type of action a workflow step performs.
-/// </summary>
 public enum StepActionType
 {
-    SendEmail,
-    SendSms,
-    AddTag,
-
-    /// <summary>Introduces a time-based delay between steps.</summary>
-    Wait
+    SendEmail = 1,
+    SendSms = 2,
+    AddTag = 3,
+    Wait = 4   // first-class step — not an attribute
 }
 
-/// <summary>
-/// Condition evaluated on a transition to determine which outbound path to take.
-/// </summary>
 public enum ConditionType
 {
-    /// <summary>Always taken — the default/fallthrough path.</summary>
-    Default,
-    LinkClicked,
-    EmailOpened,
-    NoResponse,
-    TagAdded
+    Default = 1,
+    LinkClicked = 2,
+    EmailOpened = 3,
+    NoResponse = 4,
+    TagAdded = 5
 }
 
-/// <summary>
-/// Lifecycle state for a contact's enrollment in a WorkflowCampaign.
-/// </summary>
-public enum EnrollmentStatus
-{
-    Enrolled,
-    InProgress,
-    Completed,
-
-    /// <summary>Contact was explicitly removed or unsubscribed before completion.</summary>
-    Exited
-}
-
-/// <summary>
-/// The nature of an explicit business-level response from a contact.
-/// Engagement signals (opens/clicks) are analytics concerns, not domain responses.
-/// </summary>
 public enum ResponseType
 {
-    Interested,
-    NotInterested,
-    RequestedDemo,
-    Unsubscribed
+    Interested = 1,
+    NotInterested = 2,
+    RequestedDemo = 3,
+    Unsubscribed = 4
 }
 
-/// <summary>
-/// Lifecycle state for a CampaignSegment aggregate.
-/// </summary>
-public enum SegmentStatus
+public enum SingleSendStatus
 {
-    Active,
-    Archived
+    Draft = 1,
+    Scheduled = 2,
+    Sent = 3,
+    Completed = 4
+}
+
+public enum WorkflowStatus
+{
+    Draft = 1,
+    Active = 2,
+    Paused = 3,
+    Completed = 4
+}
+
+public enum EnrollmentStatus
+{
+    Enrolled = 1,
+    InProgress = 2,
+    Completed = 3,
+    Exited = 4
 }

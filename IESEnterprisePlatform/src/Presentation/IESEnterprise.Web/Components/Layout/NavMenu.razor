@@ -1,48 +1,38 @@
 @inject NavigationManager Nav
 
-<div class="nav-scrollable" onclick="document.querySelector('.navbar-toggler').click()">
-    <nav class="flex-column">
+<RadzenPanelMenu Multiple="true">
 
-        <RadzenPanelMenu>
+    <RadzenPanelMenuItem Text="Home" Icon="home" Path="/" />
 
-            <RadzenPanelMenuItem Text="Dashboard"
-                                 Icon="dashboard"
-                                 Path="/"
-                                 Match="NavLinkMatch.All" />
+    <RadzenPanelMenuItem Text="Enterprise" Icon="corporate_fare">
+        <RadzenPanelMenuItem Text="Setup Wizard" Icon="settings" Path="/enterprise/setup" />
+    </RadzenPanelMenuItem>
 
-            <RadzenPanelMenuItem Text="Enterprise" Icon="corporate_fare">
-                <RadzenPanelMenuItem Text="Setup Wizard"      Icon="settings"      Path="/enterprise/setup" />
-                <RadzenPanelMenuItem Text="Business Units"    Icon="account_tree"  Path="/enterprise/business-units" />
-            </RadzenPanelMenuItem>
+    <RadzenPanelMenuItem Text="CRM" Icon="people">
+        <RadzenPanelMenuItem Text="Accounts"      Icon="business"        Path="/crm/accounts" />
+        <RadzenPanelMenuItem Text="Contacts"      Icon="person"          Path="/crm/contacts" />
+        <RadzenPanelMenuItem Text="Leads"         Icon="trending_up"     Path="/crm/leads" />
+        <RadzenPanelMenuItem Text="Opportunities" Icon="monetization_on" Path="/crm/opportunities" />
+    </RadzenPanelMenuItem>
 
-            <RadzenPanelMenuItem Text="CRM" Icon="people">
-                <RadzenPanelMenuItem Text="Accounts"      Icon="business"         Path="/crm/accounts" />
-                <RadzenPanelMenuItem Text="Contacts"      Icon="person"           Path="/crm/contacts" />
-                <RadzenPanelMenuItem Text="Leads"         Icon="trending_up"      Path="/crm/leads" />
-                <RadzenPanelMenuItem Text="Opportunities" Icon="monetization_on"  Path="/crm/opportunities" />
-            </RadzenPanelMenuItem>
+    <RadzenPanelMenuItem Text="Sales" Icon="show_chart">
+        <RadzenPanelMenuItem Text="Pipeline"    Icon="view_kanban"        Path="/sales/pipeline" />
+        <RadzenPanelMenuItem Text="Forecast"    Icon="analytics"          Path="/sales/forecast" />
+        <RadzenPanelMenuItem Text="Quotes"      Icon="request_quote"      Path="/sales/quotes" />
+        <RadzenPanelMenuItem Text="Price Lists" Icon="price_change"       Path="/sales/price-lists" />
+        <RadzenPanelMenuItem Text="Territories" Icon="map"                Path="/sales/territories" />
+        <RadzenPanelMenuItem Text="Methods"     Icon="playlist_add_check" Path="/sales/methods" />
+    </RadzenPanelMenuItem>
 
-            <RadzenPanelMenuItem Text="Sales" Icon="show_chart">
-                <RadzenPanelMenuItem Text="Pipeline"    Icon="view_kanban"        Path="/sales/pipeline" />
-                <RadzenPanelMenuItem Text="Forecast"    Icon="analytics"          Path="/sales/forecast" />
-                <RadzenPanelMenuItem Text="Quotes"      Icon="request_quote"      Path="/sales/quotes" />
-                <RadzenPanelMenuItem Text="Price Lists" Icon="price_change"       Path="/sales/price-lists" />
-                <RadzenPanelMenuItem Text="Territories" Icon="map"                Path="/sales/territories" />
-                <RadzenPanelMenuItem Text="Methods"     Icon="playlist_add_check" Path="/sales/methods" />
-            </RadzenPanelMenuItem>
+    <RadzenPanelMenuItem Text="Campaigns" Icon="campaign">
+        <RadzenPanelMenuItem Text="Campaigns" Icon="send"            Path="/campaigns" />
+        <RadzenPanelMenuItem Text="Segments"  Icon="group_work"      Path="/campaigns/segments" />
+        <RadzenPanelMenuItem Text="Responses" Icon="mark_email_read" Path="/campaigns/responses" />
+    </RadzenPanelMenuItem>
 
-            <RadzenPanelMenuItem Text="Campaigns" Icon="campaign">
-                <RadzenPanelMenuItem Text="Campaigns"  Icon="send"               Path="/campaigns" />
-                <RadzenPanelMenuItem Text="Segments"   Icon="group_work"         Path="/campaigns/segments" />
-                <RadzenPanelMenuItem Text="Responses"  Icon="mark_email_read"    Path="/campaigns/responses" />
-            </RadzenPanelMenuItem>
+    <RadzenPanelMenuItem Text="Finance" Icon="account_balance">
+        <RadzenPanelMenuItem Text="Ledger"            Icon="book"     Path="/finance/ledger" />
+        <RadzenPanelMenuItem Text="Chart of Accounts" Icon="list_alt" Path="/finance/chart-of-accounts" />
+    </RadzenPanelMenuItem>
 
-            <RadzenPanelMenuItem Text="Finance" Icon="account_balance">
-                <RadzenPanelMenuItem Text="Ledger"            Icon="book"         Path="/finance/ledger" />
-                <RadzenPanelMenuItem Text="Chart of Accounts" Icon="list_alt"     Path="/finance/chart-of-accounts" />
-            </RadzenPanelMenuItem>
-
-        </RadzenPanelMenu>
-
-    </nav>
-</div>
+</RadzenPanelMenu>

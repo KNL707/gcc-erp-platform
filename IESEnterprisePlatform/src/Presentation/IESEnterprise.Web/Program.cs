@@ -19,6 +19,12 @@ builder.Services.AddScoped<ContextMenuService>();
 
 builder.Services.AddMediatR(cfg =>
     cfg.RegisterServicesFromAssembly(typeof(Program).Assembly));
+builder.Services.AddHttpClient("api", client =>
+{
+    client.BaseAddress = new Uri(
+        builder.Configuration["services__api__https__0"]
+        ?? "https://localhost:7262");
+});
 
 builder.Services.AddAuthentication(options =>
 {

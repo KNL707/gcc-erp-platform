@@ -20,6 +20,8 @@
     background-color: var(--rz-primary-lighter) !important;
 }
 
+
+
 .rz-body {
     padding: 1.5rem;
 }
@@ -50,3 +52,13 @@
 .ies-badge-active    { background: var(--rz-success-lighter); color: var(--rz-success-darker); }
 .ies-badge-inactive  { background: var(--rz-danger-lighter);  color: var(--rz-danger-darker); }
 .ies-badge-pending   { background: var(--rz-warning-lighter); color: var(--rz-warning-darker); }
+
+
+/* RadzenPanelMenu fix */
+.rz-expander {
+    display: none !important;
+}
+
+.rz-expander.rz-state-expanded {
+    display: block !important;
+}

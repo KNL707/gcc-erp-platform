@@ -1,124 +1,168 @@
 using IESEnterprise.CampaignManagement.Domain.Aggregates;
 using IESEnterprise.CampaignManagement.Domain.Ports.Repositories;
 using IESEnterprise.CampaignManagement.Domain.ValueObjects;
-using IESEnterprise.CampaignManagement.Infrastructure.Messaging;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using Microsoft.EntityFrameworkCore;
 
 namespace IESEnterprise.CampaignManagement.Infrastructure.Persistence.Repositories;
 
-internal sealed class SqlServerCampaignSegmentRepository(MarketingDbContext context)
+// ── CampaignSegment ───────────────────────────────────────────────────────────
+
+internal sealed class SqlServerCampaignSegmentRepository(
+    MarketingDbContext db,
+    CampaignOutboxDispatcher dispatcher)
     : ICampaignSegmentRepository
 {
     public async Task<CampaignSegment?> FindByIdAsync(
-        CampaignSegmentId id, TenantId tenantId, CancellationToken ct = default)
-        => await context.CampaignSegments
+        CampaignSegmentId id, TenantId tenantId, CancellationToken ct) =>
+        await db.CampaignSegments
             .FirstOrDefaultAsync(x => x.Id == id && x.TenantId == tenantId, ct);
 
-    public async Task AddAsync(CampaignSegment segment, CancellationToken ct = default)
-    {
-        await context.CampaignSegments.AddAsync(segment, ct);
-        await context.SaveChangesAsync(ct);
-    }
+    public async Task<IReadOnlyList<CampaignSegment>> ListByBusinessUnitAsync(
+        Guid businessUnitId, TenantId tenantId, CancellationToken ct) =>
+        await db.CampaignSegments
+            .Where(x => x.TenantId == tenantId && x.BusinessUnitId == businessUnitId)
+            .OrderBy(x => x.Name)
+            .ToListAsync(ct);
 
-    public async Task UpdateAsync(CampaignSegment segment, CancellationToken ct = default)
+    public async Task AddAsync(CampaignSegment segment, CancellationToken ct) =>
+        await db.CampaignSegments.AddAsync(segment, ct);
+
+    public async Task UpdateAsync(CampaignSegment segment, CancellationToken ct)
     {
-        context.CampaignSegments.Update(segment);
-        await context.SaveChangesAsync(ct);
+        db.CampaignSegments.Update(segment);
+        await db.SaveChangesAsync(ct);
+        await dispatcher.DispatchAsync(segment.DomainEvents, ct);
+        segment.ClearDomainEvents();
     }
 }
 
-internal sealed class SqlServerSingleSendCampaignRepository(MarketingDbContext context)
+// ── SingleSendCampaign ────────────────────────────────────────────────────────
+
+internal sealed class SqlServerSingleSendCampaignRepository(
+    MarketingDbContext db,
+    CampaignOutboxDispatcher dispatcher)
     : ISingleSendCampaignRepository
 {
     public async Task<SingleSendCampaign?> FindByIdAsync(
-        SingleSendCampaignId id, TenantId tenantId, CancellationToken ct = default)
-        => await context.SingleSendCampaigns
+        SingleSendCampaignId id, TenantId tenantId, CancellationToken ct) =>
+        await db.SingleSendCampaigns
             .FirstOrDefaultAsync(x => x.Id == id && x.TenantId == tenantId, ct);
 
-    public async Task AddAsync(SingleSendCampaign campaign, CancellationToken ct = default)
-    {
-        await context.SingleSendCampaigns.AddAsync(campaign, ct);
-        await context.SaveChangesAsync(ct);
-    }
+    public async Task<IReadOnlyList<SingleSendCampaign>> ListByBusinessUnitAsync(
+        Guid businessUnitId, TenantId tenantId, CancellationToken ct) =>
+        await db.SingleSendCampaigns
+            .Where(x => x.TenantId == tenantId && x.BusinessUnitId == businessUnitId)
+            .OrderByDescending(x => x.CreatedAt)
+            .ToListAsync(ct);
 
-    public async Task UpdateAsync(SingleSendCampaign campaign, CancellationToken ct = default)
+    public async Task AddAsync(SingleSendCampaign campaign, CancellationToken ct) =>
+        await db.SingleSendCampaigns.AddAsync(campaign, ct);
+
+    public async Task UpdateAsync(SingleSendCampaign campaign, CancellationToken ct)
     {
-        context.SingleSendCampaigns.Update(campaign);
-        await context.SaveChangesAsync(ct);
+        db.SingleSendCampaigns.Update(campaign);
+        await db.SaveChangesAsync(ct);
+        await dispatcher.DispatchAsync(campaign.DomainEvents, ct);
+        campaign.ClearDomainEvents();
     }
 }
 
-internal sealed class SqlServerWorkflowCampaignRepository(MarketingDbContext context)
+// ── WorkflowCampaign ──────────────────────────────────────────────────────────
+
+internal sealed class SqlServerWorkflowCampaignRepository(
+    MarketingDbContext db,
+    CampaignOutboxDispatcher dispatcher)
     : IWorkflowCampaignRepository
 {
     public async Task<WorkflowCampaign?> FindByIdAsync(
-        WorkflowCampaignId id, TenantId tenantId, CancellationToken ct = default)
-        => await context.WorkflowCampaigns
-            .Include(x => x.Steps)
-                .ThenInclude(s => s.Transitions)
+        WorkflowCampaignId id, TenantId tenantId, CancellationToken ct) =>
+        await db.WorkflowCampaigns
+            .Include(x => x.Steps)        // required: AddStep validates step order
+            .Include(x => x.Transitions)  // required: AddTransition validates step IDs
             .FirstOrDefaultAsync(x => x.Id == id && x.TenantId == tenantId, ct);
 
-    public async Task AddAsync(WorkflowCampaign campaign, CancellationToken ct = default)
-    {
-        await context.WorkflowCampaigns.AddAsync(campaign, ct);
-        await context.SaveChangesAsync(ct);
-    }
+    public async Task<IReadOnlyList<WorkflowCampaign>> ListByBusinessUnitAsync(
+        Guid businessUnitId, TenantId tenantId, CancellationToken ct) =>
+        await db.WorkflowCampaigns
+            .Include(x => x.Steps)
+            .Where(x => x.TenantId == tenantId && x.BusinessUnitId == businessUnitId)
+            .OrderByDescending(x => x.CreatedAt)
+            .ToListAsync(ct);
 
-    public async Task UpdateAsync(WorkflowCampaign campaign, CancellationToken ct = default)
+    public async Task AddAsync(WorkflowCampaign campaign, CancellationToken ct) =>
+        await db.WorkflowCampaigns.AddAsync(campaign, ct);
+
+    public async Task UpdateAsync(WorkflowCampaign campaign, CancellationToken ct)
     {
-        context.WorkflowCampaigns.Update(campaign);
-        await context.SaveChangesAsync(ct);
+        db.WorkflowCampaigns.Update(campaign);
+        await db.SaveChangesAsync(ct);
+        await dispatcher.DispatchAsync(campaign.DomainEvents, ct);
+        campaign.ClearDomainEvents();
     }
 }
 
-internal sealed class SqlServerCampaignEnrollmentRepository(MarketingDbContext context)
+// ── CampaignEnrollment ────────────────────────────────────────────────────────
+
+internal sealed class SqlServerCampaignEnrollmentRepository(
+    MarketingDbContext db,
+    CampaignOutboxDispatcher dispatcher)
     : ICampaignEnrollmentRepository
 {
     public async Task<CampaignEnrollment?> FindByIdAsync(
-        CampaignEnrollmentId id, TenantId tenantId, CancellationToken ct = default)
-        => await context.CampaignEnrollments
+        CampaignEnrollmentId id, TenantId tenantId, CancellationToken ct) =>
+        await db.CampaignEnrollments
             .FirstOrDefaultAsync(x => x.Id == id && x.TenantId == tenantId, ct);
 
-    public async Task<CampaignEnrollment?> FindActiveByContactAsync(
-        WorkflowCampaignId campaignId, Guid contactId, TenantId tenantId, CancellationToken ct = default)
-        => await context.CampaignEnrollments
-            .FirstOrDefaultAsync(x =>
-                x.WorkflowCampaignId == campaignId &&
-                x.ContactId          == contactId  &&
-                x.TenantId           == tenantId   &&
-                x.Status != EnrollmentStatus.Completed &&
-                x.Status != EnrollmentStatus.Exited, ct);
+    public async Task<IReadOnlyList<CampaignEnrollment>> FindByWorkflowCampaignAsync(
+        Guid workflowCampaignId, TenantId tenantId, CancellationToken ct) =>
+        await db.CampaignEnrollments
+            .Where(x => x.TenantId == tenantId && x.WorkflowCampaignId == workflowCampaignId)
+            .OrderBy(x => x.EnrolledAt)
+            .ToListAsync(ct);
 
-    public async Task AddAsync(CampaignEnrollment enrollment, CancellationToken ct = default)
-    {
-        await context.CampaignEnrollments.AddAsync(enrollment, ct);
-        await context.SaveChangesAsync(ct);
-    }
+    public async Task AddAsync(CampaignEnrollment enrollment, CancellationToken ct) =>
+        await db.CampaignEnrollments.AddAsync(enrollment, ct);
 
-    public async Task UpdateAsync(CampaignEnrollment enrollment, CancellationToken ct = default)
+    public async Task UpdateAsync(CampaignEnrollment enrollment, CancellationToken ct)
     {
-        context.CampaignEnrollments.Update(enrollment);
-        await context.SaveChangesAsync(ct);
+        db.CampaignEnrollments.Update(enrollment);
+        await db.SaveChangesAsync(ct);
+        await dispatcher.DispatchAsync(enrollment.DomainEvents, ct);
+        enrollment.ClearDomainEvents();
     }
 }
 
+// ── CampaignResponse ──────────────────────────────────────────────────────────
+// Immutable aggregate — no UpdateAsync. AddAsync saves and dispatches outbox.
+// CampaignResponseRecorded → MassTransit → CRM creates Lead (nurture path).
+
 internal sealed class SqlServerCampaignResponseRepository(
-    MarketingDbContext      context,
+    MarketingDbContext db,
     CampaignOutboxDispatcher dispatcher)
     : ICampaignResponseRepository
 {
     public async Task<CampaignResponse?> FindByIdAsync(
-        CampaignResponseId id, TenantId tenantId, CancellationToken ct = default)
-        => await context.CampaignResponses
+        CampaignResponseId id, TenantId tenantId, CancellationToken ct) =>
+        await db.CampaignResponses
             .FirstOrDefaultAsync(x => x.Id == id && x.TenantId == tenantId, ct);
 
-    public async Task AddAsync(CampaignResponse response, CancellationToken ct = default)
-    {
-        await context.CampaignResponses.AddAsync(response, ct);
-        await context.SaveChangesAsync(ct);
+    public async Task<IReadOnlyList<CampaignResponse>> FindByCampaignAsync(
+        Guid campaignId, TenantId tenantId, CancellationToken ct) =>
+        await db.CampaignResponses
+            .Where(x => x.TenantId == tenantId && x.CampaignId == campaignId)
+            .OrderByDescending(x => x.RecordedAt)
+            .ToListAsync(ct);
 
-        // Dispatch cross-context domain events to MassTransit Outbox after successful save
+    /// <summary>
+    /// Saves and dispatches in one operation.
+    /// SaveChanges + outbox write share the same SQL Server transaction (ADR-005).
+    /// No dual-write risk.
+    /// </summary>
+    public async Task AddAsync(CampaignResponse response, CancellationToken ct)
+    {
+        await db.CampaignResponses.AddAsync(response, ct);
+        await db.SaveChangesAsync(ct);
         await dispatcher.DispatchAsync(response.DomainEvents, ct);
         response.ClearDomainEvents();
     }

@@ -14,51 +14,52 @@ namespace IESEnterprise.CampaignManagement.Infrastructure.DependencyInjection;
 public static class CampaignManagementExtensions
 {
     /// <summary>
-    /// Registers all CampaignManagement infrastructure:
-    /// MarketingDbContext, repositories, FluentValidation validators,
-    /// and the MassTransit Outbox dispatcher for CampaignResponseRecorded.
-    /// MediatR handlers are picked up via assembly scan in the host project.
+    /// Registers all Campaign Management services, repositories, DbContext and validators.
+    ///
+    /// FIX for Known Issue #1 (Master Handoff §11):
+    /// Uses ITenantContext.CurrentTenantSlug + ITenantConnectionResolver.Resolve(slug, "marketing")
+    /// instead of configuration.GetConnectionString() fallback.
+    /// Aligned with SalesManagement DI registration pattern.
+    ///
+    /// ITenantConnectionResolver.Resolve() takes TWO string args: (tenantSlug, contextName).
     /// </summary>
     public static IServiceCollection AddCampaignManagement(
         this IServiceCollection services,
-        IConfiguration          configuration)
+        IConfiguration configuration)
     {
-        // ── DbContext ─────────────────────────────────────────────────────────
-        // Connection string resolution requires the tenant slug from the current
-        // HTTP request context. This follows the same pattern as other bounded
-        // contexts in this platform — the host registers a factory delegate that
-        // resolves ITenantConnectionResolver at request time.
-        // For design-time migrations, MarketingDbContextFactory handles this directly.
-        services.AddDbContext<MarketingDbContext>((sp, opts) =>
+        // DbContext — per-request tenant connection resolution (ADR-001 Silo pattern)
+        services.AddDbContext<MarketingDbContext>((sp, options) =>
         {
-            var schemaResolver = sp.GetRequiredService<ITenantSchemaResolver>();
+            var tenantContext = sp.GetRequiredService<ITenantContext>();
+            var connResolver = sp.GetRequiredService<ITenantConnectionResolver>();
 
-            // Connection string is resolved by the host's DbContext factory delegate
-            // which has access to the scoped ITenantContext populated by middleware.
-            // Retrieve from named connection registered by host during tenant resolution.
-            var connString = configuration.GetConnectionString("marketing")
-                ?? configuration.GetConnectionString("Platform")
-                ?? throw new InvalidOperationException(
-                    "No connection string found for CampaignManagement context.");
+            // ITenantConnectionResolver.Resolve(tenantSlug, contextName) — two args (rule 5.3)
+            var connString = tenantContext.IsResolved
+                ? connResolver.Resolve(tenantContext.CurrentTenantSlug, "marketing")
+                : configuration.GetConnectionString("Platform")
+                  ?? "Server=THUNDER-BIRD\\SQLML;Database=IES_Enterprise_Model;User Id=sa;Password=sa@2026;TrustServerCertificate=True;";
 
-            opts.UseSqlServer(connString, sql =>
-                sql.MigrationsHistoryTable("__EFMigrationsHistory", schemaResolver.Resolve("marketing")));
+            options.UseSqlServer(connString, sql =>
+                sql.MigrationsHistoryTable("__EFMigrationsHistory", "marketing"));
         });
 
-        // ── Repositories ──────────────────────────────────────────────────────
-        services.AddScoped<ICampaignSegmentRepository,     SqlServerCampaignSegmentRepository>();
-        services.AddScoped<ISingleSendCampaignRepository,  SqlServerSingleSendCampaignRepository>();
-        services.AddScoped<IWorkflowCampaignRepository,    SqlServerWorkflowCampaignRepository>();
-        services.AddScoped<ICampaignEnrollmentRepository,  SqlServerCampaignEnrollmentRepository>();
-        services.AddScoped<ICampaignResponseRepository,    SqlServerCampaignResponseRepository>();
-
-        // ── Outbox Dispatcher ─────────────────────────────────────────────────
-        // Injected into SqlServerCampaignResponseRepository.
-        // IPublishEndpoint is registered by MassTransit in the host project.
+        // Infrastructure services — scoped (same lifetime as DbContext/request)
         services.AddScoped<CampaignOutboxDispatcher>();
+        services.AddScoped<CampaignResponseRecordedPublisher>();
 
-        // ── FluentValidation ──────────────────────────────────────────────────
+        // Repository registrations — implementations ONLY (interfaces in Domain/Ports/Repositories/)
+        services.AddScoped<ICampaignSegmentRepository, SqlServerCampaignSegmentRepository>();
+        services.AddScoped<ISingleSendCampaignRepository, SqlServerSingleSendCampaignRepository>();
+        services.AddScoped<IWorkflowCampaignRepository, SqlServerWorkflowCampaignRepository>();
+        services.AddScoped<ICampaignEnrollmentRepository, SqlServerCampaignEnrollmentRepository>();
+        services.AddScoped<ICampaignResponseRepository, SqlServerCampaignResponseRepository>();
+
+        // FluentValidation — register all validators from this assembly
         services.AddValidatorsFromAssemblyContaining<CreateCampaignSegmentValidator>();
+
+        // MediatR handlers are registered via assembly scan in the API/AppHost project:
+        // builder.Services.AddMediatR(cfg => cfg.RegisterServicesFromAssemblies(
+        //     typeof(CampaignManagementExtensions).Assembly, ...));
 
         return services;
     }

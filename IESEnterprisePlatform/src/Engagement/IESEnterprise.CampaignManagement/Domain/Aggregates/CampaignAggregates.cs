@@ -1,0 +1,448 @@
+﻿using IESEnterprise.CampaignManagement.Domain.DomainEvents;
+using IESEnterprise.CampaignManagement.Domain.Entities;
+using IESEnterprise.CampaignManagement.Domain.Exceptions;
+using IESEnterprise.CampaignManagement.Domain.ValueObjects;
+using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
+using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
+
+namespace IESEnterprise.CampaignManagement.Domain.Aggregates;
+
+// ─────────────────────────────────────────────────────────────────────────────
+// CampaignSegment — Active → Archived
+// Reusable audience definition. Source references CRM or a static list.
+// Contact membership validation lives in Application layer (cannot cross context).
+// ─────────────────────────────────────────────────────────────────────────────
+
+public sealed class CampaignSegment : AggregateRoot<CampaignSegmentId>
+{
+    private CampaignSegment() : base(new CampaignSegmentId(Guid.NewGuid())) { }
+
+    public TenantId TenantId { get; private set; } = null!;
+    public Guid BusinessUnitId { get; private set; }
+    public string Name { get; private set; } = null!;
+    public string Description { get; private set; } = null!;
+    public SegmentSource Source { get; private set; } = null!;
+    public bool IsArchived { get; private set; }
+    public DateTimeOffset CreatedAt { get; private set; }
+
+    public static CampaignSegment Create(
+        TenantId tenantId,
+        Guid businessUnitId,
+        string name,
+        string description,
+        SegmentSource source)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            throw new CampaignDomainException("Segment name is required.");
+
+        var segment = new CampaignSegment
+        {
+            TenantId = tenantId,
+            BusinessUnitId = businessUnitId,
+            Name = name,
+            Description = description ?? string.Empty,
+            Source = source,
+            IsArchived = false,
+            CreatedAt = DateTimeOffset.UtcNow
+        };
+
+        segment.RaiseDomainEvent(new CampaignSegmentCreated(
+            segment.Id.Value, tenantId.Value, businessUnitId, name, DateTimeOffset.UtcNow));
+
+        return segment;
+    }
+
+    public void Archive()
+    {
+        if (IsArchived)
+            throw new CampaignSegmentAlreadyArchivedException(Id.Value);
+
+        IsArchived = true;
+        RaiseDomainEvent(new CampaignSegmentArchived(Id.Value, TenantId.Value, DateTimeOffset.UtcNow));
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SingleSendCampaign — Draft → Scheduled → Sent → Completed
+// Supports standard send and A/B test (VariantA + VariantB).
+// ─────────────────────────────────────────────────────────────────────────────
+
+public sealed class SingleSendCampaign : AggregateRoot<SingleSendCampaignId>
+{
+    private SingleSendCampaign() : base(new SingleSendCampaignId(Guid.NewGuid())) { }
+
+    public TenantId TenantId { get; private set; } = null!;
+    public Guid BusinessUnitId { get; private set; }
+    public string Name { get; private set; } = null!;
+    public SingleSendStatus Status { get; private set; }
+    public bool IsAbTest { get; private set; }
+    public EmailVariant? VariantA { get; private set; }
+    public EmailVariant? VariantB { get; private set; }
+    public string? WinningLabel { get; private set; }
+    public Guid SegmentId { get; private set; }
+    public DateTimeOffset? ScheduledAt { get; private set; }
+    public DateTimeOffset CreatedAt { get; private set; }
+
+    // Standard single send
+    public static SingleSendCampaign Create(
+        TenantId tenantId,
+        Guid businessUnitId,
+        string name,
+        Guid segmentId,
+        EmailVariant variantA)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            throw new CampaignDomainException("Campaign name is required.");
+
+        var campaign = new SingleSendCampaign
+        {
+            TenantId = tenantId,
+            BusinessUnitId = businessUnitId,
+            Name = name,
+            Status = SingleSendStatus.Draft,
+            IsAbTest = false,
+            VariantA = variantA,
+            SegmentId = segmentId,
+            CreatedAt = DateTimeOffset.UtcNow
+        };
+
+        campaign.RaiseDomainEvent(new SingleSendCampaignCreated(
+            campaign.Id.Value, tenantId.Value, businessUnitId, name, false, DateTimeOffset.UtcNow));
+
+        return campaign;
+    }
+
+    // A/B test
+    public static SingleSendCampaign CreateAbTest(
+        TenantId tenantId,
+        Guid businessUnitId,
+        string name,
+        Guid segmentId,
+        EmailVariant variantA,
+        EmailVariant variantB)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            throw new CampaignDomainException("Campaign name is required.");
+
+        var campaign = new SingleSendCampaign
+        {
+            TenantId = tenantId,
+            BusinessUnitId = businessUnitId,
+            Name = name,
+            Status = SingleSendStatus.Draft,
+            IsAbTest = true,
+            VariantA = variantA,
+            VariantB = variantB,
+            SegmentId = segmentId,
+            CreatedAt = DateTimeOffset.UtcNow
+        };
+
+        campaign.RaiseDomainEvent(new SingleSendCampaignCreated(
+            campaign.Id.Value, tenantId.Value, businessUnitId, name, true, DateTimeOffset.UtcNow));
+
+        return campaign;
+    }
+
+    public void Schedule(DateTimeOffset scheduledAt)
+    {
+        if (Status != SingleSendStatus.Draft)
+            throw new CampaignNotInDraftException(Id.Value, Status.ToString());
+
+        ScheduledAt = scheduledAt;
+        Status = SingleSendStatus.Scheduled;
+
+        RaiseDomainEvent(new CampaignScheduled(
+            Id.Value, TenantId.Value, scheduledAt, DateTimeOffset.UtcNow));
+    }
+
+    public void MarkSent()
+    {
+        if (Status != SingleSendStatus.Scheduled)
+            throw new CampaignNotScheduledException(Id.Value);
+
+        Status = SingleSendStatus.Sent;
+        RaiseDomainEvent(new CampaignSent(Id.Value, TenantId.Value, DateTimeOffset.UtcNow));
+    }
+
+    public void Complete()
+    {
+        if (Status != SingleSendStatus.Sent)
+            throw new CampaignNotSentException(Id.Value);
+
+        Status = SingleSendStatus.Completed;
+        RaiseDomainEvent(new SingleSendCampaignCompleted(
+            Id.Value, TenantId.Value, DateTimeOffset.UtcNow));
+    }
+
+    public void SelectWinningVariant(string winningLabel)
+    {
+        if (!IsAbTest)
+            throw new CampaignNotAbTestException(Id.Value);
+        if (Status != SingleSendStatus.Sent && Status != SingleSendStatus.Completed)
+            throw new CampaignDomainException(
+                $"Winning variant can only be selected when campaign is Sent or Completed. Current: {Status}.");
+
+        WinningLabel = winningLabel;
+        RaiseDomainEvent(new WinningVariantSelected(
+            Id.Value, TenantId.Value, winningLabel, DateTimeOffset.UtcNow));
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// WorkflowCampaign — Draft → Active → Paused → Completed
+// Owns graph definition (steps + transitions) ONLY.
+// Per-contact execution state lives in CampaignEnrollment.
+// ─────────────────────────────────────────────────────────────────────────────
+
+public sealed class WorkflowCampaign : AggregateRoot<WorkflowCampaignId>
+{
+    private WorkflowCampaign() : base(new WorkflowCampaignId(Guid.NewGuid())) { }
+
+    // Backing lists — EF hydrates Steps and Transitions navigation properties.
+    // Known issue #2 (handoff doc §11): _steps dict not re-populated on DB load.
+    // FindStep() uses the Steps list directly (safe after EF hydration via Include()).
+    private readonly List<WorkflowStep> _steps = new();
+    private readonly List<StepTransition> _transitions = new();
+
+    public TenantId TenantId { get; private set; } = null!;
+    public Guid BusinessUnitId { get; private set; }
+    public string Name { get; private set; } = null!;
+    public string Description { get; private set; } = null!;
+    public WorkflowStatus Status { get; private set; }
+    public CampaignBudget? Budget { get; private set; }
+    public Guid SegmentId { get; private set; }
+    public DateTimeOffset CreatedAt { get; private set; }
+
+    public IReadOnlyList<WorkflowStep> Steps => _steps.AsReadOnly();
+    public IReadOnlyList<StepTransition> Transitions => _transitions.AsReadOnly();
+
+    public static WorkflowCampaign Create(
+        TenantId tenantId,
+        Guid businessUnitId,
+        string name,
+        string description,
+        Guid segmentId,
+        CampaignBudget? budget = null)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            throw new CampaignDomainException("WorkflowCampaign name is required.");
+
+        var campaign = new WorkflowCampaign
+        {
+            TenantId = tenantId,
+            BusinessUnitId = businessUnitId,
+            Name = name,
+            Description = description ?? string.Empty,
+            Status = WorkflowStatus.Draft,
+            Budget = budget,
+            SegmentId = segmentId,
+            CreatedAt = DateTimeOffset.UtcNow
+        };
+
+        campaign.RaiseDomainEvent(new WorkflowCampaignCreated(
+            campaign.Id.Value, tenantId.Value, businessUnitId, name, DateTimeOffset.UtcNow));
+
+        return campaign;
+    }
+
+    public StepId AddStep(string name, StepActionType actionType, int stepOrder, string? actionData = null)
+    {
+        if (Status != WorkflowStatus.Draft)
+            throw new WorkflowCampaignNotDraftException(Id.Value);
+        if (_steps.Any(s => s.StepOrder == stepOrder))
+            throw new DuplicateStepOrderException(Id.Value, stepOrder);
+
+        var step = WorkflowStep.Create(name, actionType, stepOrder, actionData);
+        _steps.Add(step);
+
+        RaiseDomainEvent(new WorkflowStepAdded(
+            Id.Value, TenantId.Value, step.Id.Value, name, DateTimeOffset.UtcNow));
+
+        return step.Id;
+    }
+
+    public TransitionId AddTransition(StepId fromStepId, StepId toStepId, ConditionType condition)
+    {
+        if (Status != WorkflowStatus.Draft)
+            throw new WorkflowCampaignNotDraftException(Id.Value);
+        if (_steps.All(s => s.Id.Value != fromStepId.Value))
+            throw new StepNotFoundException(fromStepId.Value);
+        if (_steps.All(s => s.Id.Value != toStepId.Value))
+            throw new StepNotFoundException(toStepId.Value);
+
+        var transition = StepTransition.Create(fromStepId, toStepId, condition);
+        _transitions.Add(transition);
+
+        RaiseDomainEvent(new WorkflowTransitionAdded(
+            Id.Value, TenantId.Value, transition.Id.Value,
+            fromStepId.Value, toStepId.Value, DateTimeOffset.UtcNow));
+
+        return transition.Id;
+    }
+
+    public void Activate()
+    {
+        if (Status != WorkflowStatus.Draft)
+            throw new WorkflowCampaignNotDraftException(Id.Value);
+        if (!_steps.Any())
+            throw new WorkflowCampaignHasNoStepsException(Id.Value);
+
+        Status = WorkflowStatus.Active;
+        RaiseDomainEvent(new WorkflowCampaignActivated(
+            Id.Value, TenantId.Value, DateTimeOffset.UtcNow));
+    }
+
+    public void Pause()
+    {
+        if (Status != WorkflowStatus.Active)
+            throw new WorkflowCampaignNotActiveException(Id.Value);
+
+        Status = WorkflowStatus.Paused;
+        RaiseDomainEvent(new WorkflowCampaignPaused(
+            Id.Value, TenantId.Value, DateTimeOffset.UtcNow));
+    }
+
+    public void Complete()
+    {
+        if (Status != WorkflowStatus.Active && Status != WorkflowStatus.Paused)
+            throw new CampaignDomainException(
+                $"WorkflowCampaign '{Id.Value}' must be Active or Paused to complete.");
+
+        Status = WorkflowStatus.Completed;
+        RaiseDomainEvent(new WorkflowCampaignCompleted(
+            Id.Value, TenantId.Value, DateTimeOffset.UtcNow));
+    }
+
+    /// <summary>Safe to call after EF loads via Include(x => x.Steps).</summary>
+    public WorkflowStep? FindStep(StepId stepId) =>
+        _steps.FirstOrDefault(s => s.Id.Value == stepId.Value);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// CampaignEnrollment — per-contact execution state for WorkflowCampaign only
+// Enrolled → InProgress → Completed / Exited
+// ─────────────────────────────────────────────────────────────────────────────
+
+public sealed class CampaignEnrollment : AggregateRoot<CampaignEnrollmentId>
+{
+    private CampaignEnrollment() : base(new CampaignEnrollmentId(Guid.NewGuid())) { }
+
+    public TenantId TenantId { get; private set; } = null!;
+    public Guid BusinessUnitId { get; private set; }
+    public Guid WorkflowCampaignId { get; private set; }
+    public Guid ContactId { get; private set; }
+    public EnrollmentStatus Status { get; private set; }
+    public StepId? CurrentStepId { get; private set; }
+    public DateTimeOffset EnrolledAt { get; private set; }
+    public DateTimeOffset? CompletedAt { get; private set; }
+
+    public static CampaignEnrollment Create(
+        TenantId tenantId,
+        Guid businessUnitId,
+        Guid workflowCampaignId,
+        Guid contactId,
+        StepId firstStepId)
+    {
+        var enrollment = new CampaignEnrollment
+        {
+            TenantId = tenantId,
+            BusinessUnitId = businessUnitId,
+            WorkflowCampaignId = workflowCampaignId,
+            ContactId = contactId,
+            Status = EnrollmentStatus.Enrolled,
+            CurrentStepId = firstStepId,
+            EnrolledAt = DateTimeOffset.UtcNow
+        };
+
+        enrollment.RaiseDomainEvent(new CampaignEnrollmentCreated(
+            enrollment.Id.Value, tenantId.Value, workflowCampaignId, contactId, DateTimeOffset.UtcNow));
+
+        return enrollment;
+    }
+
+    public void AdvanceStep(StepId nextStepId)
+    {
+        if (Status != EnrollmentStatus.Enrolled && Status != EnrollmentStatus.InProgress)
+            throw new EnrollmentNotActiveException(Id.Value);
+
+        Status = EnrollmentStatus.InProgress;
+        CurrentStepId = nextStepId;
+
+        RaiseDomainEvent(new EnrollmentStepAdvanced(
+            Id.Value, TenantId.Value, nextStepId.Value, DateTimeOffset.UtcNow));
+    }
+
+    public void Complete()
+    {
+        if (Status != EnrollmentStatus.Enrolled && Status != EnrollmentStatus.InProgress)
+            throw new EnrollmentNotActiveException(Id.Value);
+
+        Status = EnrollmentStatus.Completed;
+        CompletedAt = DateTimeOffset.UtcNow;
+
+        RaiseDomainEvent(new EnrollmentCompleted(Id.Value, TenantId.Value, DateTimeOffset.UtcNow));
+    }
+
+    public void Exit(string reason)
+    {
+        if (Status == EnrollmentStatus.Completed || Status == EnrollmentStatus.Exited)
+            return; // idempotent
+
+        Status = EnrollmentStatus.Exited;
+        CompletedAt = DateTimeOffset.UtcNow;
+
+        RaiseDomainEvent(new EnrollmentExited(
+            Id.Value, TenantId.Value, reason ?? string.Empty, DateTimeOffset.UtcNow));
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// CampaignResponse — immutable once recorded
+// CampaignResponseRecorded → outbox → CRM creates Lead (nurture path)
+// ─────────────────────────────────────────────────────────────────────────────
+
+public sealed class CampaignResponse : AggregateRoot<CampaignResponseId>
+{
+    private CampaignResponse() : base(new CampaignResponseId(Guid.NewGuid())) { }
+
+    public TenantId TenantId { get; private set; } = null!;
+    public Guid BusinessUnitId { get; private set; }
+    public Guid CampaignId { get; private set; }
+    public Guid ContactId { get; private set; }
+    public ResponseType ResponseType { get; private set; }
+    public string? Notes { get; private set; }
+    public DateTimeOffset RecordedAt { get; private set; }
+
+    public static CampaignResponse Record(
+        TenantId tenantId,
+        Guid businessUnitId,
+        Guid campaignId,
+        Guid contactId,
+        ResponseType responseType,
+        string? notes = null)
+    {
+        var response = new CampaignResponse
+        {
+            TenantId = tenantId,
+            BusinessUnitId = businessUnitId,
+            CampaignId = campaignId,
+            ContactId = contactId,
+            ResponseType = responseType,
+            Notes = notes,
+            RecordedAt = DateTimeOffset.UtcNow
+        };
+
+        // Cross-context event — outbox dispatcher publishes to MassTransit.
+        // CRM LeadCreatedConsumer creates a Lead from this event (nurture path).
+        response.RaiseDomainEvent(new CampaignResponseRecorded(
+            response.Id.Value,
+            tenantId.Value,
+            businessUnitId,
+            contactId,
+            campaignId,
+            responseType.ToString(),  // primitive string — not enum ref in event
+            DateTimeOffset.UtcNow));
+
+        return response;
+    }
+}

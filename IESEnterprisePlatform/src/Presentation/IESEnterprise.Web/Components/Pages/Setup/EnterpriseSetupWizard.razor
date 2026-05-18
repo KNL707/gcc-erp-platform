@@ -1,0 +1,803 @@
+@page "/enterprise/setup"
+@using IESEnterprise.Web.Auth
+@using IESEnterprise.EnterpriseStructure.Application.Commands.CreateDivision
+@using IESEnterprise.EnterpriseStructure.Application.Commands.RegisterLegalEntity
+@using IESEnterprise.EnterpriseStructure.Application.Commands.CreateBusinessUnit
+@using IESEnterprise.FinancialLedger.Application.Commands
+@using MediatR
+@inject IMediator Mediator
+@inject ICurrentUserContext CurrentUser
+@inject NavigationManager Nav
+@inject NotificationService Notifications
+@rendermode InteractiveServer
+
+<PageTitle>Enterprise Setup — IES Enterprise</PageTitle>
+
+<div class="wizard-shell">
+
+    @* ── Step progress bar ─────────────────────────────────────────────────── *@
+    <div class="wizard-header">
+        <h1 class="wizard-title">Enterprise Setup</h1>
+        <p class="wizard-subtitle">Complete all steps to activate your workspace.</p>
+
+        <div class="step-track">
+            @for (int i = 0; i < Steps.Length; i++)
+            {
+                var idx   = i + 1;
+                var label = Steps[i];
+                var state = idx < _step ? "done" : idx == _step ? "active" : "pending";
+                var last  = idx == Steps.Length;
+                <div class="step-node @state">
+                    <div class="step-circle">
+                        @if (idx < _step) { <span>✓</span> }
+                        else              { <span>@idx</span> }
+                    </div>
+                    <div class="step-label">@label</div>
+                    @if (!last) { <div class="step-connector @(idx < _step ? "done" : "")"></div> }
+                </div>
+            }
+        </div>
+    </div>
+
+    <div class="wizard-body">
+
+        @* ── Step 1 — Initialise Enterprise ──────────────────────────────── *@
+        @if (_step == 1)
+        {
+            <div class="step-panel">
+                <h2 class="step-heading">Initialise Enterprise</h2>
+                <p class="step-desc">
+                    The Enterprise is the top-level legal and organisational container for your entire group.
+                    This name appears in reports and on all issued documents.
+                </p>
+
+                <div class="field-group">
+                    <label>Enterprise Name <span class="req">*</span></label>
+                    <RadzenTextBox @bind-Value="_ent.Name"
+                                   Placeholder="e.g. Al Futtaim Group"
+                                   class="rz-w-full" />
+                </div>
+
+                <div class="field-group">
+                    <label>Description</label>
+                    <RadzenTextBox @bind-Value="_ent.Description"
+                                   Placeholder="Optional — brief description of the enterprise"
+                                   class="rz-w-full" />
+                </div>
+
+                @if (!string.IsNullOrEmpty(_error)) { <div class="alert-error">@_error</div> }
+
+                <div class="step-actions">
+                    <span />
+                    <RadzenButton Text="Next: Legal Entity →"
+                                  ButtonStyle="ButtonStyle.Primary"
+                                  Click="@Step1Next"
+                                  IsBusy="@_busy"
+                                  BusyText="Creating…" />
+                </div>
+            </div>
+        }
+
+        @* ── Step 2 — Register Legal Entity ──────────────────────────────── *@
+        @if (_step == 2)
+        {
+            <div class="step-panel">
+                <h2 class="step-heading">Register Legal Entity</h2>
+                <p class="step-desc">
+                    A Legal Entity is the registered legal body (LLC, JSC, branch) that holds licences and tax
+                    registrations in a specific GCC jurisdiction.
+                </p>
+
+                <div class="field-row">
+                    <div class="field-group">
+                        <label>Legal Entity Name <span class="req">*</span></label>
+                        <RadzenTextBox @bind-Value="_le.Name" Placeholder="e.g. Al Futtaim LLC" class="rz-w-full" />
+                    </div>
+                    <div class="field-group">
+                        <label>Jurisdiction <span class="req">*</span></label>
+                        <RadzenDropDown @bind-Value="_le.JurisdictionCode"
+                                        Data="@Jurisdictions"
+                                        TextProperty="Label" ValueProperty="Code"
+                                        Placeholder="Select jurisdiction"
+                                        class="rz-w-full"
+                                        Change="@(_ => _le.TaxRegistrationNumber = string.Empty)" />
+                    </div>
+                </div>
+
+                <div class="field-group">
+                    <label>
+                        Tax Registration Number (TRN) <span class="req">*</span>
+                        @if (_le.JurisdictionCode == "UAE") { <span class="hint">15 digits</span> }
+                        @if (_le.JurisdictionCode == "KSA") { <span class="hint">15 digits · starts and ends with 3</span> }
+                        @if (_le.JurisdictionCode == "BHR") { <span class="hint">Bahrain NBR number</span> }
+                    </label>
+                    <RadzenTextBox @bind-Value="_le.TaxRegistrationNumber"
+                                   Placeholder="@TrnPlaceholder"
+                                   Disabled="@string.IsNullOrEmpty(_le.JurisdictionCode)"
+                                   class="rz-w-full" />
+                </div>
+
+                <h3 class="sub-heading">Registered Address</h3>
+
+                <div class="field-group">
+                    <label>Address Line 1 <span class="req">*</span></label>
+                    <RadzenTextBox @bind-Value="_le.AddressLine1" Placeholder="Street address" class="rz-w-full" />
+                </div>
+
+                <div class="field-group">
+                    <label>Address Line 2</label>
+                    <RadzenTextBox @bind-Value="_le.AddressLine2" Placeholder="Floor, suite, building (optional)" class="rz-w-full" />
+                </div>
+
+                <div class="field-row">
+                    <div class="field-group">
+                        <label>City <span class="req">*</span></label>
+                        <RadzenTextBox @bind-Value="_le.City" Placeholder="e.g. Dubai" class="rz-w-full" />
+                    </div>
+                    <div class="field-group">
+                        <label>Postal Code</label>
+                        <RadzenTextBox @bind-Value="_le.PostalCode" Placeholder="Optional" class="rz-w-full" />
+                    </div>
+                </div>
+
+                <div class="field-group">
+                    <label>Country <span class="req">*</span></label>
+                    <RadzenDropDown @bind-Value="_le.Country"
+                                    Data="@Countries"
+                                    TextProperty="Label" ValueProperty="Code"
+                                    Placeholder="Select country"
+                                    class="rz-w-full" />
+                </div>
+
+                @if (!string.IsNullOrEmpty(_error)) { <div class="alert-error">@_error</div> }
+
+                <div class="step-actions">
+                    <RadzenButton Text="← Back" ButtonStyle="ButtonStyle.Light" Click="@GoBack" Disabled="@_busy" />
+                    <RadzenButton Text="Next: Business Unit →"
+                                  ButtonStyle="ButtonStyle.Primary"
+                                  Click="@Step2Next"
+                                  IsBusy="@_busy"
+                                  BusyText="Registering…" />
+                </div>
+            </div>
+        }
+
+        @* ── Step 3 — Create Business Unit ───────────────────────────────── *@
+        @if (_step == 3)
+        {
+            <div class="step-panel">
+                <h2 class="step-heading">Create Business Unit</h2>
+                <p class="step-desc">
+                    The Business Unit (BU) is the operational scope for all role assignments, commands, and
+                    financial entries. At least one BU is required before any module can be used.
+                    Additional BUs can be added later from the Enterprise menu.
+                </p>
+
+                <div class="field-group">
+                    <label>Business Unit Name <span class="req">*</span></label>
+                    <RadzenTextBox @bind-Value="_bu.Name" Placeholder="e.g. Retail Operations" class="rz-w-full" />
+                </div>
+
+                <div class="field-group">
+                    <label>Description</label>
+                    <RadzenTextBox @bind-Value="_bu.Description" Placeholder="Optional" class="rz-w-full" />
+                </div>
+
+                @if (!string.IsNullOrEmpty(_error)) { <div class="alert-error">@_error</div> }
+
+                <div class="step-actions">
+                    <RadzenButton Text="← Back" ButtonStyle="ButtonStyle.Light" Click="@GoBack" Disabled="@_busy" />
+                    <RadzenButton Text="Next: Ledger →"
+                                  ButtonStyle="ButtonStyle.Primary"
+                                  Click="@Step3Next"
+                                  IsBusy="@_busy"
+                                  BusyText="Creating…" />
+                </div>
+            </div>
+        }
+
+        @* ── Step 4 — Initialise Ledger + Chart of Accounts ──────────────── *@
+        @if (_step == 4)
+        {
+            <div class="step-panel">
+                <h2 class="step-heading">Initialise Ledger &amp; Chart of Accounts</h2>
+                <p class="step-desc">
+                    Define the ledger settings and account segments that form your Chart of Accounts.
+                    Once the ledger is opened (Step 5) the Chart of Accounts structure becomes
+                    <strong>permanently immutable</strong> — add all required segments now.
+                </p>
+
+                <h3 class="sub-heading">Ledger Settings</h3>
+
+                <div class="field-row">
+                    <div class="field-group">
+                        <label>Ledger Name <span class="req">*</span></label>
+                        <RadzenTextBox @bind-Value="_ledger.LedgerName" Placeholder="e.g. Main Ledger" class="rz-w-full" />
+                    </div>
+                    <div class="field-group">
+                        <label>Chart of Accounts Name <span class="req">*</span></label>
+                        <RadzenTextBox @bind-Value="_ledger.ChartOfAccountsName" Placeholder="e.g. Standard GCC Chart" class="rz-w-full" />
+                    </div>
+                </div>
+
+                <div class="field-row">
+                    <div class="field-group">
+                        <label>Functional Currency <span class="req">*</span></label>
+                        <RadzenDropDown @bind-Value="_ledger.CurrencyCode"
+                                        Data="@Currencies"
+                                        TextProperty="Label" ValueProperty="Code"
+                                        Placeholder="Select currency"
+                                        class="rz-w-full" />
+                    </div>
+                    <div class="field-group">
+                        <label>Fiscal Calendar <span class="req">*</span></label>
+                        <RadzenDropDown @bind-Value="_ledger.FiscalCalendarType"
+                                        Data="@FiscalCalendars"
+                                        TextProperty="Label" ValueProperty="Code"
+                                        class="rz-w-full" />
+                    </div>
+                </div>
+
+                <div class="field-group" style="max-width:320px">
+                    <label>Accounting Method <span class="req">*</span></label>
+                    <RadzenDropDown @bind-Value="_ledger.AccountingMethod"
+                                    Data="@AccountingMethods"
+                                    TextProperty="Label" ValueProperty="Code"
+                                    class="rz-w-full" />
+                </div>
+
+                <div class="segments-header">
+                    <h3 class="sub-heading" style="margin:0">Account Segments</h3>
+                    <RadzenButton Text="+ Add Segment"
+                                  ButtonStyle="ButtonStyle.Secondary"
+                                  Size="ButtonSize.Small"
+                                  Click="@AddSegment" />
+                </div>
+
+                <p class="step-desc" style="margin-top:.5rem;margin-bottom:.75rem">
+                    Each segment is a structural dimension of your Chart of Accounts
+                    (e.g. Natural Account, Cost Centre). The <strong>Label</strong> tells the system
+                    what role each segment plays. The <strong>Order</strong> sets the hierarchy.
+                </p>
+
+                @if (_segments.Count == 0)
+                {
+                    <div class="empty-box">No segments added yet. Click "+ Add Segment" to begin.</div>
+                }
+
+                @for (int i = 0; i < _segments.Count; i++)
+                {
+                    var seg   = _segments[i];
+                    var local = i;
+                    <div class="segment-row">
+                        <div class="seg-num">@(i + 1)</div>
+                        <div class="field-group" style="margin-bottom:0">
+                            <label>Name</label>
+                            <RadzenTextBox @bind-Value="seg.Name" Placeholder="e.g. Natural Account" class="rz-w-full" />
+                        </div>
+                        <div class="field-group" style="margin-bottom:0">
+                            <label>Label</label>
+                            <RadzenDropDown @bind-Value="seg.Label"
+                                            Data="@SegmentLabels"
+                                            TextProperty="Label" ValueProperty="Code"
+                                            class="rz-w-full" />
+                        </div>
+                        <div class="field-group" style="margin-bottom:0;max-width:80px">
+                            <label>Order</label>
+                            <RadzenNumeric @bind-Value="seg.DisplayOrder" Min="1" Max="99" class="rz-w-full" />
+                        </div>
+                        <div style="display:flex;align-items:flex-end">
+                            <RadzenButton Icon="delete"
+                                          ButtonStyle="ButtonStyle.Danger"
+                                          Size="ButtonSize.Small"
+                                          Variant="Variant.Text"
+                                          Click="@(() => _segments.RemoveAt(local))" />
+                        </div>
+                    </div>
+                }
+
+                @if (!string.IsNullOrEmpty(_error)) { <div class="alert-error" style="margin-top:1rem">@_error</div> }
+
+                <div class="step-actions">
+                    <RadzenButton Text="← Back" ButtonStyle="ButtonStyle.Light" Click="@GoBack" Disabled="@_busy" />
+                    <RadzenButton Text="Next: Open Ledger →"
+                                  ButtonStyle="ButtonStyle.Primary"
+                                  Click="@Step4Next"
+                                  IsBusy="@_busy"
+                                  BusyText="Initialising ledger…" />
+                </div>
+            </div>
+        }
+
+        @* ── Step 5 — Open Ledger (ADR-008 confirmation) ─────────────────── *@
+        @if (_step == 5)
+        {
+            <div class="step-panel">
+                <h2 class="step-heading">Open Ledger</h2>
+
+                <div class="alert-warning">
+                    <strong>⚠ This action is irreversible (ADR-008).</strong>
+                    <p>
+                        Opening the ledger permanently locks the Chart of Accounts structure.
+                        No account segments can be added, removed, or reordered after this point.
+                        Ensure all required segments are correct before proceeding.
+                    </p>
+                </div>
+
+                <div class="summary-card">
+                    <h3 class="summary-title">Setup Summary</h3>
+                    <table class="summary-table">
+                        <tr><td>Enterprise</td>       <td><strong>@_ent.Name</strong></td></tr>
+                        <tr><td>Legal Entity</td>      <td><strong>@_le.Name</strong> (@_le.JurisdictionCode)</td></tr>
+                        <tr><td>Business Unit</td>     <td><strong>@_bu.Name</strong></td></tr>
+                        <tr><td>Ledger</td>            <td><strong>@_ledger.LedgerName</strong></td></tr>
+                        <tr><td>Currency</td>          <td><strong>@_ledger.CurrencyCode</strong></td></tr>
+                        <tr><td>Fiscal Calendar</td>   <td><strong>@_ledger.FiscalCalendarType</strong></td></tr>
+                        <tr><td>Accounting Method</td> <td><strong>@_ledger.AccountingMethod</strong></td></tr>
+                        <tr><td>Account Segments</td>  <td><strong>@_segments.Count defined</strong></td></tr>
+                    </table>
+                </div>
+
+                <div class="confirm-row">
+                    <RadzenCheckBox @bind-Value="_confirmed" Name="confirm" />
+                    <label for="confirm" class="confirm-label">
+                        I confirm the Chart of Accounts structure is complete and I am ready to open the ledger.
+                        I understand this permanently locks the account segment structure.
+                    </label>
+                </div>
+
+                @if (!string.IsNullOrEmpty(_error)) { <div class="alert-error">@_error</div> }
+
+                <div class="step-actions">
+                    <RadzenButton Text="← Back" ButtonStyle="ButtonStyle.Light" Click="@GoBack" Disabled="@_busy" />
+                    <RadzenButton Text="Open Ledger &amp; Complete Setup"
+                                  ButtonStyle="ButtonStyle.Success"
+                                  Click="@Step5Finish"
+                                  IsBusy="@_busy"
+                                  BusyText="Opening ledger…"
+                                  Disabled="@(!_confirmed)" />
+                </div>
+            </div>
+        }
+
+        @* ── Complete ─────────────────────────────────────────────────────── *@
+        @if (_step == 6)
+        {
+            <div class="step-panel complete-panel">
+                <div class="complete-icon">✓</div>
+                <h2 class="complete-heading">Enterprise Setup Complete</h2>
+                <p class="complete-desc">
+                    Your enterprise structure is ready. The ledger is open and the Chart of Accounts is locked.
+                    You can now use all IES Enterprise modules.
+                </p>
+                <RadzenButton Text="Go to Dashboard"
+                              ButtonStyle="ButtonStyle.Primary"
+                              Click="@(() => Nav.NavigateTo("/"))" />
+            </div>
+        }
+
+    </div>
+</div>
+
+<style>
+    .wizard-shell {
+        max-width: 820px;
+        margin: 2rem auto;
+        padding: 0 1rem;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+        color: #e2e8f0;
+    }
+
+    .wizard-header { margin-bottom: 2rem; }
+
+    .wizard-title  { font-size: 1.75rem; font-weight: 700; color: #e2e8f0; margin: 0 0 .25rem; }
+    .wizard-subtitle { color: #64748b; font-size: .9rem; margin: 0 0 1.75rem; }
+
+    .step-track { display: flex; align-items: flex-start; }
+
+    .step-node {
+        display: flex; flex-direction: column; align-items: center;
+        flex: 1; position: relative;
+    }
+
+    .step-circle {
+        width: 34px; height: 34px; border-radius: 50%;
+        border: 2px solid #2d3148; background: #1a1d27; color: #64748b;
+        display: flex; align-items: center; justify-content: center;
+        font-size: .8rem; font-weight: 700; position: relative; z-index: 2;
+        transition: all .2s;
+    }
+
+    .step-node.done   .step-circle { background: #22c55e; border-color: #22c55e; color: #fff; }
+    .step-node.active .step-circle { background: #6366f1; border-color: #6366f1; color: #fff; box-shadow: 0 0 0 4px rgba(99,102,241,.2); }
+
+    .step-label { font-size: .68rem; color: #64748b; text-align: center; margin-top: .35rem; max-width: 72px; line-height: 1.3; }
+    .step-node.active .step-label { color: #a5b4fc; }
+    .step-node.done   .step-label { color: #4ade80; }
+
+    .step-connector {
+        position: absolute; top: 16px;
+        left: calc(50% + 17px); right: calc(-50% + 17px);
+        height: 2px; background: #2d3148; z-index: 1;
+    }
+    .step-connector.done { background: #22c55e; }
+
+    .wizard-body { background: #1a1d27; border: 1px solid #2d3148; border-radius: 12px; padding: 2rem 2.5rem; }
+
+    .step-panel { animation: fadeIn .18s ease; }
+
+    @@keyframes fadeIn {
+        from { opacity: 0; transform: translateY(6px); }
+        to   { opacity: 1; transform: translateY(0); }
+    }
+
+    .step-heading { font-size: 1.2rem; font-weight: 700; color: #e2e8f0; margin: 0 0 .4rem; }
+
+    .sub-heading {
+        font-size: .9rem; font-weight: 600; color: #94a3b8;
+        margin: 1.5rem 0 .75rem; padding-bottom: .4rem; border-bottom: 1px solid #2d3148;
+    }
+
+    .step-desc { color: #64748b; font-size: .875rem; margin: 0 0 1.5rem; line-height: 1.6; }
+
+    .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+
+    .field-group { display: flex; flex-direction: column; gap: .35rem; margin-bottom: 1.1rem; }
+
+    .field-group label {
+        font-size: .75rem; font-weight: 600; color: #94a3b8;
+        text-transform: uppercase; letter-spacing: .04em;
+    }
+
+    .req  { color: #f87171; }
+    .hint { font-weight: 400; color: #64748b; text-transform: none; letter-spacing: 0; font-size: .75rem; margin-left: .5rem; }
+
+    .segments-header { display: flex; align-items: center; justify-content: space-between; margin: 1.5rem 0 .5rem; }
+
+    .empty-box {
+        text-align: center; color: #64748b; font-size: .875rem;
+        padding: 1.75rem; border: 1px dashed #2d3148; border-radius: 8px; margin-bottom: 1.25rem;
+    }
+
+    .segment-row {
+        display: grid; grid-template-columns: 28px 1fr 200px 90px 36px;
+        gap: .75rem; align-items: end;
+        background: #0f1117; border: 1px solid #2d3148;
+        border-radius: 8px; padding: .75rem; margin-bottom: .5rem;
+    }
+
+    .seg-num { color: #475569; font-size: .8rem; font-weight: 700; padding-bottom: .4rem; }
+
+    .alert-error {
+        background: #3b1f1f; border: 1px solid #7f1d1d; border-radius: 8px;
+        color: #fca5a5; font-size: .875rem; padding: .75rem 1rem; margin-bottom: 1.25rem;
+    }
+
+    .alert-warning {
+        background: #2d2008; border: 1px solid #92400e; border-radius: 8px;
+        color: #fcd34d; font-size: .875rem; padding: 1rem 1.25rem; margin-bottom: 1.5rem; line-height: 1.6;
+    }
+    .alert-warning strong { display: block; margin-bottom: .3rem; font-size: .9rem; }
+    .alert-warning p      { margin: 0; color: #fde68a; }
+
+    .summary-card { background: #0f1117; border: 1px solid #2d3148; border-radius: 8px; padding: 1.25rem 1.5rem; margin-bottom: 1.5rem; }
+    .summary-title { font-size: .75rem; font-weight: 600; color: #64748b; text-transform: uppercase; letter-spacing: .04em; margin: 0 0 .75rem; }
+    .summary-table { width: 100%; border-collapse: collapse; }
+    .summary-table td { padding: .4rem 0; font-size: .875rem; color: #64748b; border-bottom: 1px solid #1e2235; vertical-align: top; }
+    .summary-table td:first-child { width: 160px; }
+    .summary-table td strong      { color: #e2e8f0; }
+    .summary-table tr:last-child td { border-bottom: none; }
+
+    .confirm-row { display: flex; align-items: flex-start; gap: .75rem; margin-bottom: 1.5rem; }
+    .confirm-label { font-size: .875rem; color: #94a3b8; line-height: 1.6; cursor: pointer; }
+
+    .step-actions { display: flex; justify-content: space-between; align-items: center; margin-top: 1.75rem; padding-top: 1.25rem; border-top: 1px solid #2d3148; }
+
+    .complete-panel { text-align: center; padding: 2rem 0; }
+
+    .complete-icon {
+        width: 68px; height: 68px; border-radius: 50%;
+        background: #14532d; border: 2px solid #22c55e; color: #22c55e;
+        font-size: 1.75rem; display: flex; align-items: center; justify-content: center;
+        margin: 0 auto 1.25rem;
+    }
+
+    .complete-heading { font-size: 1.4rem; font-weight: 700; color: #e2e8f0; margin: 0 0 .75rem; }
+    .complete-desc    { color: #64748b; font-size: .9rem; max-width: 440px; margin: 0 auto 2rem; line-height: 1.6; }
+
+    @@media (max-width: 640px) {
+        .field-row   { grid-template-columns: 1fr; }
+        .segment-row { grid-template-columns: 28px 1fr 36px; }
+        .wizard-body { padding: 1.25rem; }
+    }
+</style>
+
+@code {
+
+    private int    _step      = 1;
+    private bool   _busy      = false;
+    private bool   _confirmed = false;
+    private string _error     = string.Empty;
+
+    private Guid _enterpriseId;
+    private Guid _legalEntityId;
+    private Guid _businessUnitId;
+    private Guid _ledgerId;
+
+    private EnterpriseForm  _ent    = new();
+    private LegalEntityForm _le     = new();
+    private BuForm          _bu     = new();
+    private LedgerForm      _ledger = new();
+
+    private List<SegmentForm> _segments = [];
+
+    private static readonly string[] Steps =
+    [
+        "Enterprise",
+        "Legal Entity",
+        "Business Unit",
+        "Ledger & CoA",
+        "Open Ledger",
+    ];
+
+    private static readonly List<DropItem> Jurisdictions =
+    [
+        new("UAE", "UAE — United Arab Emirates"),
+        new("KSA", "KSA — Kingdom of Saudi Arabia"),
+        new("BHR", "BHR — Bahrain"),
+    ];
+
+    private static readonly List<DropItem> Countries =
+    [
+        new("AE", "United Arab Emirates"),
+        new("SA", "Saudi Arabia"),
+        new("BH", "Bahrain"),
+        new("GB", "United Kingdom"),
+        new("US", "United States"),
+    ];
+
+    private static readonly List<DropItem> Currencies =
+    [
+        new("AED", "AED — UAE Dirham"),
+        new("SAR", "SAR — Saudi Riyal"),
+        new("BHD", "BHD — Bahraini Dinar"),
+        new("USD", "USD — US Dollar"),
+        new("EUR", "EUR — Euro"),
+        new("GBP", "GBP — Pound Sterling"),
+    ];
+
+    // Values must match FiscalCalendarType enum in FinancialLedger domain
+    private static readonly List<DropItem> FiscalCalendars =
+    [
+        new("Calendar", "Calendar Year (Jan–Dec)"),
+        new("Hijri",    "Hijri (Islamic Calendar)"),
+        new("Custom",   "Custom Fiscal Year"),
+    ];
+
+    // Values must match AccountingMethod enum in FinancialLedger domain
+    private static readonly List<DropItem> AccountingMethods =
+    [
+        new("Accrual", "Accrual Basis"),
+        new("Cash",    "Cash Basis"),
+    ];
+
+    // Values must match SegmentLabel enum in FinancialLedger domain
+    private static readonly List<DropItem> SegmentLabels =
+    [
+        new("NaturalAccount", "Natural Account"),
+        new("CostCentre",     "Cost Centre"),
+        new("Department",     "Department"),
+        new("Project",        "Project"),
+        new("Intercompany",   "Intercompany"),
+        new("Future1",        "Future Use 1"),
+        new("Future2",        "Future Use 2"),
+    ];
+
+    private string TrnPlaceholder => _le.JurisdictionCode switch
+    {
+        "UAE" => "000000000000000  (15 digits)",
+        "KSA" => "3XXXXXXXXXXXXX3  (15 digits, starts & ends with 3)",
+        "BHR" => "Bahrain NBR registration number",
+        _     => "Select a jurisdiction first"
+    };
+
+    private void GoBack() { _error = string.Empty; _step--; }
+
+    private void AddSegment() =>
+        _segments.Add(new SegmentForm { DisplayOrder = _segments.Count + 1 });
+
+    private static string? NullIfEmpty(string? s) =>
+        string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+
+    // Step 1 — Initialise Enterprise
+    private async Task Step1Next()
+    {
+        _error = string.Empty;
+        if (string.IsNullOrWhiteSpace(_ent.Name)) { _error = "Enterprise name is required."; return; }
+        _busy = true;
+        try
+        {
+            var result = await Mediator.Send(new InitialiseEnterpriseCommand(
+                TenantId:    CurrentUser.TenantId.Value,
+                Name:        _ent.Name.Trim(),
+                Description: NullIfEmpty(_ent.Description)));
+
+            _enterpriseId = result.EnterpriseId;
+            _step = 2;
+        }
+        catch (Exception ex) { _error = ex.Message; }
+        finally { _busy = false; }
+    }
+
+    // Step 2 — Register Legal Entity
+    private async Task Step2Next()
+    {
+        _error = string.Empty;
+        if (string.IsNullOrWhiteSpace(_le.Name))                  { _error = "Legal entity name is required."; return; }
+        if (string.IsNullOrWhiteSpace(_le.JurisdictionCode))      { _error = "Jurisdiction is required."; return; }
+        if (string.IsNullOrWhiteSpace(_le.TaxRegistrationNumber)) { _error = "Tax Registration Number is required."; return; }
+        if (string.IsNullOrWhiteSpace(_le.AddressLine1))          { _error = "Address Line 1 is required."; return; }
+        if (string.IsNullOrWhiteSpace(_le.City))                  { _error = "City is required."; return; }
+        if (string.IsNullOrWhiteSpace(_le.Country))               { _error = "Country is required."; return; }
+        _busy = true;
+        try
+        {
+            var result = await Mediator.Send(new RegisterLegalEntityCommand(
+                TenantId:              CurrentUser.TenantId.Value,
+                EnterpriseId:          _enterpriseId,
+                Name:                  _le.Name.Trim(),
+                JurisdictionCode:      _le.JurisdictionCode,
+                TaxRegistrationNumber: _le.TaxRegistrationNumber.Trim(),
+                AddressLine1:          _le.AddressLine1.Trim(),
+                City:                  _le.City.Trim(),
+                Country:               _le.Country,
+                AddressLine2:          NullIfEmpty(_le.AddressLine2),
+                PostalCode:            NullIfEmpty(_le.PostalCode)));
+
+            _legalEntityId = result.LegalEntityId;
+            _step = 3;
+        }
+        catch (Exception ex) { _error = ex.Message; }
+        finally { _busy = false; }
+    }
+
+    // Step 3 — Create Business Unit
+    private async Task Step3Next()
+    {
+        _error = string.Empty;
+        if (string.IsNullOrWhiteSpace(_bu.Name)) { _error = "Business unit name is required."; return; }
+        _busy = true;
+        try
+        {
+            var result = await Mediator.Send(new CreateBusinessUnitCommand(
+                TenantId:      CurrentUser.TenantId.Value,
+                LegalEntityId: _legalEntityId,
+                Name:          _bu.Name.Trim(),
+                Description:   NullIfEmpty(_bu.Description)));
+
+            _businessUnitId = result.BusinessUnitId;
+            _step = 4;
+        }
+        catch (Exception ex) { _error = ex.Message; }
+        finally { _busy = false; }
+    }
+
+    // Step 4 — Initialise Ledger + Chart of Accounts
+    private async Task Step4Next()
+    {
+        _error = string.Empty;
+        if (string.IsNullOrWhiteSpace(_ledger.LedgerName))          { _error = "Ledger name is required."; return; }
+        if (string.IsNullOrWhiteSpace(_ledger.ChartOfAccountsName)) { _error = "Chart of Accounts name is required."; return; }
+        if (string.IsNullOrWhiteSpace(_ledger.CurrencyCode))        { _error = "Functional currency is required."; return; }
+        if (string.IsNullOrWhiteSpace(_ledger.FiscalCalendarType))  { _error = "Fiscal calendar is required."; return; }
+        if (string.IsNullOrWhiteSpace(_ledger.AccountingMethod))    { _error = "Accounting method is required."; return; }
+        if (_segments.Count == 0)                                    { _error = "At least one account segment is required."; return; }
+
+        var invalid = _segments.FirstOrDefault(
+            s => string.IsNullOrWhiteSpace(s.Name) || string.IsNullOrWhiteSpace(s.Label));
+        if (invalid is not null) { _error = "All segments must have a Name and a Label."; return; }
+
+        if (_segments.GroupBy(s => s.DisplayOrder).Any(g => g.Count() > 1))
+        { _error = "Segment display order values must be unique."; return; }
+
+        _busy = true;
+        try
+        {
+            var segDefs = _segments
+                .Select(s => new InitialiseLedgerCommand.SegmentDefinition(
+                    s.Name.Trim(), s.Label, s.DisplayOrder))
+                .ToList()
+                .AsReadOnly();
+
+            var result = await Mediator.Send(new InitialiseLedgerCommand(
+                TenantId:            CurrentUser.TenantId.Value,
+                LegalEntityId:       _legalEntityId,
+                LedgerName:          _ledger.LedgerName.Trim(),
+                CurrencyCode:        _ledger.CurrencyCode,
+                FiscalCalendarType:  _ledger.FiscalCalendarType,
+                AccountingMethod:    _ledger.AccountingMethod,
+                ChartOfAccountsName: _ledger.ChartOfAccountsName.Trim(),
+                Segments:            segDefs));
+
+            _ledgerId = result.LedgerId;
+            _step = 5;
+        }
+        catch (Exception ex) { _error = ex.Message; }
+        finally { _busy = false; }
+    }
+
+    // Step 5 — Open Ledger (ADR-008)
+    private async Task Step5Finish()
+    {
+        _error = string.Empty;
+        if (!_confirmed)
+        {
+            _error = "You must check the confirmation box before opening the ledger.";
+            return;
+        }
+        _busy = true;
+        try
+        {
+            await Mediator.Send(new OpenLedgerCommand(
+                TenantId:                            CurrentUser.TenantId.Value,
+                LedgerId:                            _ledgerId,
+                IConfirmChartOfAccountsWillBeLocked: true));
+
+            _step = 6;
+
+            Notifications.Notify(new NotificationMessage
+            {
+                Severity = NotificationSeverity.Success,
+                Summary  = "Setup complete",
+                Detail   = "Enterprise is ready. Ledger is open.",
+                Duration = 5000
+            });
+        }
+        catch (Exception ex) { _error = ex.Message; }
+        finally { _busy = false; }
+    }
+
+    // ── Form models ──────────────────────────────────────────────────────────
+
+    private sealed class EnterpriseForm
+    {
+        public string  Name        = string.Empty;
+        public string? Description;
+    }
+
+    private sealed class LegalEntityForm
+    {
+        public string  Name                  = string.Empty;
+        public string  JurisdictionCode      = string.Empty;
+        public string  TaxRegistrationNumber = string.Empty;
+        public string  AddressLine1          = string.Empty;
+        public string? AddressLine2;
+        public string  City                  = string.Empty;
+        public string? PostalCode;
+        public string  Country               = string.Empty;
+    }
+
+    private sealed class BuForm
+    {
+        public string  Name        = string.Empty;
+        public string? Description;
+    }
+
+    private sealed class LedgerForm
+    {
+        public string LedgerName          = string.Empty;
+        public string ChartOfAccountsName = string.Empty;
+        public string CurrencyCode        = "AED";
+        public string FiscalCalendarType  = "Calendar";
+        public string AccountingMethod    = "Accrual";
+    }
+
+    private sealed class SegmentForm
+    {
+        public string Name         = string.Empty;
+        public string Label        = string.Empty;
+        public int    DisplayOrder = 1;
+    }
+
+    private sealed record DropItem(string Code, string Label);
+}

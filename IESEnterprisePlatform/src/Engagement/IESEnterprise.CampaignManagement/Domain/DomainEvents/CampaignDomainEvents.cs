@@ -1,129 +1,127 @@
-using IESEnterprise.CampaignManagement.Domain.ValueObjects;
 using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
 
 namespace IESEnterprise.CampaignManagement.Domain.DomainEvents;
 
-// ── CampaignSegment Events ────────────────────────────────────────────────────
+// ── Segment ───────────────────────────────────────────────────────────────────
 
 public sealed record CampaignSegmentCreated(
-    Guid   SegmentId,
-    Guid   TenantId,
+    Guid CampaignSegmentId,
+    Guid TenantId,
+    Guid BusinessUnitId,
     string Name,
-    SegmentSourceType SourceType,
-    Guid   ExternalReferenceId,
     DateTimeOffset OccurredAt) : IDomainEvent;
 
 public sealed record CampaignSegmentArchived(
-    Guid   SegmentId,
-    Guid   TenantId,
+    Guid CampaignSegmentId,
+    Guid TenantId,
     DateTimeOffset OccurredAt) : IDomainEvent;
 
-// ── SingleSendCampaign Events ─────────────────────────────────────────────────
+// ── SingleSend ────────────────────────────────────────────────────────────────
 
 public sealed record SingleSendCampaignCreated(
-    Guid   CampaignId,
-    Guid   TenantId,
-    Guid   BusinessUnitId,
+    Guid SingleSendCampaignId,
+    Guid TenantId,
+    Guid BusinessUnitId,
     string Name,
-    bool   IsAbTest,
+    bool IsAbTest,
     DateTimeOffset OccurredAt) : IDomainEvent;
 
 public sealed record CampaignScheduled(
-    Guid   CampaignId,
-    Guid   TenantId,
+    Guid SingleSendCampaignId,
+    Guid TenantId,
     DateTimeOffset ScheduledAt,
     DateTimeOffset OccurredAt) : IDomainEvent;
 
 public sealed record CampaignSent(
-    Guid   CampaignId,
-    Guid   TenantId,
-    DateTimeOffset SentAt,
+    Guid SingleSendCampaignId,
+    Guid TenantId,
     DateTimeOffset OccurredAt) : IDomainEvent;
 
 public sealed record SingleSendCampaignCompleted(
-    Guid   CampaignId,
-    Guid   TenantId,
+    Guid SingleSendCampaignId,
+    Guid TenantId,
     DateTimeOffset OccurredAt) : IDomainEvent;
 
 public sealed record WinningVariantSelected(
-    Guid   CampaignId,
-    Guid   TenantId,
-    Guid   WinningEmailTemplateId,
+    Guid SingleSendCampaignId,
+    Guid TenantId,
     string WinningLabel,
     DateTimeOffset OccurredAt) : IDomainEvent;
 
-// ── WorkflowCampaign Events ───────────────────────────────────────────────────
+// ── Workflow ──────────────────────────────────────────────────────────────────
 
 public sealed record WorkflowCampaignCreated(
-    Guid   CampaignId,
-    Guid   TenantId,
-    Guid   BusinessUnitId,
+    Guid WorkflowCampaignId,
+    Guid TenantId,
+    Guid BusinessUnitId,
     string Name,
     DateTimeOffset OccurredAt) : IDomainEvent;
 
 public sealed record WorkflowStepAdded(
-    Guid   CampaignId,
-    Guid   TenantId,
-    Guid   StepId,
-    StepActionType ActionType,
+    Guid WorkflowCampaignId,
+    Guid TenantId,
+    Guid StepId,
+    string StepName,
+    DateTimeOffset OccurredAt) : IDomainEvent;
+
+public sealed record WorkflowTransitionAdded(
+    Guid WorkflowCampaignId,
+    Guid TenantId,
+    Guid TransitionId,
+    Guid FromStepId,
+    Guid ToStepId,
     DateTimeOffset OccurredAt) : IDomainEvent;
 
 public sealed record WorkflowCampaignActivated(
-    Guid   CampaignId,
-    Guid   TenantId,
+    Guid WorkflowCampaignId,
+    Guid TenantId,
     DateTimeOffset OccurredAt) : IDomainEvent;
 
 public sealed record WorkflowCampaignPaused(
-    Guid   CampaignId,
-    Guid   TenantId,
-    string Reason,
+    Guid WorkflowCampaignId,
+    Guid TenantId,
     DateTimeOffset OccurredAt) : IDomainEvent;
 
 public sealed record WorkflowCampaignCompleted(
-    Guid   CampaignId,
-    Guid   TenantId,
+    Guid WorkflowCampaignId,
+    Guid TenantId,
     DateTimeOffset OccurredAt) : IDomainEvent;
 
-// ── CampaignEnrollment Events ─────────────────────────────────────────────────
+// ── Enrollment ────────────────────────────────────────────────────────────────
 
 public sealed record CampaignEnrollmentCreated(
-    Guid   EnrollmentId,
-    Guid   TenantId,
-    Guid   WorkflowCampaignId,
-    Guid   ContactId,
+    Guid CampaignEnrollmentId,
+    Guid TenantId,
+    Guid WorkflowCampaignId,
+    Guid ContactId,
     DateTimeOffset OccurredAt) : IDomainEvent;
 
 public sealed record EnrollmentStepAdvanced(
-    Guid   EnrollmentId,
-    Guid   TenantId,
-    Guid   FromStepId,
-    Guid   ToStepId,
+    Guid CampaignEnrollmentId,
+    Guid TenantId,
+    Guid NewStepId,
     DateTimeOffset OccurredAt) : IDomainEvent;
 
 public sealed record EnrollmentCompleted(
-    Guid   EnrollmentId,
-    Guid   TenantId,
-    Guid   ContactId,
+    Guid CampaignEnrollmentId,
+    Guid TenantId,
     DateTimeOffset OccurredAt) : IDomainEvent;
 
 public sealed record EnrollmentExited(
-    Guid   EnrollmentId,
-    Guid   TenantId,
-    Guid   ContactId,
+    Guid CampaignEnrollmentId,
+    Guid TenantId,
     string Reason,
     DateTimeOffset OccurredAt) : IDomainEvent;
 
-// ── CampaignResponse Events ───────────────────────────────────────────────────
+// ── Response (cross-context → CRM creates Lead) ───────────────────────────────
+// This is the ONLY event that crosses context boundaries in Phase 1.
+// Outbox dispatcher publishes this to MassTransit → CRM consumer creates a Lead.
 
-/// <summary>
-/// Cross-context integration event. Published via MassTransit Transactional Outbox.
-/// CRM subscribes to this event to create or update a Lead (Nurture Campaign path).
-/// </summary>
 public sealed record CampaignResponseRecorded(
-    Guid   ResponseId,
-    Guid   TenantId,
-    Guid   BusinessUnitId,
-    Guid   CampaignId,
-    Guid   ContactId,
-    ResponseType ResponseType,
+    Guid CampaignResponseId,
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid ContactId,
+    Guid CampaignId,
+    string ResponseType,   // primitive string — not enum ref
     DateTimeOffset OccurredAt) : IDomainEvent;

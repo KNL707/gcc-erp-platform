@@ -1,66 +1,635 @@
 @page "/"
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
 @attribute [Authorize]
-@inject ICurrentUserContext CurrentUser
+@inject NavigationManager Nav
 
-<PageTitle>Dashboard — IES Enterprise</PageTitle>
+<PageTitle>Workspace — IES Enterprise</PageTitle>
 
-<RadzenStack Gap="1.5rem">
+@if (SearchOpen)
+{
+    <div class="gs-overlay" @onclick="CloseSearch" role="dialog" aria-modal="true" aria-label="Global search">
+        <div class="gs-modal" @onclick:stopPropagation="true">
+            <div class="gs-bar">
+                <svg class="gs-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+                <input class="gs-input" placeholder="Search accounts, leads, quotes, contacts…"
+                       @bind="SearchQuery" @bind:event="oninput" aria-label="Search" />
+                <kbd class="gs-esc" @onclick="CloseSearch">Esc</kbd>
+            </div>
+            @if (!string.IsNullOrWhiteSpace(SearchQuery))
+            {
+                <div class="gs-results">
+                    @{ var results = FilteredSearch.GroupBy(r => r.Group).ToList(); }
+                    @if (results.Any())
+                    {
+                        @foreach (var grp in results)
+                        {
+                            <div class="gs-group-label">@grp.Key</div>
+                            @foreach (var r in grp)
+                            {
+                                <a href="@r.Href" class="gs-result-item" @onclick="CloseSearch">
+                                    <span class="gsr-dot" style="background:@r.Accent"></span>
+                                    <span class="gsr-name">@r.Name</span>
+                                    <span class="gsr-meta">@r.Meta</span>
+                                </a>
+                            }
+                        }
+                    }
+                    else
+                    {
+                        <div class="gs-empty">No results for <strong>@SearchQuery</strong></div>
+                    }
+                </div>
+            }
+            else
+            {
+                <div class="gs-hints">
+                    <span class="gs-hint-label">Quick access</span>
+                    @foreach (var hint in QuickHints)
+                    {
+                        <a href="@hint.Href" class="gs-hint-chip" @onclick="CloseSearch">
+                            <span style="color:@hint.Accent">@hint.Icon</span> @hint.Label
+                        </a>
+                    }
+                </div>
+            }
+        </div>
+    </div>
+}
 
-    <RadzenStack Gap="0.25rem">
-        <RadzenText TextStyle="TextStyle.H4">Dashboard</RadzenText>
-        <RadzenText TextStyle="TextStyle.Body1" Style="color:var(--rz-text-secondary-color);">
-            Welcome back, @CurrentUser.DisplayName
-        </RadzenText>
-    </RadzenStack>
+<div class="@ShellClass" id="ies-root">
 
-    <RadzenRow Gap="1rem">
-        <RadzenColumn Size="12" SizeMD="4">
-            <RadzenCard>
-                <RadzenStack Gap="0.5rem">
-                    <RadzenIcon Icon="people" Style="font-size:2rem; color:var(--rz-primary);" />
-                    <RadzenText TextStyle="TextStyle.H6">CRM</RadzenText>
-                    <RadzenText TextStyle="TextStyle.Body2">Accounts, Contacts, Leads and Opportunities.</RadzenText>
-                    <RadzenButton Text="Go to CRM" ButtonStyle="ButtonStyle.Primary"
-                                  Size="ButtonSize.Small" NavigateTo="/crm/accounts" />
-                </RadzenStack>
-            </RadzenCard>
-        </RadzenColumn>
+    <header class="top-bar" role="banner">
+        <div class="tb-left">
+            <button class="tb-logo" @onclick='() => Nav.NavigateTo("/")' aria-label="IES Enterprise home">
+                <div class="logo-mark">IE</div>
+                <span class="logo-text">IES Enterprise</span>
+            </button>
+        </div>
+        <button class="tb-search-trigger" @onclick="OpenSearch" aria-label="Open global search">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+            <span>Search anything…</span>
+            <kbd>⌘K</kbd>
+        </button>
+        <nav class="tb-right">
+            <button class="tb-icon-btn" aria-label="Notifications" @onclick="ToggleNotif">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+                @if (UnreadCount > 0) { <span class="notif-badge">@UnreadCount</span> }
+            </button>
+            <button class="tb-icon-btn" @onclick="ToggleDark" aria-label="Toggle dark mode">
+                @if (DarkMode)
+                {
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
+                }
+                else
+                {
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+                }
+            </button>
+            <button class="tb-avatar" @onclick='() => Nav.NavigateTo("/settings")' aria-label="User menu">
+                <span>@AvatarInitials</span>
+            </button>
+        </nav>
+    </header>
 
-        <RadzenColumn Size="12" SizeMD="4">
-            <RadzenCard>
-                <RadzenStack Gap="0.5rem">
-                    <RadzenIcon Icon="show_chart" Style="font-size:2rem; color:var(--rz-primary);" />
-                    <RadzenText TextStyle="TextStyle.H6">Sales</RadzenText>
-                    <RadzenText TextStyle="TextStyle.Body2">Pipeline, Quotes, Price Lists and Territories.</RadzenText>
-                    <RadzenButton Text="Go to Sales" ButtonStyle="ButtonStyle.Primary"
-                                  Size="ButtonSize.Small" NavigateTo="/sales/pipeline" />
-                </RadzenStack>
-            </RadzenCard>
-        </RadzenColumn>
+    <div class="three-pane" role="main">
 
-        <RadzenColumn Size="12" SizeMD="4">
-            <RadzenCard>
-                <RadzenStack Gap="0.5rem">
-                    <RadzenIcon Icon="campaign" Style="font-size:2rem; color:var(--rz-primary);" />
-                    <RadzenText TextStyle="TextStyle.H6">Campaigns</RadzenText>
-                    <RadzenText TextStyle="TextStyle.Body2">Email campaigns, workflows and segments.</RadzenText>
-                    <RadzenButton Text="Go to Campaigns" ButtonStyle="ButtonStyle.Primary"
-                                  Size="ButtonSize.Small" NavigateTo="/campaigns" />
-                </RadzenStack>
-            </RadzenCard>
-        </RadzenColumn>
+        <!-- LEFT RAIL -->
+        <nav class="left-rail" aria-label="Module navigation">
+            <div class="rail-section">
+                <span class="rail-section-label">Workspace</span>
+                @foreach (var item in NavItems)
+                {
+                    <a href="@item.Href" class="@RailClass(item.Active)" aria-current="@(item.Active ? "page" : null)">
+                        <span class="rail-icon" style="color:@item.Accent">@((MarkupString)item.Icon)</span>
+                        <span class="rail-label">@item.Label</span>
+                        @if (item.Badge > 0)
+                        {
+                            <span class="rail-badge" style="background:@item.Accent">@item.Badge</span>
+                        }
+                    </a>
+                }
+            </div>
+            <div class="rail-section">
+                <span class="rail-section-label">Admin</span>
+                @foreach (var item in AdminNavItems)
+                {
+                    <a href="@item.Href" class="rail-item" aria-current="@(item.Active ? "page" : null)">
+                        <span class="rail-icon" style="color:@item.Accent">@((MarkupString)item.Icon)</span>
+                        <span class="rail-label">@item.Label</span>
+                    </a>
+                }
+            </div>
+        </nav>
 
-        <RadzenColumn Size="12" SizeMD="4">
-            <RadzenCard>
-                <RadzenStack Gap="0.5rem">
-                    <RadzenIcon Icon="account_balance" Style="font-size:2rem; color:var(--rz-primary);" />
-                    <RadzenText TextStyle="TextStyle.H6">Finance</RadzenText>
-                    <RadzenText TextStyle="TextStyle.Body2">Ledger, Chart of Accounts and financial reporting.</RadzenText>
-                    <RadzenButton Text="Go to Finance" ButtonStyle="ButtonStyle.Primary"
-                                  Size="ButtonSize.Small" NavigateTo="/finance/ledger" />
-                </RadzenStack>
-            </RadzenCard>
-        </RadzenColumn>
-    </RadzenRow>
+        <!-- MIDDLE PANEL -->
+        <section class="mid-panel" aria-label="Main workspace">
+            <div class="mid-header">
+                <div>
+                    <h1 class="mid-greeting">Good @TimeOfDay, @DisplayName</h1>
+                    <p class="mid-sub">@DateTime.Now.ToString("dddd, MMMM d") · Today's snapshot</p>
+                </div>
+            </div>
 
-</RadzenStack>
+            <!-- KPI strip -->
+            <div class="kpi-strip">
+                @foreach (var kpi in KpiItems)
+                {
+                    <div class="kpi-card" tabindex="0" @onclick="() => Nav.NavigateTo(kpi.Href)">
+                        <div class="kpi-top">
+                            <span class="kpi-label">@kpi.Label</span>
+                            <span class="@TrendClass(kpi.Up)">@TrendArrow(kpi.Up) @kpi.Delta</span>
+                        </div>
+                        <span class="kpi-value">@kpi.Value</span>
+                        <div class="kpi-spark">
+                            <svg viewBox="0 0 80 24" preserveAspectRatio="none">
+                                <polyline points="@kpi.Spark" fill="none"
+                                          stroke="@SparkColor(kpi.Up)"
+                                          stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+                            </svg>
+                        </div>
+                    </div>
+                }
+            </div>
+
+            <!-- Tabs -->
+            <div class="mid-tabs" role="tablist">
+                @foreach (var tab in Tabs)
+                {
+                    <button class="@TabClass(tab)" role="tab" aria-selected="@(ActiveTab == tab)" @onclick="() => ActiveTab = tab">@tab</button>
+                }
+            </div>
+
+            <!-- Pipeline -->
+            @if (ActiveTab == "Pipeline")
+            {
+                <div class="pipeline-kanban">
+                    @foreach (var lane in PipelineLanes)
+                    {
+                        <div class="kanban-lane">
+                            <div class="lane-header">
+                                <span class="lane-dot" style="background:@lane.Color"></span>
+                                <span class="lane-name">@lane.Name</span>
+                                <span class="lane-count">@lane.Cards.Count</span>
+                            </div>
+                            <div class="lane-total">AED @lane.Total.ToString("N0")</div>
+                            @foreach (var card in lane.Cards)
+                            {
+                                <div class="deal-card" tabindex="0">
+                                    <div class="dc-top">
+                                        <span class="dc-company">@card.Company</span>
+                                        <span class="dc-value">@card.ValueStr</span>
+                                    </div>
+                                    <div class="dc-meta">
+                                        <span class="dc-owner">@card.Owner</span>
+                                        <span class="@DueClass(card.Overdue)">@DuePrefix(card.Overdue)@card.Due</span>
+                                    </div>
+                                    <div class="dc-progress">
+                                        <div class="dc-progress-fill" style="width:@card.Prob%;background:@lane.Color"></div>
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+
+            <!-- Activity -->
+            @if (ActiveTab == "Activity")
+            {
+                <div class="activity-feed">
+                    @foreach (var act in ActivityItems)
+                    {
+                        <div class="act-item">
+                            <div class="act-avatar" style="background:@act.Color">@act.Initials</div>
+                            <div class="act-body">
+                                <span class="act-text">@act.Text</span>
+                                <div class="act-meta">
+                                    <span class="act-module-pill" style="background:@act.ModuleColor22;color:@act.ModuleColor">@act.Module</span>
+                                    <span class="act-time">@act.Time</span>
+                                </div>
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+
+            @if (ActiveTab == "Calendar" || ActiveTab == "Reports")
+            {
+                <div class="placeholder-panel">
+                    <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" opacity=".3"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+                    <span>@ActiveTab — coming in Sprint 11</span>
+                </div>
+            }
+        </section>
+
+        <!-- RIGHT RAIL -->
+        <aside class="right-rail" aria-label="Contextual panel">
+
+            <div class="rr-widget">
+                <h2 class="rr-widget-title">Quick Actions</h2>
+                <div class="qa-grid">
+                    @foreach (var qa in QuickActions)
+                    {
+                        <button class="qa-btn" style="--qa-acc:@qa.Accent" @onclick="() => Nav.NavigateTo(qa.Href)">
+                            <span class="qa-icon">@((MarkupString)qa.Icon)</span>
+                            <span>@qa.Label</span>
+                        </button>
+                    }
+                </div>
+            </div>
+
+            <div class="rr-widget rr-ai">
+                <div class="rr-ai-header">
+                    <h2 class="rr-widget-title">AI Insights</h2>
+                    <span class="ai-badge">BETA</span>
+                </div>
+                @foreach (var insight in AiInsights)
+                {
+                    <div class="@InsightClass(insight.Id)" tabindex="0"
+                         @onclick="() => ToggleInsight(insight.Id)"
+                         @onkeydown="(e) => OnInsightKey(e, insight.Id)">
+                        <div class="ai-insight-top">
+                            <span class="ai-dot" style="background:@insight.Color"></span>
+                            <span class="ai-title">@insight.Title</span>
+                            <svg class="@ChevronClass(insight.Id)" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="m9 18 6-6-6-6"/></svg>
+                        </div>
+                        @if (ExpandedInsight == insight.Id)
+                        {
+                            <p class="ai-detail">@insight.Detail</p>
+                            <a href="@insight.Href" class="ai-cta" @onclick:stopPropagation="true">@insight.Cta →</a>
+                        }
+                    </div>
+                }
+            </div>
+
+            <div class="rr-widget">
+                <h2 class="rr-widget-title">
+                    Overdue Follow-ups
+                    <span class="rr-badge-count">@OverdueTasks.Count</span>
+                </h2>
+                @foreach (var task in OverdueTasks)
+                {
+                    <div class="overdue-item">
+                        <div class="od-dot"></div>
+                        <div class="od-body">
+                            <span class="od-name">@task.Name</span>
+                            <span class="od-meta">@task.Company · @task.Since</span>
+                        </div>
+                        <button class="od-snooze" aria-label="Snooze">⏱</button>
+                    </div>
+                }
+            </div>
+
+        </aside>
+    </div>
+</div>
+
+<style>
+.ies-shell.light {
+    --bg:#F4F5F7; --surface:#FFFFFF; --surface2:#F8F9FB; --border:#E2E4E9;
+    --border2:#ECEEF2; --text:#1A1D27; --text2:#5C6078; --text3:#9BA3BF;
+    --rail-bg:#FFFFFF; --rail-act:#EEF2FF; --top-bg:#FFFFFF; --top-brd:#E2E4E9;
+    --shadow:0 1px 3px rgba(0,0,0,.06); --shadow-md:0 4px 12px rgba(0,0,0,.08);
+    --shadow-lg:0 16px 40px rgba(0,0,0,.12);
+}
+.ies-shell.dark {
+    --bg:#0D0F14; --surface:#161922; --surface2:#1C2030; --border:#252A3A;
+    --border2:#1E2235; --text:#E8EAF2; --text2:#7E86A8; --text3:#3E4560;
+    --rail-bg:#13161F; --rail-act:#1E2540; --top-bg:#13161F; --top-brd:#1E2235;
+    --shadow:0 1px 3px rgba(0,0,0,.3); --shadow-md:0 4px 16px rgba(0,0,0,.4);
+    --shadow-lg:0 20px 60px rgba(0,0,0,.6);
+}
+:root {
+    --green:#00C875; --red:#E44258; --orange:#FF7D00;
+    --indigo:#6366F1; --purple:#8B5CF6;
+    --radius:8px; --font:'Segoe UI',-apple-system,BlinkMacSystemFont,Roboto,sans-serif;
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+.ies-shell{font-family:var(--font);color:var(--text);background:var(--bg);height:100vh;display:flex;flex-direction:column;transition:background .2s,color .2s}
+
+/* TOP BAR */
+.top-bar{height:52px;background:var(--top-bg);border-bottom:1px solid var(--top-brd);display:flex;align-items:center;padding:0 16px;gap:12px;z-index:100;flex-shrink:0;transition:background .2s,border-color .2s}
+.tb-left{display:flex;align-items:center;min-width:200px}
+.tb-logo{display:flex;align-items:center;gap:9px;background:none;border:none;cursor:pointer;padding:0;color:var(--text)}
+.logo-mark{width:28px;height:28px;border-radius:6px;background:linear-gradient(135deg,#6366F1,#8B5CF6);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;color:#fff}
+.logo-text{font-size:14px;font-weight:700}
+.tb-search-trigger{flex:1;max-width:460px;display:flex;align-items:center;gap:10px;background:var(--surface2);border:1.5px solid var(--border);border-radius:8px;padding:0 14px;height:36px;font-size:13px;color:var(--text3);cursor:pointer;transition:border-color .15s,box-shadow .15s;margin:0 auto}
+.tb-search-trigger:hover{border-color:var(--indigo);box-shadow:0 0 0 3px rgba(99,102,241,.12)}
+.tb-search-trigger span{flex:1;text-align:left}
+.tb-search-trigger kbd{background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:1px 6px;font-size:11px;font-family:inherit}
+.tb-right{display:flex;align-items:center;gap:4px;min-width:140px;justify-content:flex-end}
+.tb-icon-btn{width:34px;height:34px;border-radius:7px;background:none;border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;color:var(--text2);position:relative;transition:background .12s,color .12s}
+.tb-icon-btn:hover{background:var(--surface2);color:var(--text)}
+.tb-icon-btn:focus-visible{outline:2px solid var(--indigo)}
+.notif-badge{position:absolute;top:4px;right:4px;width:8px;height:8px;background:var(--red);border-radius:50%;border:2px solid var(--top-bg)}
+.tb-avatar{width:30px;height:30px;border-radius:50%;background:linear-gradient(135deg,#6366F1,#8B5CF6);border:none;cursor:pointer;font-size:11px;font-weight:700;color:#fff;display:flex;align-items:center;justify-content:center;margin-left:4px}
+
+/* THREE PANE */
+.three-pane{display:grid;grid-template-columns:220px 1fr 280px;flex:1;overflow:hidden}
+
+/* LEFT RAIL */
+.left-rail{background:var(--rail-bg);border-right:1px solid var(--border);overflow-y:auto;padding:16px 8px;display:flex;flex-direction:column;gap:20px;transition:background .2s,border-color .2s}
+.rail-section{display:flex;flex-direction:column;gap:2px}
+.rail-section-label{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--text3);padding:0 10px 6px}
+.rail-item{display:flex;align-items:center;gap:9px;padding:7px 10px;border-radius:7px;text-decoration:none;color:var(--text2);font-size:13px;font-weight:500;transition:background .12s,color .12s;position:relative}
+.rail-item:hover{background:var(--surface2);color:var(--text)}
+.rail-item.active{background:var(--rail-act);color:var(--indigo);font-weight:600}
+.rail-item.active::before{content:'';position:absolute;left:0;top:50%;transform:translateY(-50%);width:3px;height:20px;background:var(--indigo);border-radius:0 2px 2px 0}
+.rail-item:focus-visible{outline:2px solid var(--indigo)}
+.rail-icon{display:flex;align-items:center;flex-shrink:0}
+.rail-label{flex:1}
+.rail-badge{font-size:10px;font-weight:700;color:#fff;padding:1px 6px;border-radius:99px}
+
+/* MID PANEL */
+.mid-panel{overflow-y:auto;padding:24px 24px 40px;display:flex;flex-direction:column;gap:20px}
+.mid-header{display:flex;justify-content:space-between;align-items:flex-start}
+.mid-greeting{font-size:20px;font-weight:700;line-height:1.2}
+.mid-sub{font-size:12px;color:var(--text3);margin-top:3px}
+
+/* KPI */
+.kpi-strip{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.kpi-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:14px 14px 10px;cursor:pointer;transition:box-shadow .15s,transform .15s}
+.kpi-card:hover{box-shadow:var(--shadow-md);transform:translateY(-1px)}
+.kpi-card:focus-visible{outline:2px solid var(--indigo)}
+.kpi-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px}
+.kpi-label{font-size:11px;color:var(--text3);font-weight:500;text-transform:uppercase;letter-spacing:.05em}
+.kpi-trend{font-size:10px;font-weight:700;padding:1px 5px;border-radius:4px}
+.kpi-trend.up{color:var(--green);background:rgba(0,200,117,.12)}
+.kpi-trend.down{color:var(--red);background:rgba(228,66,88,.12)}
+.kpi-value{display:block;font-size:22px;font-weight:800;color:var(--text);font-feature-settings:'tnum';letter-spacing:-.5px;margin-bottom:8px}
+.kpi-spark{height:24px}
+.kpi-spark svg{width:100%;height:100%}
+
+/* TABS */
+.mid-tabs{display:flex;gap:2px;border-bottom:1px solid var(--border)}
+.mid-tab{background:none;border:none;padding:8px 14px;font-size:13px;font-weight:500;color:var(--text3);cursor:pointer;border-bottom:2px solid transparent;transition:color .12s,border-color .12s;margin-bottom:-1px;border-radius:6px 6px 0 0}
+.mid-tab:hover{color:var(--text);background:var(--surface2)}
+.mid-tab.active{color:var(--indigo);border-bottom-color:var(--indigo);font-weight:600}
+.mid-tab:focus-visible{outline:2px solid var(--indigo)}
+
+/* KANBAN */
+.pipeline-kanban{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;align-items:start}
+.kanban-lane{display:flex;flex-direction:column;gap:8px}
+.lane-header{display:flex;align-items:center;gap:6px;padding:4px 0}
+.lane-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+.lane-name{font-size:12px;font-weight:700;color:var(--text2);flex:1}
+.lane-count{font-size:11px;color:var(--text3);background:var(--surface2);padding:1px 6px;border-radius:99px}
+.lane-total{font-size:11px;color:var(--text3);margin-bottom:4px;font-feature-settings:'tnum'}
+.deal-card{background:var(--surface);border:1px solid var(--border);border-radius:7px;padding:10px 12px;cursor:pointer;transition:box-shadow .15s;margin-bottom:0}
+.deal-card:hover{box-shadow:var(--shadow-md)}
+.deal-card:focus-visible{outline:2px solid var(--indigo)}
+.dc-top{display:flex;justify-content:space-between;align-items:flex-start;gap:6px;margin-bottom:5px}
+.dc-company{font-size:12px;font-weight:600;flex:1}
+.dc-value{font-size:11px;font-weight:700;color:var(--green);white-space:nowrap;font-feature-settings:'tnum'}
+.dc-meta{display:flex;justify-content:space-between;margin-bottom:7px}
+.dc-owner{font-size:11px;color:var(--text3)}
+.dc-due{font-size:11px;color:var(--text3)}
+.dc-due.overdue{color:var(--orange);font-weight:600}
+.dc-progress{height:3px;background:var(--border);border-radius:2px;overflow:hidden}
+.dc-progress-fill{height:100%;border-radius:2px;transition:width .3s}
+
+/* ACTIVITY */
+.activity-feed{display:flex;flex-direction:column;gap:2px}
+.act-item{display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border-radius:7px;transition:background .1s}
+.act-item:hover{background:var(--surface)}
+.act-avatar{width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:#fff;flex-shrink:0}
+.act-body{flex:1}
+.act-text{display:block;font-size:12.5px;line-height:1.4}
+.act-meta{display:flex;align-items:center;gap:8px;margin-top:4px}
+.act-module-pill{font-size:10px;font-weight:600;padding:2px 7px;border-radius:99px;opacity:.85}
+.act-time{font-size:11px;color:var(--text3)}
+.placeholder-panel{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;height:200px;color:var(--text3);font-size:13px}
+
+/* RIGHT RAIL */
+.right-rail{border-left:1px solid var(--border);overflow-y:auto;padding:16px 14px;display:flex;flex-direction:column;gap:16px;background:var(--rail-bg);transition:background .2s,border-color .2s}
+.rr-widget{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:14px}
+.rr-widget-title{font-size:12px;font-weight:700;color:var(--text2);text-transform:uppercase;letter-spacing:.06em;margin-bottom:12px;display:flex;align-items:center;justify-content:space-between}
+.qa-grid{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.qa-btn{display:flex;flex-direction:column;align-items:center;gap:5px;padding:10px 8px;background:var(--surface2);border:1px solid var(--border);border-radius:7px;cursor:pointer;font-size:11px;font-weight:600;color:var(--text2);transition:background .12s,border-color .12s,color .12s}
+.qa-btn:hover{background:color-mix(in srgb,var(--qa-acc) 8%,var(--surface2));border-color:var(--qa-acc);color:var(--text)}
+.qa-btn:focus-visible{outline:2px solid var(--indigo)}
+.qa-icon{display:flex;align-items:center}
+.rr-ai-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+.ai-badge{font-size:9px;font-weight:800;background:linear-gradient(135deg,#6366F1,#8B5CF6);color:#fff;padding:2px 6px;border-radius:4px;letter-spacing:.05em}
+.ai-insight{border:1px solid var(--border);border-radius:7px;padding:10px 12px;cursor:pointer;transition:background .12s,border-color .15s;margin-bottom:6px}
+.ai-insight:last-child{margin-bottom:0}
+.ai-insight:hover{background:var(--surface2)}
+.ai-insight:focus-visible{outline:2px solid var(--indigo)}
+.ai-insight.expanded{border-color:var(--indigo)}
+.ai-insight-top{display:flex;align-items:center;gap:8px}
+.ai-dot{width:7px;height:7px;border-radius:50%;flex-shrink:0}
+.ai-title{flex:1;font-size:12px;font-weight:600}
+.ai-chevron{color:var(--text3);transition:transform .2s;flex-shrink:0}
+.ai-chevron.open{transform:rotate(90deg)}
+.ai-detail{font-size:12px;color:var(--text2);line-height:1.5;margin-top:8px;padding-top:8px;border-top:1px solid var(--border)}
+.ai-cta{display:inline-block;margin-top:8px;font-size:11px;font-weight:700;color:var(--indigo);text-decoration:none}
+.ai-cta:hover{text-decoration:underline}
+.rr-badge-count{background:var(--red);color:#fff;font-size:10px;font-weight:700;padding:1px 6px;border-radius:99px}
+.overdue-item{display:flex;align-items:center;gap:9px;padding:7px 0;border-bottom:1px solid var(--border2)}
+.overdue-item:last-child{border-bottom:none}
+.od-dot{width:7px;height:7px;border-radius:50%;background:var(--orange);flex-shrink:0}
+.od-body{flex:1;min-width:0}
+.od-name{display:block;font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.od-meta{font-size:11px;color:var(--text3)}
+.od-snooze{background:none;border:none;cursor:pointer;color:var(--text3);font-size:14px;padding:2px;border-radius:4px;transition:color .12s}
+.od-snooze:hover{color:var(--orange)}
+
+/* SEARCH */
+.gs-overlay{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:9999;display:flex;align-items:flex-start;justify-content:center;padding-top:100px;backdrop-filter:blur(2px)}
+.gs-modal{width:580px;max-width:calc(100vw - 32px);background:var(--surface);border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow-lg);overflow:hidden}
+.gs-bar{display:flex;align-items:center;gap:12px;padding:14px 18px;border-bottom:1px solid var(--border)}
+.gs-icon{color:var(--text3);flex-shrink:0}
+.gs-input{flex:1;border:none;outline:none;background:none;font-size:15px;color:var(--text);font-family:var(--font)}
+.gs-input::placeholder{color:var(--text3)}
+.gs-esc{background:var(--surface2);border:1px solid var(--border);border-radius:5px;padding:2px 8px;font-size:11px;color:var(--text3);cursor:pointer;font-family:inherit}
+.gs-results{max-height:360px;overflow-y:auto;padding:6px 0}
+.gs-group-label{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--text3);padding:8px 18px 4px}
+.gs-result-item{display:flex;align-items:center;gap:12px;padding:9px 18px;text-decoration:none;color:var(--text);font-size:13px;transition:background .1s}
+.gs-result-item:hover{background:var(--surface2)}
+.gsr-dot{width:7px;height:7px;border-radius:50%;flex-shrink:0}
+.gsr-name{flex:1;font-weight:500}
+.gsr-meta{font-size:11px;color:var(--text3)}
+.gs-hints{padding:14px 18px;display:flex;flex-wrap:wrap;gap:7px;align-items:center}
+.gs-hint-label{font-size:11px;color:var(--text3);width:100%}
+.gs-hint-chip{display:flex;align-items:center;gap:5px;padding:5px 12px;background:var(--surface2);border:1px solid var(--border);border-radius:99px;font-size:12px;font-weight:500;color:var(--text);text-decoration:none;transition:background .1s,border-color .1s}
+.gs-hint-chip:hover{background:var(--rail-act);border-color:var(--indigo)}
+.gs-empty{padding:24px;text-align:center;color:var(--text3);font-size:13px}
+
+@@media(max-width:1180px){.three-pane{grid-template-columns:200px 1fr}.right-rail{display:none}.kpi-strip{grid-template-columns:repeat(2,1fr)}.pipeline-kanban{grid-template-columns:repeat(2,1fr)}}
+@@media(max-width:768px){.three-pane{grid-template-columns:1fr}.left-rail{display:none}.kpi-strip{grid-template-columns:repeat(2,1fr)}.pipeline-kanban{grid-template-columns:1fr}}
+@@media(max-width:480px){.kpi-strip{grid-template-columns:1fr}}
+:focus-visible{outline:2px solid #6366F1;outline-offset:2px}
+</style>
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
+
+    private string DisplayName   = "there";
+    private string AvatarInitials = "U";
+    private bool   DarkMode      = false;
+    private bool   SearchOpen    = false;
+    private string SearchQuery   = string.Empty;
+    private string ActiveTab     = "Pipeline";
+    private string ActivePanel   = string.Empty;
+    private string ExpandedInsight = string.Empty;
+    private int    UnreadCount   = 3;
+
+    private string[] Tabs = ["Pipeline", "Activity", "Calendar", "Reports"];
+
+    // ── CSS helpers (no nested quotes in markup) ──────────────────────────
+    private string ShellClass         => DarkMode ? "ies-shell dark" : "ies-shell light";
+    private string RailClass(bool a)  => a ? "rail-item active" : "rail-item";
+    private string TrendClass(bool up) => up ? "kpi-trend up" : "kpi-trend down";
+    private string TrendArrow(bool up) => up ? "↑" : "↓";
+    private string SparkColor(bool up) => up ? "#00C875" : "#E44258";
+    private string TabClass(string t)  => ActiveTab == t ? "mid-tab active" : "mid-tab";
+    private string DueClass(bool o)    => o ? "dc-due overdue" : "dc-due";
+    private string DuePrefix(bool o)   => o ? "⚠ " : string.Empty;
+    private string InsightClass(string id) => ExpandedInsight == id ? "ai-insight expanded" : "ai-insight";
+    private string ChevronClass(string id) => ExpandedInsight == id ? "ai-chevron open" : "ai-chevron";
+
+    private void ToggleDark()    => DarkMode = !DarkMode;
+    private void OpenSearch()    => SearchOpen = true;
+    private void CloseSearch()   { SearchOpen = false; SearchQuery = string.Empty; }
+    private void ToggleNotif()   => ActivePanel = ActivePanel == "notif" ? string.Empty : "notif";
+    private void ToggleInsight(string id) => ExpandedInsight = ExpandedInsight == id ? string.Empty : id;
+    private void OnInsightKey(Microsoft.AspNetCore.Components.Web.KeyboardEventArgs e, string id)
+    { if (e.Key == "Enter" || e.Key == " ") ToggleInsight(id); }
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (AuthState is not null)
+        {
+            var state = await AuthState;
+            var raw = state.User.FindFirst(OpenIddict.Abstractions.OpenIddictConstants.Claims.Name)?.Value
+                   ?? state.User.FindFirst(OpenIddict.Abstractions.OpenIddictConstants.Claims.Email)?.Value;
+            if (!string.IsNullOrWhiteSpace(raw))
+            {
+                var clean = raw.Split('@')[0].Replace('.', ' ').Replace('_', ' ');
+                DisplayName    = System.Globalization.CultureInfo.CurrentCulture.TextInfo.ToTitleCase(clean);
+                AvatarInitials = string.Concat(clean.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                                    .Take(2).Select(w => char.ToUpper(w[0]).ToString()));
+            }
+        }
+    }
+
+    private string TimeOfDay => DateTime.Now.Hour switch { < 12 => "morning", < 17 => "afternoon", _ => "evening" };
+
+    // ── Records ───────────────────────────────────────────────────────────
+    private record NavItem(string Label, string Href, string Icon, string Accent, bool Active = false, int Badge = 0);
+    private record KpiItem(string Label, string Value, string Delta, bool Up, string Spark, string Href);
+    private record DealCard(string Company, string ValueStr, string Owner, string Due, int Prob, bool Overdue = false);
+    private record PipelineLane(string Name, string Color, decimal Total, List<DealCard> Cards);
+    private record ActivityItem(string Initials, string Color, string Text, string Module, string ModuleColor, string ModuleColor22, string Time);
+    private record QuickAction(string Label, string Icon, string Href, string Accent);
+    private record AiInsight(string Id, string Title, string Detail, string Color, string Href, string Cta);
+    private record OverdueTask(string Name, string Company, string Since);
+    private record SearchItem(string Name, string Meta, string Href, string Accent, string Group);
+    private record QuickHint(string Label, string Href, string Icon, string Accent);
+
+    // ── Nav ───────────────────────────────────────────────────────────────
+    private List<NavItem> NavItems =>
+    [
+        new("Dashboard",  "/",               DashIco,  "#6366F1", Active: true),
+        new("CRM",        "/crm/accounts",   CrmIco,   "#3B82F6", Badge: 5),
+        new("Sales",      "/sales/pipeline", SalesIco, "#F0A500"),
+        new("Campaigns",  "/campaigns",       CampIco,  "#EC4899", Badge: 2),
+        new("Finance",    "/finance/ledger", FinIco,   "#00C875"),
+        new("Enterprise", "/enterprise",      EntIco,   "#8B5CF6"),
+    ];
+    private List<NavItem> AdminNavItems =>
+    [
+        new("Security", "/security", SecIco, "#6B7280"),
+        new("Settings", "/settings", SetIco, "#6B7280"),
+    ];
+
+    // ── KPIs ──────────────────────────────────────────────────────────────
+    private List<KpiItem> KpiItems =>
+    [
+        new("Open Deals",     "34",       "+3 this week", true,  "0,20 20,14 40,16 60,8 80,6",  "/crm/opportunities"),
+        new("Pipeline Value", "AED 2.4M", "+12%",         true,  "0,18 20,12 40,10 60,6 80,4",  "/sales/pipeline"),
+        new("Won This Month", "AED 680K", "+8%",          true,  "0,22 20,18 40,12 60,10 80,6", "/sales/pipeline"),
+        new("Overdue Tasks",  "7",        "+2 since Fri", false, "0,6 20,8 40,10 60,14 80,18",  "/crm/leads"),
+    ];
+
+    // ── Pipeline ──────────────────────────────────────────────────────────
+    private List<PipelineLane> PipelineLanes =>
+    [
+        new("Qualified",   "#3B82F6", 890000,  [new("Acme Corp","AED 240K","S. Yousif","Jun 30",20), new("NovaTech FZE","AED 180K","R. Al-Din","Jul 10",15), new("Delta Ventures","AED 470K","K. Ahmed","Jul 5",25)]),
+        new("Proposal",    "#F0A500", 1120000, [new("Gulf Dynamics","AED 380K","S. Yousif","Jun 25",50), new("Skyline RE","AED 740K","T. Hassan","Jun 20",60,true)]),
+        new("Negotiation", "#8B5CF6", 560000,  [new("Horizon Group","AED 320K","R. Al-Din","Jul 1",75), new("EcoTech Dubai","AED 240K","K. Ahmed","Jun 28",80)]),
+        new("Won / Lost",  "#00C875", 680000,  [new("Al Baraka Inv.","AED 460K","T. Hassan","Closed",100), new("Peak Solutions","AED 220K","S. Yousif","Closed",100)]),
+    ];
+
+    // ── Activity ──────────────────────────────────────────────────────────
+    private List<ActivityItem> ActivityItems =>
+    [
+        new("AM","#6366F1","Created account 'Acme Corp LLC' — assigned to Sales team","CRM","#3B82F6","rgba(59,130,246,.15)","2 min ago"),
+        new("SY","#F0A500","Quote #Q-0042 approved — AED 380K for Gulf Dynamics","Sales","#F0A500","rgba(240,165,0,.15)","18 min ago"),
+        new("DT","#EC4899","'Q2 UAE Outreach' sent to 1,240 contacts","Campaigns","#EC4899","rgba(236,72,153,.15)","1 hr ago"),
+        new("RM","#00C875","Lead 'Green Solutions Ltd' qualified and converted","CRM","#3B82F6","rgba(59,130,246,.15)","3 hrs ago"),
+        new("KA","#8B5CF6","Sales territory 'Dubai South' expanded — 4 reps added","Sales","#F0A500","rgba(240,165,0,.15)","Yesterday"),
+    ];
+
+    // ── Quick actions ─────────────────────────────────────────────────────
+    private List<QuickAction> QuickActions =>
+    [
+        new("New Account",  PlusIco, "/crm/accounts/create",     "#3B82F6"),
+        new("New Lead",     PlusIco, "/crm/leads/create",        "#F0A500"),
+        new("New Quote",    PlusIco, "/sales/quotes/create",     "#00C875"),
+        new("New Campaign", PlusIco, "/campaigns/create/single", "#EC4899"),
+    ];
+
+    // ── AI Insights ───────────────────────────────────────────────────────
+    private List<AiInsight> AiInsights =>
+    [
+        new("a1","3 deals at risk of stalling","Gulf Dynamics, EcoTech Dubai and Delta Ventures have had no activity for 7+ days.","#E44258","/sales/pipeline","View at-risk deals"),
+        new("a2","Campaign response rate down 12%","'Q1 KSA Outreach' open rate fell to 18% vs 30% baseline. Consider A/B testing.","#F0A500","/campaigns","Review campaign"),
+        new("a3","Top segment: Technology","Tech accounts represent 48% of pipeline value. Target with tailored pricing.","#00C875","/crm/accounts","Explore accounts"),
+    ];
+
+    // ── Overdue tasks ─────────────────────────────────────────────────────
+    private List<OverdueTask> OverdueTasks =>
+    [
+        new("Follow up on RFP",    "Gulf Dynamics",  "3 days"),
+        new("Send contract draft", "Horizon Group",  "1 day"),
+        new("Schedule demo call",  "NovaTech FZE",   "5 days"),
+        new("Confirm Q3 budget",   "Al Baraka Inv.", "2 days"),
+    ];
+
+    // ── Search ────────────────────────────────────────────────────────────
+    private List<QuickHint> QuickHints =>
+    [
+        new("Accounts",  "/crm/accounts",   "🏢", "#3B82F6"),
+        new("Pipeline",  "/sales/pipeline", "📈", "#F0A500"),
+        new("Campaigns", "/campaigns",       "📣", "#EC4899"),
+        new("Ledger",    "/finance/ledger", "🏦", "#00C875"),
+    ];
+
+    private IEnumerable<SearchItem> FilteredSearch => AllSearch.Where(x =>
+        x.Name.Contains(SearchQuery, StringComparison.OrdinalIgnoreCase) ||
+        x.Meta.Contains(SearchQuery, StringComparison.OrdinalIgnoreCase));
+
+    private static readonly List<SearchItem> AllSearch =
+    [
+        new("Acme Corp LLC",       "Account · Technology", "/crm/accounts",      "#3B82F6", "CRM"),
+        new("Gulf Dynamics",       "Account · Energy",     "/crm/accounts",      "#3B82F6", "CRM"),
+        new("Green Solutions Ltd", "Lead · Qualified",     "/crm/leads",         "#F0A500", "CRM"),
+        new("Quote #Q-0042",       "Sales · AED 380K",     "/sales/quotes",      "#F0A500", "Sales"),
+        new("Pipeline — Q3",       "34 open deals",        "/sales/pipeline",    "#F0A500", "Sales"),
+        new("Q2 UAE Outreach",     "Campaign · Sent",      "/campaigns",          "#EC4899", "Campaigns"),
+        new("Q2 2026 Ledger",      "Finance · Open",       "/finance/ledger",    "#00C875", "Finance"),
+    ];
+
+    // ── SVG Icons ─────────────────────────────────────────────────────────
+    private const string DashIco  = "<svg width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.8'><rect x='3' y='3' width='7' height='7'/><rect x='14' y='3' width='7' height='7'/><rect x='3' y='14' width='7' height='7'/><rect x='14' y='14' width='7' height='7'/></svg>";
+    private const string CrmIco   = "<svg width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.8'><path d='M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2'/><circle cx='9' cy='7' r='4'/><path d='M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75'/></svg>";
+    private const string SalesIco = "<svg width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.8'><polyline points='22 7 13.5 15.5 8.5 10.5 2 17'/><polyline points='16 7 22 7 22 13'/></svg>";
+    private const string CampIco  = "<svg width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.8'><path d='m3 11 19-9-9 19-2-8-8-2z'/></svg>";
+    private const string FinIco   = "<svg width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.8'><rect x='2' y='3' width='20' height='14' rx='2'/><path d='M8 21h8M12 17v4'/></svg>";
+    private const string EntIco   = "<svg width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.8'><path d='M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'/><polyline points='9 22 9 12 15 12 15 22'/></svg>";
+    private const string SecIco   = "<svg width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.8'><path d='M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z'/></svg>";
+    private const string SetIco   = "<svg width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.8'><circle cx='12' cy='12' r='3'/><path d='M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z'/></svg>";
+    private const string PlusIco  = "<svg width='15' height='15' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.5'><path d='M12 5v14M5 12h14'/></svg>";
+}

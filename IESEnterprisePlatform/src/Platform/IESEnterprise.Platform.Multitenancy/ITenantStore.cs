@@ -28,6 +28,8 @@ public interface ITenantStore
     /// Returns all active tenants. Used by TenantMigrationOrchestrator.
     /// </summary>
     Task<IReadOnlyList<TenantSummary>> GetAllActiveAsync(CancellationToken cancellationToken = default);
+
+    
 }
 
 /// <summary>

@@ -89,14 +89,14 @@ builder.Services.AddOpenIddict()
 // so OpenIddict can handle those challenges directly.
 builder.Services.AddAuthentication(options =>
 {
-    options.DefaultScheme          = CookieAuthenticationDefaults.AuthenticationScheme;
+    options.DefaultScheme = CookieAuthenticationDefaults.AuthenticationScheme;
     options.DefaultChallengeScheme = CookieAuthenticationDefaults.AuthenticationScheme;
-    options.DefaultSignInScheme    = CookieAuthenticationDefaults.AuthenticationScheme;
+    options.DefaultSignInScheme = CookieAuthenticationDefaults.AuthenticationScheme;
 })
 .AddCookie(options =>
 {
-    options.LoginPath        = "/account/login";
-    options.ExpireTimeSpan   = TimeSpan.FromMinutes(30);
+    options.LoginPath = "/account/login";
+    options.ExpireTimeSpan = TimeSpan.FromMinutes(30);
     options.Events.OnRedirectToLogin = ctx =>
     {
         if (ctx.Request.Path.StartsWithSegments("/connect"))
@@ -202,24 +202,30 @@ app.MapPost("/account/login", async (HttpContext ctx) =>
     }
 
     // Build cookie identity.
-    // Phase 2: replace stub GUIDs with real UserId / TenantId / BusinessUnitId
-    // looked up from SecurityAndAccess.Users by email.
+    // Look up the demo tenant from the store to get its real TenantId so that
+    // domain queries receive a valid (non-empty) TenantId.
+    // Phase 2: replace with real SecurityAndAccess.User lookup by email.
+    var tenantStore = ctx.RequestServices.GetRequiredService<ITenantStore>();
+    var demoTenant = await tenantStore.FindBySlugAsync("demo", CancellationToken.None);
+    var tenantId = demoTenant?.TenantId.Value ?? Guid.Empty;
+    var tenantSlug = demoTenant?.Slug ?? "demo";
+
     var claims = new List<Claim>
     {
         new(OpenIddictConstants.Claims.Subject, Guid.NewGuid().ToString()),
         new(OpenIddictConstants.Claims.Email,   email),
         new(OpenIddictConstants.Claims.Name,    email),
-        new("tenant_slug", "demo"),
-        new("tenant_id",   Guid.Empty.ToString()),
-        new("bu_id",       Guid.Empty.ToString()),
-        new(OpenIddictConstants.Claims.Role,    "EnterpriseAdministrator"),
+        new("tenant_slug", tenantSlug),
+        new("tenant_id",   tenantId.ToString()),
+        new("bu_id",       Guid.Empty.ToString()),  // Phase 2: resolve from SecurityAndAccess.UserRoleAssignment
+        new(ClaimTypes.Role, "EnterpriseAdministrator"),
     };
 
     var identity = new ClaimsIdentity(
-        claims,
-        CookieAuthenticationDefaults.AuthenticationScheme,
-        OpenIddictConstants.Claims.Name,
-        OpenIddictConstants.Claims.Role);
+    claims,
+    CookieAuthenticationDefaults.AuthenticationScheme,
+    OpenIddictConstants.Claims.Name,
+    ClaimTypes.Role);
 
     await ctx.SignInAsync(
         CookieAuthenticationDefaults.AuthenticationScheme,
@@ -296,11 +302,17 @@ static async Task<IResult> CompleteAuthorizationAsync(HttpContext ctx)
             "/account/login?returnUrl=" + Uri.EscapeDataString(returnUrl));
     }
 
+    //var identity = new ClaimsIdentity(
+    //    cookieResult.Principal!.Claims,
+    //    OpenIddictServerAspNetCoreDefaults.AuthenticationScheme,
+    //    OpenIddictConstants.Claims.Name,
+    //    OpenIddictConstants.Claims.Role);
+
     var identity = new ClaimsIdentity(
-        cookieResult.Principal!.Claims,
-        OpenIddictServerAspNetCoreDefaults.AuthenticationScheme,
-        OpenIddictConstants.Claims.Name,
-        OpenIddictConstants.Claims.Role);
+                        cookieResult.Principal!.Claims,
+                                OpenIddictServerAspNetCoreDefaults.AuthenticationScheme,
+                                OpenIddictConstants.Claims.Name,
+                        System.Security.Claims.ClaimTypes.Role);
 
     foreach (var claim in identity.Claims)
         claim.SetDestinations(

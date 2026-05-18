@@ -1,101 +1,117 @@
-using IESEnterprise.CampaignManagement.Domain.Exceptions;
 using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
 
 namespace IESEnterprise.CampaignManagement.Domain.ValueObjects;
 
-/// <summary>
-/// Optional informational budget attached to a campaign.
-/// Phase 1: data bag only — no enforcement invariants.
-/// </summary>
-public sealed class CampaignBudget : ValueObject
+// ── Strongly-typed IDs (plain sealed records — no IStronglyTypedId<>) ─────────
+
+public sealed record CampaignSegmentId(Guid Value)
 {
-    public decimal Amount    { get; }
-    public string  Currency  { get; }
+    public static CampaignSegmentId New() => new(Guid.NewGuid());
+}
 
-    public CampaignBudget(decimal amount, string currency)
+public sealed record SingleSendCampaignId(Guid Value)
+{
+    public static SingleSendCampaignId New() => new(Guid.NewGuid());
+}
+
+public sealed record WorkflowCampaignId(Guid Value)
+{
+    public static WorkflowCampaignId New() => new(Guid.NewGuid());
+}
+
+public sealed record CampaignEnrollmentId(Guid Value)
+{
+    public static CampaignEnrollmentId New() => new(Guid.NewGuid());
+}
+
+public sealed record CampaignResponseId(Guid Value)
+{
+    public static CampaignResponseId New() => new(Guid.NewGuid());
+}
+
+public sealed record StepId(Guid Value)
+{
+    public static StepId New() => new(Guid.NewGuid());
+}
+
+public sealed record TransitionId(Guid Value)
+{
+    public static TransitionId New() => new(Guid.NewGuid());
+}
+
+// ── Value Objects ─────────────────────────────────────────────────────────────
+
+public sealed class SegmentSource : ValueObject
+{
+    public SegmentSourceType SourceType { get; }
+    public string ExternalReferenceId { get; }
+
+    public SegmentSource(SegmentSourceType sourceType, string externalReferenceId)
     {
-        if (amount < 0)
-            throw new CampaignDomainException("Budget amount cannot be negative.");
+        if (string.IsNullOrWhiteSpace(externalReferenceId))
+            throw new ArgumentException("ExternalReferenceId is required.", nameof(externalReferenceId));
 
-        if (string.IsNullOrWhiteSpace(currency))
-            throw new CampaignDomainException("Budget currency is required.");
-
-        Amount   = amount;
-        Currency = currency.Trim().ToUpperInvariant();
+        SourceType = sourceType;
+        ExternalReferenceId = externalReferenceId;
     }
 
-    protected override IEnumerable<object?> GetEqualityComponents()
+    protected override IEnumerable<object> GetEqualityComponents()
     {
-        yield return Amount;
-        yield return Currency;
+        yield return SourceType;
+        yield return ExternalReferenceId;
     }
 }
 
-/// <summary>
-/// One variant in a SingleSendCampaign A/B test.
-/// Holds a reference to an external email template and the fixed split ratio.
-/// </summary>
 public sealed class EmailVariant : ValueObject
 {
-    /// <summary>External reference to the email template (owned by a Content/Template context).</summary>
-    public Guid   EmailTemplateId { get; }
+    public string TemplateId { get; }
+    public decimal SplitRatio { get; }   // 0.0 – 1.0
+    public string Label { get; }   // e.g. "Variant A" / "Variant B"
 
-    /// <summary>Percentage of recipients that will receive this variant (0–100).</summary>
-    public int    SplitRatio      { get; }
-
-    /// <summary>Display label for the variant (e.g. "Subject Line A").</summary>
-    public string Label           { get; }
-
-    public EmailVariant(Guid emailTemplateId, int splitRatio, string label)
+    public EmailVariant(string templateId, decimal splitRatio, string label)
     {
-        if (emailTemplateId == Guid.Empty)
-            throw new CampaignDomainException("EmailTemplateId is required for a variant.");
-
-        if (splitRatio is < 1 or > 99)
-            throw new CampaignDomainException("Split ratio must be between 1 and 99.");
-
+        if (string.IsNullOrWhiteSpace(templateId))
+            throw new ArgumentException("TemplateId is required.", nameof(templateId));
+        if (splitRatio < 0 || splitRatio > 1)
+            throw new ArgumentOutOfRangeException(nameof(splitRatio), "SplitRatio must be 0–1.");
         if (string.IsNullOrWhiteSpace(label))
-            throw new CampaignDomainException("Variant label is required.");
+            throw new ArgumentException("Label is required.", nameof(label));
 
-        EmailTemplateId = emailTemplateId;
-        SplitRatio      = splitRatio;
-        Label           = label.Trim();
+        TemplateId = templateId;
+        SplitRatio = splitRatio;
+        Label = label;
     }
 
-    protected override IEnumerable<object?> GetEqualityComponents()
+    protected override IEnumerable<object> GetEqualityComponents()
     {
-        yield return EmailTemplateId;
+        yield return TemplateId;
         yield return SplitRatio;
         yield return Label;
     }
 }
 
 /// <summary>
-/// Describes where the contacts for a segment come from.
-/// Either a live CRM segment (DynamicCrm) or a static uploaded list (StaticList).
+/// Informational budget VO — no behavioral enforcement in Phase 1.
 /// </summary>
-public sealed class SegmentSource : ValueObject
+public sealed class CampaignBudget : ValueObject
 {
-    public SegmentSourceType SourceType          { get; }
+    public decimal Amount { get; }
+    public string Currency { get; }   // ISO 4217
 
-    /// <summary>
-    /// For DynamicCrm: the CRM SegmentId.
-    /// For StaticList: the storage ListId (blob / file store reference).
-    /// </summary>
-    public Guid              ExternalReferenceId { get; }
-
-    public SegmentSource(SegmentSourceType sourceType, Guid externalReferenceId)
+    public CampaignBudget(decimal amount, string currency)
     {
-        if (externalReferenceId == Guid.Empty)
-            throw new CampaignDomainException("ExternalReferenceId is required for a segment source.");
+        if (amount < 0)
+            throw new ArgumentOutOfRangeException(nameof(amount), "Budget must be non-negative.");
+        if (string.IsNullOrWhiteSpace(currency))
+            throw new ArgumentException("Currency is required.", nameof(currency));
 
-        SourceType          = sourceType;
-        ExternalReferenceId = externalReferenceId;
+        Amount = amount;
+        Currency = currency.ToUpperInvariant();
     }
 
-    protected override IEnumerable<object?> GetEqualityComponents()
+    protected override IEnumerable<object> GetEqualityComponents()
     {
-        yield return SourceType;
-        yield return ExternalReferenceId;
+        yield return Amount;
+        yield return Currency;
     }
 }

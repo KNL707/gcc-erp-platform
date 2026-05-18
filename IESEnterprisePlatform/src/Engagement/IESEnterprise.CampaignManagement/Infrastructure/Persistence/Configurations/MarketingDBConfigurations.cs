@@ -1,0 +1,250 @@
+﻿using IESEnterprise.CampaignManagement.Domain.Aggregates;
+using IESEnterprise.CampaignManagement.Domain.Entities;
+using IESEnterprise.CampaignManagement.Domain.ValueObjects;
+using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+
+namespace IESEnterprise.CampaignManagement.Infrastructure.Persistence.Configurations;
+
+// ── CampaignSegment ───────────────────────────────────────────────────────────
+
+internal sealed class CampaignSegmentConfiguration : IEntityTypeConfiguration<CampaignSegment>
+{
+    public void Configure(EntityTypeBuilder<CampaignSegment> builder)
+    {
+        builder.ToTable("CampaignSegments");
+
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id)
+            .HasConversion(id => id.Value, v => new CampaignSegmentId(v));
+
+        builder.Property(x => x.TenantId)
+            .IsRequired()
+            .HasConversion(id => id.Value, v => new TenantId(v));
+        builder.HasIndex(x => x.TenantId);
+
+        builder.Property(x => x.BusinessUnitId).IsRequired();
+        builder.HasIndex(x => new { x.TenantId, x.BusinessUnitId });
+
+        builder.Property(x => x.Name).IsRequired().HasMaxLength(200);
+        builder.Property(x => x.Description).HasMaxLength(1000);
+        builder.Property(x => x.IsArchived).IsRequired();
+        builder.Property(x => x.CreatedAt).IsRequired();
+
+        // SegmentSource owned VO — decomposed into two columns
+        builder.OwnsOne(x => x.Source, src =>
+        {
+            src.Property(s => s.SourceType)
+                .IsRequired()
+                .HasConversion<string>()
+                .HasMaxLength(50)
+                .HasColumnName("SourceType");
+            src.Property(s => s.ExternalReferenceId)
+                .IsRequired()
+                .HasMaxLength(500)
+                .HasColumnName("ExternalReferenceId");
+        });
+    }
+}
+
+// ── SingleSendCampaign ────────────────────────────────────────────────────────
+
+internal sealed class SingleSendCampaignConfiguration : IEntityTypeConfiguration<SingleSendCampaign>
+{
+    public void Configure(EntityTypeBuilder<SingleSendCampaign> builder)
+    {
+        builder.ToTable("SingleSendCampaigns");
+
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id)
+            .HasConversion(id => id.Value, v => new SingleSendCampaignId(v));
+
+        builder.Property(x => x.TenantId)
+            .IsRequired()
+            .HasConversion(id => id.Value, v => new TenantId(v));
+        builder.HasIndex(x => x.TenantId);
+
+        builder.Property(x => x.BusinessUnitId).IsRequired();
+        builder.HasIndex(x => new { x.TenantId, x.BusinessUnitId });
+
+        builder.Property(x => x.Name).IsRequired().HasMaxLength(200);
+        builder.Property(x => x.Status)
+            .IsRequired()
+            .HasConversion<string>()
+            .HasMaxLength(50);
+        builder.Property(x => x.IsAbTest).IsRequired();
+        builder.Property(x => x.SegmentId).IsRequired();
+        builder.Property(x => x.ScheduledAt);
+        builder.Property(x => x.WinningLabel).HasMaxLength(100);
+        builder.Property(x => x.CreatedAt).IsRequired();
+
+        // EmailVariant VOs — VariantB nullable for standard campaigns
+        builder.OwnsOne(x => x.VariantA, va =>
+        {
+            va.Property(v => v.TemplateId).HasMaxLength(200).HasColumnName("VariantATemplateId");
+            va.Property(v => v.SplitRatio).HasColumnName("VariantASplitRatio");
+            va.Property(v => v.Label).HasMaxLength(100).HasColumnName("VariantALabel");
+        });
+
+        builder.OwnsOne(x => x.VariantB, vb =>
+        {
+            vb.Property(v => v.TemplateId).HasMaxLength(200).HasColumnName("VariantBTemplateId");
+            vb.Property(v => v.SplitRatio).HasColumnName("VariantBSplitRatio");
+            vb.Property(v => v.Label).HasMaxLength(100).HasColumnName("VariantBLabel");
+        });
+    }
+}
+
+// ── WorkflowCampaign ──────────────────────────────────────────────────────────
+
+internal sealed class WorkflowCampaignConfiguration : IEntityTypeConfiguration<WorkflowCampaign>
+{
+    public void Configure(EntityTypeBuilder<WorkflowCampaign> builder)
+    {
+        builder.ToTable("WorkflowCampaigns");
+
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id)
+            .HasConversion(id => id.Value, v => new WorkflowCampaignId(v));
+
+        builder.Property(x => x.TenantId)
+            .IsRequired()
+            .HasConversion(id => id.Value, v => new TenantId(v));
+        builder.HasIndex(x => x.TenantId);
+
+        builder.Property(x => x.BusinessUnitId).IsRequired();
+        builder.HasIndex(x => new { x.TenantId, x.BusinessUnitId });
+
+        builder.Property(x => x.Name).IsRequired().HasMaxLength(200);
+        builder.Property(x => x.Description).HasMaxLength(1000);
+        builder.Property(x => x.Status)
+            .IsRequired()
+            .HasConversion<string>()
+            .HasMaxLength(50);
+        builder.Property(x => x.SegmentId).IsRequired();
+        builder.Property(x => x.CreatedAt).IsRequired();
+
+        // CampaignBudget — informational VO, nullable
+        builder.OwnsOne(x => x.Budget, b =>
+        {
+            b.Property(v => v.Amount).HasColumnName("BudgetAmount");
+            b.Property(v => v.Currency).HasMaxLength(10).HasColumnName("BudgetCurrency");
+        });
+
+        // WorkflowStep — owned entities in CampaignSteps table
+        builder.OwnsMany(x => x.Steps, step =>
+        {
+            step.ToTable("CampaignSteps");
+            step.WithOwner().HasForeignKey("WorkflowCampaignId");
+
+            step.HasKey(s => s.Id);
+            step.Property(s => s.Id)
+                .HasConversion(id => id.Value, v => new StepId(v));
+
+            step.Property(s => s.Name).IsRequired().HasMaxLength(200);
+            step.Property(s => s.ActionType)
+                .IsRequired()
+                .HasConversion<string>()
+                .HasMaxLength(50);
+            step.Property(s => s.StepOrder).IsRequired();
+            step.Property(s => s.ActionData).HasMaxLength(2000);
+        });
+
+        builder.Navigation(x => x.Steps)
+            .UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        // StepTransition — owned entities in StepTransitions table
+        builder.OwnsMany(x => x.Transitions, trans =>
+        {
+            trans.ToTable("StepTransitions");
+            trans.WithOwner().HasForeignKey("WorkflowCampaignId");
+
+            trans.HasKey(t => t.Id);
+            trans.Property(t => t.Id)
+                .HasConversion(id => id.Value, v => new TransitionId(v));
+
+            trans.Property(t => t.FromStepId)
+                .IsRequired()
+                .HasConversion(id => id.Value, v => new StepId(v));
+            trans.Property(t => t.ToStepId)
+                .IsRequired()
+                .HasConversion(id => id.Value, v => new StepId(v));
+            trans.Property(t => t.Condition)
+                .IsRequired()
+                .HasConversion<string>()
+                .HasMaxLength(50);
+        });
+
+        builder.Navigation(x => x.Transitions)
+            .UsePropertyAccessMode(PropertyAccessMode.Field);
+    }
+}
+
+// ── CampaignEnrollment ────────────────────────────────────────────────────────
+
+internal sealed class CampaignEnrollmentConfiguration : IEntityTypeConfiguration<CampaignEnrollment>
+{
+    public void Configure(EntityTypeBuilder<CampaignEnrollment> builder)
+    {
+        builder.ToTable("CampaignEnrollments");
+
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id)
+            .HasConversion(id => id.Value, v => new CampaignEnrollmentId(v));
+
+        builder.Property(x => x.TenantId)
+            .IsRequired()
+            .HasConversion(id => id.Value, v => new TenantId(v));
+        builder.HasIndex(x => x.TenantId);
+
+        builder.Property(x => x.BusinessUnitId).IsRequired();
+        builder.Property(x => x.WorkflowCampaignId).IsRequired();
+        builder.HasIndex(x => new { x.TenantId, x.WorkflowCampaignId });
+
+        builder.Property(x => x.ContactId).IsRequired();
+        builder.Property(x => x.Status)
+            .IsRequired()
+            .HasConversion<string>()
+            .HasMaxLength(50);
+        builder.Property(x => x.EnrolledAt).IsRequired();
+        builder.Property(x => x.CompletedAt);
+
+        // Nullable StepId — rule 5.6 nullable EF ID conversion
+        builder.Property(x => x.CurrentStepId)
+            .HasConversion(
+                id => id == null ? Guid.Empty : id.Value,
+                v => v == Guid.Empty ? null : new StepId(v));
+    }
+}
+
+// ── CampaignResponse ──────────────────────────────────────────────────────────
+
+internal sealed class CampaignResponseConfiguration : IEntityTypeConfiguration<CampaignResponse>
+{
+    public void Configure(EntityTypeBuilder<CampaignResponse> builder)
+    {
+        builder.ToTable("CampaignResponses");
+
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id)
+            .HasConversion(id => id.Value, v => new CampaignResponseId(v));
+
+        builder.Property(x => x.TenantId)
+            .IsRequired()
+            .HasConversion(id => id.Value, v => new TenantId(v));
+        builder.HasIndex(x => x.TenantId);
+
+        builder.Property(x => x.BusinessUnitId).IsRequired();
+        builder.Property(x => x.CampaignId).IsRequired();
+        builder.HasIndex(x => new { x.TenantId, x.CampaignId });
+
+        builder.Property(x => x.ContactId).IsRequired();
+        builder.Property(x => x.ResponseType)
+            .IsRequired()
+            .HasConversion<string>()
+            .HasMaxLength(50);
+        builder.Property(x => x.Notes).HasMaxLength(1000);
+        builder.Property(x => x.RecordedAt).IsRequired();
+    }
+}

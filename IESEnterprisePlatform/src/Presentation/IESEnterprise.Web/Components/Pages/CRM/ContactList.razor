@@ -1,0 +1,187 @@
+@page "/crm/contacts"
+@using IESEnterprise.Web.Auth
+@using IESEnterprise.CustomerRelationship.Application.Queries
+@using MediatR
+@inject IMediator Mediator
+@inject ICurrentUserContext CurrentUser
+@inject NavigationManager Nav
+@inject NotificationService Notifications
+@rendermode InteractiveServer
+
+<PageTitle>Contacts — CRM</PageTitle>
+
+<div class="page-shell">
+
+    <div class="page-header">
+        <div>
+            <h1 class="page-title">Contacts</h1>
+            <p class="page-sub">All contacts across accounts. To add a contact, open the Account detail.</p>
+        </div>
+    </div>
+
+    <div class="filter-bar">
+        <RadzenTextBox @bind-Value="_search"
+                       Placeholder="Search by name or email…"
+                       @oninput="@OnSearch"
+                       Style="min-width:240px" />
+        <RadzenBadge Text="@($"{_filtered.Count} contacts")" BadgeStyle="BadgeStyle.Light" />
+    </div>
+
+    @if (_loading)
+    {
+        <div class="loading-state">
+            <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate" Size="ProgressBarCircularSize.Medium" />
+            <span>Loading contacts…</span>
+        </div>
+    }
+    else if (_filtered.Count == 0 && string.IsNullOrEmpty(_search))
+    {
+        <div class="empty-state">
+            <span class="material-icons empty-icon">person</span>
+            <p>No contacts yet. Open an Account to add contacts.</p>
+            <RadzenButton Text="Go to Accounts" ButtonStyle="ButtonStyle.Primary"
+                          Click="@(() => Nav.NavigateTo("/crm/accounts"))" />
+        </div>
+    }
+    else
+    {
+        <RadzenDataGrid Data="@_filtered" TItem="ContactItem"
+                        AllowSorting="true" AllowPaging="true" PageSize="25"
+                        PagerHorizontalAlign="HorizontalAlign.Right"
+                        class="crm-grid">
+            <Columns>
+                <RadzenDataGridColumn TItem="ContactItem" Property="FullName" Title="Name" Width="200px">
+                    <Template Context="c">
+                        <a class="grid-link" href="/crm/contacts/@c.ContactId">
+                            @c.FullName
+                        </a>
+                        @if (c.IsPrimary)
+                        { <span class="badge-primary-sm">Primary</span> }
+                    </Template>
+                </RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="ContactItem" Property="JobTitle" Title="Title" Width="160px">
+                    <Template Context="c"><span class="muted">@(c.JobTitle ?? "—")</span></Template>
+                </RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="ContactItem" Property="Email" Title="Email" Width="210px">
+                    <Template Context="c">
+                        @if (!string.IsNullOrEmpty(c.Email))
+                        { <a href="mailto:@c.Email" class="grid-link-muted">@c.Email</a> }
+                        else { <span class="muted">—</span> }
+                    </Template>
+                </RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="ContactItem" Property="Phone" Title="Phone" Width="150px">
+                    <Template Context="c"><span class="muted">@(c.Phone ?? "—")</span></Template>
+                </RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="ContactItem" Property="IsActive" Title="Status" Width="100px">
+                    <Template Context="c">
+                        <span class="badge @(c.IsActive ? "badge-active" : "badge-inactive")">
+                            @(c.IsActive ? "Active" : "Inactive")
+                        </span>
+                    </Template>
+                </RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="ContactItem" Title="" Width="60px" Sortable="false">
+                    <Template Context="c">
+                        <RadzenButton Icon="chevron_right"
+                                      ButtonStyle="ButtonStyle.Light"
+                                      Variant="Variant.Text"
+                                      Size="ButtonSize.Small"
+                                      Click="@(() => Nav.NavigateTo($"/crm/contacts/{c.ContactId}"))" />
+                    </Template>
+                </RadzenDataGridColumn>
+            </Columns>
+        </RadzenDataGrid>
+    }
+
+</div>
+
+<style>
+    .page-shell  { max-width: 1100px; margin: 0 auto; }
+    .page-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 1.5rem; }
+    .page-title  { font-size: 1.5rem; font-weight: 700; margin: 0 0 .2rem; }
+    .page-sub    { color: var(--rz-text-secondary-color); font-size: .875rem; margin: 0; }
+    .filter-bar  { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; margin-bottom: 1.25rem; }
+    .loading-state { display: flex; align-items: center; gap: 1rem; padding: 3rem; color: var(--rz-text-secondary-color); }
+    .empty-state   { text-align: center; padding: 4rem 2rem; color: var(--rz-text-secondary-color); display: flex; flex-direction: column; align-items: center; gap: 1rem; }
+    .empty-icon    { font-size: 3rem; opacity: .4; }
+    .grid-link      { color: var(--rz-primary); text-decoration: none; font-weight: 600; }
+    .grid-link:hover { text-decoration: underline; }
+    .grid-link-muted { color: var(--rz-text-secondary-color); text-decoration: none; font-size: .85rem; }
+    .muted { color: var(--rz-text-secondary-color); }
+    .badge { padding: .2rem .6rem; border-radius: 999px; font-size: .75rem; font-weight: 600; }
+    .badge-active   { background: #d1fae5; color: #065f46; }
+    .badge-inactive { background: #fee2e2; color: #991b1b; }
+    .badge-primary-sm { background: #818cf8; color: #fff; padding: .1rem .45rem; border-radius: 999px; font-size: .7rem; font-weight: 700; margin-left: .35rem; }
+</style>
+
+@code {
+    private bool   _loading = true;
+    private string _search  = string.Empty;
+
+    private List<ContactItem> _all      = [];
+    private List<ContactItem> _filtered = [];
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            // Load all accounts then aggregate their contacts
+            var accounts = await Mediator.Send(new ListAccountsQuery(
+                CurrentUser.TenantId.Value,
+                CurrentUser.BusinessUnitId));
+
+            var contactTasks = accounts.Select(a =>
+                Mediator.Send(new ListContactsByAccountQuery(
+                    CurrentUser.TenantId.Value, a.AccountId)));
+
+            var results = await Task.WhenAll(contactTasks);
+
+            _all = results
+                .SelectMany(r => r)
+                .Select(c => new ContactItem(
+                    c.ContactId, c.FullName, c.FirstName, c.LastName,
+                    c.JobTitle, c.Email, c.Phone, c.IsPrimary, c.IsActive,
+                    c.AccountId, c.CreatedAt))
+                .OrderBy(c => c.FullName)
+                .ToList();
+
+            ApplyFilter();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Load failed", ex.Message);
+        }
+        finally { _loading = false; }
+    }
+
+    private void OnSearch(ChangeEventArgs e)
+    {
+        _search = e.Value?.ToString() ?? string.Empty;
+        ApplyFilter();
+    }
+
+    private void ApplyFilter()
+    {
+        _filtered = string.IsNullOrWhiteSpace(_search)
+            ? _all
+            : _all.Where(c =>
+                c.FullName.Contains(_search, StringComparison.OrdinalIgnoreCase) ||
+                (c.Email?.Contains(_search, StringComparison.OrdinalIgnoreCase) ?? false))
+              .ToList();
+    }
+
+    private sealed record ContactItem(
+        Guid    ContactId,
+        string  FullName,
+        string  FirstName,
+        string  LastName,
+        string? JobTitle,
+        string? Email,
+        string? Phone,
+        bool    IsPrimary,
+        bool    IsActive,
+        Guid    AccountId,
+        DateTimeOffset CreatedAt);
+}

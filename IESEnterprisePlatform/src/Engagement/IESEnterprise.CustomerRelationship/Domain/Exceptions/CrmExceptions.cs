@@ -36,3 +36,9 @@ public sealed class LeadAlreadyDisqualifiedException : Exception
     public LeadAlreadyDisqualifiedException(LeadId id)
         : base($"Lead '{id}' has already been disqualified.") { }
 }
+
+public sealed class OpportunityNotFoundException : Exception
+{
+public OpportunityNotFoundException(OpportunityId id)
+    : base($"Opportunity '{id}' was not found.") { }
+}

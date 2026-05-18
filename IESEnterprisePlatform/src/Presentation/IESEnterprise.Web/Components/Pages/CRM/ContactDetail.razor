@@ -1,0 +1,254 @@
+@page "/crm/contacts/{ContactId:guid}"
+@using IESEnterprise.Web.Auth
+@using IESEnterprise.CustomerRelationship.Application.Queries
+@using IESEnterprise.CustomerRelationship.Application.Commands
+@using MediatR
+@inject IMediator Mediator
+@inject ICurrentUserContext CurrentUser
+@inject NavigationManager Nav
+@inject NotificationService Notifications
+@rendermode InteractiveServer
+
+<PageTitle>@(_contact?.FullName ?? "Contact") — CRM</PageTitle>
+
+@if (_loading)
+{
+    <div class="loading-state">
+        <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate" Size="ProgressBarCircularSize.Medium" />
+        <span>Loading contact…</span>
+    </div>
+}
+else if (_contact is null)
+{
+    <RadzenAlert AlertStyle="AlertStyle.Warning" ShowIcon="true">Contact not found.</RadzenAlert>
+}
+else
+{
+    <div class="page-shell">
+
+        <div class="breadcrumb">
+            <a href="/crm/accounts" class="bc-link">Accounts</a>
+            <span class="bc-sep">›</span>
+            <a href="/crm/accounts/@_contact.AccountId" class="bc-link">Account</a>
+            <span class="bc-sep">›</span>
+            <span>@_contact.FullName</span>
+        </div>
+
+        <div class="contact-header">
+            <div class="contact-avatar">
+                @(_contact.FirstName.Length > 0 ? _contact.FirstName[0] : '?')@(_contact.LastName.Length > 0 ? _contact.LastName[0] : ' ')
+            </div>
+            <div class="contact-meta">
+                <h1 class="contact-name">@_contact.FullName</h1>
+                <div class="contact-sub">
+                    @if (!string.IsNullOrEmpty(_contact.JobTitle))
+                    { <span>@_contact.JobTitle</span> }
+                    @if (_contact.IsPrimary)
+                    { <span class="badge-primary">Primary Contact</span> }
+                    <span class="badge @(_contact.IsActive ? "badge-active" : "badge-inactive")">
+                        @(_contact.IsActive ? "Active" : "Inactive")
+                    </span>
+                </div>
+            </div>
+            <div class="contact-actions">
+                @if (_contact.IsActive)
+                {
+                    <RadzenButton Text="Edit" Icon="edit"
+                                  ButtonStyle="ButtonStyle.Light"
+                                  Click="@OpenEdit" />
+                }
+            </div>
+        </div>
+
+        <div class="info-grid">
+            <div class="info-card">
+                <div class="info-label">Email</div>
+                <div class="info-value">
+                    @if (!string.IsNullOrEmpty(_contact.Email))
+                    { <a href="mailto:@_contact.Email">@_contact.Email</a> }
+                    else { <span class="muted">Not set</span> }
+                </div>
+            </div>
+            <div class="info-card">
+                <div class="info-label">Phone</div>
+                <div class="info-value">@(_contact.Phone ?? "—")</div>
+            </div>
+            <div class="info-card">
+                <div class="info-label">Account</div>
+                <div class="info-value">
+                    <a href="/crm/accounts/@_contact.AccountId" class="grid-link">View Account</a>
+                </div>
+            </div>
+            <div class="info-card">
+                <div class="info-label">Created</div>
+                <div class="info-value">@_contact.CreatedAt.ToString("dd MMM yyyy")</div>
+            </div>
+        </div>
+
+    </div>
+}
+
+@* ── Edit Dialog ─────────────────────────────────────────────────────────── *@
+@if (_showEdit && _contact is not null)
+{
+    <RadzenDialog>
+        <div class="dialog-shell">
+            <h2 class="dialog-title">Edit Contact</h2>
+
+            <div class="field-row">
+                <div class="field-group">
+                    <label>First Name <span class="req">*</span></label>
+                    <RadzenTextBox @bind-Value="_edit.FirstName" class="rz-w-full" />
+                </div>
+                <div class="field-group">
+                    <label>Last Name <span class="req">*</span></label>
+                    <RadzenTextBox @bind-Value="_edit.LastName" class="rz-w-full" />
+                </div>
+            </div>
+            <div class="field-group">
+                <label>Job Title</label>
+                <RadzenTextBox @bind-Value="_edit.JobTitle" class="rz-w-full" />
+            </div>
+            <div class="field-row">
+                <div class="field-group">
+                    <label>Email</label>
+                    <RadzenTextBox @bind-Value="_edit.Email" class="rz-w-full" />
+                </div>
+                <div class="field-group">
+                    <label>Phone</label>
+                    <RadzenTextBox @bind-Value="_edit.Phone" class="rz-w-full" />
+                </div>
+            </div>
+
+            @if (!string.IsNullOrEmpty(_formError))
+            { <div class="alert-error">@_formError</div> }
+
+            <div class="dialog-actions">
+                <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
+                              Click="@(() => { _showEdit = false; _formError = string.Empty; })"
+                              Disabled="@_saving" />
+                <RadzenButton Text="Save Changes" ButtonStyle="ButtonStyle.Primary"
+                              Click="@SaveEdit" IsBusy="@_saving" BusyText="Saving…" />
+            </div>
+        </div>
+    </RadzenDialog>
+}
+
+<style>
+    .page-shell { max-width: 900px; margin: 0 auto; }
+    .breadcrumb { display: flex; align-items: center; gap: .5rem; font-size: .85rem; color: var(--rz-text-secondary-color); margin-bottom: 1.25rem; }
+    .bc-link { color: var(--rz-primary); text-decoration: none; }
+    .bc-link:hover { text-decoration: underline; }
+    .bc-sep { opacity: .5; }
+
+    .contact-header  { display: flex; align-items: center; gap: 1rem; margin-bottom: 1.5rem; }
+    .contact-avatar  { width: 52px; height: 52px; border-radius: 50%; background: var(--rz-primary); color: #fff; font-size: 1.1rem; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0; letter-spacing: .05em; }
+    .contact-meta    { flex: 1; }
+    .contact-name    { font-size: 1.4rem; font-weight: 700; margin: 0 0 .4rem; }
+    .contact-sub     { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; font-size: .875rem; color: var(--rz-text-secondary-color); }
+    .contact-actions { display: flex; gap: .5rem; }
+
+    .info-grid  { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 1rem; margin-bottom: 2rem; }
+    .info-card  { background: var(--rz-base-background-color); border: 1px solid var(--rz-border-disabled-color); border-radius: 8px; padding: .875rem 1rem; }
+    .info-label { font-size: .7rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--rz-text-secondary-color); margin-bottom: .3rem; }
+    .info-value { font-size: .9rem; color: var(--rz-text-color); }
+    .info-value a { color: var(--rz-primary); text-decoration: none; }
+
+    .badge { padding: .2rem .6rem; border-radius: 999px; font-size: .75rem; font-weight: 600; }
+    .badge-active   { background: #d1fae5; color: #065f46; }
+    .badge-inactive { background: #fee2e2; color: #991b1b; }
+    .badge-primary  { background: #818cf8; color: #fff; padding: .2rem .6rem; border-radius: 999px; font-size: .75rem; font-weight: 700; }
+
+    .loading-state { display: flex; align-items: center; gap: 1rem; padding: 3rem; color: var(--rz-text-secondary-color); }
+    .grid-link { color: var(--rz-primary); text-decoration: none; font-weight: 600; }
+    .muted { color: var(--rz-text-secondary-color); }
+
+    .dialog-shell   { padding: 1.5rem; min-width: 460px; max-width: 580px; }
+    .dialog-title   { font-size: 1.1rem; font-weight: 700; margin: 0 0 1.25rem; }
+    .dialog-actions { display: flex; justify-content: flex-end; gap: .75rem; margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--rz-border-disabled-color); }
+    .field-row  { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+    .field-group { display: flex; flex-direction: column; gap: .35rem; margin-bottom: 1rem; }
+    .field-group label { font-size: .75rem; font-weight: 600; color: var(--rz-text-secondary-color); text-transform: uppercase; letter-spacing: .04em; }
+    .req  { color: #ef4444; }
+    .alert-error { background: #fef2f2; border: 1px solid #fecaca; border-radius: 6px; color: #991b1b; font-size: .875rem; padding: .75rem 1rem; margin-bottom: 1rem; }
+</style>
+
+@code {
+    [Parameter] public Guid ContactId { get; set; }
+
+    private bool _loading  = true;
+    private bool _showEdit = false;
+    private bool _saving   = false;
+    private string _formError = string.Empty;
+
+    private ContactResponse? _contact;
+    private EditForm _edit = new();
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            _contact = await Mediator.Send(new GetContactQuery(
+                CurrentUser.TenantId.Value, ContactId));
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Load failed", ex.Message);
+        }
+        finally { _loading = false; }
+    }
+
+    private void OpenEdit()
+    {
+        _edit = new EditForm
+        {
+            FirstName = _contact!.FirstName,
+            LastName  = _contact.LastName,
+            JobTitle  = _contact.JobTitle,
+            Email     = _contact.Email,
+            Phone     = _contact.Phone,
+        };
+        _showEdit = true;
+    }
+
+    private async Task SaveEdit()
+    {
+        _formError = string.Empty;
+        if (string.IsNullOrWhiteSpace(_edit.FirstName)) { _formError = "First name is required."; return; }
+        if (string.IsNullOrWhiteSpace(_edit.LastName))  { _formError = "Last name is required."; return; }
+
+        _saving = true;
+        try
+        {
+            await Mediator.Send(new UpdateContactCommand(
+                TenantId:       CurrentUser.TenantId.Value,
+                BusinessUnitId: CurrentUser.BusinessUnitId,
+                ContactId:      ContactId,
+                FirstName:      _edit.FirstName.Trim(),
+                LastName:       _edit.LastName.Trim(),
+                JobTitle:       NullIfEmpty(_edit.JobTitle),
+                Email:          NullIfEmpty(_edit.Email),
+                Phone:          NullIfEmpty(_edit.Phone)));
+
+            Notifications.Notify(NotificationSeverity.Success, "Contact updated");
+            _showEdit = false;
+            await LoadAsync();
+        }
+        catch (Exception ex) { _formError = ex.Message; }
+        finally { _saving = false; }
+    }
+
+    private static string? NullIfEmpty(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+
+    private sealed class EditForm
+    {
+        public string  FirstName = string.Empty;
+        public string  LastName  = string.Empty;
+        public string? JobTitle;
+        public string? Email;
+        public string? Phone;
+    }
+}

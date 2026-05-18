@@ -50,4 +50,6 @@ public sealed class SqlServerOpportunityRepository(CrmDbContext db) : IOpportuni
         await db.Opportunities.Where(o => o.Status == status && o.BusinessUnitId == businessUnitId && o.TenantId == tenantId).ToListAsync(ct);
     public async Task AddAsync(Opportunity opportunity, CancellationToken ct = default) { await db.Opportunities.AddAsync(opportunity, ct); await db.SaveChangesAsync(ct); }
     public async Task UpdateAsync(Opportunity opportunity, CancellationToken ct = default) { db.Opportunities.Update(opportunity); await db.SaveChangesAsync(ct); }
+    public async Task<IReadOnlyList<Opportunity>> GetByBusinessUnitAsync(Guid businessUnitId, TenantId tenantId, CancellationToken ct = default) =>
+    await db.Opportunities.Where(o => o.BusinessUnitId == businessUnitId && o.TenantId == tenantId).ToListAsync(ct);
 }

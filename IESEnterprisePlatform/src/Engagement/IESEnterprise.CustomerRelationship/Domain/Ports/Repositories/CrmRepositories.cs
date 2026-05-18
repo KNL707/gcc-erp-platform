@@ -37,4 +37,6 @@ public interface IOpportunityRepository
     Task<IReadOnlyList<Opportunity>> GetByStatusAsync(OpportunityStatus status, Guid businessUnitId, TenantId tenantId, CancellationToken ct = default);
     Task AddAsync(Opportunity opportunity, CancellationToken ct = default);
     Task UpdateAsync(Opportunity opportunity, CancellationToken ct = default);
+    Task<IReadOnlyList<Opportunity>> GetByBusinessUnitAsync(Guid businessUnitId, TenantId tenantId, CancellationToken ct);
+    
 }

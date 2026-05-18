@@ -1,5 +1,4 @@
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
-
 namespace IESEnterprise.Platform.SharedKernel.Domain.Primitives;
 
 /// <summary>
