@@ -12,25 +12,29 @@
 
 	<!-- Locked package versions — rule 5.2: do NOT change these -->
 	<ItemGroup>
-		<PackageReference Include="MediatR"                                 Version="14.1.0" />
+		<PackageReference Include="MediatR" Version="14.1.0" />
 		<PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.7" />
-		<PackageReference Include="Microsoft.EntityFrameworkCore.Design"    Version="10.0.7">
+		<PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.7">
 			<PrivateAssets>all</PrivateAssets>
 			<IncludeAssets>runtime; build; native; contentfiles; analyzers</IncludeAssets>
 		</PackageReference>
-		<PackageReference Include="Microsoft.EntityFrameworkCore.Tools"     Version="10.0.7">
+		<PackageReference Include="Microsoft.EntityFrameworkCore.Tools" Version="10.0.7">
 			<PrivateAssets>all</PrivateAssets>
 			<IncludeAssets>runtime; build; native; contentfiles; analyzers</IncludeAssets>
 		</PackageReference>
-		<PackageReference Include="MassTransit"                             Version="8.4.1" />
-		<PackageReference Include="MassTransit.EntityFrameworkCore"         Version="8.4.1" />
-		<PackageReference Include="FluentValidation"                        Version="11.11.0" />
+		<PackageReference Include="MassTransit" Version="8.4.1" />
+		<PackageReference Include="MassTransit.EntityFrameworkCore" Version="8.4.1" />
+		<PackageReference Include="FluentValidation" Version="11.11.0" />
 		<PackageReference Include="FluentValidation.DependencyInjectionExtensions" Version="11.11.0" />
 	</ItemGroup>
 
 	<ItemGroup>
 		<ProjectReference Include="..\..\Platform\IESEnterprise.Platform.SharedKernel\IESEnterprise.Platform.SharedKernel.csproj" />
 		<ProjectReference Include="..\..\Platform\IESEnterprise.Platform.Multitenancy\IESEnterprise.Platform.Multitenancy.csproj" />
+	</ItemGroup>
+
+	<ItemGroup>
+	  <Folder Include="Infrastructure\Persistence\Migrations\" />
 	</ItemGroup>
 
 </Project>

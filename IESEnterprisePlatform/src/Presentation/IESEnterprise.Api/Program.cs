@@ -1,4 +1,4 @@
-using System.Security.Claims;
+using IESEnterprise.EnterpriseStructure.Infrastructure.Extensions;
 using IESEnterprise.Platform.Multitenancy;
 using IESEnterprise.Platform.Provisioning.Infrastructure.DependencyInjection;
 using IESEnterprise.Platform.Provisioning.Infrastructure.Persistence;
@@ -7,11 +7,13 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using OpenIddict.Abstractions;
 using OpenIddict.Server.AspNetCore;
+using System.Security.Claims;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.AddServiceDefaults();
 builder.Services.AddMultitenancy();
+builder.Services.AddEnterpriseStructure(builder.Configuration);
 
 // ── MassTransit ───────────────────────────────────────────────────────────────
 builder.Services.AddMassTransit(x =>

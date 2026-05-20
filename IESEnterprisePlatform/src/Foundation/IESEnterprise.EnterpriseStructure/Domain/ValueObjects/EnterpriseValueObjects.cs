@@ -1,190 +1,148 @@
-using System.Text.RegularExpressions;
+using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
 
 namespace IESEnterprise.EnterpriseStructure.Domain.ValueObjects;
 
-// ── Strongly-typed IDs ────────────────────────────────────────────────────────
 
-public sealed record EnterpriseId
+public sealed record EnterpriseId(Guid Value)
 {
-    public Guid Value { get; }
-    public EnterpriseId(Guid value)
-    {
-        if (value == Guid.Empty) throw new ArgumentException("EnterpriseId cannot be empty.", nameof(value));
-        Value = value;
-    }
     public static EnterpriseId New() => new(Guid.NewGuid());
-    public override string ToString() => Value.ToString();
 }
 
-public sealed record LegalEntityId
+public sealed record LegalEntityId(Guid Value)
 {
-    public Guid Value { get; }
-    public LegalEntityId(Guid value)
-    {
-        if (value == Guid.Empty) throw new ArgumentException("LegalEntityId cannot be empty.", nameof(value));
-        Value = value;
-    }
     public static LegalEntityId New() => new(Guid.NewGuid());
-    public override string ToString() => Value.ToString();
 }
 
-public sealed record BusinessUnitId
+public sealed record LegalReportingUnitId(Guid Value)
 {
-    public Guid Value { get; }
-    public BusinessUnitId(Guid value)
-    {
-        if (value == Guid.Empty) throw new ArgumentException("BusinessUnitId cannot be empty.", nameof(value));
-        Value = value;
-    }
+    public static LegalReportingUnitId New() => new(Guid.NewGuid());
+}
+
+public sealed record BusinessUnitId(Guid Value)
+{
     public static BusinessUnitId New() => new(Guid.NewGuid());
-    public override string ToString() => Value.ToString();
 }
 
-public sealed record DivisionId
+public sealed record DivisionId(Guid Value)
 {
-    public Guid Value { get; }
-    public DivisionId(Guid value)
-    {
-        if (value == Guid.Empty) throw new ArgumentException("DivisionId cannot be empty.", nameof(value));
-        Value = value;
-    }
     public static DivisionId New() => new(Guid.NewGuid());
-    public override string ToString() => Value.ToString();
 }
 
-public sealed record LedgerId
+public sealed record DepartmentId(Guid Value)
 {
-    public Guid Value { get; }
-    public LedgerId(Guid value)
-    {
-        if (value == Guid.Empty) throw new ArgumentException("LedgerId cannot be empty.", nameof(value));
-        Value = value;
-    }
-    public static LedgerId New() => new(Guid.NewGuid());
-    public override string ToString() => Value.ToString();
+    public static DepartmentId New() => new(Guid.NewGuid());
 }
 
-// ── GCC Jurisdiction ──────────────────────────────────────────────────────────
-
-/// <summary>
-/// GCC jurisdictions supported by the platform.
-/// ADR-008: GCC Jurisdictions are first-class domain concepts.
-/// </summary>
-public enum GccJurisdiction
+public sealed record DepartmentAssignmentId(Guid Value)
 {
-    UAEFederal = 1,
-    KSA        = 2,
-    Bahrain    = 3,
-    Kuwait     = 4,
-    Oman       = 5,
-    Qatar      = 6,
+    public static DepartmentAssignmentId New() => new(Guid.NewGuid());
 }
 
-// ── TaxRegistrationNumber ─────────────────────────────────────────────────────
+// ---------------------------------------------------------------------------
+// TAX REGISTRATION NUMBER
+// Validates per GCC jurisdiction:
+//   UAE — exactly 15 digits
+//   KSA — exactly 15 digits, starts AND ends with '3'
+//   BHR — exactly 15 digits
+// ---------------------------------------------------------------------------
 
-/// <summary>
-/// A government-issued tax registration number.
-/// Validated per GCC jurisdiction format.
-/// ADR-008: Validation lives in domain VO, not in config tables.
-/// </summary>
-public sealed record TaxRegistrationNumber
+public sealed class TaxRegistrationNumber : ValueObject
 {
     public string Value { get; }
-    public GccJurisdiction Jurisdiction { get; }
+    public GccJurisdiction JurisdictionCode { get; }
 
-    public TaxRegistrationNumber(string value, GccJurisdiction jurisdiction)
+    private TaxRegistrationNumber(string value, GccJurisdiction jurisdictioncode)
+    {
+        Value = value;
+        JurisdictionCode = jurisdictioncode;
+    }
+
+    public static TaxRegistrationNumber Create(string value, GccJurisdiction jurisdictioncode)
     {
         if (string.IsNullOrWhiteSpace(value))
-            throw new ArgumentException("TaxRegistrationNumber cannot be empty.", nameof(value));
+            throw new ArgumentException("Tax Registration Number cannot be empty.");
 
         var trimmed = value.Trim();
 
-        Value = jurisdiction switch
+        if (!trimmed.All(char.IsDigit))
+            throw new ArgumentException("Tax Registration Number must contain digits only.");
+
+        if (trimmed.Length != 15)
+            throw new ArgumentException(
+                $"Tax Registration Number must be exactly 15 digits for jurisdiction {jurisdictioncode}.");
+
+        if (jurisdictioncode == GccJurisdiction.KSA)
         {
-            GccJurisdiction.UAEFederal => ValidateUaeTrn(trimmed),
-            GccJurisdiction.KSA        => ValidateZatcaVat(trimmed),
-            GccJurisdiction.Bahrain    => ValidateBahrainVat(trimmed),
-            _                          => trimmed,
-        };
+            if (trimmed[0] != '3' || trimmed[^1] != '3')
+                throw new ArgumentException(
+                    "KSA Tax Registration Number must start and end with '3'.");
+        }
 
-        Jurisdiction = jurisdiction;
+        return new TaxRegistrationNumber(trimmed, jurisdictioncode);
     }
 
-    private static string ValidateUaeTrn(string v)
+    protected override IEnumerable<object> GetEqualityComponents()
     {
-        if (!Regex.IsMatch(v, @"^\d{15}$"))
-            throw new ArgumentException(
-                $"UAE TRN must be exactly 15 digits. Got: '{v}'");
-        return v;
+        yield return Value;
+        yield return JurisdictionCode;
     }
 
-    private static string ValidateZatcaVat(string v)
-    {
-        if (!Regex.IsMatch(v, @"^3\d{13}3$"))
-            throw new ArgumentException(
-                $"KSA ZATCA VAT number must be 15 digits starting and ending with '3'. Got: '{v}'");
-        return v;
-    }
-
-    private static string ValidateBahrainVat(string v)
-    {
-        if (!Regex.IsMatch(v, @"^\d{9}$"))
-            throw new ArgumentException(
-                $"Bahrain VAT number must be exactly 9 digits. Got: '{v}'");
-        return v;
-    }
-
-    public override string ToString() => $"{Value} ({Jurisdiction})";
+    public override string ToString() => Value;
 }
 
-// ── Address ───────────────────────────────────────────────────────────────────
+// ---------------------------------------------------------------------------
+// COMMERCIAL LICENSE NUMBER
+// ---------------------------------------------------------------------------
 
-/// <summary>A physical or registered mailing address.</summary>
-public sealed record Address
+public sealed class CommercialLicenseNumber : ValueObject
 {
-    public string Line1   { get; }
-    public string? Line2  { get; }
-    public string City    { get; }
-    public string Country { get; }
-    public string? PostalCode { get; }
+    public string Value { get; }
 
-    public Address(string line1, string city, string country, string? line2 = null, string? postalCode = null)
+    private CommercialLicenseNumber(string value) => Value = value;
+
+    public static CommercialLicenseNumber Create(string value)
     {
-        if (string.IsNullOrWhiteSpace(line1))   throw new ArgumentException("Address Line1 is required.", nameof(line1));
-        if (string.IsNullOrWhiteSpace(city))    throw new ArgumentException("City is required.", nameof(city));
-        if (string.IsNullOrWhiteSpace(country)) throw new ArgumentException("Country is required.", nameof(country));
+        if (string.IsNullOrWhiteSpace(value))
+            throw new ArgumentException("Commercial License Number cannot be empty.");
 
-        Line1      = line1.Trim();
-        Line2      = line2?.Trim();
-        City       = city.Trim();
-        Country    = country.Trim();
-        PostalCode = postalCode?.Trim();
+        return new CommercialLicenseNumber(value.Trim().ToUpperInvariant());
     }
 
-    public override string ToString() => $"{Line1}, {City}, {Country}";
+    protected override IEnumerable<object> GetEqualityComponents()
+    {
+        yield return Value;
+    }
+
+    public override string ToString() => Value;
 }
 
-// ── BusinessFunction ──────────────────────────────────────────────────────────
+// ---------------------------------------------------------------------------
+// COST CENTER CODE
+// Used on Department — stored as plain string, NOT wired to FinancialLedger
+// in Phase 1. Acts as future correlation key for Phase 2 cost center posting.
+// ---------------------------------------------------------------------------
 
-/// <summary>
-/// A named operational capability a BusinessUnit can be enabled for.
-/// Exhaustive enumeration — adding values requires a code change and ADR update.
-/// </summary>
-public enum BusinessFunction
+public sealed class CostCenterCode : ValueObject
 {
-    BillingAndRevenueManagement    = 1,
-    CollectionsManagement          = 2,
-    CustomerContractManagement     = 3,
-    CustomerPayments               = 4,
-    ExpenseManagement              = 5,
-    IncentiveCompensation          = 6,
-    MaterialsManagement            = 7,
-    PayablesInvoicing              = 8,
-    PayablesPayments               = 9,
-    Procurement                    = 10,
-    ProcurementContractManagement  = 11,
-    ProjectAccounting              = 12,
-    Receiving                      = 13,
-    Requisitioning                 = 14,
-    Sales                          = 15,
+    public string Value { get; }
+
+    private CostCenterCode(string value) => Value = value;
+
+    public static CostCenterCode Create(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            throw new ArgumentException("Cost Center Code cannot be empty.");
+
+        if (value.Trim().Length > 50)
+            throw new ArgumentException("Cost Center Code cannot exceed 50 characters.");
+
+        return new CostCenterCode(value.Trim().ToUpperInvariant());
+    }
+
+    protected override IEnumerable<object> GetEqualityComponents()
+    {
+        yield return Value;
+    }
+
+    public override string ToString() => Value;
 }

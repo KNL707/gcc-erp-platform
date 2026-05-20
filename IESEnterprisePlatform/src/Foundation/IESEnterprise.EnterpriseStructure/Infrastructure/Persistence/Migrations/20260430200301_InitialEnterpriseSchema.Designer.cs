@@ -11,7 +11,7 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace IESEnterprise.EnterpriseStructure.Infrastructure.Persistence.Migrations
 {
-    [DbContext(typeof(EnterpriseDbContext))]
+    [DbContext(typeof(EnterpriseStructureDbContext))]
     [Migration("20260430200301_InitialEnterpriseSchema")]
     partial class InitialEnterpriseSchema
     {

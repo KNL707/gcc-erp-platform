@@ -1,4 +1,5 @@
 using IESEnterprise.CampaignManagement.Domain.Aggregates;
+using IESEnterprise.CampaignManagement.Infrastructure.Persistence.Configurations;
 using IESEnterprise.Platform.Multitenancy;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using Microsoft.EntityFrameworkCore;
@@ -30,12 +31,16 @@ public sealed class MarketingDbContext : DbContext
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
-        // Schema resolved from multitenancy registry — "marketing" context short name
         var schema = _schemaResolver.Resolve("marketing");
         modelBuilder.HasDefaultSchema(schema);
 
-        // EF configurations applied from Configurations folder
-        modelBuilder.ApplyConfigurationsFromAssembly(typeof(MarketingDbContext).Assembly);
+        // Explicit registration — replaces ApplyConfigurationsFromAssembly
+        // which silently produces an empty migration in EF Core 10 design-time
+        modelBuilder.ApplyConfiguration(new CampaignSegmentConfiguration());
+        modelBuilder.ApplyConfiguration(new SingleSendCampaignConfiguration());
+        modelBuilder.ApplyConfiguration(new WorkflowCampaignConfiguration());
+        modelBuilder.ApplyConfiguration(new CampaignEnrollmentConfiguration());
+        modelBuilder.ApplyConfiguration(new CampaignResponseConfiguration());
 
         // Global query filters — TenantId defence-in-depth (ADR-001)
         modelBuilder.Entity<CampaignSegment>()
@@ -49,46 +54,46 @@ public sealed class MarketingDbContext : DbContext
         modelBuilder.Entity<CampaignResponse>()
             .HasQueryFilter(x => x.TenantId == _tenantContext.CurrentTenantId);
     }
-}
 
-// ── Design-time factory (rule 5.3 — mandatory) ────────────────────────────────
+    // ── Design-time factory (rule 5.3 — mandatory) ────────────────────────────────
 
-public sealed class MarketingDbContextFactory : IDesignTimeDbContextFactory<MarketingDbContext>
-{
-    public MarketingDbContext CreateDbContext(string[] args)
+    public sealed class MarketingDbContextFactory : IDesignTimeDbContextFactory<MarketingDbContext>
     {
-        var apiPath = Path.Combine(Directory.GetCurrentDirectory(),
-            "..", "..", "Presentation", "IESEnterprise.Api");
+        public MarketingDbContext CreateDbContext(string[] args)
+        {
+            var apiPath = Path.Combine(Directory.GetCurrentDirectory(),
+                "..", "..", "Presentation", "IESEnterprise.Api");
 
-        var config = new ConfigurationBuilder()
-            .SetBasePath(Path.GetFullPath(apiPath))
-            .AddJsonFile("appsettings.Development.json", optional: true)
-            .Build();
+            var config = new ConfigurationBuilder()
+                .SetBasePath(Path.GetFullPath(apiPath))
+                .AddJsonFile("appsettings.Development.json", optional: true)
+                .Build();
 
-        var connString = config.GetConnectionString("Platform")
-            ?? "Server=THUNDER-BIRD\\SQLML;Database=IES_Enterprise_Model;User Id=sa;Password=sa@2026;TrustServerCertificate=True;";
+            var connString = config.GetConnectionString("Platform")
+                ?? "Server=THUNDER-BIRD\\SQLML;Database=IES_Enterprise_Model;User Id=sa;Password=sa@2026;TrustServerCertificate=True;";
 
-        var opts = new DbContextOptionsBuilder<MarketingDbContext>();
-        opts.UseSqlServer(connString, sql =>
-            sql.MigrationsHistoryTable("__EFMigrationsHistory", "marketing"));
+            var opts = new DbContextOptionsBuilder<MarketingDbContext>();
+            opts.UseSqlServer(connString, sql =>
+                sql.MigrationsHistoryTable("__EFMigrationsHistory", "marketing"));
 
-        return new MarketingDbContext(
-            opts.Options,
-            new FixedSchemaResolver("marketing"),
-            new DesignTimeTenantContext());
-    }
+            return new MarketingDbContext(
+                opts.Options,
+                new FixedSchemaResolver("marketing"),
+                new DesignTimeTenantContext());
+        }
 
-    // ITenantSchemaResolver namespace: IESEnterprise.Platform.Multitenancy (no .Abstractions)
-    private sealed class FixedSchemaResolver(string schema) : ITenantSchemaResolver
-    {
-        public string Resolve(string contextShortName) => schema;
-    }
+        // ITenantSchemaResolver namespace: IESEnterprise.Platform.Multitenancy (no .Abstractions)
+        private sealed class FixedSchemaResolver(string schema) : ITenantSchemaResolver
+        {
+            public string Resolve(string contextShortName) => schema;
+        }
 
-    // ITenantContext: CurrentTenantId → TenantId, CurrentTenantSlug → string, IsResolved → bool
-    private sealed class DesignTimeTenantContext : ITenantContext
-    {
-        public TenantId CurrentTenantId => new(Guid.Empty);
-        public string CurrentTenantSlug => "__design__";
-        public bool IsResolved => true;
+        // ITenantContext: CurrentTenantId → TenantId, CurrentTenantSlug → string, IsResolved → bool
+        private sealed class DesignTimeTenantContext : ITenantContext
+        {
+            public TenantId CurrentTenantId => new(Guid.Empty);
+            public string CurrentTenantSlug => "__design__";
+            public bool IsResolved => true;
+        }
     }
 }

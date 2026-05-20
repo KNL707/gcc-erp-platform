@@ -48,4 +48,8 @@
 		<ProjectReference Include="..\..\Engagement\IESEnterprise.CampaignManagement\IESEnterprise.CampaignManagement.csproj" />
 	</ItemGroup>
 
+	<ItemGroup>
+	  <Folder Include="Components\Pages\Setup\" />
+	</ItemGroup>
+
 </Project>

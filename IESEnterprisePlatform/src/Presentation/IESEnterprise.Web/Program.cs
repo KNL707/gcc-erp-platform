@@ -17,14 +17,25 @@ builder.Services.AddScoped<DialogService>();
 builder.Services.AddScoped<TooltipService>();
 builder.Services.AddScoped<ContextMenuService>();
 
+// MediatR for Web-only handlers (none currently — kept for future Web-local logic)
 builder.Services.AddMediatR(cfg =>
     cfg.RegisterServicesFromAssembly(typeof(Program).Assembly));
+
+// ── API HttpClient + ApiClient service ────────────────────────────────────────
+// All bounded context commands/queries go through the API via HTTP.
+// ApiClient wraps all calls — screens inject ApiClient, never IMediator directly.
 builder.Services.AddHttpClient("api", client =>
 {
     client.BaseAddress = new Uri(
         builder.Configuration["services__api__https__0"]
         ?? "https://localhost:7262");
+}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+{
+    // Dev SSL bypass — Aspire uses self-signed certs for inter-service HTTPS
+    ServerCertificateCustomValidationCallback =
+        HttpClientHandler.DangerousAcceptAnyServerCertificateValidator
 });
+builder.Services.AddScoped<IESEnterprise.Web.Services.ApiClient>();
 
 builder.Services.AddAuthentication(options =>
 {
@@ -40,12 +51,6 @@ builder.Services.AddAuthentication(options =>
     options.SlidingExpiration = true;
 });
 
-// ── OpenIddict OIDC client ────────────────────────────────────────────────────
-// See OpsPortal/Program.cs for full explanation of why we avoid
-// services__api__https__0 and use a stable configured HTTPS URL instead.
-//
-// Set in appsettings.Development.json:
-//   "OpenIddict": { "Client": { "Issuer": "https://localhost:7262" } }
 var apiIssuer =
     builder.Configuration["OpenIddict:Client:Issuer"]
     ?? "https://localhost:7262";
@@ -109,15 +114,6 @@ app.UseAntiforgery();
 
 app.MapDefaultEndpoints();
 
-// OpenIddict handles /signin-oidc automatically via EnableRedirectionEndpointPassthrough.
-// This delegate is a safety net — it should never execute under normal operation.
-// Returning a redirect here prevents an infinite challenge loop if passthrough fails.
-
-
-// /auth/challenge — triggers the OpenIddict OIDC challenge from a proper HTTP context.
-// Blazor components cannot call ChallengeAsync directly (SignalR circuit, not HTTP).
-// This minimal-API endpoint is the bridge: Login.razor navigates here with forceLoad:true,
-// which creates a real HTTP request, and we issue the challenge with the correct returnUrl.
 app.MapGet("/auth/challenge", (HttpContext ctx, string? returnUrl) =>
 {
     var props = new Microsoft.AspNetCore.Authentication.AuthenticationProperties
@@ -128,38 +124,22 @@ app.MapGet("/auth/challenge", (HttpContext ctx, string? returnUrl) =>
         [OpenIddict.Client.AspNetCore.OpenIddictClientAspNetCoreDefaults.AuthenticationScheme]);
 }).AllowAnonymous().ExcludeFromDescription();
 
-
-// /signin-oidc POST + GET — OpenIddict callback endpoint.
-// EnableRedirectionEndpointPassthrough intercepts this request, validates the
-// authorization code, and makes the authenticated principal available via
-// AuthenticateAsync(OpenIddictClientAspNetCoreDefaults.AuthenticationScheme).
-// We then explicitly sign the principal into the cookie scheme so Blazor
-// Server circuits can read it via IHttpContextAccessor / CascadingAuthState.
-// DisableTokenStorage() means OpenIddict won't persist tokens itself — the
-// cookie is our only persistence mechanism for the Blazor session.
 app.MapMethods("/signin-oidc", ["GET", "POST"], async (HttpContext ctx) =>
 {
-    // OpenIddict passthrough has already validated the code and built the principal.
-    // Retrieve it from the OpenIddict authentication result.
     var result = await ctx.AuthenticateAsync(
         OpenIddict.Client.AspNetCore.OpenIddictClientAspNetCoreDefaults.AuthenticationScheme);
 
     if (!result.Succeeded)
-    {
-        // Passthrough didn't intercept — redirect to login
         return Results.Redirect("/login");
-    }
 
-    // Build a cookie identity from the OpenIddict principal
     var identity = new System.Security.Claims.ClaimsIdentity(
         result.Principal!.Claims,
         Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationDefaults.AuthenticationScheme,
         OpenIddict.Abstractions.OpenIddictConstants.Claims.Name,
-        OpenIddict.Abstractions.OpenIddictConstants.Claims.Role);
+        System.Security.Claims.ClaimTypes.Role);
 
     var principal = new System.Security.Claims.ClaimsPrincipal(identity);
 
-    // Persist to the cookie so Blazor Server circuits see the authenticated user
     await ctx.SignInAsync(
         Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationDefaults.AuthenticationScheme,
         principal,
@@ -169,7 +149,6 @@ app.MapMethods("/signin-oidc", ["GET", "POST"], async (HttpContext ctx) =>
             ExpiresUtc = DateTimeOffset.UtcNow.AddHours(8)
         });
 
-    // Redirect to the originally requested URL (carried in OpenIddict state)
     var returnUrl = result.Properties?.RedirectUri ?? "/";
     return Results.Redirect(returnUrl);
 }).AllowAnonymous().ExcludeFromDescription();

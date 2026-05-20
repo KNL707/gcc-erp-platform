@@ -12,7 +12,7 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations
 {
     [DbContext(typeof(MarketingDbContext))]
-    [Migration("20260518204501_InitialMarketingSchema")]
+    [Migration("20260519083519_InitialMarketingSchema")]
     partial class InitialMarketingSchema
     {
         /// <inheritdoc />

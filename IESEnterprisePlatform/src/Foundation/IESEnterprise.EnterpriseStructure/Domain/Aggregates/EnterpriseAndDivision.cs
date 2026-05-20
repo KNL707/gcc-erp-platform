@@ -1,126 +1,197 @@
+using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
+using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using IESEnterprise.EnterpriseStructure.Domain.DomainEvents;
 using IESEnterprise.EnterpriseStructure.Domain.Exceptions;
 using IESEnterprise.EnterpriseStructure.Domain.ValueObjects;
-using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
-using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 
 namespace IESEnterprise.EnterpriseStructure.Domain.Aggregates;
 
-/// <summary>
-/// The single top-level legal and operational umbrella entity for a Tenant.
-/// One Enterprise per Tenant — enforced by repository.
-///
-/// Invariants:
-/// - Exactly one Enterprise per Tenant
-/// - Enterprise must exist before any LegalEntity can be registered
-/// - Name is required and cannot be empty
-/// </summary>
+
 public sealed class Enterprise : AggregateRoot<EnterpriseId>
 {
+    // -- EF Core private constructor — never Guid.Empty
+    private Enterprise() : base(new EnterpriseId(Guid.NewGuid())) { }
+
     public TenantId TenantId { get; private set; } = null!;
     public string Name { get; private set; } = null!;
     public string? Description { get; private set; }
     public DateTimeOffset InitialisedAt { get; private set; }
 
-    // EF Core constructor
-    private Enterprise() : base(new EnterpriseId(Guid.NewGuid())) { }
-
-    private Enterprise(EnterpriseId id, TenantId tenantId, string name, string? description)
-        : base(id)
-    {
-        TenantId       = tenantId;
-        Name           = name;
-        Description    = description;
-        InitialisedAt  = DateTimeOffset.UtcNow;
-    }
-
-    /// <summary>
-    /// Initialises the Enterprise for a Tenant.
-    /// Called once per Tenant during the provisioning setup wizard.
-    /// </summary>
-    public static Enterprise Initialise(TenantId tenantId, string name, string? description = null)
+    public static Enterprise Create(
+        TenantId tenantId,
+        string name,
+        string? description = null)
     {
         if (string.IsNullOrWhiteSpace(name))
-            throw new EnterpriseDomainException("Enterprise name is required.");
+            throw new ArgumentException("Enterprise name cannot be empty.");
 
-        var enterprise = new Enterprise(
-            EnterpriseId.New(), tenantId, name.Trim(), description?.Trim());
+        var enterprise = new Enterprise
+        {
+            Id = EnterpriseId.New(),
+            TenantId = tenantId,
+            Name = name.Trim(),
+            Description = description?.Trim(),
+            InitialisedAt = DateTimeOffset.UtcNow
+        };
 
-        enterprise.RaiseDomainEvent(new EnterpriseInitialised(
-            enterprise.Id.Value, tenantId.Value, name, DateTimeOffset.UtcNow));
+        enterprise.RaiseDomainEvent(new EnterpriseCreated(
+            enterprise.Id.Value,
+            tenantId.Value,
+            enterprise.Name,
+            DateTimeOffset.UtcNow));
 
         return enterprise;
     }
-
-    /// <summary>Updates the Enterprise display name.</summary>
-    public void Rename(string newName)
-    {
-        if (string.IsNullOrWhiteSpace(newName))
-            throw new EnterpriseDomainException("Enterprise name cannot be empty.");
-
-        Name = newName.Trim();
-    }
 }
 
-/// <summary>
-/// A business-oriented grouping of BusinessUnits sharing a strategic objective.
-/// A profit-centre hierarchy node.
-///
-/// Invariants:
-/// - Name is required
-/// - Can be nested under a parent Division (optional)
-/// </summary>
+// =============================================================================
+// DIVISION
+//
+// Sits directly under Enterprise. Provides the organisational grouping lens
+// for BusinessUnits.
+//
+// Lifecycle:  Draft → Active → Inactive
+//
+// Invariants:
+//   - Cannot be activated without at least one active BusinessUnit assigned.
+//   - ParentDivisionId self-reference enforces max depth = MaxDepth (Phase 1 = 2).
+//   - Cannot self-reference (circular reference guard).
+//   - Phase 2: raise MaxDepth to 3 by changing the constant — no migration needed.
+// =============================================================================
+
 public sealed class Division : AggregateRoot<DivisionId>
 {
-    public TenantId TenantId { get; private set; } = null!;
-    public string Name { get; private set; } = null!;
-    public string? Description { get; private set; }
-    public DivisionId? ParentDivisionId { get; private set; }
-    public DateTimeOffset CreatedAt { get; private set; }
+    // Phase 1 = 2 levels. Phase 2 = change to 3. One-line change, no migration.
+    public const int MaxDepth = 2;
 
-    // EF Core constructor
     private Division() : base(new DivisionId(Guid.NewGuid())) { }
 
-    private Division(
-        DivisionId id,
-        TenantId tenantId,
-        string name,
-        string? description,
-        DivisionId? parentDivisionId) : base(id)
-    {
-        TenantId        = tenantId;
-        Name            = name;
-        Description     = description;
-        ParentDivisionId = parentDivisionId;
-        CreatedAt       = DateTimeOffset.UtcNow;
-    }
+    public TenantId TenantId { get; private set; } = null!;
+    public EnterpriseId EnterpriseId { get; private set; } = null!;
+    public DivisionId? ParentDivisionId { get; private set; }
+    public string Name { get; private set; } = null!;
+    public string? Description { get; private set; }
+    public DivisionStatus Status { get; private set; }
+    public int Depth { get; private set; }
+    public DateTimeOffset CreatedAt { get; private set; }
 
-    /// <summary>Creates a new Division.</summary>
+    // -------------------------------------------------------------------------
+    // Factory
+    // -------------------------------------------------------------------------
+
+    /// <param name="parentDivisionDepth">
+    ///   Pass the Depth of the parent Division if ParentDivisionId is set.
+    ///   Pass null if this is a root Division (no parent).
+    ///   The handler is responsible for loading the parent and passing its depth.
+    /// </param>
     public static Division Create(
         TenantId tenantId,
+        EnterpriseId enterpriseId,
         string name,
         string? description = null,
-        DivisionId? parentDivisionId = null)
+        DivisionId? parentDivisionId = null,
+        int? parentDivisionDepth = null)
     {
         if (string.IsNullOrWhiteSpace(name))
-            throw new EnterpriseDomainException("Division name is required.");
+            throw new ArgumentException("Division name cannot be empty.");
 
-        var division = new Division(
-            DivisionId.New(), tenantId, name.Trim(),
-            description?.Trim(), parentDivisionId);
+        // Circular reference guard — cannot be its own parent at creation
+        // (full cycle check is done in the handler before calling Create)
+
+        int depth = 1;
+
+        if (parentDivisionId is not null)
+        {
+            if (parentDivisionDepth is null)
+                throw new ArgumentException(
+                    "Parent Division depth must be provided when ParentDivisionId is set.");
+
+            depth = parentDivisionDepth.Value + 1;
+
+            if (depth > MaxDepth)
+                throw new DivisionMaxDepthExceededDomainException(MaxDepth);
+        }
+
+        var division = new Division
+        {
+            Id = DivisionId.New(),
+            TenantId = tenantId,
+            EnterpriseId = enterpriseId,
+            ParentDivisionId = parentDivisionId,
+            Name = name.Trim(),
+            Description = description?.Trim(),
+            Status = DivisionStatus.Draft,
+            Depth = depth,
+            CreatedAt = DateTimeOffset.UtcNow
+        };
 
         division.RaiseDomainEvent(new DivisionCreated(
-            division.Id.Value, tenantId.Value, name, DateTimeOffset.UtcNow));
+            division.Id.Value,
+            enterpriseId.Value,
+            tenantId.Value,
+            division.Name,
+            parentDivisionId?.Value,
+            DateTimeOffset.UtcNow));
 
         return division;
     }
 
-    /// <summary>Renames the Division.</summary>
+    // -------------------------------------------------------------------------
+    // Behaviour — Activate
+    // Called by ActivateDivisionCommandHandler after verifying at least
+    // one active BusinessUnit exists for this Division.
+    // -------------------------------------------------------------------------
+
+    public void Activate(bool hasActiveBusinessUnit)
+    {
+        if (Status == DivisionStatus.Active)
+            throw new DivisionAlreadyActiveDomainException(Id.Value);
+
+        if (!hasActiveBusinessUnit)
+            throw new DivisionHasNoBusinessUnitsDomainException(Id.Value);
+
+        Status = DivisionStatus.Active;
+
+        RaiseDomainEvent(new DivisionActivated(
+            Id.Value,
+            TenantId.Value,
+            DateTimeOffset.UtcNow));
+    }
+
+    // -------------------------------------------------------------------------
+    // Behaviour — Deactivate
+    // -------------------------------------------------------------------------
+
+    public void Deactivate()
+    {
+        if (Status == DivisionStatus.Inactive)
+            throw new DivisionAlreadyInactiveDomainException(Id.Value);
+
+        Status = DivisionStatus.Inactive;
+
+        RaiseDomainEvent(new DivisionDeactivated(
+            Id.Value,
+            TenantId.Value,
+            DateTimeOffset.UtcNow));
+    }
+
+    // -------------------------------------------------------------------------
+    // Behaviour — Rename
+    // -------------------------------------------------------------------------
+
     public void Rename(string newName)
     {
         if (string.IsNullOrWhiteSpace(newName))
-            throw new EnterpriseDomainException("Division name cannot be empty.");
+            throw new ArgumentException("Division name cannot be empty.");
 
+        var oldName = Name;
         Name = newName.Trim();
+
+        RaiseDomainEvent(new DivisionRenamed(
+            Id.Value,
+            TenantId.Value,
+            oldName,
+            Name,
+            DateTimeOffset.UtcNow));
     }
 }

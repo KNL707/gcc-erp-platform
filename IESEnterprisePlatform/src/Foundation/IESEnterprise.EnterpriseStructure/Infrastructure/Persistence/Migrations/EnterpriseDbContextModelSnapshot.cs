@@ -10,56 +10,49 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace IESEnterprise.EnterpriseStructure.Infrastructure.Persistence.Migrations
 {
-    [DbContext(typeof(EnterpriseDbContext))]
+    [DbContext(typeof(EnterpriseStructureDbContext))]
     partial class EnterpriseDbContextModelSnapshot : ModelSnapshot
     {
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasDefaultSchema("enterprise")
                 .HasAnnotation("ProductVersion", "10.0.7")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
-            modelBuilder.Entity("IESEnterprise.EnterpriseStructure.Domain.Aggregates.BusinessUnit", b =>
+            modelBuilder.Entity("BusinessUnit", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uniqueidentifier")
                         .HasColumnName("BusinessUnitId");
 
                     b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("datetimeoffset");
-
-                    b.Property<Guid>("DefaultLegalEntityId")
-                        .HasColumnType("uniqueidentifier")
-                        .HasColumnName("DefaultLegalEntityId");
+                        .HasColumnType("datetimeoffset")
+                        .HasColumnName("CreatedAt");
 
                     b.Property<string>("Description")
-                        .HasMaxLength(500)
-                        .HasColumnType("nvarchar(500)");
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("Description");
 
-                    b.Property<Guid?>("DivisionId")
+                    b.Property<Guid>("DivisionId")
                         .HasColumnType("uniqueidentifier")
                         .HasColumnName("DivisionId");
 
-                    b.Property<string>("EnabledFunctionsRaw")
-                        .HasMaxLength(2000)
-                        .HasColumnType("nvarchar(2000)")
-                        .HasColumnName("EnabledFunctions");
-
                     b.Property<bool>("IsActive")
-                        .HasColumnType("bit");
+                        .HasColumnType("bit")
+                        .HasColumnName("IsActive");
+
+                    b.Property<Guid>("LegalReportingUnitId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("LegalReportingUnitId");
 
                     b.Property<string>("Name")
                         .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("nvarchar(200)");
-
-                    b.Property<Guid?>("PrimaryLedgerId")
-                        .HasColumnType("uniqueidentifier")
-                        .HasColumnName("PrimaryLedgerId");
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)")
+                        .HasColumnName("Name");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uniqueidentifier")
@@ -67,13 +60,112 @@ namespace IESEnterprise.EnterpriseStructure.Infrastructure.Persistence.Migration
 
                     b.HasKey("Id");
 
-                    b.HasIndex("DefaultLegalEntityId")
-                        .HasDatabaseName("IX_BusinessUnits_LegalEntity");
+                    b.HasIndex("DivisionId");
 
-                    b.HasIndex("TenantId", "IsActive")
-                        .HasDatabaseName("IX_BusinessUnits_Tenant_Active");
+                    b.HasIndex("TenantId", "DivisionId")
+                        .HasDatabaseName("IX_BusinessUnits_TenantId_DivisionId");
+
+                    b.HasIndex("TenantId", "LegalReportingUnitId")
+                        .HasDatabaseName("IX_BusinessUnits_TenantId_LegalReportingUnitId");
 
                     b.ToTable("BusinessUnits", "enterprise");
+                });
+
+            modelBuilder.Entity("Department", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("DepartmentId");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)")
+                        .HasColumnName("Code");
+
+                    b.Property<string>("CostCenterCode")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)")
+                        .HasColumnName("CostCenterCode");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset")
+                        .HasColumnName("CreatedAt");
+
+                    b.Property<Guid>("EnterpriseId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("EnterpriseId");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit")
+                        .HasColumnName("IsActive");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)")
+                        .HasColumnName("Name");
+
+                    b.Property<string>("ScopeType")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)")
+                        .HasColumnName("ScopeType");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("TenantId");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "Code")
+                        .IsUnique()
+                        .HasDatabaseName("IX_Departments_TenantId_Code");
+
+                    b.HasIndex("TenantId", "EnterpriseId")
+                        .HasDatabaseName("IX_Departments_TenantId_EnterpriseId");
+
+                    b.ToTable("Departments", "enterprise");
+                });
+
+            modelBuilder.Entity("DepartmentAssignment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("AssignmentId");
+
+                    b.Property<DateTimeOffset>("AssignedAt")
+                        .HasColumnType("datetimeoffset")
+                        .HasColumnName("AssignedAt");
+
+                    b.Property<Guid>("BusinessUnitId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("AssignedBusinessUnitId");
+
+                    b.Property<Guid>("DepartmentId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("DepartmentId");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit")
+                        .HasColumnName("IsActive");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("TenantId");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DepartmentId");
+
+                    b.HasIndex("TenantId", "BusinessUnitId")
+                        .HasDatabaseName("IX_DepartmentAssignments_TenantId_BusinessUnitId");
+
+                    b.HasIndex("TenantId", "DepartmentId")
+                        .HasDatabaseName("IX_DepartmentAssignments_TenantId_DepartmentId");
+
+                    b.ToTable("DepartmentAssignments", "enterprise");
                 });
 
             modelBuilder.Entity("IESEnterprise.EnterpriseStructure.Domain.Aggregates.Division", b =>
@@ -83,20 +175,36 @@ namespace IESEnterprise.EnterpriseStructure.Infrastructure.Persistence.Migration
                         .HasColumnName("DivisionId");
 
                     b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("datetimeoffset");
+                        .HasColumnType("datetimeoffset")
+                        .HasColumnName("CreatedAt");
+
+                    b.Property<int>("Depth")
+                        .HasColumnType("int")
+                        .HasColumnName("Depth");
 
                     b.Property<string>("Description")
-                        .HasMaxLength(500)
-                        .HasColumnType("nvarchar(500)");
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("Description");
+
+                    b.Property<Guid>("EnterpriseId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("EnterpriseId");
 
                     b.Property<string>("Name")
                         .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("nvarchar(200)");
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)")
+                        .HasColumnName("Name");
 
                     b.Property<Guid?>("ParentDivisionId")
                         .HasColumnType("uniqueidentifier")
                         .HasColumnName("ParentDivisionId");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasColumnName("Status");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uniqueidentifier")
@@ -104,8 +212,13 @@ namespace IESEnterprise.EnterpriseStructure.Infrastructure.Persistence.Migration
 
                     b.HasKey("Id");
 
-                    b.HasIndex("TenantId")
-                        .HasDatabaseName("IX_Divisions_TenantId");
+                    b.HasIndex("ParentDivisionId");
+
+                    b.HasIndex("TenantId", "EnterpriseId")
+                        .HasDatabaseName("IX_Divisions_TenantId_EnterpriseId");
+
+                    b.HasIndex("TenantId", "ParentDivisionId")
+                        .HasDatabaseName("IX_Divisions_TenantId_ParentDivisionId");
 
                     b.ToTable("Divisions", "enterprise");
                 });
@@ -117,16 +230,18 @@ namespace IESEnterprise.EnterpriseStructure.Infrastructure.Persistence.Migration
                         .HasColumnName("EnterpriseId");
 
                     b.Property<string>("Description")
-                        .HasMaxLength(500)
-                        .HasColumnType("nvarchar(500)");
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("Description");
 
                     b.Property<DateTimeOffset>("InitialisedAt")
-                        .HasColumnType("datetimeoffset");
+                        .HasColumnType("datetimeoffset")
+                        .HasColumnName("InitialisedAt");
 
                     b.Property<string>("Name")
                         .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("nvarchar(200)");
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)")
+                        .HasColumnName("Name");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uniqueidentifier")
@@ -135,8 +250,7 @@ namespace IESEnterprise.EnterpriseStructure.Infrastructure.Persistence.Migration
                     b.HasKey("Id");
 
                     b.HasIndex("TenantId")
-                        .IsUnique()
-                        .HasDatabaseName("UX_Enterprises_TenantId");
+                        .HasDatabaseName("IX_Enterprises_TenantId");
 
                     b.ToTable("Enterprises", "enterprise");
                 });
@@ -151,21 +265,19 @@ namespace IESEnterprise.EnterpriseStructure.Infrastructure.Persistence.Migration
                         .HasColumnType("uniqueidentifier")
                         .HasColumnName("EnterpriseId");
 
-                    b.Property<string>("IdentifyingJurisdiction")
-                        .IsRequired()
-                        .HasMaxLength(30)
-                        .HasColumnType("nvarchar(30)");
-
                     b.Property<bool>("IsActive")
-                        .HasColumnType("bit");
+                        .HasColumnType("bit")
+                        .HasColumnName("IsActive");
 
                     b.Property<string>("Name")
                         .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("nvarchar(200)");
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)")
+                        .HasColumnName("Name");
 
                     b.Property<DateTimeOffset>("RegisteredAt")
-                        .HasColumnType("datetimeoffset");
+                        .HasColumnType("datetimeoffset")
+                        .HasColumnName("RegisteredAt");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uniqueidentifier")
@@ -174,115 +286,126 @@ namespace IESEnterprise.EnterpriseStructure.Infrastructure.Persistence.Migration
                     b.HasKey("Id");
 
                     b.HasIndex("TenantId", "EnterpriseId")
-                        .HasDatabaseName("IX_LegalEntities_Tenant_Enterprise");
+                        .HasDatabaseName("IX_LegalEntities_TenantId_EnterpriseId");
 
                     b.ToTable("LegalEntities", "enterprise");
                 });
 
-            modelBuilder.Entity("IESEnterprise.EnterpriseStructure.Domain.Aggregates.LegalEntity", b =>
+            modelBuilder.Entity("IESEnterprise.EnterpriseStructure.Domain.Aggregates.LegalReportingUnit", b =>
                 {
-                    b.OwnsMany("IESEnterprise.EnterpriseStructure.Domain.Aggregates.LegalReportingUnit", "ReportingUnits", b1 =>
-                        {
-                            b1.Property<Guid>("LegalEntityId")
-                                .HasColumnType("uniqueidentifier");
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("LegalReportingUnitId");
 
-                            b1.Property<Guid>("Id")
-                                .ValueGeneratedOnAdd()
-                                .HasColumnType("uniqueidentifier")
-                                .HasColumnName("ReportingUnitId");
+                    b.Property<string>("AddressLine1")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)")
+                        .HasColumnName("AddressLine1");
 
-                            b1.Property<DateTimeOffset>("CreatedAt")
-                                .HasColumnType("datetimeoffset");
+                    b.Property<string>("AddressLine2")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)")
+                        .HasColumnName("AddressLine2");
 
-                            b1.Property<bool>("IsPrimary")
-                                .HasColumnType("bit");
+                    b.Property<string>("City")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)")
+                        .HasColumnName("City");
 
-                            b1.Property<string>("Name")
-                                .IsRequired()
-                                .HasMaxLength(200)
-                                .HasColumnType("nvarchar(200)");
+                    b.Property<string>("Country")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)")
+                        .HasColumnName("Country");
 
-                            b1.HasKey("LegalEntityId", "Id");
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit")
+                        .HasColumnName("IsActive");
 
-                            b1.ToTable("LegalReportingUnits", "enterprise");
+                    b.Property<string>("JurisdictionCode")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("nvarchar(3)")
+                        .HasColumnName("IdentifyingJurisdiction");
 
-                            b1.WithOwner()
-                                .HasForeignKey("LegalEntityId");
-                        });
+                    b.Property<Guid>("LegalEntityId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("LegalEntityId");
 
-                    b.OwnsOne("IESEnterprise.EnterpriseStructure.Domain.ValueObjects.Address", "RegisteredAddress", b1 =>
-                        {
-                            b1.Property<Guid>("LegalEntityId")
-                                .HasColumnType("uniqueidentifier");
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)")
+                        .HasColumnName("Name");
 
-                            b1.Property<string>("City")
-                                .IsRequired()
-                                .HasMaxLength(100)
-                                .HasColumnType("nvarchar(100)")
-                                .HasColumnName("City");
+                    b.Property<string>("PostalCode")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasColumnName("PostalCode");
 
-                            b1.Property<string>("Country")
-                                .IsRequired()
-                                .HasMaxLength(100)
-                                .HasColumnType("nvarchar(100)")
-                                .HasColumnName("Country");
+                    b.Property<DateTimeOffset>("RegisteredAt")
+                        .HasColumnType("datetimeoffset")
+                        .HasColumnName("RegisteredAt");
 
-                            b1.Property<string>("Line1")
-                                .IsRequired()
-                                .HasMaxLength(200)
-                                .HasColumnType("nvarchar(200)")
-                                .HasColumnName("AddressLine1");
+                    b.Property<string>("TaxJurisdiction")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)")
+                        .HasColumnName("TaxJurisdiction");
 
-                            b1.Property<string>("Line2")
-                                .HasMaxLength(200)
-                                .HasColumnType("nvarchar(200)")
-                                .HasColumnName("AddressLine2");
+                    b.Property<string>("TaxRegistrationNumber")
+                        .IsRequired()
+                        .HasMaxLength(15)
+                        .HasColumnType("nvarchar(15)")
+                        .HasColumnName("TaxRegistrationNumber");
 
-                            b1.Property<string>("PostalCode")
-                                .HasMaxLength(20)
-                                .HasColumnType("nvarchar(20)")
-                                .HasColumnName("PostalCode");
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("TenantId");
 
-                            b1.HasKey("LegalEntityId");
+                    b.HasKey("Id");
 
-                            b1.ToTable("LegalEntities", "enterprise");
+                    b.HasIndex("TenantId", "LegalEntityId")
+                        .HasDatabaseName("IX_LegalReportingUnits_TenantId_LegalEntityId");
 
-                            b1.WithOwner()
-                                .HasForeignKey("LegalEntityId");
-                        });
+                    b.HasIndex("TenantId", "TaxRegistrationNumber")
+                        .IsUnique()
+                        .HasDatabaseName("IX_LegalReportingUnits_TenantId_TRN");
 
-                    b.OwnsOne("IESEnterprise.EnterpriseStructure.Domain.ValueObjects.TaxRegistrationNumber", "TaxRegistrationNumber", b1 =>
-                        {
-                            b1.Property<Guid>("LegalEntityId")
-                                .HasColumnType("uniqueidentifier");
+                    b.ToTable("LegalReportingUnits", "enterprise");
+                });
 
-                            b1.Property<string>("Jurisdiction")
-                                .IsRequired()
-                                .HasMaxLength(30)
-                                .HasColumnType("nvarchar(30)")
-                                .HasColumnName("TaxJurisdiction");
-
-                            b1.Property<string>("Value")
-                                .IsRequired()
-                                .HasMaxLength(50)
-                                .HasColumnType("nvarchar(50)")
-                                .HasColumnName("TaxRegistrationNumber");
-
-                            b1.HasKey("LegalEntityId");
-
-                            b1.ToTable("LegalEntities", "enterprise");
-
-                            b1.WithOwner()
-                                .HasForeignKey("LegalEntityId");
-                        });
-
-                    b.Navigation("RegisteredAddress")
+            modelBuilder.Entity("BusinessUnit", b =>
+                {
+                    b.HasOne("IESEnterprise.EnterpriseStructure.Domain.Aggregates.Division", null)
+                        .WithMany()
+                        .HasForeignKey("DivisionId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
 
-                    b.Navigation("ReportingUnits");
-
-                    b.Navigation("TaxRegistrationNumber")
+            modelBuilder.Entity("DepartmentAssignment", b =>
+                {
+                    b.HasOne("Department", null)
+                        .WithMany("Assignments")
+                        .HasForeignKey("DepartmentId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("IESEnterprise.EnterpriseStructure.Domain.Aggregates.Division", b =>
+                {
+                    b.HasOne("IESEnterprise.EnterpriseStructure.Domain.Aggregates.Division", null)
+                        .WithMany()
+                        .HasForeignKey("ParentDivisionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Department", b =>
+                {
+                    b.Navigation("Assignments");
                 });
 #pragma warning restore 612, 618
         }
