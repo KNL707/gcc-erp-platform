@@ -1,18 +1,21 @@
 @inject NavigationManager Nav
 
-<div class="nav-scrollable" onclick="document.querySelector('.navbar-toggler').click()">
+<div class="nav-scrollable">
     <nav class="flex-column">
 
         <RadzenPanelMenu>
 
             <RadzenPanelMenuItem Text="Dashboard"
                                  Icon="dashboard"
-                                 Path="/"
-                                 Match="NavLinkMatch.All" />
+                                 Click="@(_ => Nav.NavigateTo("/"))" />
 
             <RadzenPanelMenuItem Text="Tenants" Icon="business">
-                <RadzenPanelMenuItem Text="All Tenants"   Icon="list" Path="/tenants" />
-                <RadzenPanelMenuItem Text="Create Tenant" Icon="add"  Path="/tenants/create" />
+                <RadzenPanelMenuItem Text="All Tenants"
+                                     Icon="list"
+                                     Click="@(_ => Nav.NavigateTo("/tenants", forceLoad: true))" />
+                <RadzenPanelMenuItem Text="Create Tenant"
+                                     Icon="add"
+                                     Click="@(_ => Nav.NavigateTo("/tenants/create"))" />
             </RadzenPanelMenuItem>
 
         </RadzenPanelMenu>

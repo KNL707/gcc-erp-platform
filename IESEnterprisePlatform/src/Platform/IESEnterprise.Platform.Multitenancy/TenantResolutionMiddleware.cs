@@ -42,6 +42,8 @@ public sealed class TenantResolutionMiddleware
         "/alive",                 // Aspire liveness probe
         "/connect",               // OpenIddict OIDC endpoints (/connect/authorize etc.)
         "/ops",                   // OpsPortal API — not tenant-scoped
+        "/api/tenants",           // Provisioning endpoints — platform-level, not tenant-scoped
+        "/api/enterprise",        // Enterprise structure endpoints — resolved via command TenantId param
         "/_aspire",               // Aspire dashboard
         "/_blazor",               // Blazor Server SignalR hub
         "/_framework",            // Blazor framework JS bootstrap
@@ -50,7 +52,7 @@ public sealed class TenantResolutionMiddleware
         "/signout-callback-oidc", // OIDC logout redirect
         "/login",                 // Login page — accessible before tenant is known
         "/logout",                // Logout — clears session, no tenant needed
-        "/account",               
+        "/account",
         "/favicon.ico",           // Browser auto-request
         "/openapi",               // OpenAPI JSON document (MapOpenApi default)
         "/swagger",               // Swagger UI (if added later)

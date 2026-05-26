@@ -474,6 +474,7 @@
     private string ActivePanel   = string.Empty;
     private string ExpandedInsight = string.Empty;
     private int    UnreadCount   = 3;
+    private const string WizardIco = "<svg width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.8'><path d='M12 2L2 7l10 5 10-5-10-5z'/><path d='M2 17l10 5 10-5'/><path d='M2 12l10 5 10-5'/></svg>";
 
     private string[] Tabs = ["Pipeline", "Activity", "Calendar", "Reports"];
 
@@ -535,8 +536,9 @@
         new("CRM",        "/crm/accounts",   CrmIco,   "#3B82F6", Badge: 5),
         new("Sales",      "/sales/pipeline", SalesIco, "#F0A500"),
         new("Campaigns",  "/campaigns",       CampIco,  "#EC4899", Badge: 2),
-        new("Finance",    "/finance/ledger", FinIco,   "#00C875"),
-        new("Enterprise", "/enterprise",      EntIco,   "#8B5CF6"),
+        new("Finance",    "/finance/ledger", FinIco,   "#00C875"),  
+        new("Enterprise",    "/enterprise",       EntIco,    "#8B5CF6"),
+        new("Setup Wizard",  "/setup/enterprise", WizardIco, "#8B5CF6"),
     ];
     private List<NavItem> AdminNavItems =>
     [

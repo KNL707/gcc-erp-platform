@@ -1,0 +1,134 @@
+@page "/campaigns/segments"
+@attribute [Authorize]
+@inject IESEnterprise.Web.Services.ApiClient Api
+@inject NavigationManager Nav
+@inject NotificationService Notifications
+
+<PageTitle>Campaign Segments</PageTitle>
+
+<RadzenStack Gap="1.5rem">
+    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center"
+                 JustifyContent="JustifyContent.SpaceBetween">
+        <RadzenText TextStyle="TextStyle.H4">Campaign Segments</RadzenText>
+        <RadzenButton Text="New Segment" Icon="add" ButtonStyle="ButtonStyle.Primary"
+                      Size="ButtonSize.Small" Click="@(() => _showCreate = true)" />
+    </RadzenStack>
+
+    @if (_showCreate)
+    {
+        <RadzenCard>
+            <RadzenStack Gap="1rem">
+                <RadzenText TextStyle="TextStyle.H6">Create Segment</RadzenText>
+                <RadzenFormField Text="Name" Variant="Variant.Outlined">
+                    <RadzenTextBox @bind-Value="_newName" Style="width:100%;" />
+                </RadzenFormField>
+                <RadzenFormField Text="Description" Variant="Variant.Outlined">
+                    <RadzenTextBox @bind-Value="_newDescription" Style="width:100%;" />
+                </RadzenFormField>
+                <RadzenFormField Text="Source Type" Variant="Variant.Outlined">
+                    <RadzenDropDown @bind-Value="_newSourceType" Data="_sourceTypes"
+                                    TextProperty="Label" ValueProperty="Value" Style="width:100%;" />
+                </RadzenFormField>
+                <RadzenFormField Text="External Reference ID" Variant="Variant.Outlined">
+                    <RadzenTextBox @bind-Value="_newExternalRef" Style="width:100%;" />
+                </RadzenFormField>
+                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
+                    <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
+                                  Click="@(() => _showCreate = false)" />
+                    <RadzenButton Text="Create" ButtonStyle="ButtonStyle.Primary"
+                                  IsBusy="_saving" Click="@CreateAsync" />
+                </RadzenStack>
+            </RadzenStack>
+        </RadzenCard>
+    }
+
+    <RadzenCard>
+        @if (_loading)
+        {
+            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" AlignItems="AlignItems.Center">
+                <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate" Size="ProgressBarCircularSize.Small" />
+                <RadzenText>Loading segments...</RadzenText>
+            </RadzenStack>
+        }
+        else
+        {
+            <RadzenDataGrid Data="_segments" TItem="IESEnterprise.Web.Services.CampaignSegmentDto"
+                            AllowPaging="true" PageSize="15" AllowSorting="true"
+                            EmptyText="No segments found.">
+                <Columns>
+                    <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.CampaignSegmentDto"
+                                          Property="Name" Title="Name" Width="200px" />
+                    <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.CampaignSegmentDto"
+                                          Property="SourceType" Title="Source" Width="130px" />
+                    <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.CampaignSegmentDto"
+                                          Property="ExternalReferenceId" Title="Reference" />
+                    <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.CampaignSegmentDto"
+                                          Property="IsArchived" Title="Status" Width="100px">
+                        <Template Context="row">
+                            <RadzenBadge BadgeStyle="@(row.IsArchived ? BadgeStyle.Danger : BadgeStyle.Success)"
+                                         Text="@(row.IsArchived ? "Archived" : "Active")" />
+                        </Template>
+                    </RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.CampaignSegmentDto"
+                                          Property="CreatedAt" Title="Created" Width="140px"
+                                          FormatString="{0:dd MMM yyyy}" />
+                </Columns>
+            </RadzenDataGrid>
+        }
+    </RadzenCard>
+</RadzenStack>
+
+@code {
+    private IReadOnlyList<IESEnterprise.Web.Services.CampaignSegmentDto> _segments = [];
+    private bool   _loading;
+    private bool   _saving;
+    private bool   _showCreate;
+    private string _newName        = string.Empty;
+    private string _newDescription = string.Empty;
+    private int    _newSourceType  = 1;
+    private string _newExternalRef = string.Empty;
+    private Guid   _tenantId       = Guid.Empty;
+    private Guid   _businessUnitId  = Guid.Empty;
+
+    private readonly List<object> _sourceTypes =
+    [
+        new { Label = "Dynamic CRM", Value = 1 },
+        new { Label = "Static List",  Value = 2 }
+    ];
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { await LoadAsync(); } catch (HttpRequestException) { }
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            var result = await Api.ListCampaignSegmentsAsync(_tenantId, _businessUnitId);
+            _segments = result ?? [];
+        }
+        catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message); }
+        finally { _loading = false; }
+    }
+
+    private async Task CreateAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_newName))
+        { Notifications.Notify(NotificationSeverity.Warning, "Validation", "Name is required."); return; }
+
+        _saving = true;
+        try
+        {
+            await Api.CreateCampaignSegmentAsync(new IESEnterprise.Web.Services.CreateCampaignSegmentRequest(
+                _tenantId, _businessUnitId, _newName, _newDescription, _newSourceType, _newExternalRef));
+            Notifications.Notify(NotificationSeverity.Success, "Created", "Segment created.");
+            _showCreate = false;
+            _newName = _newDescription = _newExternalRef = string.Empty;
+            await LoadAsync();
+        }
+        catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message); }
+        finally { _saving = false; }
+    }
+}

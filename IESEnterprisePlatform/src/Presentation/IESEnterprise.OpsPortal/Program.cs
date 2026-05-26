@@ -96,7 +96,27 @@ builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddScoped<ICurrentUserContext, BlazorCurrentUserContext>();
 builder.Services.AddHttpContextAccessor();
 
+builder.Services.AddHttpClient("api", (serviceProvider, client) =>
+{
+    var config = serviceProvider.GetRequiredService<IConfiguration>();
+    var url =
+        config["services__api__https__0"]
+        ?? config["services__api__http__0"]
+        ?? "https://localhost:7262";
+    client.BaseAddress = new Uri(url);
+}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+{
+    ServerCertificateCustomValidationCallback =
+        HttpClientHandler.DangerousAcceptAnyServerCertificateValidator
+});
+builder.Services.AddScoped<IESEnterprise.OpsPortal.Services.OpsApiClient>();
+
 var app = builder.Build();
+
+var resolvedApiUrl = builder.Configuration["services__api__https__0"]
+    ?? builder.Configuration["services__api__http__0"]
+    ?? "NOT FOUND";
+Console.WriteLine($">>> API BASE URL: {resolvedApiUrl}");
 
 if (!app.Environment.IsDevelopment())
 {

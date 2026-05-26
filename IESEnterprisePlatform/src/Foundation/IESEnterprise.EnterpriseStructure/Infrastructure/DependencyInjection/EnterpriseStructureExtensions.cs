@@ -25,7 +25,7 @@ public static class EnterpriseStructureExtensions
         // ── DbContext ──────────────────────────────────────────────────────────
         services.AddDbContext<EnterpriseStructureDbContext>(options =>
             options.UseSqlServer(
-                configuration.GetConnectionString("EnterpriseStructureDb"),
+                configuration.GetConnectionString("Platform"),
                 sql => sql
                     .MigrationsHistoryTable(
                         "__EnterpriseStructureMigrationsHistory",

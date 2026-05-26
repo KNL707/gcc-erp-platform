@@ -261,6 +261,7 @@ internal sealed class EnrollContactHandler(
         await enrollmentRepo.UpdateAsync(enrollment, ct);
         return enrollment.Id.Value;
     }
+
 }
 
 internal sealed class AdvanceEnrollmentStepHandler(ICampaignEnrollmentRepository repo)
@@ -277,6 +278,7 @@ internal sealed class AdvanceEnrollmentStepHandler(ICampaignEnrollmentRepository
         return Unit.Value;
     }
 }
+
 
 internal sealed class ExitEnrollmentHandler(ICampaignEnrollmentRepository repo)
     : IRequestHandler<ExitEnrollmentCommand, Unit>

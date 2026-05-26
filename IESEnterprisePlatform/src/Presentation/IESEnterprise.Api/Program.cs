@@ -1,4 +1,7 @@
+using IESEnterprise.Api.Endpoints;
+using IESEnterprise.CustomerRelationship.Infrastructure.DependencyInjection;
 using IESEnterprise.EnterpriseStructure.Infrastructure.Extensions;
+using IESEnterprise.CampaignManagement.Infrastructure.DependencyInjection;
 using IESEnterprise.Platform.Multitenancy;
 using IESEnterprise.Platform.Provisioning.Infrastructure.DependencyInjection;
 using IESEnterprise.Platform.Provisioning.Infrastructure.Persistence;
@@ -14,6 +17,8 @@ var builder = WebApplication.CreateBuilder(args);
 builder.AddServiceDefaults();
 builder.Services.AddMultitenancy();
 builder.Services.AddEnterpriseStructure(builder.Configuration);
+builder.Services.AddCustomerRelationship(builder.Configuration);
+builder.Services.AddCampaignManagement(builder.Configuration);
 
 // ── MassTransit ───────────────────────────────────────────────────────────────
 builder.Services.AddMassTransit(x =>
@@ -31,6 +36,7 @@ builder.Services.AddMassTransit(x =>
 
 builder.Services.AddProvisioning(builder.Configuration);
 builder.Services.AddMemoryCache();
+
 
 // ── OpenIddict server ─────────────────────────────────────────────────────────
 var issuerUrl =
@@ -140,6 +146,9 @@ app.UseHttpsRedirection();
 app.UseAuthentication();
 app.UseTenantResolution();
 app.UseAuthorization();
+app.MapEnterpriseEndpoints();
+app.MapProvisioningEndpoints();
+app.MapCampaignEndpoints();
 
 // ── GET /connect/authorize — OIDC entry point ─────────────────────────────────
 // OpenIddict validates the OIDC parameters (client_id, redirect_uri, etc.) during

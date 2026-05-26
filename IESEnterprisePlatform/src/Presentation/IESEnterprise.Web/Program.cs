@@ -1,4 +1,5 @@
 using IESEnterprise.Web.Auth;
+using IESEnterprise.Web.Services;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using OpenIddict.Client.AspNetCore;
@@ -24,14 +25,18 @@ builder.Services.AddMediatR(cfg =>
 // ── API HttpClient + ApiClient service ────────────────────────────────────────
 // All bounded context commands/queries go through the API via HTTP.
 // ApiClient wraps all calls — screens inject ApiClient, never IMediator directly.
-builder.Services.AddHttpClient("api", client =>
+builder.Services.AddTransient<TenantHeaderHandler>();
+
+builder.Services.AddHttpClient("api", (serviceProvider, client) =>
 {
-    client.BaseAddress = new Uri(
-        builder.Configuration["services__api__https__0"]
-        ?? "https://localhost:7262");
+    var config = serviceProvider.GetRequiredService<IConfiguration>();
+    var url =
+        config["services__api__https__0"]
+        ?? config["services__api__http__0"]
+        ?? "https://localhost:7262";
+    client.BaseAddress = new Uri(url);
 }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
 {
-    // Dev SSL bypass — Aspire uses self-signed certs for inter-service HTTPS
     ServerCertificateCustomValidationCallback =
         HttpClientHandler.DangerousAcceptAnyServerCertificateValidator
 });

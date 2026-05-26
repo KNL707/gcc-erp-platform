@@ -278,15 +278,19 @@ internal sealed class LegalReportingUnitConfiguration
             .HasMaxLength(3)
             .HasConversion<string>()
             .IsRequired();
+                
+        var taxRegistrationNumberConverter = new Microsoft.EntityFrameworkCore.Storage.ValueConversion.ValueConverter<TaxRegistrationNumber, string>(
+                                                trn => trn.Value,
+                                                value => new TaxRegistrationNumber(value)
+                                            );
 
-        // TaxRegistrationNumber VO — stored as flat string column
+        // 2. Apply it to your property configuration
         builder.Property(lru => lru.TaxRegistrationNumber)
             .HasColumnName("TaxRegistrationNumber")
             .HasMaxLength(15)
-            .HasConversion(
-                trn => trn.Value,
-                value => TaxRegistrationNumber.Create(value, GccJurisdiction.UAE))
+            .HasConversion(taxRegistrationNumberConverter)
             .IsRequired();
+    
 
         // NOTE: The conversion above uses UAE as a placeholder for EF materialisation.
         // The actual jurisdiction is stored separately in IdentifyingJurisdiction column

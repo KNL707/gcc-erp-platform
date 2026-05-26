@@ -1,3 +1,4 @@
+using IESEnterprise.CustomerRelationship.Application.Commands;
 using IESEnterprise.CustomerRelationship.Domain.Ports.Repositories;
 using IESEnterprise.CustomerRelationship.Infrastructure.Persistence;
 using IESEnterprise.CustomerRelationship.Infrastructure.Persistence.Repositories;
@@ -27,7 +28,8 @@ public static class CustomerRelationshipExtensions
         services.AddScoped<IContactRepository, SqlServerContactRepository>();
         services.AddScoped<ILeadRepository,    SqlServerLeadRepository>();
         services.AddScoped<IOpportunityRepository, SqlServerOpportunityRepository>();
-        services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(typeof(CustomerRelationshipExtensions).Assembly));
+        //services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(typeof(CustomerRelationshipExtensions).Assembly));        
+        services.AddMediatR(cfg => cfg.RegisterServicesFromAssemblyContaining<CreateAccountHandler>());
         return services;
     }
 }

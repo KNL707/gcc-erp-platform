@@ -1,0 +1,140 @@
+@page "/campaigns/create/single"
+@attribute [Authorize]
+@inject IESEnterprise.Web.Services.ApiClient Api
+@inject NavigationManager Nav
+@inject NotificationService Notifications
+
+<PageTitle>Create Single Send Campaign</PageTitle>
+
+<RadzenStack Gap="1.5rem" Style="max-width:720px;">
+
+    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.75rem">
+        <RadzenButton Icon="arrow_back" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                      Click="@(() => Nav.NavigateTo("/campaigns"))" />
+        <RadzenText TextStyle="TextStyle.H4">New Single Send Campaign</RadzenText>
+    </RadzenStack>
+
+    <RadzenCard>
+        <RadzenStack Gap="1.25rem">
+
+            <RadzenFormField Text="Campaign Name" Variant="Variant.Outlined">
+                <RadzenTextBox @bind-Value="_name" Placeholder="e.g. Q3 Product Launch" Style="width:100%;" />
+            </RadzenFormField>
+
+            <RadzenFormField Text="Audience Segment" Variant="Variant.Outlined">
+                <RadzenTextBox @bind-Value="_segmentId" Placeholder="Segment ID (GUID)" Style="width:100%;" />
+            </RadzenFormField>
+
+            <RadzenCheckBox @bind-Value="_isAbTest" Name="abTest" />
+            <RadzenLabel Text="A/B Test Campaign" Component="abTest" />
+
+            <RadzenFieldset Text="Variant A">
+                <RadzenStack Gap="1rem">
+                    <RadzenFormField Text="Template ID" Variant="Variant.Outlined">
+                        <RadzenTextBox @bind-Value="_variantATemplateId" Style="width:100%;" />
+                    </RadzenFormField>
+                    <RadzenFormField Text="Label" Variant="Variant.Outlined">
+                        <RadzenTextBox @bind-Value="_variantALabel" Placeholder="e.g. Variant A" Style="width:100%;" />
+                    </RadzenFormField>
+                    <RadzenFormField Text="Split Ratio (0–1)" Variant="Variant.Outlined">
+                        <RadzenNumeric @bind-Value="_variantASplitRatio" Min="0" Max="1" Step="0.1" Style="width:100%;" />
+                    </RadzenFormField>
+                </RadzenStack>
+            </RadzenFieldset>
+
+            @if (_isAbTest)
+            {
+                <RadzenFieldset Text="Variant B">
+                    <RadzenStack Gap="1rem">
+                        <RadzenFormField Text="Template ID" Variant="Variant.Outlined">
+                            <RadzenTextBox @bind-Value="_variantBTemplateId" Style="width:100%;" />
+                        </RadzenFormField>
+                        <RadzenFormField Text="Label" Variant="Variant.Outlined">
+                            <RadzenTextBox @bind-Value="_variantBLabel" Placeholder="e.g. Variant B" Style="width:100%;" />
+                        </RadzenFormField>
+                        <RadzenFormField Text="Split Ratio (0–1)" Variant="Variant.Outlined">
+                            <RadzenNumeric @bind-Value="_variantBSplitRatio" Min="0" Max="1" Step="0.1" Style="width:100%;" />
+                        </RadzenFormField>
+                    </RadzenStack>
+                </RadzenFieldset>
+            }
+
+            <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
+                <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
+                              Click="@(() => Nav.NavigateTo("/campaigns"))" />
+                <RadzenButton Text="Create Campaign" ButtonStyle="ButtonStyle.Primary"
+                              IsBusy="_saving" Click="@SaveAsync" />
+            </RadzenStack>
+
+        </RadzenStack>
+    </RadzenCard>
+
+</RadzenStack>
+
+@code {
+    private string  _name               = string.Empty;
+    private string  _segmentId          = string.Empty;
+    private bool    _isAbTest;
+    private string  _variantATemplateId = string.Empty;
+    private string  _variantALabel      = "Variant A";
+    private decimal _variantASplitRatio = 1.0m;
+    private string  _variantBTemplateId = string.Empty;
+    private string  _variantBLabel      = "Variant B";
+    private decimal _variantBSplitRatio = 0.5m;
+    private bool    _saving;
+
+    private Guid _tenantId      = Guid.Empty;
+    private Guid _businessUnitId = Guid.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var segments = await Api.ListCampaignSegmentsAsync(_tenantId, _businessUnitId);
+            if (segments?.Count > 0)
+                _segmentId = segments[0].Id.ToString();
+        }
+        catch (HttpRequestException) { }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_name))
+        {
+            Notifications.Notify(NotificationSeverity.Warning, "Validation", "Campaign name is required.");
+            return;
+        }
+
+        if (!Guid.TryParse(_segmentId, out var segmentGuid))
+        {
+            Notifications.Notify(NotificationSeverity.Warning, "Validation", "Valid Segment ID is required.");
+            return;
+        }
+
+        _saving = true;
+        try
+        {
+            if (_isAbTest)
+            {
+                await Api.CreateAbTestCampaignAsync(new IESEnterprise.Web.Services.CreateAbTestCampaignRequest(
+                    _tenantId, _businessUnitId, _name, segmentGuid,
+                    _variantATemplateId, _variantASplitRatio, _variantALabel,
+                    _variantBTemplateId, _variantBSplitRatio, _variantBLabel));
+            }
+            else
+            {
+                await Api.CreateSingleSendCampaignAsync(new IESEnterprise.Web.Services.CreateSingleSendCampaignRequest(
+                    _tenantId, _businessUnitId, _name, segmentGuid,
+                    _variantATemplateId, _variantASplitRatio, _variantALabel));
+            }
+
+            Notifications.Notify(NotificationSeverity.Success, "Created", "Campaign created successfully.");
+            Nav.NavigateTo("/campaigns");
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message);
+        }
+        finally { _saving = false; }
+    }
+}

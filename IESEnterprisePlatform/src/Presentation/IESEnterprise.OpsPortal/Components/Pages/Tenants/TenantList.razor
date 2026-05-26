@@ -1,6 +1,6 @@
 @page "/tenants"
 @attribute [Authorize]
-@inject IMediator Mediator
+@inject IESEnterprise.OpsPortal.Services.OpsApiClient Api
 @inject NavigationManager Nav
 @inject NotificationService Notifications
 
@@ -12,7 +12,8 @@
                  AlignItems="AlignItems.Center"
                  JustifyContent="JustifyContent.SpaceBetween">
         <RadzenText TextStyle="TextStyle.H4">Tenants</RadzenText>
-        <RadzenButton Text="Create Tenant" Icon="add" ButtonStyle="ButtonStyle.Primary"
+        <RadzenButton Text="+ Create Tenant" Icon="add"
+                      ButtonStyle="ButtonStyle.Primary"
                       Click="@(() => Nav.NavigateTo("/tenants/create"))" />
     </RadzenStack>
 
@@ -32,61 +33,104 @@
     </RadzenCard>
 
     <RadzenCard>
-        <RadzenDataGrid Data="_tenants" TItem="TenantRow" IsLoading="_loading"
-                        AllowPaging="true" PageSize="20" AllowSorting="true"
-                        EmptyText="No tenants found.">
-            <Columns>
-                <RadzenDataGridColumn TItem="TenantRow" Property="Name" Title="Name" Width="220px">
-                    <Template Context="row">
-                        <RadzenLink Text="@row.Name" Path="@($"/tenants/{row.Id}")" />
-                    </Template>
-                </RadzenDataGridColumn>
-                <RadzenDataGridColumn TItem="TenantRow" Property="Slug"   Title="Slug"   Width="160px" />
-                <RadzenDataGridColumn TItem="TenantRow" Property="Status" Title="Status" Width="120px">
-                    <Template Context="row">
-                        <RadzenBadge BadgeStyle="@Badge(row.Status)" Text="@row.Status" />
-                    </Template>
-                </RadzenDataGridColumn>
-                <RadzenDataGridColumn TItem="TenantRow" Property="CreatedAt" Title="Created"
-                                      Width="160px" FormatString="{0:dd MMM yyyy}" />
-                <RadzenDataGridColumn TItem="TenantRow" Title="" Width="80px" Sortable="false">
-                    <Template Context="row">
-                        <RadzenButton Icon="visibility" ButtonStyle="ButtonStyle.Light"
-                                      Size="ButtonSize.Small"
-                                      Click="@(() => Nav.NavigateTo($"/tenants/{row.Id}"))" />
-                    </Template>
-                </RadzenDataGridColumn>
-            </Columns>
-        </RadzenDataGrid>
+        @if (_loading)
+        {
+            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" AlignItems="AlignItems.Center">
+                <RadzenProgressBarCircular ShowValue="false"
+                                           Mode="ProgressBarMode.Indeterminate"
+                                           Size="ProgressBarCircularSize.Small" />
+                <RadzenText>Loading tenants...</RadzenText>
+            </RadzenStack>
+        }
+        else
+        {
+            <RadzenDataGrid Data="_tenants"
+                            TItem="IESEnterprise.OpsPortal.Services.TenantSummaryResponse"
+                            AllowPaging="true" PageSize="20" AllowSorting="true"
+                            EmptyText="No tenants found.">
+                <Columns>
+                    <RadzenDataGridColumn TItem="IESEnterprise.OpsPortal.Services.TenantSummaryResponse"
+                                          Property="CompanyName" Title="Company" Width="220px">
+                        <Template Context="row">
+                            <RadzenLink Text="@row.CompanyName"
+                                        Path="@($"/tenants/{row.Id}")" />
+                        </Template>
+                    </RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="IESEnterprise.OpsPortal.Services.TenantSummaryResponse"
+                                          Property="Slug" Title="Slug" Width="160px" />
+                    <RadzenDataGridColumn TItem="IESEnterprise.OpsPortal.Services.TenantSummaryResponse"
+                                          Property="Status" Title="Status" Width="120px">
+                        <Template Context="row">
+                            <RadzenBadge BadgeStyle="@Badge(row.Status)" Text="@row.Status" />
+                        </Template>
+                    </RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="IESEnterprise.OpsPortal.Services.TenantSummaryResponse"
+                                          Property="ProvisionedAt" Title="Provisioned"
+                                          Width="160px" FormatString="{0:dd MMM yyyy}" />
+                    <RadzenDataGridColumn TItem="IESEnterprise.OpsPortal.Services.TenantSummaryResponse"
+                                          Title="" Width="80px" Sortable="false">
+                        <Template Context="row">
+                            <RadzenButton Icon="visibility" ButtonStyle="ButtonStyle.Light"
+                                          Size="ButtonSize.Small"
+                                          Click="@(() => Nav.NavigateTo($"/tenants/{row.Id}"))" />
+                        </Template>
+                    </RadzenDataGridColumn>
+                </Columns>
+            </RadzenDataGrid>
+        }
     </RadzenCard>
 
 </RadzenStack>
 
 @code {
-    private IReadOnlyList<TenantRow> _tenants = [];
-    private bool _loading;
+    private IReadOnlyList<IESEnterprise.OpsPortal.Services.TenantSummaryResponse> _tenants = [];
+    private bool   _loading;
     private string _search = string.Empty;
     private string _status = "All";
-    private readonly List<string> _statusOptions = ["All", "Pending", "Active", "Suspended"];
+    private readonly List<string> _statusOptions = ["All", "Provisioning", "Active", "Suspended"];
 
-    protected override async Task OnInitializedAsync() => await LoadAsync();
+    protected override async Task OnInitializedAsync()
+    {
+        // OperationCanceledException is thrown during static prerender — ignore it.
+        // The interactive circuit will call OnInitializedAsync again and succeed.
+        try
+        {
+            await LoadAsync();
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) when (ex.Message.Contains("prerender"))
+        {
+            // Swallow prerender errors — data will load on interactive render
+        }
+    }
 
     private async Task LoadAsync()
     {
         _loading = true;
-        try   { _tenants = await Mediator.Send(new ListTenantsQuery(_search, _status)); }
-        catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Load failed", ex.Message); }
-        finally { _loading = false; }
+        try
+        {
+            var result = await Api.ListTenantsAsync(_search, _status);
+            _tenants = result ?? [];
+        }
+        catch (HttpRequestException)
+        {
+            // Circuit not ready yet during prerender — will retry on interactive render
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Load failed", ex.Message);
+        }
+        finally
+        {
+            _loading = false;
+        }
     }
 
     private static BadgeStyle Badge(string s) => s switch
     {
-        "Active"    => BadgeStyle.Success,
-        "Pending"   => BadgeStyle.Warning,
-        "Suspended" => BadgeStyle.Danger,
-        _           => BadgeStyle.Light,
+        "Active"       => BadgeStyle.Success,
+        "Provisioning" => BadgeStyle.Warning,
+        "Suspended"    => BadgeStyle.Danger,
+        _              => BadgeStyle.Light,
     };
-
-    private sealed record TenantRow(Guid Id, string Name, string Slug, string Status, DateTimeOffset CreatedAt);
-    private sealed record ListTenantsQuery(string Search, string Status) : IRequest<IReadOnlyList<TenantRow>>;
 }

@@ -1,8 +1,9 @@
-using Microsoft.EntityFrameworkCore;
-using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using IESEnterprise.EnterpriseStructure.Domain.Aggregates;
 using IESEnterprise.EnterpriseStructure.Domain.Ports.Repositories;
 using IESEnterprise.EnterpriseStructure.Domain.ValueObjects;
+using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
+using Microsoft.EntityFrameworkCore;
+using Polly;
 
 namespace IESEnterprise.EnterpriseStructure.Infrastructure.Persistence.Repositories;
 
@@ -29,7 +30,10 @@ internal sealed class SqlServerEnterpriseRepository(EnterpriseStructureDbContext
         db.Enterprises.Update(enterprise);
         await db.SaveChangesAsync(ct);
     }
+
 }
+
+
 
 // ---------------------------------------------------------------------------
 // DIVISION
@@ -123,6 +127,7 @@ internal sealed class SqlServerLegalEntityRepository(EnterpriseStructureDbContex
         db.LegalEntities.Update(legalEntity);
         await db.SaveChangesAsync(ct);
     }
+
 }
 
 // ---------------------------------------------------------------------------
@@ -137,11 +142,15 @@ internal sealed class SqlServerLegalReportingUnitRepository(EnterpriseStructureD
         => await db.LegalReportingUnits
             .FirstOrDefaultAsync(lru => lru.Id == id && lru.TenantId == tenantId, ct);
 
-    public async Task<bool> ExistsByTaxRegistrationNumberAsync(
-        string trn, TenantId tenantId, CancellationToken ct)
-        => await db.LegalReportingUnits
-            .AnyAsync(lru => lru.TaxRegistrationNumber.Value == trn
-                          && lru.TenantId == tenantId, ct);
+    public async Task<bool> ExistsByTaxRegistrationNumberAsync(string trn, TenantId tenantId, CancellationToken ct)
+    {
+        // 1. Wrap the primitive string into your Value Object domain type first
+        var taxRegNumber = new TaxRegistrationNumber(trn);
+
+        // 2. Perform the LINQ comparison using matching object types
+        return await db.LegalReportingUnits
+            .AnyAsync(lru => lru.TaxRegistrationNumber == taxRegNumber && lru.TenantId == tenantId, ct);
+    }
 
     public async Task AddAsync(LegalReportingUnit lru, CancellationToken ct)
     {

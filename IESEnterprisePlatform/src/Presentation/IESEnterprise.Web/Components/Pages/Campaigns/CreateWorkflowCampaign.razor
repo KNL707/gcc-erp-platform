@@ -1,0 +1,62 @@
+@page "/campaigns/create/workflow"
+@attribute [Authorize]
+@inject IESEnterprise.Web.Services.ApiClient Api
+@inject NavigationManager Nav
+@inject NotificationService Notifications
+
+<PageTitle>Create Workflow Campaign</PageTitle>
+
+<RadzenStack Gap="1.5rem" Style="max-width:720px;">
+    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.75rem">
+        <RadzenButton Icon="arrow_back" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                      Click="@(() => Nav.NavigateTo("/campaigns"))" />
+        <RadzenText TextStyle="TextStyle.H4">New Workflow Campaign</RadzenText>
+    </RadzenStack>
+    <RadzenCard>
+        <RadzenStack Gap="1.25rem">
+            <RadzenFormField Text="Campaign Name" Variant="Variant.Outlined">
+                <RadzenTextBox @bind-Value="_name" Placeholder="e.g. Onboarding Sequence" Style="width:100%;" />
+            </RadzenFormField>
+            <RadzenFormField Text="Description" Variant="Variant.Outlined">
+                <RadzenTextArea @bind-Value="_description" Rows="3" Style="width:100%;" />
+            </RadzenFormField>
+            <RadzenFormField Text="Segment ID" Variant="Variant.Outlined">
+                <RadzenTextBox @bind-Value="_segmentId" Placeholder="Segment GUID" Style="width:100%;" />
+            </RadzenFormField>
+            <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
+                <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
+                              Click="@(() => Nav.NavigateTo("/campaigns"))" />
+                <RadzenButton Text="Create Campaign" ButtonStyle="ButtonStyle.Primary"
+                              IsBusy="_saving" Click="@SaveAsync" />
+            </RadzenStack>
+        </RadzenStack>
+    </RadzenCard>
+</RadzenStack>
+
+@code {
+    private string _name        = string.Empty;
+    private string _description = string.Empty;
+    private string _segmentId   = string.Empty;
+    private bool   _saving;
+    private Guid   _tenantId      = Guid.Empty;
+    private Guid   _businessUnitId = Guid.Empty;
+
+    private async Task SaveAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_name))
+        { Notifications.Notify(NotificationSeverity.Warning, "Validation", "Name is required."); return; }
+        if (!Guid.TryParse(_segmentId, out var seg))
+        { Notifications.Notify(NotificationSeverity.Warning, "Validation", "Valid Segment ID required."); return; }
+
+        _saving = true;
+        try
+        {
+            await Api.CreateWorkflowCampaignAsync(new IESEnterprise.Web.Services.CreateWorkflowCampaignRequest(
+                _tenantId, _businessUnitId, _name, _description, seg, null, null));
+            Notifications.Notify(NotificationSeverity.Success, "Created", "Workflow campaign created.");
+            Nav.NavigateTo("/campaigns");
+        }
+        catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message); }
+        finally { _saving = false; }
+    }
+}

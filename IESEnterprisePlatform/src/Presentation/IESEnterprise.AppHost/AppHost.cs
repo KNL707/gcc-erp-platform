@@ -15,6 +15,7 @@ var opsPortal = builder.AddProject<Projects.IESEnterprise_OpsPortal>("opsportal"
     .WithReference(redis)
     .WithReference(api);
 
+
 var web = builder.AddProject<Projects.IESEnterprise_Web>("web")
     .WithReference(redis)
     .WithReference(api);

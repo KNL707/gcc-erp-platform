@@ -1,0 +1,516 @@
+﻿using IESEnterprise.CampaignManagement.Application.Commands;
+using MediatR;
+using Microsoft.AspNetCore.Mvc;
+
+namespace IESEnterprise.Api.Endpoints;
+
+public static class CampaignEndpoints
+{
+    public static IEndpointRouteBuilder MapCampaignEndpoints(this IEndpointRouteBuilder app)
+    {
+        var group = app.MapGroup("/api/campaigns")
+            .WithTags("Campaigns")
+            .AllowAnonymous(); // Consistent with EnterpriseEndpoints in current dev state
+
+        // =========================================================================
+        // SEGMENTS
+        // =========================================================================
+
+        // GET /api/campaigns/segments?tenantId=...&businessUnitId=...
+        // Lists all campaign segments for the tenant/business unit.
+        group.MapGet("/segments", async (
+            [FromQuery] Guid tenantId,
+            [FromQuery] Guid businessUnitId,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            var result = await mediator.Send(new ListCampaignSegmentsQuery(tenantId, businessUnitId), ct);
+            return Results.Ok(result);
+        }).WithName("ListCampaignSegments");
+
+        // POST /api/campaigns/segments
+        // Creates a new campaign segment.
+        group.MapPost("/segments", async (
+            [FromBody] CreateSegmentApiRequest request,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            var id = await mediator.Send(new CreateCampaignSegmentCommand(
+                request.TenantId,
+                request.BusinessUnitId,
+                request.Name,
+                request.Description,
+                request.SourceType,
+                request.ExternalReferenceId), ct);
+            return Results.Ok(id);
+        }).WithName("CreateCampaignSegment");
+
+        // PUT /api/campaigns/segments/{id:guid}/archive
+        // Archives an existing campaign segment.
+        group.MapPut("/segments/{id:guid}/archive", async (
+            Guid id,
+            [FromBody] ArchiveSegmentApiRequest request,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            await mediator.Send(new ArchiveCampaignSegmentCommand(
+                request.TenantId,
+                request.BusinessUnitId,
+                id), ct);
+            return Results.NoContent();
+        }).WithName("ArchiveCampaignSegment");
+
+        // =========================================================================
+        // SINGLE SEND CAMPAIGNS
+        // =========================================================================
+
+        // GET /api/campaigns/single-send?tenantId=...&businessUnitId=...
+        // Lists all single-send campaigns.
+        group.MapGet("/single-send", async (
+            [FromQuery] Guid tenantId,
+            [FromQuery] Guid businessUnitId,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            var result = await mediator.Send(new ListSingleSendCampaignsQuery(tenantId, businessUnitId), ct);
+            return Results.Ok(result);
+        }).WithName("ListSingleSendCampaigns");
+
+        // POST /api/campaigns/single-send
+        // Creates a new standard single-send campaign.
+        group.MapPost("/single-send", async (
+            [FromBody] CreateSingleSendApiRequest request,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            var id = await mediator.Send(new CreateSingleSendCampaignCommand(
+                request.TenantId,
+                request.BusinessUnitId,
+                request.Name,
+                request.SegmentId,
+                request.VariantATemplateId,
+                request.VariantASplitRatio,
+                request.VariantALabel), ct);
+            return Results.Ok(id);
+        }).WithName("CreateSingleSendCampaign");
+
+        // POST /api/campaigns/single-send/ab-test
+        // Creates a new A/B test single-send campaign.
+        group.MapPost("/single-send/ab-test", async (
+            [FromBody] CreateAbTestApiRequest request,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            var id = await mediator.Send(new CreateAbTestCampaignCommand(
+                request.TenantId,
+                request.BusinessUnitId,
+                request.Name,
+                request.SegmentId,
+                request.VariantATemplateId,
+                request.VariantASplitRatio,
+                request.VariantALabel,
+                request.VariantBTemplateId,
+                request.VariantBSplitRatio,
+                request.VariantBLabel), ct);
+            return Results.Ok(id);
+        }).WithName("CreateAbTestCampaign");
+
+        // PUT /api/campaigns/single-send/{id:guid}/schedule
+        // Schedules a single-send campaign for future delivery.
+        group.MapPut("/single-send/{id:guid}/schedule", async (
+            Guid id,
+            [FromBody] ScheduleCampaignApiRequest request,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            await mediator.Send(new ScheduleSingleSendCampaignCommand(
+                request.TenantId,
+                request.BusinessUnitId,
+                id,
+                request.ScheduledAt), ct);
+            return Results.NoContent();
+        }).WithName("ScheduleSingleSendCampaign");
+
+        // PUT /api/campaigns/single-send/{id:guid}/mark-sent
+        // Marks a campaign as sent (manual override or system trigger).
+        group.MapPut("/single-send/{id:guid}/mark-sent", async (
+            Guid id,
+            [FromBody] MarkSentApiRequest request,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            await mediator.Send(new MarkCampaignSentCommand(
+                request.TenantId,
+                request.BusinessUnitId,
+                id), ct);
+            return Results.NoContent();
+        }).WithName("MarkCampaignSent");
+
+        // PUT /api/campaigns/single-send/{id:guid}/complete
+        // Marks a campaign as completed.
+        group.MapPut("/single-send/{id:guid}/complete", async (
+            Guid id,
+            [FromBody] CompleteCampaignApiRequest request,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            await mediator.Send(new CompleteSingleSendCampaignCommand(
+                request.TenantId,
+                request.BusinessUnitId,
+                id), ct);
+            return Results.NoContent();
+        }).WithName("CompleteSingleSendCampaign");
+
+        // PUT /api/campaigns/single-send/{id:guid}/winner
+        // Selects the winning variant for an A/B test.
+        group.MapPut("/single-send/{id:guid}/winner", async (
+            Guid id,
+            [FromBody] SelectWinnerApiRequest request,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            await mediator.Send(new SelectWinningVariantCommand(
+                request.TenantId,
+                request.BusinessUnitId,
+                id,
+                request.WinningLabel), ct);
+            return Results.NoContent();
+        }).WithName("SelectWinningVariant");
+
+        // =========================================================================
+        // WORKFLOW CAMPAIGNS
+        // =========================================================================
+
+        // GET /api/campaigns/workflows?tenantId=...&businessUnitId=...
+        // Lists all workflow campaigns.
+        group.MapGet("/workflows", async (
+            [FromQuery] Guid tenantId,
+            [FromQuery] Guid businessUnitId,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            var result = await mediator.Send(new ListWorkflowCampaignsQuery(tenantId, businessUnitId), ct);
+            return Results.Ok(result);
+        }).WithName("ListWorkflowCampaigns");
+
+        // POST /api/campaigns/workflows
+        // Creates a new workflow campaign.
+        group.MapPost("/workflows", async (
+            [FromBody] CreateWorkflowApiRequest request,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            var id = await mediator.Send(new CreateWorkflowCampaignCommand(
+                request.TenantId,
+                request.BusinessUnitId,
+                request.Name,
+                request.Description,
+                request.SegmentId,
+                request.BudgetAmount,
+                request.BudgetCurrency), ct);
+            return Results.Ok(id);
+        }).WithName("CreateWorkflowCampaign");
+
+        // POST /api/campaigns/workflows/{id:guid}/steps
+        // Adds a step to a workflow campaign.
+        group.MapPost("/workflows/{id:guid}/steps", async (
+            Guid id,
+            [FromBody] AddWorkflowStepApiRequest request,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            var stepId = await mediator.Send(new AddWorkflowStepCommand(
+                request.TenantId,
+                request.BusinessUnitId,
+                id,
+                request.StepName,
+                request.ActionType,
+                request.StepOrder,
+                request.ActionData), ct);
+            return Results.Ok(stepId);
+        }).WithName("AddWorkflowStep");
+
+        // POST /api/campaigns/workflows/{id:guid}/transitions
+        // Adds a transition between steps in a workflow campaign.
+        group.MapPost("/workflows/{id:guid}/transitions", async (
+            Guid id,
+            [FromBody] AddWorkflowTransitionApiRequest request,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            var transitionId = await mediator.Send(new AddWorkflowTransitionCommand(
+                request.TenantId,
+                request.BusinessUnitId,
+                id,
+                request.FromStepId,
+                request.ToStepId,
+                request.ConditionType), ct);
+            return Results.Ok(transitionId);
+        }).WithName("AddWorkflowTransition");
+
+        // PUT /api/campaigns/workflows/{id:guid}/activate
+        // Activates a workflow campaign.
+        group.MapPut("/workflows/{id:guid}/activate", async (
+            Guid id,
+            [FromBody] ActivateWorkflowApiRequest request,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            await mediator.Send(new ActivateWorkflowCampaignCommand(
+                request.TenantId,
+                request.BusinessUnitId,
+                id), ct);
+            return Results.NoContent();
+        }).WithName("ActivateWorkflowCampaign");
+
+        // PUT /api/campaigns/workflows/{id:guid}/pause
+        // Pauses an active workflow campaign.
+        group.MapPut("/workflows/{id:guid}/pause", async (
+            Guid id,
+            [FromBody] PauseWorkflowApiRequest request,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            await mediator.Send(new PauseWorkflowCampaignCommand(
+                request.TenantId,
+                request.BusinessUnitId,
+                id), ct);
+            return Results.NoContent();
+        }).WithName("PauseWorkflowCampaign");
+
+        // PUT /api/campaigns/workflows/{id:guid}/complete
+        // Completes a workflow campaign.
+        group.MapPut("/workflows/{id:guid}/complete", async (
+            Guid id,
+            [FromBody] CompleteWorkflowApiRequest request,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            await mediator.Send(new CompleteWorkflowCampaignCommand(
+                request.TenantId,
+                request.BusinessUnitId,
+                id), ct);
+            return Results.NoContent();
+        }).WithName("CompleteWorkflowCampaign");
+
+        // =========================================================================
+        // ENROLLMENTS
+        // =========================================================================
+
+        // GET /api/campaigns/enrollments?tenantId=...&businessUnitId=...&campaignId=...
+        // Lists enrollments for a specific campaign.
+        group.MapGet("/enrollments", async (
+            [FromQuery] Guid tenantId,
+            [FromQuery] Guid businessUnitId,
+            [FromQuery] Guid campaignId,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            var result = await mediator.Send(new ListEnrollmentsQuery(tenantId, businessUnitId, campaignId), ct);
+            return Results.Ok(result);
+        }).WithName("ListEnrollments");
+
+        // POST /api/campaigns/enrollments
+        // Enrolls a contact into a workflow campaign.
+        group.MapPost("/enrollments", async (
+            [FromBody] EnrollContactApiRequest request,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            var enrollmentId = await mediator.Send(new EnrollContactCommand(
+                request.TenantId,
+                request.BusinessUnitId,
+                request.WorkflowCampaignId,
+                request.ContactId), ct);
+            return Results.Ok(enrollmentId);
+        }).WithName("EnrollContact");
+
+        // PUT /api/campaigns/enrollments/{id:guid}/advance
+        // Advances an enrollment to the next step.
+        group.MapPut("/enrollments/{id:guid}/advance", async (
+            Guid id,
+            [FromBody] AdvanceEnrollmentApiRequest request,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            await mediator.Send(new AdvanceEnrollmentStepCommand(
+                request.TenantId,
+                request.BusinessUnitId,
+                id,
+                request.NextStepId), ct);
+            return Results.NoContent();
+        }).WithName("AdvanceEnrollmentStep");
+
+        // PUT /api/campaigns/enrollments/{id:guid}/exit
+        // Exits an enrollment from the workflow.
+        group.MapPut("/enrollments/{id:guid}/exit", async (
+            Guid id,
+            [FromBody] ExitEnrollmentApiRequest request,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            await mediator.Send(new ExitEnrollmentCommand(
+                request.TenantId,
+                request.BusinessUnitId,
+                id,
+                request.Reason), ct);
+            return Results.NoContent();
+        }).WithName("ExitEnrollment");
+
+        // =========================================================================
+        // RESPONSES
+        // =========================================================================
+
+        // GET /api/campaigns/responses?tenantId=...&businessUnitId=...&campaignId=...
+        // Lists responses for a specific campaign.
+        group.MapGet("/responses", async (
+            [FromQuery] Guid tenantId,
+            [FromQuery] Guid businessUnitId,
+            [FromQuery] Guid campaignId,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            var result = await mediator.Send(new ListCampaignResponsesQuery(tenantId, businessUnitId, campaignId), ct);
+            return Results.Ok(result);
+        }).WithName("ListCampaignResponses");
+
+        // POST /api/campaigns/responses
+        // Records a response from a contact to a campaign.
+        group.MapPost("/responses", async (
+            [FromBody] RecordResponseApiRequest request,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            var responseId = await mediator.Send(new RecordCampaignResponseCommand(
+                request.TenantId,
+                request.BusinessUnitId,
+                request.CampaignId,
+                request.ContactId,
+                request.ResponseType,
+                request.Notes), ct);
+            return Results.Ok(responseId);
+        }).WithName("RecordCampaignResponse");
+
+        return app;
+    }
+}
+
+// =============================================================================
+// API REQUEST RECORDS — Parallel contracts to Domain Commands
+// =============================================================================
+
+// Segments
+public sealed record CreateSegmentApiRequest(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    string Name,
+    string Description,
+    int SourceType,
+    string ExternalReferenceId);
+
+public sealed record ArchiveSegmentApiRequest(
+    Guid TenantId,
+    Guid BusinessUnitId);
+
+// Single Send
+public sealed record CreateSingleSendApiRequest(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    string Name,
+    Guid SegmentId,
+    string VariantATemplateId,
+    decimal VariantASplitRatio,
+    string VariantALabel);
+
+public sealed record CreateAbTestApiRequest(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    string Name,
+    Guid SegmentId,
+    string VariantATemplateId,
+    decimal VariantASplitRatio,
+    string VariantALabel,
+    string VariantBTemplateId,
+    decimal VariantBSplitRatio,
+    string VariantBLabel);
+
+public sealed record ScheduleCampaignApiRequest(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    DateTimeOffset ScheduledAt);
+
+public sealed record MarkSentApiRequest(
+    Guid TenantId,
+    Guid BusinessUnitId);
+
+public sealed record CompleteCampaignApiRequest(
+    Guid TenantId,
+    Guid BusinessUnitId);
+
+public sealed record SelectWinnerApiRequest(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    string WinningLabel);
+
+// Workflow
+public sealed record CreateWorkflowApiRequest(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    string Name,
+    string Description,
+    Guid SegmentId,
+    decimal? BudgetAmount,
+    string? BudgetCurrency);
+
+public sealed record AddWorkflowStepApiRequest(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    string StepName,
+    int ActionType,
+    int StepOrder,
+    string? ActionData);
+
+public sealed record AddWorkflowTransitionApiRequest(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid FromStepId,
+    Guid ToStepId,
+    int ConditionType);
+
+public sealed record ActivateWorkflowApiRequest(
+    Guid TenantId,
+    Guid BusinessUnitId);
+
+public sealed record PauseWorkflowApiRequest(
+    Guid TenantId,
+    Guid BusinessUnitId);
+
+public sealed record CompleteWorkflowApiRequest(
+    Guid TenantId,
+    Guid BusinessUnitId);
+
+// Enrollments
+public sealed record EnrollContactApiRequest(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid WorkflowCampaignId,
+    Guid ContactId);
+
+public sealed record AdvanceEnrollmentApiRequest(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid NextStepId);
+
+public sealed record ExitEnrollmentApiRequest(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    string Reason);
+
+// Responses
+public sealed record RecordResponseApiRequest(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid CampaignId,
+    Guid ContactId,
+    int ResponseType,
+    string? Notes);

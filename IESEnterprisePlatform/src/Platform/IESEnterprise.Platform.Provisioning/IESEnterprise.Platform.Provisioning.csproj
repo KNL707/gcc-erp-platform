@@ -15,6 +15,10 @@
 	</PropertyGroup>
 
 	<ItemGroup>
+	  <None Include="Application\Commands\ReactivateTenantCommand.cs" />
+	</ItemGroup>
+
+	<ItemGroup>
 		<ProjectReference Include="..\IESEnterprise.Platform.SharedKernel\IESEnterprise.Platform.SharedKernel.csproj" />
 		<ProjectReference Include="..\IESEnterprise.Platform.Multitenancy\IESEnterprise.Platform.Multitenancy.csproj" />
 	</ItemGroup>

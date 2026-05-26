@@ -1,4 +1,5 @@
-﻿using System.Net.Http.Json;
+﻿using IESEnterprise.EnterpriseStructure.Application.Queries;
+using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -28,7 +29,6 @@ public sealed class ApiClient
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 
-    // Reference-type results (lists, DTOs) — nullable return is intentional
     private async Task<T?> GetAsync<T>(string url, CancellationToken ct = default)
         where T : class
     {
@@ -37,7 +37,6 @@ public sealed class ApiClient
         return await response.Content.ReadFromJsonAsync<T>(_json, ct);
     }
 
-    // Value-type results (Guid from create commands) — non-nullable, throws on failure
     private async Task<TResult> PostStructAsync<TCommand, TResult>(
         string url, TCommand command, CancellationToken ct = default)
         where TResult : struct
@@ -89,7 +88,6 @@ public sealed class ApiClient
 
     public Task ReactivateTenantAsync(Guid id, CancellationToken ct = default) =>
         PutAsync($"/api/tenants/{id}/reactivate", new { }, ct);
-
     // =========================================================================
     // ENTERPRISE STRUCTURE
     // =========================================================================
@@ -97,18 +95,60 @@ public sealed class ApiClient
     public Task<Guid> CreateEnterpriseAsync(CreateEnterpriseRequest request, CancellationToken ct = default) =>
         PostStructAsync<CreateEnterpriseRequest, Guid>("/api/enterprise/enterprises", request, ct);
 
-    public Task<Guid> CreateLegalEntityAsync(CreateLegalEntityRequest request, CancellationToken ct = default) =>
-        PostStructAsync<CreateLegalEntityRequest, Guid>("/api/enterprise/legal-entities", request, ct);
+    // ── Division ────────────────────────────────────────────────────────────
+    public Task<Guid> CreateDivisionAsync(CreateDivisionRequest request, CancellationToken ct = default) =>
+        PostStructAsync<CreateDivisionRequest, Guid>("/api/enterprise/divisions/create", request, ct);
 
-    public Task<Guid> CreateLegalReportingUnitAsync(CreateLegalReportingUnitRequest request, CancellationToken ct = default) =>
-        PostStructAsync<CreateLegalReportingUnitRequest, Guid>("/api/enterprise/legal-reporting-units", request, ct);
+    public Task ActivateDivisionAsync(ActivateDivisionRequest request, CancellationToken ct = default) =>
+        PostAsync("/api/enterprise/divisions/activate", request, ct);
 
+    public Task DeactivateDivisionAsync(DeactivateDivisionRequest request, CancellationToken ct = default) =>
+        PostAsync("/api/enterprise/divisions/deactivate", request, ct);
+
+    public Task<IReadOnlyList<DivisionDto>?> GetDivisionsByEnterpriseAsync(
+        Guid enterpriseId, CancellationToken ct = default) =>
+        GetAsync<IReadOnlyList<DivisionDto>>($"/api/enterprise/{enterpriseId}/divisions", ct);
+
+    // ── Business Units ──────────────────────────────────────────────────────
     public Task<Guid> CreateBusinessUnitAsync(CreateBusinessUnitRequest request, CancellationToken ct = default) =>
-        PostStructAsync<CreateBusinessUnitRequest, Guid>("/api/enterprise/business-units", request, ct);
+        PostStructAsync<CreateBusinessUnitRequest, Guid>("/api/enterprise/business-units/create", request, ct);
 
-    public Task<IReadOnlyList<BusinessUnitDto>?> GetUserBusinessUnitsAsync(
-        Guid userId, Guid tenantId, CancellationToken ct = default) =>
-        GetAsync<IReadOnlyList<BusinessUnitDto>>($"/api/enterprise/business-units?userId={userId}&tenantId={tenantId}", ct);
+    public Task DeactivateBusinessUnitAsync(DeactivateBusinessUnitRequest request, CancellationToken ct = default) =>
+        PostAsync("/api/enterprise/business-units/deactivate", request, ct);
+
+    public Task<IReadOnlyList<BusinessUnitDto>?> GetBusinessUnitsByDivisionAsync(
+        Guid divisionId, CancellationToken ct = default) =>
+        GetAsync<IReadOnlyList<BusinessUnitDto>>($"/api/enterprise/divisions/{divisionId}/business-units", ct);
+
+    // ── Legal Entity ────────────────────────────────────────────────────────
+    public Task<Guid> CreateLegalEntityAsync(CreateLegalEntityRequest request, CancellationToken ct = default) =>
+        PostStructAsync<CreateLegalEntityRequest, Guid>("/api/enterprise/legal-entities/create", request, ct);
+
+    public Task<IReadOnlyList<LegalEntityDto>?> GetLegalEntitiesByEnterpriseAsync(
+        Guid enterpriseId, CancellationToken ct = default) =>
+        GetAsync<IReadOnlyList<LegalEntityDto>>($"/api/enterprise/{enterpriseId}/legal-entities", ct);
+
+    // ── Legal Reporting Unit ────────────────────────────────────────────────
+    public Task<Guid> CreateLegalReportingUnitAsync(CreateLegalReportingUnitRequest request, CancellationToken ct = default) =>
+        PostStructAsync<CreateLegalReportingUnitRequest, Guid>("/api/enterprise/legal-reporting-units/create", request, ct);
+
+    public Task<IReadOnlyList<LegalReportingUnitDto>?> GetLegalReportingUnitsByLegalEntityAsync(
+        Guid legalEntityId, CancellationToken ct = default) =>
+        GetAsync<IReadOnlyList<LegalReportingUnitDto>>($"/api/enterprise/legal-entities/{legalEntityId}/reporting-units", ct);
+
+    // ── Department ─────────────────────────────────────────────────────────
+    public Task<Guid> CreateDepartmentAsync(CreateDepartmentRequest request, CancellationToken ct = default) =>
+        PostStructAsync<CreateDepartmentRequest, Guid>("/api/enterprise/departments/create", request, ct);
+
+    public Task AssignDepartmentAsync(AssignDepartmentToBusinessUnitRequest request, CancellationToken ct = default) =>
+        PostAsync("/api/enterprise/departments/assign-business-unit", request, ct);
+
+    public Task<IReadOnlyList<DepartmentDto>?> GetDepartmentsByEnterpriseAsync(
+        Guid enterpriseId, string? scopeTypeFilter = null, CancellationToken ct = default)
+    {
+        var qs = BuildQueryString(("scopeType", scopeTypeFilter));
+        return GetAsync<IReadOnlyList<DepartmentDto>>($"/api/enterprise/{enterpriseId}/departments{qs}", ct);
+    }
 
     // =========================================================================
     // FINANCIAL LEDGER
@@ -163,11 +203,10 @@ public sealed class ApiClient
     // =========================================================================
 
     public Task<IReadOnlyList<ContactSummaryDto>?> ListContactsAsync(
-        Guid tenantId, Guid businessUnitId, Guid? accountId = null, CancellationToken ct = default)
+        Guid tenantId, Guid businessUnitId, CancellationToken ct = default)
     {
         var qs = BuildQueryString(
-            ("tenantId", tenantId.ToString()), ("businessUnitId", businessUnitId.ToString()),
-            ("accountId", accountId?.ToString()));
+            ("tenantId", tenantId.ToString()), ("businessUnitId", businessUnitId.ToString()));
         return GetAsync<IReadOnlyList<ContactSummaryDto>>($"/api/crm/contacts{qs}", ct);
     }
 
@@ -221,27 +260,24 @@ public sealed class ApiClient
     public Task<Guid> CreateOpportunityAsync(CreateOpportunityRequest request, CancellationToken ct = default) =>
         PostStructAsync<CreateOpportunityRequest, Guid>("/api/crm/opportunities", request, ct);
 
-    public Task AdvanceOpportunityStageAsync(Guid id, AdvanceStageRequest request, CancellationToken ct = default) =>
-        PutAsync($"/api/crm/opportunities/{id}/advance-stage", request, ct);
+    public Task AdvanceStageAsync(Guid id, AdvanceStageRequest request, CancellationToken ct = default) =>
+        PutAsync($"/api/crm/opportunities/{id}/advance", request, ct);
 
-    public Task MarkOpportunityWonAsync(Guid id, MarkWonRequest request, CancellationToken ct = default) =>
+    public Task MarkWonAsync(Guid id, MarkWonRequest request, CancellationToken ct = default) =>
         PutAsync($"/api/crm/opportunities/{id}/won", request, ct);
 
-    public Task MarkOpportunityLostAsync(Guid id, MarkLostRequest request, CancellationToken ct = default) =>
+    public Task MarkLostAsync(Guid id, MarkLostRequest request, CancellationToken ct = default) =>
         PutAsync($"/api/crm/opportunities/{id}/lost", request, ct);
 
     // =========================================================================
-    // SALES — Pipeline + Forecast
+    // SALES — Pipeline
     // =========================================================================
 
     public Task<IReadOnlyList<PipelineEntryDto>?> GetPipelineAsync(
-        Guid tenantId, Guid businessUnitId,
-        string? stage = null, Guid? territoryId = null, Guid? repId = null,
-        CancellationToken ct = default)
+        Guid tenantId, Guid businessUnitId, CancellationToken ct = default)
     {
         var qs = BuildQueryString(
-            ("tenantId", tenantId.ToString()), ("businessUnitId", businessUnitId.ToString()),
-            ("stage", stage), ("territoryId", territoryId?.ToString()), ("repId", repId?.ToString()));
+            ("tenantId", tenantId.ToString()), ("businessUnitId", businessUnitId.ToString()));
         return GetAsync<IReadOnlyList<PipelineEntryDto>>($"/api/sales/pipeline{qs}", ct);
     }
 
@@ -257,26 +293,26 @@ public sealed class ApiClient
     // SALES — Quotes
     // =========================================================================
 
-    public Task<IReadOnlyList<QuoteSummaryDto>?> ListQuotesByOpportunityAsync(
-        Guid tenantId, Guid businessUnitId, Guid opportunityId, CancellationToken ct = default)
+    public Task<IReadOnlyList<QuoteSummaryDto>?> ListQuotesAsync(
+        Guid tenantId, Guid businessUnitId, Guid? opportunityId = null, CancellationToken ct = default)
     {
         var qs = BuildQueryString(
             ("tenantId", tenantId.ToString()), ("businessUnitId", businessUnitId.ToString()),
-            ("opportunityId", opportunityId.ToString()));
+            ("opportunityId", opportunityId?.ToString()));
         return GetAsync<IReadOnlyList<QuoteSummaryDto>>($"/api/sales/quotes{qs}", ct);
     }
 
     public Task<Guid> CreateQuoteAsync(CreateQuoteRequest request, CancellationToken ct = default) =>
         PostStructAsync<CreateQuoteRequest, Guid>("/api/sales/quotes", request, ct);
 
-    public Task AddQuoteLineAsync(Guid quoteId, AddQuoteLineRequest request, CancellationToken ct = default) =>
-        PostAsync($"/api/sales/quotes/{quoteId}/lines", request, ct);
+    public Task AddQuoteLineAsync(Guid id, AddQuoteLineRequest request, CancellationToken ct = default) =>
+        PostAsync($"/api/sales/quotes/{id}/lines", request, ct);
 
-    public Task IssueQuoteAsync(Guid quoteId, IssueQuoteRequest request, CancellationToken ct = default) =>
-        PutAsync($"/api/sales/quotes/{quoteId}/issue", request, ct);
+    public Task IssueQuoteAsync(Guid id, IssueQuoteRequest request, CancellationToken ct = default) =>
+        PutAsync($"/api/sales/quotes/{id}/issue", request, ct);
 
-    public Task ApproveQuoteAsync(Guid quoteId, ApproveQuoteRequest request, CancellationToken ct = default) =>
-        PutAsync($"/api/sales/quotes/{quoteId}/approve", request, ct);
+    public Task ApproveQuoteAsync(Guid id, ApproveQuoteRequest request, CancellationToken ct = default) =>
+        PutAsync($"/api/sales/quotes/{id}/approve", request, ct);
 
     // =========================================================================
     // SALES — Price Lists
@@ -294,7 +330,7 @@ public sealed class ApiClient
         PostStructAsync<CreatePriceListRequest, Guid>("/api/sales/price-lists", request, ct);
 
     // =========================================================================
-    // SALES — Methods + Territories
+    // SALES — Methods & Territories
     // =========================================================================
 
     public Task<IReadOnlyList<SalesMethodDto>?> ListSalesMethodsAsync(
@@ -319,30 +355,44 @@ public sealed class ApiClient
     public Task<Guid> CreateTerritoryAsync(CreateTerritoryRequest request, CancellationToken ct = default) =>
         PostStructAsync<CreateTerritoryRequest, Guid>("/api/sales/territories", request, ct);
 
-    public Task AssignRepresentativeAsync(Guid territoryId, AssignRepresentativeRequest request, CancellationToken ct = default) =>
-        PostAsync($"/api/sales/territories/{territoryId}/representatives", request, ct);
+    public Task AssignRepresentativeAsync(Guid id, AssignRepresentativeRequest request, CancellationToken ct = default) =>
+        PostAsync($"/api/sales/territories/{id}/representatives", request, ct);
 
     // =========================================================================
     // CAMPAIGN — Segments
     // =========================================================================
 
-    public Task<IReadOnlyList<CampaignSegmentDto>?> ListCampaignSegmentsAsync(
-        Guid tenantId, Guid businessUnitId, bool includeArchived = false, CancellationToken ct = default)
+    public Task<IReadOnlyList<CampaignSegmentDto>?> ListSegmentsAsync(
+        Guid tenantId, Guid businessUnitId, CancellationToken ct = default)
     {
         var qs = BuildQueryString(
-            ("tenantId", tenantId.ToString()), ("businessUnitId", businessUnitId.ToString()),
-            ("includeArchived", includeArchived.ToString().ToLower()));
+            ("tenantId", tenantId.ToString()), ("businessUnitId", businessUnitId.ToString()));
         return GetAsync<IReadOnlyList<CampaignSegmentDto>>($"/api/campaigns/segments{qs}", ct);
     }
 
-    public Task<Guid> CreateCampaignSegmentAsync(CreateCampaignSegmentRequest request, CancellationToken ct = default) =>
+    public Task<Guid> CreateSegmentAsync(CreateCampaignSegmentRequest request, CancellationToken ct = default) =>
         PostStructAsync<CreateCampaignSegmentRequest, Guid>("/api/campaigns/segments", request, ct);
 
-    public Task ArchiveCampaignSegmentAsync(Guid id, ArchiveCampaignSegmentRequest request, CancellationToken ct = default) =>
+    public Task ArchiveSegmentAsync(Guid id, ArchiveCampaignSegmentRequest request, CancellationToken ct = default) =>
         PutAsync($"/api/campaigns/segments/{id}/archive", request, ct);
 
+    // ── Campaign Segments (Explicit Naming Aliases) ─────────────────────────
+    public Task<IReadOnlyList<CampaignSegmentDto>?> ListCampaignSegmentsAsync(
+        Guid tenantId, Guid businessUnitId, CancellationToken ct = default)
+        => ListSegmentsAsync(tenantId, businessUnitId, ct);
+
+    public Task<Guid> CreateCampaignSegmentAsync(CreateCampaignSegmentRequest request, CancellationToken ct = default)
+        => CreateSegmentAsync(request, ct);
+
+    // ── Campaign Responses (Explicit Naming Aliases) ────────────────────────
+    public Task<IReadOnlyList<CampaignResponseDto>?> ListCampaignResponsesAsync(
+        Guid tenantId, Guid businessUnitId, Guid campaignId, CancellationToken ct = default)
+        => ListResponsesAsync(tenantId, businessUnitId, campaignId, ct);
+
+    public Task<Guid> RecordCampaignResponseAsync(RecordCampaignResponseRequest request, CancellationToken ct = default)
+        => RecordResponseAsync(request, ct);
     // =========================================================================
-    // CAMPAIGN — SingleSend Campaigns
+    // CAMPAIGN — Single Send
     // =========================================================================
 
     public Task<IReadOnlyList<SingleSendCampaignDto>?> ListSingleSendCampaignsAsync(
@@ -363,10 +413,10 @@ public sealed class ApiClient
         PutAsync($"/api/campaigns/single-send/{id}/schedule", request, ct);
 
     public Task SelectWinningVariantAsync(Guid id, SelectWinningVariantRequest request, CancellationToken ct = default) =>
-        PutAsync($"/api/campaigns/single-send/{id}/winning-variant", request, ct);
+        PutAsync($"/api/campaigns/single-send/{id}/winner", request, ct);
 
     // =========================================================================
-    // CAMPAIGN — Workflow Campaigns
+    // CAMPAIGN — Workflow
     // =========================================================================
 
     public Task<IReadOnlyList<WorkflowCampaignDto>?> ListWorkflowCampaignsAsync(
@@ -374,44 +424,47 @@ public sealed class ApiClient
     {
         var qs = BuildQueryString(
             ("tenantId", tenantId.ToString()), ("businessUnitId", businessUnitId.ToString()));
-        return GetAsync<IReadOnlyList<WorkflowCampaignDto>>($"/api/campaigns/workflow{qs}", ct);
+        return GetAsync<IReadOnlyList<WorkflowCampaignDto>>($"/api/campaigns/workflows{qs}", ct);
     }
 
     public Task<Guid> CreateWorkflowCampaignAsync(CreateWorkflowCampaignRequest request, CancellationToken ct = default) =>
-        PostStructAsync<CreateWorkflowCampaignRequest, Guid>("/api/campaigns/workflow", request, ct);
+        PostStructAsync<CreateWorkflowCampaignRequest, Guid>("/api/campaigns/workflows", request, ct);
 
-    public Task<Guid> AddWorkflowStepAsync(Guid campaignId, AddWorkflowStepRequest request, CancellationToken ct = default) =>
-        PostStructAsync<AddWorkflowStepRequest, Guid>($"/api/campaigns/workflow/{campaignId}/steps", request, ct);
+    public Task<Guid> AddWorkflowStepAsync(Guid id, AddWorkflowStepRequest request, CancellationToken ct = default) =>
+        PostStructAsync<AddWorkflowStepRequest, Guid>($"/api/campaigns/workflows/{id}/steps", request, ct);
 
-    public Task<Guid> AddWorkflowTransitionAsync(Guid campaignId, AddWorkflowTransitionRequest request, CancellationToken ct = default) =>
-        PostStructAsync<AddWorkflowTransitionRequest, Guid>($"/api/campaigns/workflow/{campaignId}/transitions", request, ct);
+    public Task AddWorkflowTransitionAsync(Guid id, AddWorkflowTransitionRequest request, CancellationToken ct = default) =>
+        PostAsync($"/api/campaigns/workflows/{id}/transitions", request, ct);
 
-    public Task ActivateWorkflowCampaignAsync(Guid id, ActivateWorkflowCampaignRequest request, CancellationToken ct = default) =>
-        PutAsync($"/api/campaigns/workflow/{id}/activate", request, ct);
+    public Task ActivateWorkflowAsync(Guid id, ActivateWorkflowCampaignRequest request, CancellationToken ct = default) =>
+        PutAsync($"/api/campaigns/workflows/{id}/activate", request, ct);
 
-    public Task PauseWorkflowCampaignAsync(Guid id, PauseWorkflowCampaignRequest request, CancellationToken ct = default) =>
-        PutAsync($"/api/campaigns/workflow/{id}/pause", request, ct);
+    public Task PauseWorkflowAsync(Guid id, PauseWorkflowCampaignRequest request, CancellationToken ct = default) =>
+        PutAsync($"/api/campaigns/workflows/{id}/pause", request, ct);
 
     // =========================================================================
-    // CAMPAIGN — Enrollments + Responses
+    // CAMPAIGN — Enrollments & Responses
     // =========================================================================
+
+
+    public sealed record ExitEnrollmentRequest(Guid TenantId, Guid BusinessUnitId,
+        Guid CampaignEnrollmentId, string Reason);
 
     public Task<IReadOnlyList<EnrollmentDto>?> ListEnrollmentsAsync(
-        Guid tenantId, Guid businessUnitId, Guid workflowCampaignId, CancellationToken ct = default)
+        Guid tenantId, Guid businessUnitId, Guid campaignId, CancellationToken ct = default)
     {
         var qs = BuildQueryString(
             ("tenantId", tenantId.ToString()), ("businessUnitId", businessUnitId.ToString()),
-            ("workflowCampaignId", workflowCampaignId.ToString()));
+            ("campaignId", campaignId.ToString()));
         return GetAsync<IReadOnlyList<EnrollmentDto>>($"/api/campaigns/enrollments{qs}", ct);
     }
 
+    public Task ExitEnrollmentAsync(ExitEnrollmentRequest request, CancellationToken ct = default) =>
+    PutAsync($"/api/campaigns/enrollments/{request.CampaignEnrollmentId}/exit", request, ct);
     public Task<Guid> EnrollContactAsync(EnrollContactRequest request, CancellationToken ct = default) =>
         PostStructAsync<EnrollContactRequest, Guid>("/api/campaigns/enrollments", request, ct);
 
-    public Task<Guid> RecordCampaignResponseAsync(RecordCampaignResponseRequest request, CancellationToken ct = default) =>
-        PostStructAsync<RecordCampaignResponseRequest, Guid>("/api/campaigns/responses", request, ct);
-
-    public Task<IReadOnlyList<CampaignResponseDto>?> ListCampaignResponsesAsync(
+    public Task<IReadOnlyList<CampaignResponseDto>?> ListResponsesAsync(
         Guid tenantId, Guid businessUnitId, Guid campaignId, CancellationToken ct = default)
     {
         var qs = BuildQueryString(
@@ -419,6 +472,9 @@ public sealed class ApiClient
             ("campaignId", campaignId.ToString()));
         return GetAsync<IReadOnlyList<CampaignResponseDto>>($"/api/campaigns/responses{qs}", ct);
     }
+
+    public Task<Guid> RecordResponseAsync(RecordCampaignResponseRequest request, CancellationToken ct = default) =>
+        PostStructAsync<RecordCampaignResponseRequest, Guid>("/api/campaigns/responses", request, ct);
 
     // =========================================================================
     // Helpers
@@ -436,8 +492,6 @@ public sealed class ApiClient
 
 // =============================================================================
 // REQUEST / RESPONSE DTOs
-// Mirrors the command and query DTOs from each bounded context.
-// These are HTTP-layer contracts — not the domain command records themselves.
 // =============================================================================
 
 // ── Platform ──────────────────────────────────────────────────────────────────
@@ -445,12 +499,40 @@ public sealed record TenantSummaryDto(Guid Id, string Slug, string CompanyName, 
 public sealed record TenantDetailDto(Guid Id, string Slug, string CompanyName, string Status, string OwnerEmail, string Template, DateTimeOffset CreatedAt);
 public sealed record CreateTenantRequest(string TenantSlug, string CompanyName, string OwnerEmail, string TemplateCode, List<string> EnabledModules);
 
-// ── Enterprise Structure ──────────────────────────────────────────────────────
+// ── Enterprise Structure — Enterprise ────────────────────────────────────────
 public sealed record CreateEnterpriseRequest(Guid TenantId, string Name, string? Description);
-public sealed record CreateLegalEntityRequest(Guid TenantId, Guid EnterpriseId, string Name, string JurisdictionCode, string TaxRegistrationNumber, string CommercialLicenseNumber);
-public sealed record CreateLegalReportingUnitRequest(Guid TenantId, Guid LegalEntityId, string Name, string Code);
-public sealed record CreateBusinessUnitRequest(Guid TenantId, Guid LegalReportingUnitId, string Name, string Code);
-public sealed record BusinessUnitDto(Guid Id, string Name, string Code);
+public sealed record EnterpriseDto(Guid Id, string Name, string? Description, DateTimeOffset InitialisedAt);
+
+// ── Enterprise Structure — Legal ────────────────────────────────────────
+public sealed record CreateLegalEntityRequest(Guid TenantId, Guid EnterpriseId, string Name);
+public sealed record LegalEntityDto(Guid Id, Guid EnterpriseId, string Name, bool IsActive, DateTimeOffset RegisteredAt);
+
+public sealed record CreateLegalReportingUnitRequest(
+    Guid TenantId, Guid LegalEntityId, string Name,
+    string Jurisdiction, string TaxRegistrationNumber, string TaxJurisdiction,
+    string AddressLine1, string? AddressLine2, string City, string Country, string? PostalCode);
+
+public sealed record LegalReportingUnitDto(
+    Guid Id, Guid LegalEntityId, string Name, string Jurisdiction, string TaxRegistrationNumber,
+    string TaxJurisdiction, string AddressLine1, string? AddressLine2, string City, string Country,
+    string? PostalCode, bool IsActive);
+
+// ── Enterprise Structure — Division ─────────────────────────────────────
+public sealed record DivisionDto(Guid Id, Guid EnterpriseId, Guid? ParentDivisionId, string Name, string? Description, string Status, int Depth, DateTimeOffset CreatedAt);
+public sealed record CreateDivisionRequest(Guid TenantId, Guid EnterpriseId, string Name, string? Description = null, Guid? ParentDivisionId = null);
+public sealed record ActivateDivisionRequest(Guid TenantId, Guid DivisionId);
+public sealed record DeactivateDivisionRequest(Guid TenantId, Guid DivisionId);
+
+// ── Enterprise Structure — Business Unit ────────────────────────────────
+public sealed record CreateBusinessUnitRequest(Guid TenantId, Guid DivisionId, Guid LegalReportingUnitId, string Name, string? Description = null);
+public sealed record DeactivateBusinessUnitRequest(Guid TenantId, Guid BusinessUnitId);
+public sealed record BusinessUnitDto(Guid Id, Guid DivisionId, Guid LegalReportingUnitId, string Name, string? Description, bool IsActive, DateTimeOffset CreatedAt);
+
+// ─ Enterprise Structure — Department ───────────────────────────────────
+public sealed record CreateDepartmentRequest(Guid TenantId, Guid EnterpriseId, string Code, string Name, string ScopeType, string CostCenterCode);
+public sealed record AssignDepartmentToBusinessUnitRequest(Guid TenantId, Guid DepartmentId, Guid BusinessUnitId);
+public sealed record DepartmentDto(Guid Id, Guid EnterpriseId, string Code, string Name, string ScopeType, string CostCenterCode, bool IsActive, List<DepartmentAssignmentDto> Assignments);
+public sealed record DepartmentAssignmentDto(Guid Id, Guid BusinessUnitId, bool IsActive, DateTimeOffset AssignedAt);
 
 // ── Financial Ledger ──────────────────────────────────────────────────────────
 public sealed record InitialiseLedgerRequest(Guid TenantId, Guid BusinessUnitId, Guid LegalEntityId, string BaseCurrency);
@@ -513,5 +595,6 @@ public sealed record ActivateWorkflowCampaignRequest(Guid TenantId, Guid Busines
 public sealed record PauseWorkflowCampaignRequest(Guid TenantId, Guid BusinessUnitId);
 public sealed record EnrollmentDto(Guid Id, Guid ContactId, string Status, Guid? CurrentStepId, DateTimeOffset EnrolledAt, DateTimeOffset? CompletedAt);
 public sealed record EnrollContactRequest(Guid TenantId, Guid BusinessUnitId, Guid WorkflowCampaignId, Guid ContactId);
+public sealed record ExitEnrollmentRequest(Guid TenantId, Guid BusinessUnitId, Guid CampaignEnrollmentId, string Reason);
 public sealed record CampaignResponseDto(Guid Id, Guid ContactId, Guid CampaignId, string ResponseType, string? Notes, DateTimeOffset RecordedAt);
 public sealed record RecordCampaignResponseRequest(Guid TenantId, Guid BusinessUnitId, Guid CampaignId, Guid ContactId, int ResponseType, string? Notes);

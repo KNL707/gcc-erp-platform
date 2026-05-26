@@ -1,0 +1,148 @@
+@page "/campaigns/responses"
+@attribute [Authorize]
+@inject IESEnterprise.Web.Services.ApiClient Api
+@inject NavigationManager Nav
+@inject NotificationService Notifications
+
+<PageTitle>Campaign Responses</PageTitle>
+
+<RadzenStack Gap="1.5rem">
+    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center"
+                 JustifyContent="JustifyContent.SpaceBetween">
+        <RadzenText TextStyle="TextStyle.H4">Campaign Responses</RadzenText>
+        <RadzenButton Text="Record Response" Icon="add_comment" ButtonStyle="ButtonStyle.Primary"
+                      Size="ButtonSize.Small" Click="@(() => _showRecord = true)" />
+    </RadzenStack>
+
+    @if (_showRecord)
+    {
+        <RadzenCard>
+            <RadzenStack Gap="1rem">
+                <RadzenText TextStyle="TextStyle.H6">Record Response</RadzenText>
+                <RadzenFormField Text="Campaign ID" Variant="Variant.Outlined">
+                    <RadzenTextBox @bind-Value="_campaignId" Placeholder="Campaign GUID" Style="width:100%;" />
+                </RadzenFormField>
+                <RadzenFormField Text="Contact ID" Variant="Variant.Outlined">
+                    <RadzenTextBox @bind-Value="_contactId" Placeholder="Contact GUID" Style="width:100%;" />
+                </RadzenFormField>
+                <RadzenFormField Text="Response Type" Variant="Variant.Outlined">
+                    <RadzenDropDown @bind-Value="_responseType" Data="_responseTypes"
+                                    TextProperty="Label" ValueProperty="Value" Style="width:100%;" />
+                </RadzenFormField>
+                <RadzenFormField Text="Notes" Variant="Variant.Outlined">
+                    <RadzenTextArea @bind-Value="_notes" Rows="2" Style="width:100%;" />
+                </RadzenFormField>
+                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
+                    <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
+                                  Click="@(() => _showRecord = false)" />
+                    <RadzenButton Text="Record" ButtonStyle="ButtonStyle.Primary"
+                                  IsBusy="_saving" Click="@RecordAsync" />
+                </RadzenStack>
+            </RadzenStack>
+        </RadzenCard>
+    }
+
+    <RadzenCard>
+        <RadzenFormField Text="Filter by Campaign ID" Variant="Variant.Outlined">
+            <RadzenTextBox @bind-Value="_filterCampaignId" Placeholder="Campaign GUID"
+                           Style="width:320px;" Change="@(_ => LoadAsync())" />
+        </RadzenFormField>
+    </RadzenCard>
+
+    <RadzenCard>
+        @if (_loading)
+        {
+            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" AlignItems="AlignItems.Center">
+                <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate" Size="ProgressBarCircularSize.Small" />
+                <RadzenText>Loading responses...</RadzenText>
+            </RadzenStack>
+        }
+        else
+        {
+            <RadzenDataGrid Data="_responses" TItem="IESEnterprise.Web.Services.CampaignResponseDto"
+                            AllowPaging="true" PageSize="15" AllowSorting="true"
+                            EmptyText="Enter a Campaign ID above to load responses.">
+                <Columns>
+                    <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.CampaignResponseDto"
+                                          Property="ContactId" Title="Contact ID" Width="260px" />
+                    <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.CampaignResponseDto"
+                                          Property="ResponseType" Title="Response" Width="140px">
+                        <Template Context="row">
+                            <RadzenBadge BadgeStyle="@ResponseBadge(row.ResponseType)" Text="@row.ResponseType" />
+                        </Template>
+                    </RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.CampaignResponseDto"
+                                          Property="Notes" Title="Notes" />
+                    <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.CampaignResponseDto"
+                                          Property="RecordedAt" Title="Recorded" Width="150px"
+                                          FormatString="{0:dd MMM yyyy HH:mm}" />
+                </Columns>
+            </RadzenDataGrid>
+        }
+    </RadzenCard>
+</RadzenStack>
+
+@code {
+    private IReadOnlyList<IESEnterprise.Web.Services.CampaignResponseDto> _responses = [];
+    private bool   _loading;
+    private bool   _saving;
+    private bool   _showRecord;
+    private string _filterCampaignId = string.Empty;
+    private string _campaignId       = string.Empty;
+    private string _contactId        = string.Empty;
+    private int    _responseType     = 1;
+    private string _notes            = string.Empty;
+    private Guid   _tenantId         = Guid.Empty;
+    private Guid   _businessUnitId    = Guid.Empty;
+
+    private readonly List<object> _responseTypes =
+    [
+        new { Label = "Interested",     Value = 1 },
+        new { Label = "Not Interested", Value = 2 },
+        new { Label = "Requested Demo", Value = 3 },
+        new { Label = "Unsubscribed",   Value = 4 }
+    ];
+
+    protected override Task OnInitializedAsync() => Task.CompletedTask;
+
+    private async Task LoadAsync()
+    {
+        if (!Guid.TryParse(_filterCampaignId, out var cid)) return;
+        _loading = true;
+        try
+        {
+            var result = await Api.ListCampaignResponsesAsync(_tenantId, _businessUnitId, cid);
+            _responses = result ?? [];
+        }
+        catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message); }
+        finally { _loading = false; }
+    }
+
+    private async Task RecordAsync()
+    {
+        if (!Guid.TryParse(_campaignId, out var cid) || !Guid.TryParse(_contactId, out var ctid))
+        { Notifications.Notify(NotificationSeverity.Warning, "Validation", "Valid Campaign and Contact IDs required."); return; }
+
+        _saving = true;
+        try
+        {
+            await Api.RecordCampaignResponseAsync(new IESEnterprise.Web.Services.RecordCampaignResponseRequest(
+                _tenantId, _businessUnitId, cid, ctid, _responseType, _notes));
+            Notifications.Notify(NotificationSeverity.Success, "Recorded", "Response recorded. A CRM Lead will be created.");
+            _showRecord = false;
+            _filterCampaignId = _campaignId;
+            await LoadAsync();
+        }
+        catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message); }
+        finally { _saving = false; }
+    }
+
+    private static BadgeStyle ResponseBadge(string s) => s switch
+    {
+        "Interested"     => BadgeStyle.Success,
+        "RequestedDemo"  => BadgeStyle.Info,
+        "NotInterested"  => BadgeStyle.Warning,
+        "Unsubscribed"   => BadgeStyle.Danger,
+        _                => BadgeStyle.Light
+    };
+}

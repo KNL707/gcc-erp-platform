@@ -1,0 +1,135 @@
+@page "/campaigns/{CampaignId:guid}/enrollments"
+@attribute [Authorize]
+@inject IESEnterprise.Web.Services.ApiClient Api
+@inject NavigationManager Nav
+@inject NotificationService Notifications
+
+<PageTitle>Enrollments</PageTitle>
+
+<RadzenStack Gap="1.5rem">
+    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.75rem">
+        <RadzenButton Icon="arrow_back" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                      Click="@(() => Nav.NavigateTo("/campaigns"))" />
+        <RadzenText TextStyle="TextStyle.H4">Enrollments — Workflow Campaign</RadzenText>
+    </RadzenStack>
+
+    <RadzenCard>
+        <RadzenStack Orientation="Orientation.Horizontal" Gap="1rem" AlignItems="AlignItems.End">
+            <RadzenFormField Text="Enroll Contact ID" Variant="Variant.Outlined">
+                <RadzenTextBox @bind-Value="_enrollContactId" Placeholder="Contact GUID" Style="width:280px;" />
+            </RadzenFormField>
+            <RadzenButton Text="Enroll" Icon="person_add" ButtonStyle="ButtonStyle.Primary"
+                          Size="ButtonSize.Small" IsBusy="_enrolling" Click="@EnrollAsync" />
+        </RadzenStack>
+    </RadzenCard>
+
+    <RadzenCard>
+        @if (_loading)
+        {
+            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" AlignItems="AlignItems.Center">
+                <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate" Size="ProgressBarCircularSize.Small" />
+                <RadzenText>Loading enrollments...</RadzenText>
+            </RadzenStack>
+        }
+        else
+        {
+            <RadzenDataGrid Data="_enrollments" TItem="IESEnterprise.Web.Services.EnrollmentDto"
+                            AllowPaging="true" PageSize="15" AllowSorting="true"
+                            EmptyText="No enrollments found.">
+                <Columns>
+                    <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.EnrollmentDto"
+                                          Property="ContactId" Title="Contact ID" Width="280px" />
+                    <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.EnrollmentDto"
+                                          Property="Status" Title="Status" Width="130px">
+                        <Template Context="row">
+                            <RadzenBadge BadgeStyle="@EnrollmentBadge(row.Status)" Text="@row.Status" />
+                        </Template>
+                    </RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.EnrollmentDto"
+                                          Property="EnrolledAt" Title="Enrolled" Width="150px"
+                                          FormatString="{0:dd MMM yyyy HH:mm}" />
+                    <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.EnrollmentDto"
+                                          Property="CompletedAt" Title="Completed" Width="150px"
+                                          FormatString="{0:dd MMM yyyy HH:mm}" />
+                    <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.EnrollmentDto"
+                                          Title="" Width="100px" Sortable="false">
+                        <Template Context="row">
+                            @if (row.Status == "Enrolled" || row.Status == "InProgress")
+                            {
+                                <RadzenButton Text="Exit" Size="ButtonSize.ExtraSmall"
+                                              ButtonStyle="ButtonStyle.Danger"
+                                              Click="@(() => ExitAsync(row.Id))" />
+                            }
+                        </Template>
+                    </RadzenDataGridColumn>
+                </Columns>
+            </RadzenDataGrid>
+        }
+    </RadzenCard>
+</RadzenStack>
+
+@code {
+    [Parameter] public Guid CampaignId { get; set; }
+
+    private IReadOnlyList<IESEnterprise.Web.Services.EnrollmentDto> _enrollments = [];
+    private bool   _loading;
+    private bool   _enrolling;
+    private string _enrollContactId = string.Empty;
+    private Guid   _tenantId        = Guid.Empty;
+    private Guid   _businessUnitId   = Guid.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { await LoadAsync(); } catch (HttpRequestException) { }
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            var result = await Api.ListEnrollmentsAsync(_tenantId, _businessUnitId, CampaignId);
+            _enrollments = result ?? [];
+        }
+        catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message); }
+        finally { _loading = false; }
+    }
+
+    private async Task EnrollAsync()
+    {
+        if (!Guid.TryParse(_enrollContactId, out var contactGuid))
+        { Notifications.Notify(NotificationSeverity.Warning, "Validation", "Valid Contact ID required."); return; }
+
+        _enrolling = true;
+        try
+        {
+            await Api.EnrollContactAsync(new IESEnterprise.Web.Services.EnrollContactRequest(
+                _tenantId, _businessUnitId, CampaignId, contactGuid));
+            Notifications.Notify(NotificationSeverity.Success, "Enrolled", "Contact enrolled successfully.");
+            _enrollContactId = string.Empty;
+            await LoadAsync();
+        }
+        catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message); }
+        finally { _enrolling = false; }
+    }
+
+    private async Task ExitAsync(Guid enrollmentId)
+    {
+        try
+        {
+            await Api.ExitEnrollmentAsync(new IESEnterprise.Web.Services.ApiClient.ExitEnrollmentRequest(_tenantId, _businessUnitId, enrollmentId, "Manually exited by operator"));
+            Notifications.Notify(NotificationSeverity.Info, "Exited", "Enrollment exited.");
+            await LoadAsync();
+        }
+        catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message); }
+    }
+
+    private static BadgeStyle EnrollmentBadge(string s) => s switch
+    {
+        "Completed"  => BadgeStyle.Success,
+        "InProgress" => BadgeStyle.Info,
+        "Enrolled"   => BadgeStyle.Warning,
+        "Exited"     => BadgeStyle.Danger,
+        _            => BadgeStyle.Light
+    };
+}

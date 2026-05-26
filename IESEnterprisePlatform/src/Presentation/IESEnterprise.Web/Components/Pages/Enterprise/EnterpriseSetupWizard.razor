@@ -1,0 +1,357 @@
+
+@page "/setup/enterprise"
+
+<PageTitle>Enterprise Setup — IES Enterprise</PageTitle>
+
+<RadzenRow class="rz-p-4">
+    <RadzenColumn Size="12">
+
+        <RadzenText TextStyle="TextStyle.H4" class="rz-mb-2">Enterprise Setup Wizard</RadzenText>
+        <RadzenText TextStyle="TextStyle.Body1" class="rz-color-secondary rz-mb-4">
+            Complete all steps to activate your enterprise structure.
+        </RadzenText>
+
+        <RadzenSteps @bind-SelectedIndex="_stepIndex" LinearMode="true" class="rz-mb-6">
+            <Steps>
+                <RadzenStepsItem Text="Enterprise"     Disabled="@(_stepIndex < 0)" />
+                <RadzenStepsItem Text="Division"       Disabled="@(_stepIndex < 1)" />
+                <RadzenStepsItem Text="Legal Entity"   Disabled="@(_stepIndex < 2)" />
+                <RadzenStepsItem Text="Reporting Unit" Disabled="@(_stepIndex < 3)" />
+                <RadzenStepsItem Text="Business Unit"  Disabled="@(_stepIndex < 4)" />
+                <RadzenStepsItem Text="Departments"    Disabled="@(_stepIndex < 5)" />
+            </Steps>
+        </RadzenSteps>
+
+        @if (!string.IsNullOrWhiteSpace(_errorMessage))
+        {
+            <RadzenAlert AlertStyle="AlertStyle.Danger" Variant="Variant.Flat"
+                         ShowIcon="true" class="rz-mb-4"
+                         Close="@(() => _errorMessage = null)">
+                @_errorMessage
+            </RadzenAlert>
+        }
+
+        @if (!string.IsNullOrWhiteSpace(_successMessage))
+        {
+            <RadzenAlert AlertStyle="AlertStyle.Success" Variant="Variant.Flat"
+                         ShowIcon="true" class="rz-mb-4">
+                @_successMessage
+            </RadzenAlert>
+        }
+
+        @* ── STEP 1 — Enterprise ─────────────────────────────────────────────── *@
+        @if (_stepIndex == 0)
+        {
+            <RadzenCard class="rz-p-6">
+                <RadzenText TextStyle="TextStyle.H6" class="rz-mb-4">
+                    Step 1 of 6 — Create Enterprise
+                </RadzenText>
+                <RadzenTemplateForm TItem="CreateEnterpriseModel"
+                                    Data="_enterprise"
+                                    Submit="HandleCreateEnterprise">
+                    <RadzenFormField Text="Enterprise Name" class="rz-w-100 rz-mb-4">
+                        <RadzenTextBox @bind-Value="_enterprise.Name"
+                                       Placeholder="e.g. Al-Futtaim Group"
+                                       class="rz-w-100" />
+                    </RadzenFormField>
+                    <RadzenFormField Text="Description (optional)" class="rz-w-100 rz-mb-6">
+                        <RadzenTextArea @bind-Value="_enterprise.Description"
+                                        Rows="3" class="rz-w-100" />
+                    </RadzenFormField>
+                    <RadzenButton ButtonType="ButtonType.Submit"
+                                  Text="Create Enterprise & Continue"
+                                  ButtonStyle="ButtonStyle.Primary"
+                                  IsBusy="_isBusy" Disabled="_isBusy" />
+                </RadzenTemplateForm>
+            </RadzenCard>
+        }
+
+        @* ── STEP 2 — Division ───────────────────────────────────────────────── *@
+        @if (_stepIndex == 1)
+        {
+            <RadzenCard class="rz-p-6">
+                <RadzenText TextStyle="TextStyle.H6" class="rz-mb-1">
+                    Step 2 of 6 — Create Division
+                </RadzenText>
+                <RadzenText TextStyle="TextStyle.Body2" class="rz-color-secondary rz-mb-4">
+                    Strategic grouping for Business Units (e.g. Retail, Automotive).
+                    Activates automatically when the first Business Unit is created.
+                </RadzenText>
+                <RadzenTemplateForm TItem="CreateDivisionModel"
+                                    Data="_division"
+                                    Submit="HandleCreateDivision">
+                    <RadzenFormField Text="Division Name" class="rz-w-100 rz-mb-4">
+                        <RadzenTextBox @bind-Value="_division.Name"
+                                       Placeholder="e.g. Retail Division"
+                                       class="rz-w-100" />
+                    </RadzenFormField>
+                    <RadzenFormField Text="Description (optional)" class="rz-w-100 rz-mb-6">
+                        <RadzenTextArea @bind-Value="_division.Description"
+                                        Rows="3" class="rz-w-100" />
+                    </RadzenFormField>
+                    <RadzenButton Text="Back" ButtonStyle="ButtonStyle.Light"
+                                  Click="@(() => _stepIndex = 0)"
+                                  Disabled="_isBusy" class="rz-mr-2" />
+                    <RadzenButton ButtonType="ButtonType.Submit"
+                                  Text="Create Division & Continue"
+                                  ButtonStyle="ButtonStyle.Primary"
+                                  IsBusy="_isBusy" Disabled="_isBusy" />
+                </RadzenTemplateForm>
+            </RadzenCard>
+        }
+
+        @* ── STEP 3 — Legal Entity ───────────────────────────────────────────── *@
+        @if (_stepIndex == 2)
+        {
+            <RadzenCard class="rz-p-6">
+                <RadzenText TextStyle="TextStyle.H6" class="rz-mb-1">
+                    Step 3 of 6 — Create Legal Entity
+                </RadzenText>
+                <RadzenText TextStyle="TextStyle.Body2" class="rz-color-secondary rz-mb-4">
+                    The registered legal company within your enterprise.
+                </RadzenText>
+                <RadzenTemplateForm TItem="CreateLegalEntityModel"
+                                    Data="_legalEntity"
+                                    Submit="HandleCreateLegalEntity">
+                    <RadzenFormField Text="Legal Entity Name" class="rz-w-100 rz-mb-6">
+                        <RadzenTextBox @bind-Value="_legalEntity.Name"
+                                       Placeholder="e.g. Al-Futtaim LLC"
+                                       class="rz-w-100" />
+                    </RadzenFormField>
+                    <RadzenButton Text="Back" ButtonStyle="ButtonStyle.Light"
+                                  Click="@(() => _stepIndex = 1)"
+                                  Disabled="_isBusy" class="rz-mr-2" />
+                    <RadzenButton ButtonType="ButtonType.Submit"
+                                  Text="Create Legal Entity & Continue"
+                                  ButtonStyle="ButtonStyle.Primary"
+                                  IsBusy="_isBusy" Disabled="_isBusy" />
+                </RadzenTemplateForm>
+            </RadzenCard>
+        }
+
+        @* ── STEP 4 — Legal Reporting Unit ──────────────────────────────────── *@
+        @if (_stepIndex == 3)
+        {
+            <RadzenCard class="rz-p-6">
+                <RadzenText TextStyle="TextStyle.H6" class="rz-mb-1">
+                    Step 4 of 6 — Create Legal Reporting Unit
+                </RadzenText>
+                <RadzenText TextStyle="TextStyle.Body2" class="rz-color-secondary rz-mb-4">
+                    GCC tax and compliance reporting branch. Carries the Tax Registration Number (TRN).
+                </RadzenText>
+                <RadzenTemplateForm TItem="CreateLruModel"
+                                    Data="_lru"
+                                    Submit="HandleCreateLru">
+                    <RadzenFormField Text="Unit Name" class="rz-w-100 rz-mb-4">
+                        <RadzenTextBox @bind-Value="_lru.Name"
+                                       Placeholder="e.g. Al-Futtaim UAE Branch"
+                                       class="rz-w-100" />
+                    </RadzenFormField>
+                    <RadzenRow class="rz-mb-4">
+                        <RadzenColumn SizeMD="4">
+                            <RadzenFormField Text="Jurisdiction" class="rz-w-100">
+                                <RadzenDropDown @bind-Value="_lru.Jurisdiction"
+                                                Data="@_jurisdictions"
+                                                class="rz-w-100" />
+                            </RadzenFormField>
+                        </RadzenColumn>
+                        <RadzenColumn SizeMD="8">
+                            <RadzenFormField Text="Tax Registration Number (15 digits)" class="rz-w-100">
+                                <RadzenTextBox @bind-Value="_lru.TaxRegistrationNumber"
+                                               Placeholder="e.g. 100000000000003"
+                                               class="rz-w-100" />
+                            </RadzenFormField>
+                        </RadzenColumn>
+                    </RadzenRow>
+                    <RadzenFormField Text="Tax Jurisdiction" class="rz-w-100 rz-mb-4">
+                        <RadzenTextBox @bind-Value="_lru.TaxJurisdiction"
+                                       Placeholder="e.g. Federal Tax Authority — UAE"
+                                       class="rz-w-100" />
+                    </RadzenFormField>
+                    <RadzenRow class="rz-mb-4">
+                        <RadzenColumn SizeMD="8">
+                            <RadzenFormField Text="Address Line 1" class="rz-w-100">
+                                <RadzenTextBox @bind-Value="_lru.AddressLine1" class="rz-w-100" />
+                            </RadzenFormField>
+                        </RadzenColumn>
+                        <RadzenColumn SizeMD="4">
+                            <RadzenFormField Text="Address Line 2 (optional)" class="rz-w-100">
+                                <RadzenTextBox @bind-Value="_lru.AddressLine2" class="rz-w-100" />
+                            </RadzenFormField>
+                        </RadzenColumn>
+                    </RadzenRow>
+                    <RadzenRow class="rz-mb-6">
+                        <RadzenColumn SizeMD="4">
+                            <RadzenFormField Text="City" class="rz-w-100">
+                                <RadzenTextBox @bind-Value="_lru.City" class="rz-w-100" />
+                            </RadzenFormField>
+                        </RadzenColumn>
+                        <RadzenColumn SizeMD="4">
+                            <RadzenFormField Text="Country" class="rz-w-100">
+                                <RadzenTextBox @bind-Value="_lru.Country" class="rz-w-100" />
+                            </RadzenFormField>
+                        </RadzenColumn>
+                        <RadzenColumn SizeMD="4">
+                            <RadzenFormField Text="Postal Code (optional)" class="rz-w-100">
+                                <RadzenTextBox @bind-Value="_lru.PostalCode" class="rz-w-100" />
+                            </RadzenFormField>
+                        </RadzenColumn>
+                    </RadzenRow>
+                    <RadzenButton Text="Back" ButtonStyle="ButtonStyle.Light"
+                                  Click="@(() => _stepIndex = 2)"
+                                  Disabled="_isBusy" class="rz-mr-2" />
+                    <RadzenButton ButtonType="ButtonType.Submit"
+                                  Text="Create Reporting Unit & Continue"
+                                  ButtonStyle="ButtonStyle.Primary"
+                                  IsBusy="_isBusy" Disabled="_isBusy" />
+                </RadzenTemplateForm>
+            </RadzenCard>
+        }
+
+        @* ── STEP 5 — Business Unit (critical join point) ───────────────────── *@
+        @if (_stepIndex == 4)
+        {
+            <RadzenCard class="rz-p-6">
+                <RadzenText TextStyle="TextStyle.H6" class="rz-mb-1">
+                    Step 5 of 6 — Create Business Unit
+                </RadzenText>
+                <RadzenText TextStyle="TextStyle.Body2" class="rz-color-secondary rz-mb-4">
+                    The core transactional entity. Joins the Division (organisational tree)
+                    and Legal Reporting Unit (legal tree). Creating this Business Unit
+                    will automatically activate the Division.
+                </RadzenText>
+                <RadzenTemplateForm TItem="CreateBusinessUnitModel"
+                                    Data="_businessUnit"
+                                    Submit="HandleCreateBusinessUnit">
+                    <RadzenFormField Text="Business Unit Name" class="rz-w-100 rz-mb-4">
+                        <RadzenTextBox @bind-Value="_businessUnit.Name"
+                                       Placeholder="e.g. Carrefour UAE"
+                                       class="rz-w-100" />
+                    </RadzenFormField>
+                    <RadzenFormField Text="Description (optional)" class="rz-w-100 rz-mb-4">
+                        <RadzenTextArea @bind-Value="_businessUnit.Description"
+                                        Rows="2" class="rz-w-100" />
+                    </RadzenFormField>
+                    <RadzenCard class="rz-mb-6" Style="background:var(--rz-base-100)">
+                        <RadzenText TextStyle="TextStyle.Body2" class="rz-color-secondary">
+                            <strong>Division:</strong> @_divisionName &nbsp;|&nbsp;
+                            <strong>Legal Reporting Unit:</strong> @_lruName
+                        </RadzenText>
+                    </RadzenCard>
+                    <RadzenButton Text="Back" ButtonStyle="ButtonStyle.Light"
+                                  Click="@(() => _stepIndex = 3)"
+                                  Disabled="_isBusy" class="rz-mr-2" />
+                    <RadzenButton ButtonType="ButtonType.Submit"
+                                  Text="Create Business Unit & Activate Division"
+                                  ButtonStyle="ButtonStyle.Primary"
+                                  IsBusy="_isBusy" Disabled="_isBusy" />
+                </RadzenTemplateForm>
+            </RadzenCard>
+        }
+
+        @* ── STEP 6 — Departments (optional) ────────────────────────────────── *@
+        @if (_stepIndex == 5)
+        {
+            <RadzenCard class="rz-p-6">
+                <RadzenText TextStyle="TextStyle.H6" class="rz-mb-1">
+                    Step 6 of 6 — Departments (Optional)
+                </RadzenText>
+                <RadzenText TextStyle="TextStyle.Body2" class="rz-color-secondary rz-mb-4">
+                    Add departments now or configure them later from Enterprise Settings.
+                    Phase 1: captured for organisational reference only.
+                </RadzenText>
+
+                @if (_departments.Any())
+                {
+                    <RadzenDataGrid Data="_departments" TItem="DepartmentRow"
+                                    class="rz-mb-4" AllowSorting="false" AllowPaging="false">
+                        <Columns>
+                            <RadzenDataGridColumn TItem="DepartmentRow"
+                                                  Property="Code" Title="Code" Width="120px" />
+                            <RadzenDataGridColumn TItem="DepartmentRow"
+                                                  Property="Name" Title="Name" />
+                            <RadzenDataGridColumn TItem="DepartmentRow"
+                                                  Property="ScopeType" Title="Scope" Width="180px" />
+                            <RadzenDataGridColumn TItem="DepartmentRow"
+                                                  Property="CostCenterCode" Title="Cost Center" Width="140px" />
+                        </Columns>
+                    </RadzenDataGrid>
+                }
+
+                <RadzenTemplateForm TItem="CreateDepartmentModel"
+                                    Data="_department"
+                                    Submit="HandleAddDepartment">
+                    <RadzenRow class="rz-mb-4">
+                        <RadzenColumn SizeMD="2">
+                            <RadzenFormField Text="Code" class="rz-w-100">
+                                <RadzenTextBox @bind-Value="_department.Code"
+                                               Placeholder="GRP-FIN"
+                                               class="rz-w-100" />
+                            </RadzenFormField>
+                        </RadzenColumn>
+                        <RadzenColumn SizeMD="4">
+                            <RadzenFormField Text="Name" class="rz-w-100">
+                                <RadzenTextBox @bind-Value="_department.Name"
+                                               Placeholder="Group Finance"
+                                               class="rz-w-100" />
+                            </RadzenFormField>
+                        </RadzenColumn>
+                        <RadzenColumn SizeMD="3">
+                            <RadzenFormField Text="Scope Type" class="rz-w-100">
+                                <RadzenDropDown @bind-Value="_department.ScopeType"
+                                                Data="@_scopeTypes"
+                                                class="rz-w-100" />
+                            </RadzenFormField>
+                        </RadzenColumn>
+                        <RadzenColumn SizeMD="3">
+                            <RadzenFormField Text="Cost Center" class="rz-w-100">
+                                <RadzenTextBox @bind-Value="_department.CostCenterCode"
+                                               Placeholder="CC-001"
+                                               class="rz-w-100" />
+                            </RadzenFormField>
+                        </RadzenColumn>
+                    </RadzenRow>
+                    <RadzenButton ButtonType="ButtonType.Submit"
+                                  Text="Add Department"
+                                  ButtonStyle="ButtonStyle.Secondary"
+                                  IsBusy="_isBusy" Disabled="_isBusy"
+                                  class="rz-mr-2" />
+                </RadzenTemplateForm>
+
+                <div class="rz-mt-6">
+                    <RadzenButton Text="Back" ButtonStyle="ButtonStyle.Light"
+                                  Click="@(() => _stepIndex = 4)"
+                                  Disabled="_isBusy" class="rz-mr-2" />
+                    <RadzenButton Text="Complete Setup"
+                                  ButtonStyle="ButtonStyle.Success"
+                                  Click="HandleComplete"
+                                  Disabled="_isBusy" />
+                </div>
+            </RadzenCard>
+        }
+
+        @* ── COMPLETE ─────────────────────────────────────────────────────────── *@
+        @if (_stepIndex == 6)
+        {
+            <RadzenCard class="rz-p-6">
+                <RadzenIcon Icon="check_circle"
+                            Style="font-size:3rem;color:var(--rz-success)" />
+                <RadzenText TextStyle="TextStyle.H5" class="rz-mt-3 rz-mb-2">
+                    Enterprise Setup Complete
+                </RadzenText>
+                <RadzenText TextStyle="TextStyle.Body1" class="rz-mb-6">
+                    Your enterprise structure is now active and your Division is live.
+                </RadzenText>
+                <RadzenStack Orientation="Orientation.Horizontal" Gap="12px">
+                    <RadzenButton Text="Go to Dashboard"
+                                  ButtonStyle="ButtonStyle.Primary"
+                                  Click="@(() => Nav.NavigateTo("/"))" />
+                    <RadzenButton Text="Initialise Financial Ledger"
+                                  ButtonStyle="ButtonStyle.Secondary"
+                                  Click="@(() => Nav.NavigateTo("/finance/ledger/setup"))" />
+                </RadzenStack>
+            </RadzenCard>
+        }
+
+    </RadzenColumn>
+</RadzenRow>

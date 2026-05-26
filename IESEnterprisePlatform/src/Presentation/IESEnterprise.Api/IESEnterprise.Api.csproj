@@ -45,6 +45,7 @@
 		<ProjectReference Include="..\..\Engagement\IESEnterprise.CustomerRelationship\IESEnterprise.CustomerRelationship.csproj" />
 		<ProjectReference Include="..\..\Engagement\IESEnterprise.SalesManagement\IESEnterprise.SalesManagement.csproj" />
 		<ProjectReference Include="..\..\Engagement\IESEnterprise.CampaignManagement\IESEnterprise.CampaignManagement.csproj" />
+		<ProjectReference Include="..\..\Foundation\IESEnterprise.EnterpriseStructure\IESEnterprise.EnterpriseStructure.csproj" />	
 	</ItemGroup>
 
 </Project>

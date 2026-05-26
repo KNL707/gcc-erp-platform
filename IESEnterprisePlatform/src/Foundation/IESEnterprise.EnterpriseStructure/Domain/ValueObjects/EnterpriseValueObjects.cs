@@ -46,11 +46,31 @@ public sealed record DepartmentAssignmentId(Guid Value)
 //   BHR — exactly 15 digits
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// TAX REGISTRATION NUMBER
+// Validates per GCC jurisdiction:
+//   UAE — exactly 15 digits
+//   KSA — exactly 15 digits, starts AND ends with '3'
+//   BHR — exactly 15 digits
+// ---------------------------------------------------------------------------
+
 public sealed class TaxRegistrationNumber : ValueObject
 {
-    public string Value { get; }
-    public GccJurisdiction JurisdictionCode { get; }
+    public string Value { get; private set; } = null!;
+    public GccJurisdiction JurisdictionCode { get; private set; }
 
+    // ── Private parameterless constructor for EF Core ─────────────────────
+    private TaxRegistrationNumber() { }
+
+    // ── Internal constructor for EF materialization (bypasses validation) ─
+    // JurisdictionCode is hydrated separately from the IdentifyingJurisdiction column
+    internal TaxRegistrationNumber(string value)
+    {
+        Value = value ?? throw new ArgumentNullException(nameof(value));
+        // JurisdictionCode will be set by EF from the separate column via private setter
+    }
+
+    // ── Private domain constructor (enforces invariants) ──────────────────
     private TaxRegistrationNumber(string value, GccJurisdiction jurisdictioncode)
     {
         Value = value;
