@@ -22,11 +22,12 @@ public static class MultitenancyExtensions
         // Schema resolver — singleton, stateless, reads from ContextRegistry
         services.AddSingleton<ITenantSchemaResolver, TenantSchemaResolver>();
 
-        // Connection resolver — SCOPED (not Singleton) because SiloTenantConnectionResolver
+        // Connection resolver — SCOPED (not Singleton) because HybridTenantConnectionResolver
         // depends on ITenantStore which is Scoped. A Singleton cannot consume a Scoped
         // service — .NET DI rejects this as a captive dependency at startup validation.
+        // HybridTenantConnectionResolver handles both Isolated-tier (Silo) and Standard-tier (Pool) tenants.
         services.AddMemoryCache();
-        services.AddScoped<ITenantConnectionResolver, SiloTenantConnectionResolver>();
+        services.AddScoped<ITenantConnectionResolver, HybridTenantConnectionResolver>();
 
         return services;
     }

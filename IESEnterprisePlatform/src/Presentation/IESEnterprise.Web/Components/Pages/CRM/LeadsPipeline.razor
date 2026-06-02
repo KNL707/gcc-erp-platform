@@ -334,7 +334,14 @@
         "ColdCall", "Email", "Partner"
     ];
 
-    protected override async Task OnInitializedAsync() => await LoadAsync();
+    protected override async Task OnInitializedAsync()
+    {
+        // Ensure CurrentUser is initialized before accessing its properties
+        if (CurrentUser is IESEnterprise.Web.Auth.BlazorCurrentUserContext ctx)
+            await ctx.InitialiseAsync();
+
+        await LoadAsync();
+    }
 
     private async Task LoadAsync()
     {

@@ -1,24 +1,10 @@
 using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
+using IESEnterprise.SecurityAndAccess.Domain.DomainEvents;
 using IESEnterprise.SecurityAndAccess.Domain.Exceptions;
 using IESEnterprise.SecurityAndAccess.Domain.ValueObjects;
 
 namespace IESEnterprise.SecurityAndAccess.Domain.Aggregates;
-
-/// <summary>
-/// Strongly-typed identifier for DataAccessPolicy.
-/// </summary>
-public sealed record DataAccessPolicyId
-{
-    public Guid Value { get; }
-    public DataAccessPolicyId(Guid value)
-    {
-        if (value == Guid.Empty)
-            throw new ArgumentException("DataAccessPolicyId cannot be empty.", nameof(value));
-        Value = value;
-    }
-    public static DataAccessPolicyId New() => new(Guid.NewGuid());
-}
 
 /// <summary>
 /// A rule restricting which BusinessUnit or LegalEntity data
@@ -31,70 +17,93 @@ public sealed record DataAccessPolicyId
 /// - Must reference at least one BusinessUnit or LegalEntity
 /// - Cannot be empty (no BusinessUnits AND no LegalEntities)
 /// </summary>
+// ─── UserDataAccessPolicy (owned entity / junction) ──────────────────────────
+
+/// <summary>
+/// Links a User to a DataAccessPolicy. Stored in a separate EF-owned collection.
+/// </summary>
+public sealed class UserDataAccessPolicy : Entity<DataAccessPolicyId>
+{
+    private UserDataAccessPolicy() : base(new DataAccessPolicyId(Guid.NewGuid())) { }
+
+    public UserId UserId { get; private set; } = null!;
+    public DataAccessPolicyId PolicyId { get; private set; } = null!;
+    public TenantId TenantId { get; private set; } = null!;
+    public DateTimeOffset AssignedAt { get; private set; }
+
+    internal static UserDataAccessPolicy Create(UserId userId, DataAccessPolicyId policyId, TenantId tenantId)
+    {
+        return new UserDataAccessPolicy
+        {
+            Id = DataAccessPolicyId.New(),
+            UserId = userId,
+            PolicyId = policyId,
+            TenantId = tenantId,
+            AssignedAt = DateTimeOffset.UtcNow
+        };
+    }
+}
+
+// ─── DataAccessPolicy ────────────────────────────────────────────────────────
+
+/// <summary>
+/// Defines which Business Units and Legal Entities a user can see.
+/// Assigned to users to restrict data visibility (defence in depth on top of role permissions).
+/// Empty allowed lists = unrestricted within the tenant.
+/// </summary>
 public sealed class DataAccessPolicy : AggregateRoot<DataAccessPolicyId>
 {
-    private readonly List<Guid> _allowedBusinessUnitIds = [];
-    private readonly List<Guid> _allowedLegalEntityIds  = [];
-
-    /// <summary>The Tenant this policy belongs to.</summary>
-    public TenantId TenantId { get; private set; } = null!;
-
-    /// <summary>Human-readable name for this policy.</summary>
-    public string Name { get; private set; } = null!;
-
-    /// <summary>BusinessUnit IDs this policy grants access to.</summary>
-    public IReadOnlyList<Guid> AllowedBusinessUnitIds => _allowedBusinessUnitIds.AsReadOnly();
-
-    /// <summary>LegalEntity IDs this policy grants access to.</summary>
-    public IReadOnlyList<Guid> AllowedLegalEntityIds => _allowedLegalEntityIds.AsReadOnly();
-
-    // EF Core constructor
     private DataAccessPolicy() : base(new DataAccessPolicyId(Guid.NewGuid())) { }
 
-    private DataAccessPolicy(
-        DataAccessPolicyId id,
-        TenantId tenantId,
-        string name,
-        IEnumerable<Guid> businessUnitIds,
-        IEnumerable<Guid> legalEntityIds) : base(id)
-    {
-        TenantId = tenantId;
-        Name     = name;
-        _allowedBusinessUnitIds.AddRange(businessUnitIds);
-        _allowedLegalEntityIds.AddRange(legalEntityIds);
-        ValidateNotEmpty();
-    }
+    public TenantId TenantId { get; private set; } = null!;
+    public string Name { get; private set; } = null!;
 
-    /// <summary>Creates a new DataAccessPolicy.</summary>
+    /// <summary>
+    /// Empty = all business units allowed. Non-empty = restricted to listed IDs.
+    /// </summary>
+    public AllowedBusinessUnitList AllowedBusinessUnitIds { get; private set; } = null!;
+
+    /// <summary>
+    /// Empty = all legal entities allowed. Non-empty = restricted to listed IDs.
+    /// </summary>
+    public AllowedLegalEntityList AllowedLegalEntityIds { get; private set; } = null!;
+
     public static DataAccessPolicy Create(
         TenantId tenantId,
         string name,
-        IEnumerable<Guid> businessUnitIds,
-        IEnumerable<Guid>? legalEntityIds = null)
+        IEnumerable<Guid>? allowedBusinessUnitIds = null,
+        IEnumerable<Guid>? allowedLegalEntityIds = null)
     {
-        if (string.IsNullOrWhiteSpace(name))
-            throw new ArgumentException("Policy name is required.", nameof(name));
+        if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("Name is required.", nameof(name));
 
-        return new DataAccessPolicy(
-            DataAccessPolicyId.New(),
-            tenantId,
-            name.Trim(),
-            businessUnitIds,
-            legalEntityIds ?? []);
+        var policy = new DataAccessPolicy
+        {
+            Id = DataAccessPolicyId.New(),
+            TenantId = tenantId,
+            Name = name.Trim(),
+            AllowedBusinessUnitIds = allowedBusinessUnitIds is not null
+                ? AllowedBusinessUnitList.From(allowedBusinessUnitIds)
+                : AllowedBusinessUnitList.Empty(),
+            AllowedLegalEntityIds = allowedLegalEntityIds is not null
+                ? AllowedLegalEntityList.From(allowedLegalEntityIds)
+                : AllowedLegalEntityList.Empty()
+        };
+
+        policy.RaiseDomainEvent(new DataAccessPolicyCreated(policy.Id, tenantId, policy.Name, DateTimeOffset.UtcNow));
+        return policy;
     }
 
-    /// <summary>Returns true when the policy grants access to the specified BusinessUnit.</summary>
-    public bool AllowsBusinessUnit(Guid businessUnitId) =>
-        _allowedBusinessUnitIds.Contains(businessUnitId);
-
-    /// <summary>Returns true when the policy grants access to the specified LegalEntity.</summary>
-    public bool AllowsLegalEntity(Guid legalEntityId) =>
-        _allowedLegalEntityIds.Contains(legalEntityId);
-
-    private void ValidateNotEmpty()
+    public void Update(
+        string name,
+        IEnumerable<Guid> allowedBusinessUnitIds,
+        IEnumerable<Guid> allowedLegalEntityIds)
     {
-        if (_allowedBusinessUnitIds.Count == 0 && _allowedLegalEntityIds.Count == 0)
-            throw new SecurityDomainException(
-                "DataAccessPolicy must reference at least one BusinessUnit or LegalEntity.");
+        if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("Name is required.", nameof(name));
+
+        Name = name.Trim();
+        AllowedBusinessUnitIds = AllowedBusinessUnitList.From(allowedBusinessUnitIds);
+        AllowedLegalEntityIds = AllowedLegalEntityList.From(allowedLegalEntityIds);
+
+        RaiseDomainEvent(new DataAccessPolicyUpdated(Id, TenantId, DateTimeOffset.UtcNow));
     }
 }

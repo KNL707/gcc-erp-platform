@@ -18,9 +18,20 @@ public static class CampaignEndpoints
 
         // GET /api/campaigns/segments?tenantId=...&businessUnitId=...
         // Lists all campaign segments for the tenant/business unit.
+
+
+        //group.MapGet("/segments", async (
+        //    [FromQuery] Guid tenantId,
+        //    [FromQuery] Guid businessUnitId,
+        //    IMediator mediator,
+        //    CancellationToken ct) =>
+        //{
+        //    var result = await mediator.Send(new ListCampaignSegmentsQuery(tenantId, businessUnitId), ct);
+        //    return Results.Ok(result);
+        //}).WithName("ListCampaignSegments");
         group.MapGet("/segments", async (
-            [FromQuery] Guid tenantId,
-            [FromQuery] Guid businessUnitId,
+            Guid tenantId,
+            Guid businessUnitId,
             IMediator mediator,
             CancellationToken ct) =>
         {
@@ -66,9 +77,18 @@ public static class CampaignEndpoints
 
         // GET /api/campaigns/single-send?tenantId=...&businessUnitId=...
         // Lists all single-send campaigns.
+        //group.MapGet("/single-send", async (
+        //    [FromQuery] Guid tenantId,
+        //    [FromQuery] Guid businessUnitId,
+        //    IMediator mediator,
+        //    CancellationToken ct) =>
+        //{
+        //    var result = await mediator.Send(new ListSingleSendCampaignsQuery(tenantId, businessUnitId), ct);
+        //    return Results.Ok(result);
+        //}).WithName("ListSingleSendCampaigns");
         group.MapGet("/single-send", async (
-            [FromQuery] Guid tenantId,
-            [FromQuery] Guid businessUnitId,
+            Guid tenantId,
+            Guid businessUnitId,
             IMediator mediator,
             CancellationToken ct) =>
         {
@@ -183,9 +203,18 @@ public static class CampaignEndpoints
 
         // GET /api/campaigns/workflows?tenantId=...&businessUnitId=...
         // Lists all workflow campaigns.
+        //group.MapGet("/workflows", async (
+        //    [FromQuery] Guid tenantId,
+        //    [FromQuery] Guid businessUnitId,
+        //    IMediator mediator,
+        //    CancellationToken ct) =>
+        //{
+        //    var result = await mediator.Send(new ListWorkflowCampaignsQuery(tenantId, businessUnitId), ct);
+        //    return Results.Ok(result);
+        //}).WithName("ListWorkflowCampaigns");
         group.MapGet("/workflows", async (
-            [FromQuery] Guid tenantId,
-            [FromQuery] Guid businessUnitId,
+            Guid tenantId,
+            Guid businessUnitId,
             IMediator mediator,
             CancellationToken ct) =>
         {
@@ -299,10 +328,20 @@ public static class CampaignEndpoints
 
         // GET /api/campaigns/enrollments?tenantId=...&businessUnitId=...&campaignId=...
         // Lists enrollments for a specific campaign.
+        //group.MapGet("/enrollments", async (
+        //    [FromQuery] Guid tenantId,
+        //    [FromQuery] Guid businessUnitId,
+        //    [FromQuery] Guid campaignId,
+        //    IMediator mediator,
+        //    CancellationToken ct) =>
+        //{
+        //    var result = await mediator.Send(new ListEnrollmentsQuery(tenantId, businessUnitId, campaignId), ct);
+        //    return Results.Ok(result);
+        //}).WithName("ListEnrollments");
         group.MapGet("/enrollments", async (
-            [FromQuery] Guid tenantId,
-            [FromQuery] Guid businessUnitId,
-            [FromQuery] Guid campaignId,
+            Guid tenantId,
+            Guid businessUnitId,
+            Guid campaignId,
             IMediator mediator,
             CancellationToken ct) =>
         {
@@ -363,10 +402,20 @@ public static class CampaignEndpoints
 
         // GET /api/campaigns/responses?tenantId=...&businessUnitId=...&campaignId=...
         // Lists responses for a specific campaign.
+        //group.MapGet("/responses", async (
+        //    [FromQuery] Guid tenantId,
+        //    [FromQuery] Guid businessUnitId,
+        //    [FromQuery] Guid campaignId,
+        //    IMediator mediator,
+        //    CancellationToken ct) =>
+        //{
+        //    var result = await mediator.Send(new ListCampaignResponsesQuery(tenantId, businessUnitId, campaignId), ct);
+        //    return Results.Ok(result);
+        //}).WithName("ListCampaignResponses");
         group.MapGet("/responses", async (
-            [FromQuery] Guid tenantId,
-            [FromQuery] Guid businessUnitId,
-            [FromQuery] Guid campaignId,
+            Guid tenantId,
+            Guid businessUnitId,
+            Guid campaignId,
             IMediator mediator,
             CancellationToken ct) =>
         {

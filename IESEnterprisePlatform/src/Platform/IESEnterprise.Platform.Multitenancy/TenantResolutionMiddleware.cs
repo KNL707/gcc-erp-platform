@@ -19,6 +19,14 @@ namespace IESEnterprise.Platform.Multitenancy;
 ///   app.UseAuthentication();
 ///   app.UseTenantResolution();   ← immediately after authentication
 ///   app.UseAuthorization();
+///
+/// PATH EXCLUSION POLICY — only add paths that are genuinely platform-level
+/// (no tenant context exists or is needed):
+///   EXCLUDED:  /connect/*, /account/*, /api/tenants, /ops, health probes,
+///              Blazor infrastructure, OIDC redirects, static assets.
+///   NOT EXCLUDED: /api/enterprise, /api/campaigns, /api/crm, /api/sales,
+///              /api/ledger — all tenant-scoped; EF query filters require
+///              ITenantContext.CurrentTenantId to be resolved.
 /// </summary>
 public sealed class TenantResolutionMiddleware
 {
@@ -35,6 +43,12 @@ public sealed class TenantResolutionMiddleware
     //   - Aspire health endpoints must be here (/health, /alive)
     //   - The root path "/" must be here — Aspire pings and health probes use it
     //   - OpenAPI / Swagger UI paths must be here
+    //   - /api/tenants is platform-level (provisioning) — no tenant context needed
+    //
+    // DO NOT add tenant-scoped API paths here (/api/enterprise, /api/campaigns,
+    // /api/crm, /api/sales, /api/ledger). Those contexts use EF global query
+    // filters that read ITenantContext.CurrentTenantId — if resolution is skipped
+    // the filter throws InvalidOperationException on first DB access.
     private static readonly HashSet<string> ExcludedPathPrefixes =
     [
         "/",                      // Root path — Aspire health probes, dev pings
@@ -43,7 +57,6 @@ public sealed class TenantResolutionMiddleware
         "/connect",               // OpenIddict OIDC endpoints (/connect/authorize etc.)
         "/ops",                   // OpsPortal API — not tenant-scoped
         "/api/tenants",           // Provisioning endpoints — platform-level, not tenant-scoped
-        "/api/enterprise",        // Enterprise structure endpoints — resolved via command TenantId param
         "/_aspire",               // Aspire dashboard
         "/_blazor",               // Blazor Server SignalR hub
         "/_framework",            // Blazor framework JS bootstrap
@@ -52,7 +65,7 @@ public sealed class TenantResolutionMiddleware
         "/signout-callback-oidc", // OIDC logout redirect
         "/login",                 // Login page — accessible before tenant is known
         "/logout",                // Logout — clears session, no tenant needed
-        "/account",
+        "/account",               // Login/logout pages
         "/favicon.ico",           // Browser auto-request
         "/openapi",               // OpenAPI JSON document (MapOpenApi default)
         "/swagger",               // Swagger UI (if added later)
@@ -61,8 +74,6 @@ public sealed class TenantResolutionMiddleware
     /// <summary>
     /// Initialises the middleware with the next delegate and a logger.
     /// </summary>
-    /// <param name="next">The next middleware in the ASP.NET Core pipeline.</param>
-    /// <param name="logger">The logger for tenant resolution diagnostics.</param>
     public TenantResolutionMiddleware(
         RequestDelegate next,
         ILogger<TenantResolutionMiddleware> logger)
@@ -78,9 +89,6 @@ public sealed class TenantResolutionMiddleware
     /// tenant-bearing endpoint.
     /// Returns HTTP 404 when the slug is resolved but the tenant does not exist.
     /// </summary>
-    /// <param name="context">The current HTTP context.</param>
-    /// <param name="tenantContext">The scoped tenant context to populate.</param>
-    /// <param name="tenantStore">The tenant store used to look up the tenant by slug.</param>
     public async Task InvokeAsync(
         HttpContext context,
         TenantContext tenantContext,
@@ -89,8 +97,6 @@ public sealed class TenantResolutionMiddleware
         var path = context.Request.Path.Value ?? string.Empty;
 
         // ── Fast path: excluded infrastructure routes ─────────────────────────
-        // Empty path (e.g. raw TCP health checks) and all registered prefixes
-        // bypass tenant resolution and pass straight through the pipeline.
         if (string.IsNullOrEmpty(path) || IsExcluded(path))
         {
             await _next(context);
@@ -138,7 +144,6 @@ public sealed class TenantResolutionMiddleware
     private static string? ResolveSlug(HttpContext context)
     {
         // Priority 1: Subdomain (production routing)
-        // acme.ies-enterprise.com → parts = ["acme", "ies-enterprise", "com"] → "acme"
         var host = context.Request.Host.Host;
         var parts = host.Split('.');
         if (parts.Length >= 3)
@@ -158,20 +163,15 @@ public sealed class TenantResolutionMiddleware
     }
 
     // Prefix-based exclusion — path starts with any excluded prefix (case-insensitive).
-    // The "/" entry in ExcludedPathPrefixes means ALL paths match it, which would
-    // exclude everything. We therefore check for exact "/" match separately and use
-    // StartsWith only for the other prefixes.
     private static bool IsExcluded(string path)
     {
-        // Exact root match
         if (path == "/")
             return true;
 
-        // Prefix match for all other excluded paths
         foreach (var prefix in ExcludedPathPrefixes)
         {
             if (prefix == "/")
-                continue; // handled above — skip to avoid matching everything
+                continue;
 
             if (path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
                 return true;

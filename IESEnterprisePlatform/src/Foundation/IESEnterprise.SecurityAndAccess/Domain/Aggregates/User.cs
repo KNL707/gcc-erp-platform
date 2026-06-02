@@ -6,152 +6,166 @@ using IESEnterprise.SecurityAndAccess.Domain.ValueObjects;
 
 namespace IESEnterprise.SecurityAndAccess.Domain.Aggregates;
 
+// ─── User ─────────────────────────────────────────────────────────────────────
+
 /// <summary>
-/// A named human SecurityPrincipal with credentials to access the platform.
-/// Always belongs to exactly one Tenant.
-///
-/// Invariants:
-/// - Email must be unique within a Tenant
-/// - A deactivated User cannot be assigned new roles
-/// - A User cannot hold the same ApplicationRole in the same BusinessUnit twice
-/// - RoleAssignments are always BU-scoped — no global roles (ADR-007)
+/// Represents a platform user within a tenant.
+/// Tied to the OpenIddict subject — UserId.Value is the OpenIddict subject claim.
+/// Role assignments are BU-scoped (ADR-007).
 /// </summary>
 public sealed class User : AggregateRoot<UserId>
 {
-    private readonly List<RoleAssignment> _roleAssignments = [];
-
-    /// <summary>The Tenant this User belongs to.</summary>
-    public TenantId TenantId { get; private set; } = null!;
-
-    /// <summary>The user's email address. Unique within the Tenant.</summary>
-    public string Email { get; private set; } = null!;
-
-    /// <summary>The user's display name.</summary>
-    public string FullName { get; private set; } = null!;
-
-    /// <summary>Whether this User account is active.</summary>
-    public bool IsActive { get; private set; }
-
-    /// <summary>The UTC date-time when this User was created.</summary>
-    public DateTimeOffset CreatedAt { get; private set; }
-
-    /// <summary>All BU-scoped role assignments for this User.</summary>
-    public IReadOnlyList<RoleAssignment> RoleAssignments => _roleAssignments.AsReadOnly();
-
-    // EF Core constructor
+    // ── EF private constructor ────────────────────────────────────────────────
     private User() : base(new UserId(Guid.NewGuid())) { }
 
-    private User(UserId id, TenantId tenantId, string email, string fullName) : base(id)
+    // ── Properties ────────────────────────────────────────────────────────────
+    public TenantId TenantId { get; private set; } = null!;
+    public string Email { get; private set; } = null!;
+    public string FullName { get; private set; } = null!;
+    public bool IsActive { get; private set; }
+    public HashedCredential PasswordCredential { get; private set; } = null!;
+    public DateTimeOffset CreatedAt { get; private set; }
+
+    // ── Navigation ────────────────────────────────────────────────────────────
+    // Read-only exposure; EF hydrates the backing list.
+    private readonly List<UserRoleAssignment> _roleAssignments = [];
+    public IReadOnlyList<UserRoleAssignment> RoleAssignments => _roleAssignments.AsReadOnly();
+
+    private readonly List<UserDataAccessPolicy> _dataAccessPolicies = [];
+    public IReadOnlyList<UserDataAccessPolicy> DataAccessPolicies => _dataAccessPolicies.AsReadOnly();
+
+    // ── Factory ───────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Creates a new user. The password is already hashed by the application layer.
+    /// </summary>
+    public static User Create(
+        TenantId tenantId,
+        string email,
+        string fullName,
+        HashedCredential passwordCredential)
     {
-        TenantId  = tenantId;
-        Email     = email;
-        FullName  = fullName;
-        IsActive  = true;
-        CreatedAt = DateTimeOffset.UtcNow;
-    }
+        if (tenantId is null) throw new ArgumentNullException(nameof(tenantId));
+        if (string.IsNullOrWhiteSpace(email)) throw new ArgumentException("Email is required.", nameof(email));
+        if (string.IsNullOrWhiteSpace(fullName)) throw new ArgumentException("FullName is required.", nameof(fullName));
 
-    /// <summary>Creates a new active User within a Tenant.</summary>
-    public static User Create(TenantId tenantId, string email, string fullName)
-    {
-        if (string.IsNullOrWhiteSpace(email) || !email.Contains('@'))
-            throw new ArgumentException($"'{email}' is not a valid email.", nameof(email));
-        if (string.IsNullOrWhiteSpace(fullName))
-            throw new ArgumentException("Full name is required.", nameof(fullName));
+        var user = new User
+        {
+            Id = UserId.New(),
+            TenantId = tenantId,
+            Email = email.Trim().ToLowerInvariant(),
+            FullName = fullName.Trim(),
+            IsActive = true,
+            PasswordCredential = passwordCredential,
+            CreatedAt = DateTimeOffset.UtcNow
+        };
 
-        var user = new User(
-            UserId.New(), tenantId,
-            email.Trim().ToLowerInvariant(),
-            fullName.Trim());
-
-        user.RaiseDomainEvent(new UserCreated(
-            user.Id.Value, tenantId.Value, email, DateTimeOffset.UtcNow));
-
+        user.RaiseDomainEvent(new UserCreated(user.Id, tenantId, user.Email, user.FullName, user.CreatedAt));
         return user;
     }
 
-    /// <summary>
-    /// Assigns an ApplicationRole to this User for a specific BusinessUnit.
-    /// ADR-007: RoleAssignment is always BU-scoped. No global roles.
-    /// </summary>
-    public void AssignRole(RoleId roleId, BusinessUnitId businessUnitId)
-    {
-        if (!IsActive)
-            throw new SecurityDomainException(
-                $"Cannot assign role to deactivated User '{Email}'.");
+    // ── Behaviour ─────────────────────────────────────────────────────────────
 
-        if (_roleAssignments.Any(r =>
-            r.RoleId == roleId && r.BusinessUnitId == businessUnitId))
-            throw new SecurityDomainException(
-                $"User '{Email}' already has this role in BusinessUnit '{businessUnitId}'.");
-
-        var assignment = new RoleAssignment(Id, roleId, businessUnitId);
-        _roleAssignments.Add(assignment);
-
-        RaiseDomainEvent(new RoleAssignmentGranted(
-            Id.Value, TenantId.Value, roleId.Value,
-            businessUnitId.Value, DateTimeOffset.UtcNow));
-    }
-
-    /// <summary>Removes a role assignment from this User.</summary>
-    public void RevokeRole(RoleId roleId, BusinessUnitId businessUnitId)
-    {
-        var assignment = _roleAssignments
-            .FirstOrDefault(r =>
-                r.RoleId == roleId && r.BusinessUnitId == businessUnitId)
-            ?? throw new SecurityDomainException(
-                $"User '{Email}' does not have this role in BusinessUnit '{businessUnitId}'.");
-
-        _roleAssignments.Remove(assignment);
-
-        RaiseDomainEvent(new RoleAssignmentRevoked(
-            Id.Value, TenantId.Value, roleId.Value,
-            businessUnitId.Value, DateTimeOffset.UtcNow));
-    }
-
-    /// <summary>Deactivates the User. All sessions will be invalidated.</summary>
     public void Deactivate()
     {
         if (!IsActive)
-            throw new SecurityDomainException($"User '{Email}' is already deactivated.");
+            throw new UserAlreadyDeactivatedDomainException(Id.Value);
 
         IsActive = false;
+        RaiseDomainEvent(new UserDeactivated(Id, TenantId, DateTimeOffset.UtcNow));
     }
 
-    /// <summary>Reactivates a deactivated User.</summary>
     public void Reactivate()
     {
         if (IsActive)
-            throw new SecurityDomainException($"User '{Email}' is already active.");
+            throw new UserAlreadyActiveDomainException(Id.Value);
 
         IsActive = true;
+        RaiseDomainEvent(new UserReactivated(Id, TenantId, DateTimeOffset.UtcNow));
     }
-}
 
-/// <summary>
-/// The binding of an ApplicationRole to a User for a specific BusinessUnit scope.
-/// This is a value object owned by the User aggregate — not a standalone aggregate.
-/// ADR-007: Every RoleAssignment is BU-scoped. No enterprise-wide roles.
-/// </summary>
-public sealed class RoleAssignment
-{
-    public UserId UserId { get; }
-    public RoleId RoleId { get; }
-    public BusinessUnitId BusinessUnitId { get; }
-    public DateTimeOffset AssignedAt { get; }
-
-    public RoleAssignment(UserId userId, RoleId roleId, BusinessUnitId businessUnitId)
+    public void UpdateFullName(string newFullName)
     {
-        UserId         = userId;
-        RoleId         = roleId;
-        BusinessUnitId = businessUnitId;
-        AssignedAt     = DateTimeOffset.UtcNow;
+        if (string.IsNullOrWhiteSpace(newFullName))
+            throw new ArgumentException("FullName is required.", nameof(newFullName));
+
+        var trimmed = newFullName.Trim();
+        if (trimmed == FullName) return;
+
+        var old = FullName;
+        FullName = trimmed;
+        RaiseDomainEvent(new UserFullNameUpdated(Id, TenantId, old, FullName, DateTimeOffset.UtcNow));
     }
 
-    // EF Core constructor
-    private RoleAssignment() 
-    { 
-        UserId = null!; 
-        RoleId = null!; 
-        BusinessUnitId = null!; 
+    /// <summary>
+    /// Replaces the stored credential with a new hash. Current password verification
+    /// is handled by the application layer before calling this method.
+    /// </summary>
+    public void ChangePassword(HashedCredential newCredential)
+    {
+        PasswordCredential = newCredential;
+        RaiseDomainEvent(new UserPasswordChanged(Id, TenantId, DateTimeOffset.UtcNow));
+    }
+
+    /// <summary>
+    /// Administrative password reset — no current password required.
+    /// </summary>
+    public void ResetPassword(HashedCredential newCredential)
+    {
+        PasswordCredential = newCredential;
+        RaiseDomainEvent(new UserPasswordReset(Id, TenantId, DateTimeOffset.UtcNow));
+    }
+    // ── Role Assignment ───────────────────────────────────────────────────────
+
+    public UserRoleAssignment AssignRole(ApplicationRoleId roleId, Guid businessUnitId)
+    {
+        // Idempotency guard: same role + same BU
+        var existing = _roleAssignments.FirstOrDefault(
+            ra => ra.RoleId == roleId && ra.BusinessUnitId == businessUnitId);
+
+        if (existing is not null)
+            throw new RoleAlreadyAssignedDomainException(Id.Value, roleId.Value, businessUnitId);
+
+        var assignment = UserRoleAssignment.Create(Id, roleId, businessUnitId, TenantId);
+        _roleAssignments.Add(assignment);
+
+        RaiseDomainEvent(new RoleAssignedToUser(
+            assignment.Id, Id, roleId, businessUnitId, TenantId, DateTimeOffset.UtcNow));
+
+        return assignment;
+    }
+
+    public void RevokeRole(UserRoleAssignmentId assignmentId)
+    {
+        var assignment = _roleAssignments.FirstOrDefault(ra => ra.Id == assignmentId)
+            ?? throw new RoleAssignmentNotFoundDomainException(assignmentId.Value);
+
+        _roleAssignments.Remove(assignment);
+        RaiseDomainEvent(new RoleRevokedFromUser(
+            assignmentId, Id, assignment.RoleId, TenantId, DateTimeOffset.UtcNow));
+    }
+
+    // ── Data Access Policy ────────────────────────────────────────────────────
+
+    public UserDataAccessPolicy AssignDataAccessPolicy(DataAccessPolicyId policyId)
+    {
+        var existing = _dataAccessPolicies.FirstOrDefault(p => p.PolicyId == policyId);
+        if (existing is not null)
+            throw new DataAccessPolicyAlreadyAssignedDomainException(Id.Value, policyId.Value);
+
+        var link = UserDataAccessPolicy.Create(Id, policyId, TenantId);
+        _dataAccessPolicies.Add(link);
+
+        RaiseDomainEvent(new DataAccessPolicyAssignedToUser(policyId, Id, TenantId, DateTimeOffset.UtcNow));
+        return link;
+    }
+
+    public void RevokeDataAccessPolicy(DataAccessPolicyId policyId)
+    {
+        var link = _dataAccessPolicies.FirstOrDefault(p => p.PolicyId == policyId)
+            ?? throw new DataAccessPolicyNotFoundDomainException(policyId.Value);
+
+        _dataAccessPolicies.Remove(link);
+        RaiseDomainEvent(new DataAccessPolicyRevokedFromUser(policyId, Id, TenantId, DateTimeOffset.UtcNow));
     }
 }

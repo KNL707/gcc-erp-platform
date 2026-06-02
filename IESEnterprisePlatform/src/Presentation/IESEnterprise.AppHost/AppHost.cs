@@ -9,7 +9,8 @@ var rabbitMq = builder.AddRabbitMQ("rabbitmq")
 
 var api = builder.AddProject<Projects.IESEnterprise_Api>("api")
     .WithReference(redis)
-    .WithReference(rabbitMq);
+    .WithReference(rabbitMq)
+    .WithExternalHttpEndpoints();  
 
 var opsPortal = builder.AddProject<Projects.IESEnterprise_OpsPortal>("opsportal")
     .WithReference(redis)

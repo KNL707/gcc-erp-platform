@@ -100,7 +100,7 @@ public sealed class SqlServerPermissionService(
         // Filter assignments by BusinessUnit if specified
         var relevantAssignments = businessUnitId.HasValue
             ? user.RoleAssignments
-                .Where(ra => ra.BusinessUnitId.Value == businessUnitId.Value)
+                .Where(ra => ra.BusinessUnitId == businessUnitId.Value)
                 .ToList()
             : user.RoleAssignments.ToList();
 
@@ -115,11 +115,11 @@ public sealed class SqlServerPermissionService(
         }
 
         var roleIds = relevantAssignments.Select(ra => ra.RoleId).ToList();
-        var roles   = await roleRepository.GetByIdsAsync(roleIds, cancellationToken);
+        var roles = await roleRepository.GetByIdsAsync(roleIds, cancellationToken);
 
-        var hasPermission = roles
-            .SelectMany(r => r.Permissions)
-            .Any(p => p.Satisfies(permission));
+        // r.Permissions is a PermissionSet VO — call Satisfies() on each role's set,
+        // not SelectMany (PermissionSet is not IEnumerable<T>).
+        var hasPermission = roles.Any(r => r.Permissions.Satisfies(permission));
 
         cache.Set(cacheKey, hasPermission,
             new MemoryCacheEntryOptions

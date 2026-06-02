@@ -56,6 +56,11 @@ var opsHttpsPort = builder.Configuration["ASPNETCORE_HTTPS_PORT"] ?? "7016";
 var opsBaseUrl = $"https://localhost:{opsHttpsPort}";
 
 builder.Services.AddOpenIddict()
+    .AddCore(options =>
+    {
+        // OpsPortal doesn't use EF for token storage, but Core services are still
+        // required for certain OpenIddict Client operations even with DisableTokenStorage()
+    })
     .AddClient(options =>
     {
         options.AllowAuthorizationCodeFlow()
@@ -112,11 +117,6 @@ builder.Services.AddHttpClient("api", (serviceProvider, client) =>
 builder.Services.AddScoped<IESEnterprise.OpsPortal.Services.OpsApiClient>();
 
 var app = builder.Build();
-
-var resolvedApiUrl = builder.Configuration["services__api__https__0"]
-    ?? builder.Configuration["services__api__http__0"]
-    ?? "NOT FOUND";
-Console.WriteLine($">>> API BASE URL: {resolvedApiUrl}");
 
 if (!app.Environment.IsDevelopment())
 {
@@ -175,16 +175,36 @@ app.MapMethods("/signin-oidc", ["GET", "POST"], async (HttpContext ctx) =>
     }
 
     // Build a cookie identity from the OpenIddict principal
-    //var identity = new System.Security.Claims.ClaimsIdentity(
-    //    result.Principal!.Claims,
-    //    Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationDefaults.AuthenticationScheme,
-    //    OpenIddict.Abstractions.OpenIddictConstants.Claims.Name,
-    //    OpenIddict.Abstractions.OpenIddictConstants.Claims.Role);
     var identity = new System.Security.Claims.ClaimsIdentity(
-    result.Principal!.Claims,
-    CookieAuthenticationDefaults.AuthenticationScheme,
-    OpenIddict.Abstractions.OpenIddictConstants.Claims.Name,
-    System.Security.Claims.ClaimTypes.Role);   // ← fix this line
+        result.Principal!.Claims,
+        CookieAuthenticationDefaults.AuthenticationScheme,
+        OpenIddict.Abstractions.OpenIddictConstants.Claims.Name,
+        System.Security.Claims.ClaimTypes.Role);
+
+    // ── Copy access_token from OIDC token response into the cookie principal ──
+    // With DisableTokenStorage(), the access_token is not automatically stored.
+    // OpenIddict still provides it in result.Properties["access_token"] from the 
+    // token endpoint response before moving to the next handler.
+    // We extract it and add it as a claim so it survives in the cookie
+    // and is readable by BlazorCurrentUserContext.
+    var accessToken =
+        // Primary: check Properties (most common when DisableTokenStorage is used)
+        result.Properties?.GetTokenValue("access_token")
+        // Fallback: try standard claim
+        ?? result.Principal?.FindFirst("access_token")?.Value
+        // Last resort: try the standard bearer scheme
+        ?? result.Principal?.FindFirst(System.Security.Claims.ClaimTypes.Authentication)?.Value;
+
+    var signinLog = ctx.RequestServices.GetRequiredService<ILoggerFactory>()
+                       .CreateLogger("SigninOidc");
+    signinLog.LogInformation(
+        "/signin-oidc: access_token {Status} (len={Len})",
+        string.IsNullOrWhiteSpace(accessToken) ? "MISSING" : "OK",
+        accessToken?.Length ?? 0);
+
+    if (!string.IsNullOrWhiteSpace(accessToken))
+        identity.AddClaim(
+            new System.Security.Claims.Claim("urn:oidc:access_token", accessToken));
 
     var principal = new System.Security.Claims.ClaimsPrincipal(identity);
 

@@ -36,3 +36,36 @@ public sealed class ApplicationRoleNotFoundException : Exception
     public ApplicationRoleNotFoundException(string identifier)
         : base($"ApplicationRole '{identifier}' was not found.") { }
 }
+
+public sealed class UserNotFoundDomainException(Guid userId)
+    : Exception($"User '{userId}' was not found or does not belong to this tenant.");
+
+public sealed class UserEmailAlreadyExistsDomainException(string email)
+    : Exception($"A user with email '{email}' already exists in this tenant.");
+
+public sealed class UserAlreadyDeactivatedDomainException(Guid userId)
+    : Exception($"User '{userId}' is already deactivated.");
+
+public sealed class UserAlreadyActiveDomainException(Guid userId)
+    : Exception($"User '{userId}' is already active.");
+
+public sealed class ApplicationRoleNotFoundDomainException(Guid roleId)
+    : Exception($"ApplicationRole '{roleId}' was not found.");
+
+public sealed class RoleAlreadyAssignedDomainException(Guid userId, Guid roleId, Guid businessUnitId)
+    : Exception($"Role '{roleId}' is already assigned to user '{userId}' in business unit '{businessUnitId}'.");
+
+public sealed class RoleAssignmentNotFoundDomainException(Guid assignmentId)
+    : Exception($"RoleAssignment '{assignmentId}' was not found.");
+
+public sealed class DataAccessPolicyNotFoundDomainException(Guid policyId)
+    : Exception($"DataAccessPolicy '{policyId}' was not found.");
+
+public sealed class DataAccessPolicyAlreadyAssignedDomainException(Guid userId, Guid policyId)
+    : Exception($"DataAccessPolicy '{policyId}' is already assigned to user '{userId}'.");
+
+public sealed class CannotDeactivateSelfDomainException()
+    : Exception("A user cannot deactivate their own account.");
+
+public sealed class InvalidPasswordDomainException()
+    : Exception("The current password provided is incorrect.");

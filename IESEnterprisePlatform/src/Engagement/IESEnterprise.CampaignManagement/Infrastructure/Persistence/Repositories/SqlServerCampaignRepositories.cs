@@ -25,8 +25,13 @@ internal sealed class SqlServerCampaignSegmentRepository(
             .OrderBy(x => x.Name)
             .ToListAsync(ct);
 
-    public async Task AddAsync(CampaignSegment segment, CancellationToken ct) =>
+    public async Task AddAsync(CampaignSegment segment, CancellationToken ct)
+    {
         await db.CampaignSegments.AddAsync(segment, ct);
+        await db.SaveChangesAsync(ct);
+        await dispatcher.DispatchAsync(segment.DomainEvents, ct);
+        segment.ClearDomainEvents();
+    }
 
     public async Task UpdateAsync(CampaignSegment segment, CancellationToken ct)
     {
@@ -56,8 +61,13 @@ internal sealed class SqlServerSingleSendCampaignRepository(
             .OrderByDescending(x => x.CreatedAt)
             .ToListAsync(ct);
 
-    public async Task AddAsync(SingleSendCampaign campaign, CancellationToken ct) =>
+    public async Task AddAsync(SingleSendCampaign campaign, CancellationToken ct)
+    {
         await db.SingleSendCampaigns.AddAsync(campaign, ct);
+        await db.SaveChangesAsync(ct);
+        await dispatcher.DispatchAsync(campaign.DomainEvents, ct);
+        campaign.ClearDomainEvents();
+    }
 
     public async Task UpdateAsync(SingleSendCampaign campaign, CancellationToken ct)
     {
@@ -78,8 +88,8 @@ internal sealed class SqlServerWorkflowCampaignRepository(
     public async Task<WorkflowCampaign?> FindByIdAsync(
         WorkflowCampaignId id, TenantId tenantId, CancellationToken ct) =>
         await db.WorkflowCampaigns
-            .Include(x => x.Steps)        // required: AddStep validates step order
-            .Include(x => x.Transitions)  // required: AddTransition validates step IDs
+            .Include(x => x.Steps)
+            .Include(x => x.Transitions)
             .FirstOrDefaultAsync(x => x.Id == id && x.TenantId == tenantId, ct);
 
     public async Task<IReadOnlyList<WorkflowCampaign>> ListByBusinessUnitAsync(
@@ -90,8 +100,13 @@ internal sealed class SqlServerWorkflowCampaignRepository(
             .OrderByDescending(x => x.CreatedAt)
             .ToListAsync(ct);
 
-    public async Task AddAsync(WorkflowCampaign campaign, CancellationToken ct) =>
+    public async Task AddAsync(WorkflowCampaign campaign, CancellationToken ct)
+    {
         await db.WorkflowCampaigns.AddAsync(campaign, ct);
+        await db.SaveChangesAsync(ct);
+        await dispatcher.DispatchAsync(campaign.DomainEvents, ct);
+        campaign.ClearDomainEvents();
+    }
 
     public async Task UpdateAsync(WorkflowCampaign campaign, CancellationToken ct)
     {
@@ -121,8 +136,13 @@ internal sealed class SqlServerCampaignEnrollmentRepository(
             .OrderBy(x => x.EnrolledAt)
             .ToListAsync(ct);
 
-    public async Task AddAsync(CampaignEnrollment enrollment, CancellationToken ct) =>
+    public async Task AddAsync(CampaignEnrollment enrollment, CancellationToken ct)
+    {
         await db.CampaignEnrollments.AddAsync(enrollment, ct);
+        await db.SaveChangesAsync(ct);
+        await dispatcher.DispatchAsync(enrollment.DomainEvents, ct);
+        enrollment.ClearDomainEvents();
+    }
 
     public async Task UpdateAsync(CampaignEnrollment enrollment, CancellationToken ct)
     {
@@ -134,8 +154,6 @@ internal sealed class SqlServerCampaignEnrollmentRepository(
 }
 
 // ── CampaignResponse ──────────────────────────────────────────────────────────
-// Immutable aggregate — no UpdateAsync. AddAsync saves and dispatches outbox.
-// CampaignResponseRecorded → MassTransit → CRM creates Lead (nurture path).
 
 internal sealed class SqlServerCampaignResponseRepository(
     MarketingDbContext db,
@@ -154,11 +172,6 @@ internal sealed class SqlServerCampaignResponseRepository(
             .OrderByDescending(x => x.RecordedAt)
             .ToListAsync(ct);
 
-    /// <summary>
-    /// Saves and dispatches in one operation.
-    /// SaveChanges + outbox write share the same SQL Server transaction (ADR-005).
-    /// No dual-write risk.
-    /// </summary>
     public async Task AddAsync(CampaignResponse response, CancellationToken ct)
     {
         await db.CampaignResponses.AddAsync(response, ct);

@@ -1,4 +1,5 @@
 using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
+using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using IESEnterprise.SecurityAndAccess.Domain.DomainEvents;
 using IESEnterprise.SecurityAndAccess.Domain.Exceptions;
 using IESEnterprise.SecurityAndAccess.Domain.ValueObjects;
@@ -15,89 +16,91 @@ namespace IESEnterprise.SecurityAndAccess.Domain.Aggregates;
 /// - System roles (seeded at provisioning) cannot be deleted
 /// - Custom roles are not supported in Phase 1 (tenants use pre-defined roles only)
 /// </summary>
-public sealed class ApplicationRole : AggregateRoot<RoleId>
+/// <summary>
+/// Links a User to an ApplicationRole scoped to a specific BusinessUnit (ADR-007).
+/// Not an aggregate root — owned and navigated through User.
+/// </summary>
+public sealed class UserRoleAssignment : Entity<UserRoleAssignmentId>
 {
-    private readonly List<Permission> _permissions = [];
+    private UserRoleAssignment() : base(new UserRoleAssignmentId(Guid.NewGuid())) { }
 
-    /// <summary>The unique name of this role (e.g. "SalesManager").</summary>
+    public UserId UserId { get; private set; } = null!;
+    public ApplicationRoleId RoleId { get; private set; } = null!;
+    public Guid BusinessUnitId { get; private set; }
+    public TenantId TenantId { get; private set; } = null!;
+    public DateTimeOffset AssignedAt { get; private set; }
+
+    /// <summary>Null means no data access policy restriction for this specific assignment.</summary>
+    public DataAccessPolicyId? DataAccessPolicyId { get; private set; }
+
+    internal static UserRoleAssignment Create(
+        UserId userId,
+        ApplicationRoleId roleId,
+        Guid businessUnitId,
+        TenantId tenantId)
+    {
+        return new UserRoleAssignment
+        {
+            Id = UserRoleAssignmentId.New(),
+            UserId = userId,
+            RoleId = roleId,
+            BusinessUnitId = businessUnitId,
+            TenantId = tenantId,
+            AssignedAt = DateTimeOffset.UtcNow
+        };
+    }
+
+    public void AttachDataAccessPolicy(DataAccessPolicyId policyId)
+    {
+        DataAccessPolicyId = policyId;
+    }
+}
+
+// ─── ApplicationRole ─────────────────────────────────────────────────────────
+
+/// <summary>
+/// Represents a named role with a set of permission claims.
+/// System roles are seeded at tenant provisioning; custom roles may be added by admins.
+/// </summary>
+public sealed class ApplicationRole : AggregateRoot<ApplicationRoleId>
+{
+    private ApplicationRole() : base(new ApplicationRoleId(Guid.NewGuid())) { }
+
+    public TenantId TenantId { get; private set; } = null!;
     public string Name { get; private set; } = null!;
-
-    /// <summary>Human-readable description of this role's purpose.</summary>
     public string Description { get; private set; } = null!;
-
-    /// <summary>The bounded context this role primarily applies to (e.g. "SalesManagement").</summary>
     public string ContextName { get; private set; } = null!;
-
-    /// <summary>The permissions granted by this role.</summary>
-    public IReadOnlyList<Permission> Permissions => _permissions.AsReadOnly();
-
-    /// <summary>True for roles seeded at provisioning — cannot be deleted.</summary>
     public bool IsSystemRole { get; private set; }
+    public PermissionSet Permissions { get; private set; } = null!;
 
-    /// <summary>The TenantId this role belongs to. Null for platform-wide system roles.</summary>
-    public Guid? TenantId { get; private set; }
-
-    // EF Core constructor
-    private ApplicationRole() : base(new RoleId(Guid.NewGuid())) { }
-
-    private ApplicationRole(
-        RoleId id,
+    public static ApplicationRole Create(
+        TenantId tenantId,
         string name,
         string description,
         string contextName,
         bool isSystemRole,
-        Guid? tenantId,
-        IEnumerable<Permission> permissions) : base(id)
+        IEnumerable<string> permissions)
     {
-        Name         = name;
-        Description  = description;
-        ContextName  = contextName;
-        IsSystemRole = isSystemRole;
-        TenantId     = tenantId;
-        _permissions.AddRange(permissions);
+        if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("Name is required.", nameof(name));
+        if (string.IsNullOrWhiteSpace(contextName)) throw new ArgumentException("ContextName is required.", nameof(contextName));
+
+        return new ApplicationRole
+        {
+            Id = ApplicationRoleId.New(),
+            TenantId = tenantId,
+            Name = name.Trim(),
+            Description = description?.Trim() ?? string.Empty,
+            ContextName = contextName.Trim(),
+            IsSystemRole = isSystemRole,
+            Permissions = PermissionSet.From(permissions)
+        };
     }
 
-    /// <summary>Creates a new ApplicationRole.</summary>
-    public static ApplicationRole Create(
-        string name,
-        string description,
-        string contextName,
-        IEnumerable<Permission> permissions,
-        Guid? tenantId = null,
-        bool isSystemRole = false)
-    {
-        if (string.IsNullOrWhiteSpace(name))
-            throw new ArgumentException("Role name is required.", nameof(name));
-        if (string.IsNullOrWhiteSpace(contextName))
-            throw new ArgumentException("Context name is required.", nameof(contextName));
-
-        var role = new ApplicationRole(
-            RoleId.New(), name.Trim(), description.Trim(),
-            contextName.Trim(), isSystemRole, tenantId,
-            permissions);
-
-        role.RaiseDomainEvent(new ApplicationRoleCreated(
-            role.Id.Value, role.Name, role.ContextName, DateTimeOffset.UtcNow));
-
-        return role;
-    }
-
-    /// <summary>Adds a permission to this role. Duplicate permissions are ignored.</summary>
-    public void AddPermission(Permission permission)
-    {
-        if (_permissions.Any(p => p.Value == permission.Value))
-            return;
-
-        _permissions.Add(permission);
-    }
-
-    /// <summary>Removes a permission from this role.</summary>
-    public void RemovePermission(Permission permission)
+    public void UpdatePermissions(IEnumerable<string> newPermissions)
     {
         if (IsSystemRole)
-            throw new SecurityDomainException(
-                $"Cannot modify permissions on system role '{Name}'.");
+            throw new InvalidOperationException("System role permissions cannot be modified.");
 
-        _permissions.RemoveAll(p => p.Value == permission.Value);
+        Permissions = PermissionSet.From(newPermissions);
     }
 }

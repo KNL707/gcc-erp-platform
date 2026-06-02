@@ -20,7 +20,7 @@ internal sealed class CreateCampaignSegmentHandler(ICampaignSegmentRepository re
         var segment = CampaignSegment.Create(tenantId, cmd.BusinessUnitId, cmd.Name, cmd.Description, source);
 
         await repo.AddAsync(segment, ct);
-        await repo.UpdateAsync(segment, ct);
+        //await repo.UpdateAsync(segment, ct);
         return segment.Id.Value;
     }
 }
@@ -52,7 +52,7 @@ internal sealed class CreateSingleSendCampaignHandler(ISingleSendCampaignReposit
         var campaign = SingleSendCampaign.Create(tenantId, cmd.BusinessUnitId, cmd.Name, cmd.SegmentId, variantA);
 
         await repo.AddAsync(campaign, ct);
-        await repo.UpdateAsync(campaign, ct);
+        //await repo.UpdateAsync(campaign, ct);
         return campaign.Id.Value;
     }
 }
@@ -69,7 +69,7 @@ internal sealed class CreateAbTestCampaignHandler(ISingleSendCampaignRepository 
             tenantId, cmd.BusinessUnitId, cmd.Name, cmd.SegmentId, variantA, variantB);
 
         await repo.AddAsync(campaign, ct);
-        await repo.UpdateAsync(campaign, ct);
+        //await repo.UpdateAsync(campaign, ct);
         return campaign.Id.Value;
     }
 }
@@ -150,7 +150,7 @@ internal sealed class CreateWorkflowCampaignHandler(IWorkflowCampaignRepository 
             tenantId, cmd.BusinessUnitId, cmd.Name, cmd.Description, cmd.SegmentId, budget);
 
         await repo.AddAsync(campaign, ct);
-        await repo.UpdateAsync(campaign, ct);
+        //await repo.UpdateAsync(campaign, ct);
         return campaign.Id.Value;
     }
 }
@@ -258,7 +258,7 @@ internal sealed class EnrollContactHandler(
             tenantId, cmd.BusinessUnitId, cmd.WorkflowCampaignId, cmd.ContactId, firstStep.Id);
 
         await enrollmentRepo.AddAsync(enrollment, ct);
-        await enrollmentRepo.UpdateAsync(enrollment, ct);
+        //await enrollmentRepo.UpdateAsync(enrollment, ct);
         return enrollment.Id.Value;
     }
 

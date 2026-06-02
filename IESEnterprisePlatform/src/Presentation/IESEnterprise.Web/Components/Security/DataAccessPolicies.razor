@@ -1,0 +1,307 @@
+@* IESEnterprise.Web — Components/Security/DataAccessPolicies.razor *@
+@page "/security/policies"
+@attribute [Authorize]
+@using IESEnterprise.Web.Services
+@inherits IESEnterprise.Web.Components.TenantAwareComponentBase
+@inject IESEnterprise.Web.Services.ApiClient Api
+@inject IESEnterprise.Web.Auth.ICurrentUserContext UserContext
+@inject NotificationService Notifications
+@inject DialogService DialogService
+
+<PageTitle>Data Access Policies — IES Enterprise</PageTitle>
+
+<RadzenStack Orientation="Orientation.Vertical" Gap="1.5rem">
+
+    @* ── Header ─────────────────────────────────────────────────────────── *@
+    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center"
+                 JustifyContent="JustifyContent.SpaceBetween">
+        <RadzenStack Orientation="Orientation.Vertical" Gap="0.25rem">
+            <RadzenText TextStyle="TextStyle.H4" TagName="TagName.H1" class="rz-m-0">
+                Data Access Policies
+            </RadzenText>
+            <RadzenText TextStyle="TextStyle.Body2" class="rz-color-secondary">
+                Define which Business Units and Legal Entities users can see
+            </RadzenText>
+        </RadzenStack>
+        <RadzenButton Icon="add" Text="Create Policy" ButtonStyle="ButtonStyle.Primary"
+                      Click="ShowCreateDialog" />
+    </RadzenStack>
+
+    @if (_errorMessage is not null)
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Danger" ShowIcon="true"
+                     Close="@(() => _errorMessage = null)">
+            @_errorMessage
+        </RadzenAlert>
+    }
+
+    @* ── List ────────────────────────────────────────────────────────────── *@
+    @if (_loading)
+    {
+        <RadzenStack AlignItems="AlignItems.Center" class="rz-p-8">
+            <RadzenProgressBarCircular ShowValue="false"
+                                       Mode="ProgressBarMode.Indeterminate"
+                                       Size="ProgressBarCircularSize.Large" />
+        </RadzenStack>
+    }
+    else if (_policies.Count == 0)
+    {
+        <RadzenCard>
+            <RadzenStack AlignItems="AlignItems.Center" Gap="1rem" class="rz-p-8">
+                <RadzenIcon Icon="security"
+                            style="font-size:3rem;color:var(--rz-color-secondary)" />
+                <RadzenText TextStyle="TextStyle.Subtitle1">
+                    No data access policies defined
+                </RadzenText>
+                <RadzenText TextStyle="TextStyle.Body2" class="rz-color-secondary">
+                    Create policies to restrict which data a user can see.
+                </RadzenText>
+            </RadzenStack>
+        </RadzenCard>
+    }
+    else
+    {
+        <RadzenDataGrid Data="_policies" TItem="DataAccessPolicyDto" AllowSorting="true">
+            <Columns>
+                <RadzenDataGridColumn TItem="DataAccessPolicyDto"
+                                      Property="Name" Title="Policy Name"
+                                      Sortable="true" />
+
+                <RadzenDataGridColumn TItem="DataAccessPolicyDto"
+                                      Title="Business Unit Scope">
+                    <Template Context="p">
+                        @if (p.AllowedBusinessUnitIds.Count == 0)
+                        {
+                            <RadzenBadge BadgeStyle="BadgeStyle.Warning" Text="All BUs" />
+                        }
+                        else
+                        {
+                            <RadzenText TextStyle="TextStyle.Caption">
+                                @p.AllowedBusinessUnitIds.Count BU(s) restricted
+                            </RadzenText>
+                        }
+                    </Template>
+                </RadzenDataGridColumn>
+
+                <RadzenDataGridColumn TItem="DataAccessPolicyDto"
+                                      Title="Legal Entity Scope">
+                    <Template Context="p">
+                        @if (p.AllowedLegalEntityIds.Count == 0)
+                        {
+                            <RadzenBadge BadgeStyle="BadgeStyle.Warning" Text="All LEs" />
+                        }
+                        else
+                        {
+                            <RadzenText TextStyle="TextStyle.Caption">
+                                @p.AllowedLegalEntityIds.Count LE(s) restricted
+                            </RadzenText>
+                        }
+                    </Template>
+                </RadzenDataGridColumn>
+
+                <RadzenDataGridColumn TItem="DataAccessPolicyDto"
+                                      Title="Actions" Width="120px" Sortable="false">
+                    <Template Context="p">
+                        <RadzenStack Orientation="Orientation.Horizontal" Gap="0.25rem">
+                            <RadzenButton Icon="edit" Size="ButtonSize.Small"
+                                          ButtonStyle="ButtonStyle.Light"
+                                          Click="@(() => ShowEditDialog(p))"
+                                          title="Edit policy" />
+                            <RadzenButton Icon="delete" Size="ButtonSize.Small"
+                                          ButtonStyle="ButtonStyle.Danger"
+                                          Variant="Variant.Text"
+                                          Click="@(() => _ = ConfirmDeleteAsync(p))"
+                                          title="Delete policy" />
+                        </RadzenStack>
+                    </Template>
+                </RadzenDataGridColumn>
+            </Columns>
+        </RadzenDataGrid>
+    }
+
+</RadzenStack>
+
+@* ── Create / Edit Dialog ──────────────────────────────────────────────────── *@
+@if (_showDialog)
+{
+    <RadzenDialog>
+        <RadzenStack Orientation="Orientation.Vertical" Gap="1.25rem"
+                     Style="padding:1.5rem;min-width:480px;max-width:600px">
+            <RadzenText TextStyle="TextStyle.H6">
+                @(_editingPolicy is null ? "Create Data Access Policy" : "Edit Data Access Policy")
+            </RadzenText>
+
+            <RadzenStack Orientation="Orientation.Vertical" Gap="0.5rem">
+                <RadzenLabel Text="Policy Name *" />
+                <RadzenTextBox @bind-Value="_dialogModel.Name"
+                               Style="width:100%" MaxLength="150"
+                               Placeholder="e.g. Dubai Sales Policy" />
+            </RadzenStack>
+
+            <RadzenStack Orientation="Orientation.Vertical" Gap="0.5rem">
+                <RadzenLabel Text="Allowed Business Unit IDs" />
+                <RadzenText TextStyle="TextStyle.Caption" class="rz-color-secondary">
+                    One GUID per line. Leave empty to allow all business units.
+                </RadzenText>
+                <RadzenTextArea @bind-Value="_dialogModel.AllowedBusinessUnitIdsRaw"
+                                Style="width:100%;min-height:80px;font-family:monospace;font-size:0.8rem"
+                                Placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" />
+            </RadzenStack>
+
+            <RadzenStack Orientation="Orientation.Vertical" Gap="0.5rem">
+                <RadzenLabel Text="Allowed Legal Entity IDs" />
+                <RadzenText TextStyle="TextStyle.Caption" class="rz-color-secondary">
+                    One GUID per line. Leave empty to allow all legal entities.
+                </RadzenText>
+                <RadzenTextArea @bind-Value="_dialogModel.AllowedLegalEntityIdsRaw"
+                                Style="width:100%;min-height:80px;font-family:monospace;font-size:0.8rem"
+                                Placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" />
+            </RadzenStack>
+
+            @if (_dialogError is not null)
+            {
+                <RadzenAlert AlertStyle="AlertStyle.Danger" ShowIcon="true">
+                    @_dialogError
+                </RadzenAlert>
+            }
+
+            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.75rem"
+                         JustifyContent="JustifyContent.End">
+                <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
+                              Click="@(() => _showDialog = false)" />
+                <RadzenButton Text="@(_editingPolicy is null ? "Create" : "Save")"
+                              ButtonStyle="ButtonStyle.Primary"
+                              Click="SavePolicyAsync"
+                              Disabled="@(_saving || string.IsNullOrWhiteSpace(_dialogModel.Name))"
+                              IsBusy="_saving" BusyText="Saving…" />
+            </RadzenStack>
+        </RadzenStack>
+    </RadzenDialog>
+}
+
+@code {
+    private List<DataAccessPolicyDto> _policies     = [];
+    private bool                      _loading      = true;
+    private bool                      _saving;
+    private string?                   _errorMessage;
+    private string?                   _dialogError;
+    private bool                      _showDialog;
+    private DataAccessPolicyDto?      _editingPolicy;
+    private PolicyDialogModel         _dialogModel  = new();
+
+    protected override async Task OnTenantLoadAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            var result = await Api.ListDataAccessPoliciesAsync(UserContext.TenantId.Value);
+            _policies  = result?.ToList() ?? [];
+        }
+        finally { _loading = false; }
+    }
+    // protected override async Task OnInitializedAsync()
+    // {
+    //     await ((IESEnterprise.Web.Auth.BlazorCurrentUserContext)UserContext).InitialiseAsync();
+    //     try { await LoadAsync(); } catch (HttpRequestException) { }
+    // }
+
+    // private async Task LoadAsync()
+    // {
+    //     _loading = true;
+    //     try
+    //     {
+    //         var result = await Api.ListDataAccessPoliciesAsync(UserContext.TenantId.Value);                
+    //         _policies = result?.ToList() ?? [];
+    //     }
+    //     catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message); }
+    //     finally { _loading = false; }
+    // }
+
+    private void ShowCreateDialog()
+    {
+        _editingPolicy = null;
+        _dialogModel   = new();
+        _dialogError   = null;
+        _showDialog    = true;
+    }
+
+    private void ShowEditDialog(DataAccessPolicyDto policy)
+    {
+        _editingPolicy = policy;
+        _dialogModel   = new PolicyDialogModel
+        {
+            Name                       = policy.Name,
+            AllowedBusinessUnitIdsRaw  = string.Join("\n", policy.AllowedBusinessUnitIds),
+            AllowedLegalEntityIdsRaw   = string.Join("\n", policy.AllowedLegalEntityIds)
+        };
+        _dialogError = null;
+        _showDialog  = true;
+    }
+
+    private async Task SavePolicyAsync()
+    {
+        _dialogError = null;
+        var buIds    = ParseGuids(_dialogModel.AllowedBusinessUnitIdsRaw);
+        var leIds    = ParseGuids(_dialogModel.AllowedLegalEntityIdsRaw);
+
+        _saving = true;
+        try
+        {
+            if (_editingPolicy is null)
+            {
+                await Api.CreateDataAccessPolicyAsync(new CreateDataAccessPolicyRequest(
+                    UserContext.TenantId!.Value,
+                    _dialogModel.Name.Trim(),
+                    buIds, leIds));
+                Notifications.Notify(NotificationSeverity.Success,
+                    "Created", "Policy created.");
+            }
+            else
+            {
+                await Api.UpdateDataAccessPolicyAsync(new UpdateDataAccessPolicyRequest(
+                    UserContext.TenantId!.Value,
+                    _editingPolicy.PolicyId,
+                    _dialogModel.Name.Trim(),
+                    buIds, leIds));
+                Notifications.Notify(NotificationSeverity.Success,
+                    "Updated", "Policy updated.");
+            }
+            _showDialog = false;
+            await LoadAsync();
+        }
+        catch (Exception ex) { _dialogError = ex.Message; }
+        finally { _saving = false; }
+    }
+
+    private async Task ConfirmDeleteAsync(DataAccessPolicyDto policy)
+    {
+        var confirmed = await DialogService.Confirm(
+            $"Delete policy \"{policy.Name}\"? This cannot be undone.",
+            "Confirm Delete",
+            new ConfirmOptions { OkButtonText = "Delete", CancelButtonText = "Cancel" });
+
+        if (confirmed != true) return;
+        Notifications.Notify(NotificationSeverity.Info, "Not Implemented",
+            "Policy deletion is deferred to Phase 2 to prevent accidental removal of active policies.");
+    }
+
+    private static List<Guid> ParseGuids(string raw) =>
+        (raw ?? string.Empty)
+        .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        .Where(line => Guid.TryParse(line, out _))
+        .Select(Guid.Parse)
+        .Distinct()
+        .ToList();
+
+    private sealed class PolicyDialogModel
+    {
+        public string Name                      { get; set; } = string.Empty;
+        public string AllowedBusinessUnitIdsRaw { get; set; } = string.Empty;
+        public string AllowedLegalEntityIdsRaw  { get; set; } = string.Empty;
+    }
+}

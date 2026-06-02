@@ -1,6 +1,7 @@
 @page "/campaigns/create/workflow"
 @attribute [Authorize]
 @inject IESEnterprise.Web.Services.ApiClient Api
+@inject IESEnterprise.Web.Auth.ICurrentUserContext UserContext
 @inject NavigationManager Nav
 @inject NotificationService Notifications
 
@@ -20,9 +21,21 @@
             <RadzenFormField Text="Description" Variant="Variant.Outlined">
                 <RadzenTextArea @bind-Value="_description" Rows="3" Style="width:100%;" />
             </RadzenFormField>
-            <RadzenFormField Text="Segment ID" Variant="Variant.Outlined">
-                <RadzenTextBox @bind-Value="_segmentId" Placeholder="Segment GUID" Style="width:100%;" />
+            <RadzenFormField Text="Audience Segment" Variant="Variant.Outlined">
+                <RadzenDropDown @bind-Value="_segmentId"
+                                Data="_segments"
+                                TextProperty="Name"
+                                ValueProperty="Id"
+                                Placeholder="Select a segment..."
+                                Style="width:100%;"
+                                Disabled="@(_segments.Count == 0)" />
             </RadzenFormField>
+            @if (_segments.Count == 0 && !_loadingSegments)
+            {
+                <RadzenText TextStyle="TextStyle.Caption" style="color:var(--rz-warning);">
+                    No active segments found. Create a segment first.
+                </RadzenText>
+            }
             <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
                 <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
                               Click="@(() => Nav.NavigateTo("/campaigns"))" />
@@ -36,23 +49,51 @@
 @code {
     private string _name        = string.Empty;
     private string _description = string.Empty;
-    private string _segmentId   = string.Empty;
+    private Guid _segmentId   = Guid.Empty;
     private bool   _saving;
-    private Guid   _tenantId      = Guid.Empty;
-    private Guid   _businessUnitId = Guid.Empty;
+    private bool _loadingSegments;
+
+    private List<IESEnterprise.Web.Services.CampaignSegmentDto> _segments = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        await ((IESEnterprise.Web.Auth.BlazorCurrentUserContext)UserContext).InitialiseAsync();
+        await LoadSegmentsAsync();
+    }
+
+    private async Task LoadSegmentsAsync()
+    {
+        _loadingSegments = true;
+        try
+        {
+            var result = await Api.ListCampaignSegmentsAsync(
+                UserContext.TenantId.Value,
+                UserContext.BusinessUnitId);
+            _segments = result?.Where(s => !s.IsArchived).ToList() ?? [];
+        }
+        catch (HttpRequestException) { }
+        finally { _loadingSegments = false; }
+    }
 
     private async Task SaveAsync()
     {
+        if (UserContext.TenantId?.Value == Guid.Empty || UserContext.TenantId == null)
+        {
+            Notifications.Notify(NotificationSeverity.Warning, "Validation", "Tenant context is not properly initialized.");
+            return;
+        }
+
         if (string.IsNullOrWhiteSpace(_name))
         { Notifications.Notify(NotificationSeverity.Warning, "Validation", "Name is required."); return; }
-        if (!Guid.TryParse(_segmentId, out var seg))
-        { Notifications.Notify(NotificationSeverity.Warning, "Validation", "Valid Segment ID required."); return; }
+
+        if (_segmentId == Guid.Empty)
+        { Notifications.Notify(NotificationSeverity.Warning, "Validation", "Please select a segment."); return; }
 
         _saving = true;
         try
         {
             await Api.CreateWorkflowCampaignAsync(new IESEnterprise.Web.Services.CreateWorkflowCampaignRequest(
-                _tenantId, _businessUnitId, _name, _description, seg, null, null));
+                UserContext.TenantId.Value, UserContext.BusinessUnitId, _name, _description, _segmentId, null, null));
             Notifications.Notify(NotificationSeverity.Success, "Created", "Workflow campaign created.");
             Nav.NavigateTo("/campaigns");
         }

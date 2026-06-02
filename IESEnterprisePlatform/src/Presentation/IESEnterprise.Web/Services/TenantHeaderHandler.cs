@@ -1,38 +1,48 @@
-﻿using System.Net.Http;
-using System.Threading;
-using System.Threading.Tasks;
-using Microsoft.AspNetCore.Authentication;
-using Microsoft.AspNetCore.Authentication.Cookies;
-using Microsoft.AspNetCore.Http;
+﻿using Microsoft.AspNetCore.Http;
 
-namespace IESEnterprise.Web.Services;
+namespace IESEnterprise.Web.Auth;
 
-public sealed class TenantHeaderHandler(IHttpContextAccessor httpContextAccessor)
-    : DelegatingHandler
+/// <summary>
+/// Scoped service that holds the current tenant slug for the duration of a
+/// Blazor circuit. Set once by TenantAwareComponentBase after claims are
+/// resolved; read by TenantHeaderHandler on every outbound HTTP request.
+///
+/// This avoids calling AuthenticationStateProvider from inside a
+/// DelegatingHandler, which throws because the handler runs outside the
+/// Blazor component DI scope.
+/// </summary>
+public sealed class TenantSlugAccessor
 {
-    protected override async Task<HttpResponseMessage> SendAsync(
-        HttpRequestMessage request, CancellationToken ct)
+    public string? Slug { get; set; }
+}
+
+/// <summary>
+/// DelegatingHandler that attaches X-Tenant-Slug to every outbound HTTP
+/// request from ApiClient so TenantResolutionMiddleware on the API can
+/// resolve the tenant without a subdomain.
+///
+/// Reads the slug from TenantSlugAccessor — a scoped service populated by
+/// TenantAwareComponentBase after it resolves claims from AuthState.
+///
+/// Registered as Scoped. Chained via AddHttpMessageHandler in Program.cs.
+/// </summary>
+public sealed class TenantHeaderHandler : DelegatingHandler
+{
+    private readonly TenantSlugAccessor _accessor;
+
+    public TenantHeaderHandler(TenantSlugAccessor accessor)
     {
-        var httpContext = httpContextAccessor.HttpContext;
+        _accessor = accessor;
+    }
 
-        if (httpContext is not null)
-        {
-            // Try from current User claims first
-            var slug = httpContext.User?.FindFirst("tenant_slug")?.Value;
+    protected override Task<HttpResponseMessage> SendAsync(
+        HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        var slug = _accessor.Slug;
 
-            // Fallback: re-read from cookie if Blazor SignalR context lost the claim
-            if (string.IsNullOrWhiteSpace(slug))
-            {
-                var authResult = await httpContext.AuthenticateAsync(
-                    CookieAuthenticationDefaults.AuthenticationScheme);
+        if (!string.IsNullOrWhiteSpace(slug))
+            request.Headers.TryAddWithoutValidation("X-Tenant-Slug", slug);
 
-                slug = authResult.Principal?.FindFirst("tenant_slug")?.Value;
-            }
-
-            if (!string.IsNullOrWhiteSpace(slug))
-                request.Headers.TryAddWithoutValidation("X-Tenant-Slug", slug);
-        }
-
-        return await base.SendAsync(request, ct);
+        return base.SendAsync(request, cancellationToken);
     }
 }

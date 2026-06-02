@@ -1,10 +1,9 @@
 @page "/crm/accounts"
 @using IESEnterprise.Web.Auth
-@using IESEnterprise.CustomerRelationship.Application.Queries
-@using IESEnterprise.CustomerRelationship.Application.Commands
-@using MediatR
-@inject IMediator Mediator
-@inject ICurrentUserContext CurrentUser
+@using IESEnterprise.Web.Services
+@inject IESEnterprise.Web.Services.ApiClient Api
+@inject IESEnterprise.Web.Auth.ICurrentUserContext UserContext
+
 @inject NavigationManager Nav
 @inject NotificationService Notifications
 @rendermode InteractiveServer
@@ -68,7 +67,7 @@
     else
     {
         <RadzenDataGrid Data="@_filtered"
-                        TItem="AccountResponse"
+                        TItem="IESEnterprise.Web.Services.AccountResponse"
                         AllowSorting="true"
                         AllowPaging="true"
                         PageSize="20"
@@ -76,27 +75,27 @@
                         class="crm-grid">
 
             <Columns>
-                <RadzenDataGridColumn TItem="AccountResponse" Property="Name" Title="Account Name" Width="220px">
+                <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.AccountResponse" Property="Name" Title="Account Name" Width="220px">
                     <Template Context="a">
                         <a class="grid-link" href="/crm/accounts/@a.AccountId">@a.Name</a>
                     </Template>
                 </RadzenDataGridColumn>
 
-                <RadzenDataGridColumn TItem="AccountResponse" Property="AccountType" Title="Type" Width="120px">
+                <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.AccountResponse" Property="AccountType" Title="Type" Width="120px">
                     <Template Context="a">
                         <span class="badge badge-@a.AccountType.ToLower()">@a.AccountType</span>
                     </Template>
                 </RadzenDataGridColumn>
 
-                <RadzenDataGridColumn TItem="AccountResponse" Property="Industry" Title="Industry" Width="150px" />
+                <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.AccountResponse" Property="Industry" Title="Industry" Width="150px" />
 
-                <RadzenDataGridColumn TItem="AccountResponse" Property="BillingCity" Title="City" Width="130px">
+                <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.AccountResponse" Property="BillingCity" Title="City" Width="130px">
                     <Template Context="a">
                         @(a.BillingCity ?? "—")
                     </Template>
                 </RadzenDataGridColumn>
 
-                <RadzenDataGridColumn TItem="AccountResponse" Property="Email" Title="Email" Width="200px">
+                <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.AccountResponse" Property="Email" Title="Email" Width="200px">
                     <Template Context="a">
                         @if (!string.IsNullOrEmpty(a.Email))
                         { <a href="mailto:@a.Email" class="grid-link-muted">@a.Email</a> }
@@ -104,7 +103,7 @@
                     </Template>
                 </RadzenDataGridColumn>
 
-                <RadzenDataGridColumn TItem="AccountResponse" Property="IsActive" Title="Status" Width="100px">
+                <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.AccountResponse" Property="IsActive" Title="Status" Width="100px">
                     <Template Context="a">
                         <span class="badge @(a.IsActive ? "badge-active" : "badge-inactive")">
                             @(a.IsActive ? "Active" : "Inactive")
@@ -112,7 +111,7 @@
                     </Template>
                 </RadzenDataGridColumn>
 
-                <RadzenDataGridColumn TItem="AccountResponse" Title="" Width="60px" Sortable="false">
+                <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.AccountResponse" Title="" Width="60px" Sortable="false">
                     <Template Context="a">
                         <RadzenButton Icon="chevron_right"
                                       ButtonStyle="ButtonStyle.Light"
@@ -128,73 +127,75 @@
 
 </div>
 
-@* ── Create Account Dialog ────────────────────────────────────────────────── *@
+@* ── Create Account Modal ────────────────────────────────────────────────── *@
 @if (_showCreate)
 {
-    <RadzenDialog>
-        <div class="dialog-shell">
-            <h2 class="dialog-title">New Account</h2>
+    <div class="modal-overlay" @onclick="@(() => { _showCreate = false; _formError = string.Empty; })">
+        <div class="modal-content" @onclick:stopPropagation>
+            <div class="dialog-shell">
+                <h2 class="dialog-title">New Account</h2>
 
-            <div class="field-group">
-                <label>Account Name <span class="req">*</span></label>
-                <RadzenTextBox @bind-Value="_form.Name" Placeholder="Company name" class="rz-w-full" />
-            </div>
-
-            <div class="field-row">
                 <div class="field-group">
-                    <label>Type <span class="req">*</span></label>
-                    <RadzenDropDown @bind-Value="_form.AccountType"
-                                    Data="@AccountTypes"
-                                    class="rz-w-full" />
+                    <label>Account Name <span class="req">*</span></label>
+                    <RadzenTextBox @bind-Value="_form.Name" Placeholder="Company name" class="rz-w-full" />
                 </div>
-                <div class="field-group">
-                    <label>Industry</label>
-                    <RadzenDropDown @bind-Value="_form.Industry"
-                                    Data="@Industries"
-                                    class="rz-w-full" />
-                </div>
-            </div>
 
-            <div class="field-row">
-                <div class="field-group">
-                    <label>Email</label>
-                    <RadzenTextBox @bind-Value="_form.Email" Placeholder="contact@company.com" class="rz-w-full" />
+                <div class="field-row">
+                    <div class="field-group">
+                        <label>Type <span class="req">*</span></label>
+                        <RadzenDropDown @bind-Value="_form.AccountType"
+                                        Data="@AccountTypes"
+                                        class="rz-w-full" />
+                    </div>
+                    <div class="field-group">
+                        <label>Industry</label>
+                        <RadzenDropDown @bind-Value="_form.Industry"
+                                        Data="@Industries"
+                                        class="rz-w-full" />
+                    </div>
                 </div>
-                <div class="field-group">
-                    <label>Phone</label>
-                    <RadzenTextBox @bind-Value="_form.Phone" Placeholder="+971 4 000 0000" class="rz-w-full" />
+
+                <div class="field-row">
+                    <div class="field-group">
+                        <label>Email</label>
+                        <RadzenTextBox @bind-Value="_form.Email" Placeholder="contact@company.com" class="rz-w-full" />
+                    </div>
+                    <div class="field-group">
+                        <label>Phone</label>
+                        <RadzenTextBox @bind-Value="_form.Phone" Placeholder="+971 4 000 0000" class="rz-w-full" />
+                    </div>
                 </div>
-            </div>
 
-            <div class="field-row">
-                <div class="field-group">
-                    <label>City</label>
-                    <RadzenTextBox @bind-Value="_form.BillingCity" Placeholder="Dubai" class="rz-w-full" />
+                <div class="field-row">
+                    <div class="field-group">
+                        <label>City</label>
+                        <RadzenTextBox @bind-Value="_form.BillingCity" Placeholder="Dubai" class="rz-w-full" />
+                    </div>
+                    <div class="field-group">
+                        <label>Country</label>
+                        <RadzenTextBox @bind-Value="_form.BillingCountry" Placeholder="UAE" class="rz-w-full" />
+                    </div>
                 </div>
+
                 <div class="field-group">
-                    <label>Country</label>
-                    <RadzenTextBox @bind-Value="_form.BillingCountry" Placeholder="UAE" class="rz-w-full" />
+                    <label>Website</label>
+                    <RadzenTextBox @bind-Value="_form.Website" Placeholder="https://company.com" class="rz-w-full" />
                 </div>
-            </div>
 
-            <div class="field-group">
-                <label>Website</label>
-                <RadzenTextBox @bind-Value="_form.Website" Placeholder="https://company.com" class="rz-w-full" />
-            </div>
+                @if (!string.IsNullOrEmpty(_formError))
+                { <div class="alert-error">@_formError</div> }
 
-            @if (!string.IsNullOrEmpty(_formError))
-            { <div class="alert-error">@_formError</div> }
-
-            <div class="dialog-actions">
-                <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
-                              Click="@(() => { _showCreate = false; _formError = string.Empty; })"
-                              Disabled="@_saving" />
-                <RadzenButton Text="Create Account" ButtonStyle="ButtonStyle.Primary"
-                              Click="@CreateAccount"
-                              IsBusy="@_saving" BusyText="Creating…" />
+                <div class="dialog-actions">
+                    <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
+                                  Click="@(() => { _showCreate = false; _formError = string.Empty; })"
+                                  Disabled="@_saving" />
+                    <RadzenButton Text="Create Account" ButtonStyle="ButtonStyle.Primary"
+                                  Click="@CreateAccount"
+                                  IsBusy="@_saving" BusyText="Creating…" />
+                </div>
             </div>
         </div>
-    </RadzenDialog>
+    </div>
 }
 
 <style>
@@ -225,6 +226,10 @@
     .dialog-shell   { padding: 1.5rem; min-width: 520px; max-width: 640px; }
     .dialog-title   { font-size: 1.1rem; font-weight: 700; margin: 0 0 1.25rem; }
     .dialog-actions { display: flex; justify-content: flex-end; gap: .75rem; margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--rz-border-disabled-color); }
+
+    .modal-overlay  { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0, 0, 0, 0.5); display: flex; align-items: center; justify-content: center; z-index: 1000; }
+    .modal-content  { background: var(--rz-base-background-color); border-radius: 8px; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.2); }
+
     .field-row      { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
     .field-group    { display: flex; flex-direction: column; gap: .35rem; margin-bottom: 1rem; }
     .field-group label { font-size: .75rem; font-weight: 600; color: var(--rz-text-secondary-color); text-transform: uppercase; letter-spacing: .04em; }
@@ -242,8 +247,8 @@
     private string _formError  = string.Empty;
     private static readonly string[] _statusOptions = ["Active", "Inactive"];
 
-    private List<AccountResponse> _all      = [];
-    private List<AccountResponse> _filtered = [];
+    private List<IESEnterprise.Web.Services.AccountResponse> _all      = [];
+    private List<IESEnterprise.Web.Services.AccountResponse> _filtered = [];
 
     private CreateForm _form = new();
 
@@ -257,7 +262,8 @@
 
     protected override async Task OnInitializedAsync()
     {
-        await LoadAsync();
+        await ((IESEnterprise.Web.Auth.BlazorCurrentUserContext)UserContext).InitialiseAsync();
+        try { await LoadAsync(); } catch (HttpRequestException) { }
     }
 
     private async Task LoadAsync()
@@ -265,15 +271,13 @@
         _loading = true;
         try
         {
-            _all = (await Mediator.Send(new ListAccountsQuery(
-                CurrentUser.TenantId.Value,
-                CurrentUser.BusinessUnitId))).ToList();
+            var result = await Api.ListAccountsAsync(
+                UserContext.TenantId.Value,
+                UserContext.BusinessUnitId);
+            _all = result?.ToList() ?? [];
             ApplyFilter();
         }
-        catch (Exception ex)
-        {
-            Notifications.Notify(NotificationSeverity.Error, "Load failed", ex.Message);
-        }
+        catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message); }
         finally { _loading = false; }
     }
 
@@ -312,9 +316,9 @@
         _saving = true;
         try
         {
-            await Mediator.Send(new CreateAccountCommand(
-                TenantId:       CurrentUser.TenantId.Value,
-                BusinessUnitId: CurrentUser.BusinessUnitId,
+            await Api.CreateAccountAsync(new IESEnterprise.Web.Services.CreateAccountApiRequest(
+                TenantId:       UserContext.TenantId.Value,
+                BusinessUnitId: UserContext.BusinessUnitId,
                 Name:           _form.Name.Trim(),
                 AccountType:    _form.AccountType,
                 Industry:       _form.Industry ?? "Unknown",

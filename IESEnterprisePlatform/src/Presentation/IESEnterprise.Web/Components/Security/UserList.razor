@@ -1,0 +1,222 @@
+@* IESEnterprise.Web — Components/Security/UserList.razor *@
+@page "/security/users"
+@attribute [Authorize]
+@using IESEnterprise.Web.Services
+@inherits IESEnterprise.Web.Components.TenantAwareComponentBase
+@inject IESEnterprise.Web.Services.ApiClient Api
+@inject NavigationManager Nav
+
+<PageTitle>Users — IES Enterprise</PageTitle>
+
+<RadzenStack Orientation="Orientation.Vertical" Gap="1.5rem">
+
+    @* ── Header ──────────────────────────────────────────────────────────── *@
+    <RadzenStack Orientation="Orientation.Horizontal"
+                 AlignItems="AlignItems.Center"
+                 JustifyContent="JustifyContent.SpaceBetween">
+        <RadzenStack Orientation="Orientation.Vertical" Gap="0.25rem">
+            <RadzenText TextStyle="TextStyle.H4" TagName="TagName.H1" class="rz-m-0">
+                Users
+            </RadzenText>
+            <RadzenText TextStyle="TextStyle.Body2" class="rz-color-secondary">
+                Manage tenant users, roles and data access policies
+            </RadzenText>
+        </RadzenStack>
+        <RadzenButton Icon="person_add" Text="Create User"
+                      ButtonStyle="ButtonStyle.Primary"
+                      Click="@(() => Nav.NavigateTo("/security/users/create"))" />
+    </RadzenStack>
+
+    @* ── Filters ─────────────────────────────────────────────────────────── *@
+    <RadzenCard class="rz-p-4">
+        <RadzenStack Orientation="Orientation.Horizontal" Gap="1rem"
+                     AlignItems="AlignItems.End" Wrap="FlexWrap.Wrap">
+
+            <RadzenStack Orientation="Orientation.Vertical" Gap="0.25rem"
+                         Style="flex:1;min-width:200px">
+                <RadzenLabel Text="Search" />
+                @* FIX: async lambda prevents Task-to-string assignment error *@
+                <RadzenTextBox @bind-Value="_searchTerm"
+                               Placeholder="Name or email…"
+                               Change="@(async (string _) => await LoadUsersAsync())"
+                               Style="width:100%" />
+            </RadzenStack>
+
+            <RadzenStack Orientation="Orientation.Vertical" Gap="0.25rem">
+                <RadzenLabel Text="Status" />
+                <RadzenDropDown @bind-Value="_statusFilter"
+                                Data="_statusOptions"
+                                TextProperty="Label"
+                                ValueProperty="Value"
+                                Change="@(async (object _) => await LoadUsersAsync())"
+                                Style="width:160px" />
+            </RadzenStack>
+
+            <RadzenButton Icon="refresh" ButtonStyle="ButtonStyle.Light" Text="Reset"
+                          Click="ResetFilters" />
+        </RadzenStack>
+    </RadzenCard>
+
+    @* ── Grid ────────────────────────────────────────────────────────────── *@
+    <RadzenCard class="rz-p-0">
+        @if (_loading)
+        {
+            <RadzenStack AlignItems="AlignItems.Center" class="rz-p-8">
+                <RadzenProgressBarCircular ShowValue="false"
+                                          Mode="ProgressBarMode.Indeterminate"
+                                          Size="ProgressBarCircularSize.Large" />
+                <RadzenText>Loading users…</RadzenText>
+            </RadzenStack>
+        }
+        else if (_result is null || _result.Items.Count == 0)
+        {
+            <RadzenStack AlignItems="AlignItems.Center" class="rz-p-8" Gap="1rem">
+                <RadzenIcon Icon="people"
+                            style="font-size:3rem;color:var(--rz-color-secondary)" />
+                <RadzenText TextStyle="TextStyle.Subtitle1">No users found</RadzenText>
+                <RadzenText TextStyle="TextStyle.Body2" class="rz-color-secondary">
+                    @if (!string.IsNullOrWhiteSpace(_searchTerm))
+                    { @("Try adjusting your search or filter.") }
+                    else
+                    { @("Create the first user to get started.") }
+                </RadzenText>
+            </RadzenStack>
+        }
+        else
+        {
+            <RadzenDataGrid Data="_result.Items"
+                            TItem="UserSummaryDto"
+                            AllowSorting="true"
+                            AllowPaging="false"
+                            RowClick="@(args => Nav.NavigateTo($"/security/users/{args.Data.UserId}"))">
+                <Columns>
+
+                    <RadzenDataGridColumn TItem="UserSummaryDto" Title="Name" Sortable="true">
+                        <Template Context="user">
+                            <RadzenStack Orientation="Orientation.Horizontal"
+                                         AlignItems="AlignItems.Center" Gap="0.75rem">
+                                <RadzenGravatar Email="@user.Email" Size="36" />
+                                <RadzenStack Orientation="Orientation.Vertical" Gap="0">
+                                    <RadzenText TextStyle="TextStyle.Body1" class="rz-m-0"
+                                                Style="font-weight:500">
+                                        @user.FullName
+                                    </RadzenText>
+                                    <RadzenText TextStyle="TextStyle.Caption"
+                                                class="rz-color-secondary rz-m-0">
+                                        @user.Email
+                                    </RadzenText>
+                                </RadzenStack>
+                            </RadzenStack>
+                        </Template>
+                    </RadzenDataGridColumn>
+
+                    <RadzenDataGridColumn TItem="UserSummaryDto" Property="RoleCount"
+                                         Title="Roles" Width="100px">
+                        <Template Context="user">
+                            <RadzenBadge BadgeStyle="BadgeStyle.Info"
+                                         Text="@user.RoleCount.ToString()" />
+                        </Template>
+                    </RadzenDataGridColumn>
+
+                    <RadzenDataGridColumn TItem="UserSummaryDto" Property="CreatedAt"
+                                         Title="Created" Width="160px"
+                                         FormatString="{0:dd MMM yyyy}" Sortable="true" />
+
+                    <RadzenDataGridColumn TItem="UserSummaryDto" Property="IsActive"
+                                         Title="Status" Width="120px">
+                        <Template Context="user">
+                            @if (user.IsActive)
+                            { <RadzenBadge BadgeStyle="BadgeStyle.Success" Text="Active" /> }
+                            else
+                            { <RadzenBadge BadgeStyle="BadgeStyle.Danger" Text="Inactive" /> }
+                        </Template>
+                    </RadzenDataGridColumn>
+
+                    <RadzenDataGridColumn TItem="UserSummaryDto" Title="" Width="60px"
+                                         Sortable="false">
+                        <Template Context="user">
+                            <RadzenButton Icon="arrow_forward"
+                                          ButtonStyle="ButtonStyle.Light"
+                                          Size="ButtonSize.Small"
+                                          Click="@(() => Nav.NavigateTo($"/security/users/{user.UserId}"))" />
+                        </Template>
+                    </RadzenDataGridColumn>
+
+                </Columns>
+            </RadzenDataGrid>
+
+            @* ── Pagination ───────────────────────────────────────────────── *@
+            @if (TotalPages > 1)
+            {
+                <RadzenStack Orientation="Orientation.Horizontal"
+                             AlignItems="AlignItems.Center"
+                             JustifyContent="JustifyContent.SpaceBetween"
+                             class="rz-p-3"
+                             Style="border-top:1px solid var(--rz-border-color)">
+                    <RadzenText TextStyle="TextStyle.Caption" class="rz-color-secondary">
+                        Showing @((_page - 1) * _pageSize + 1)–@Math.Min(_page * _pageSize, _result.TotalCount)
+                        of @_result.TotalCount users
+                    </RadzenText>
+                    @* FIX: PageChanged gives PagerEventArgs — use args.PageIndex *@
+                    <RadzenPager PageSize="_pageSize"
+                                 Count="_result.TotalCount"
+                                 CurrentPage="@(_page - 1)"
+                                 PageChanged="@(async args => { _page = args.PageIndex + 1; await LoadUsersAsync(); })" />
+                </RadzenStack>
+            }
+        }
+    </RadzenCard>
+
+</RadzenStack>
+
+@code {
+    private PagedResultDto<UserSummaryDto>? _result;
+    private bool    _loading      = true;
+
+    // Computed — PagedResultDto has no TotalPages property so we derive it here
+    private int TotalPages => _result is null || _result.PageSize == 0
+        ? 1
+        : (int)Math.Ceiling((double)_result.TotalCount / _result.PageSize);
+    private string  _searchTerm   = string.Empty;
+    private bool?   _statusFilter = null;
+    private int     _page         = 1;
+    private const int _pageSize   = 25;
+
+    // Strongly-typed option to avoid anonymous-type TextProperty/ValueProperty issues
+    private sealed record StatusOption(string Label, bool? Value);
+
+    private static readonly List<StatusOption> _statusOptions =
+    [
+        new("All",      null),
+        new("Active",   true),
+        new("Inactive", false)
+    ];
+
+    protected override async Task OnTenantLoadAsync()
+    {
+        await LoadUsersAsync();
+    }
+
+    private async Task LoadUsersAsync()
+    {
+        _loading = true;
+        try
+        {
+            _result = await Api.ListUsersAsync(
+                TenantId,
+                _statusFilter,
+                string.IsNullOrWhiteSpace(_searchTerm) ? null : _searchTerm.Trim(),
+                _page,
+                _pageSize);
+        }
+        finally { _loading = false; }
+    }
+
+    private async Task ResetFilters()
+    {
+        _searchTerm   = string.Empty;
+        _statusFilter = null;
+        _page         = 1;
+        await LoadUsersAsync();
+    }
+}

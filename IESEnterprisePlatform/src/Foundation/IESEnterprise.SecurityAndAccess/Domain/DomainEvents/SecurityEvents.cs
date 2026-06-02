@@ -1,29 +1,83 @@
 using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
+using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
+using IESEnterprise.SecurityAndAccess.Domain.ValueObjects;
 
 namespace IESEnterprise.SecurityAndAccess.Domain.DomainEvents;
 
+// ─── User Events ──────────────────────────────────────────────────────────────
+
 public sealed record UserCreated(
-    Guid UserId,
-    Guid TenantId,
+    UserId UserId,
+    TenantId TenantId,
     string Email,
+    string FullName,
     DateTimeOffset OccurredAt) : IDomainEvent;
 
-public sealed record RoleAssignmentGranted(
-    Guid UserId,
-    Guid TenantId,
-    Guid RoleId,
+public sealed record UserDeactivated(
+    UserId UserId,
+    TenantId TenantId,
+    DateTimeOffset OccurredAt) : IDomainEvent;
+
+public sealed record UserReactivated(
+    UserId UserId,
+    TenantId TenantId,
+    DateTimeOffset OccurredAt) : IDomainEvent;
+
+public sealed record UserPasswordChanged(
+    UserId UserId,
+    TenantId TenantId,
+    DateTimeOffset OccurredAt) : IDomainEvent;
+
+public sealed record UserPasswordReset(
+    UserId UserId,
+    TenantId TenantId,
+    DateTimeOffset OccurredAt) : IDomainEvent;
+
+public sealed record UserFullNameUpdated(
+    UserId UserId,
+    TenantId TenantId,
+    string OldFullName,
+    string NewFullName,
+    DateTimeOffset OccurredAt) : IDomainEvent;
+
+// ─── Role Assignment Events ───────────────────────────────────────────────────
+
+public sealed record RoleAssignedToUser(
+    UserRoleAssignmentId AssignmentId,
+    UserId UserId,
+    ApplicationRoleId RoleId,
     Guid BusinessUnitId,
+    TenantId TenantId,
     DateTimeOffset OccurredAt) : IDomainEvent;
 
-public sealed record RoleAssignmentRevoked(
-    Guid UserId,
-    Guid TenantId,
-    Guid RoleId,
-    Guid BusinessUnitId,
+public sealed record RoleRevokedFromUser(
+    UserRoleAssignmentId AssignmentId,
+    UserId UserId,
+    ApplicationRoleId RoleId,
+    TenantId TenantId,
     DateTimeOffset OccurredAt) : IDomainEvent;
 
-public sealed record ApplicationRoleCreated(
-    Guid RoleId,
+// ─── DataAccessPolicy Events ──────────────────────────────────────────────────
+
+public sealed record DataAccessPolicyCreated(
+    DataAccessPolicyId PolicyId,
+    TenantId TenantId,
     string Name,
-    string ContextName,
+    DateTimeOffset OccurredAt) : IDomainEvent;
+
+public sealed record DataAccessPolicyUpdated(
+    DataAccessPolicyId PolicyId,
+    TenantId TenantId,
+    DateTimeOffset OccurredAt) : IDomainEvent;
+
+public sealed record DataAccessPolicyAssignedToUser(
+    DataAccessPolicyId PolicyId,
+    UserId UserId,
+    TenantId TenantId,
+    DateTimeOffset OccurredAt) : IDomainEvent;
+
+public sealed record DataAccessPolicyRevokedFromUser(
+    DataAccessPolicyId PolicyId,
+    UserId UserId,
+    TenantId TenantId,
     DateTimeOffset OccurredAt) : IDomainEvent;

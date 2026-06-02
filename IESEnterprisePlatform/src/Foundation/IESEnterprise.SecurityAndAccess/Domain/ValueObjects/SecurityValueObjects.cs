@@ -1,3 +1,5 @@
+using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
+
 namespace IESEnterprise.SecurityAndAccess.Domain.ValueObjects;
 
 /// <summary>Strongly-typed identifier for the User aggregate.</summary>
@@ -19,18 +21,29 @@ public sealed record UserId
 }
 
 /// <summary>Strongly-typed identifier for the ApplicationRole aggregate.</summary>
-public sealed record RoleId
+public sealed record ApplicationRoleId
 {
     public Guid Value { get; }
-    public RoleId(Guid value)
+    public ApplicationRoleId(Guid value)
     {
         if (value == Guid.Empty)
-            throw new ArgumentException("RoleId cannot be empty.", nameof(value));
+            throw new ArgumentException("ApplicationRoleId cannot be empty.", nameof(value));
         Value = value;
     }
-    public static RoleId New() => new(Guid.NewGuid());
+    public static ApplicationRoleId New() => new(Guid.NewGuid());
     public override string ToString() => Value.ToString();
 }
+
+public sealed record UserRoleAssignmentId(Guid Value)
+{
+    public static UserRoleAssignmentId New() => new(Guid.NewGuid());
+}
+
+public sealed record DataAccessPolicyId(Guid Value)
+{
+    public static DataAccessPolicyId New() => new(Guid.NewGuid());
+}
+
 
 /// <summary>Strongly-typed identifier for a BusinessUnit in the security context.</summary>
 public sealed record BusinessUnitId
@@ -50,48 +63,194 @@ public sealed record BusinessUnitId
 }
 
 /// <summary>
+/// Represents a hashed credential pair — never stores the plaintext password.
+/// </summary>
+public sealed class HashedCredential : ValueObject
+{
+    public string Hash { get; }
+    public PasswordHashAlgorithm Algorithm { get; }
+
+    private HashedCredential(string hash, PasswordHashAlgorithm algorithm)
+    {
+        Hash = hash;
+        Algorithm = algorithm;
+    }
+
+    /// <summary>
+    /// Creates a hashed credential using PBKDF2 via ASP.NET Core PasswordHasher conventions.
+    /// The actual hashing is performed by the application layer — this VO just wraps the result.
+    /// </summary>
+    public static HashedCredential From(string hash, PasswordHashAlgorithm algorithm = PasswordHashAlgorithm.Pbkdf2)
+    {
+        if (string.IsNullOrWhiteSpace(hash))
+            throw new ArgumentException("Password hash must not be empty.", nameof(hash));
+
+        return new HashedCredential(hash, algorithm);
+    }
+
+    protected override IEnumerable<object> GetEqualityComponents()
+    {
+        yield return Hash;
+        yield return Algorithm;
+    }
+}
+/// <summary>
 /// An atomic capability: Resource + Action.
 /// Format: "Resource:Action" (e.g. "Opportunity:Create", "Invoice:Post").
 /// Immutable after definition — new capabilities require new Permission records.
 /// ADR-007: BU-scoped role assignments.
 /// </summary>
-public sealed record Permission
+/// <summary>
+/// Permissions list stored as a JSON-serialised comma-separated string on ApplicationRole.
+/// Example: "Opportunity:*,Quote:Create,Quote:Read"
+/// </summary>
+public sealed class PermissionSet : ValueObject
 {
-    public string Resource { get; }
-    public string Action { get; }
-    public string Value => $"{Resource}:{Action}";
+    private readonly IReadOnlyList<string> _permissions;
 
-    public Permission(string resource, string action)
+    public IReadOnlyList<string> Permissions => _permissions;
+
+    private PermissionSet(IReadOnlyList<string> permissions)
     {
-        if (string.IsNullOrWhiteSpace(resource))
-            throw new ArgumentException("Resource is required.", nameof(resource));
-        if (string.IsNullOrWhiteSpace(action))
-            throw new ArgumentException("Action is required.", nameof(action));
-
-        Resource = resource.Trim();
-        Action   = action.Trim();
+        _permissions = permissions;
     }
 
-    /// <summary>Parses a permission from "Resource:Action" format.</summary>
-    public static Permission Parse(string value)
-    {
-        if (string.IsNullOrWhiteSpace(value) || !value.Contains(':'))
-            throw new ArgumentException(
-                $"Permission '{value}' must be in 'Resource:Action' format.", nameof(value));
+    public static PermissionSet Empty() => new([]);
 
-        var parts = value.Split(':', 2);
-        return new Permission(parts[0], parts[1]);
+    public static PermissionSet From(IEnumerable<string> permissions)
+    {
+        var list = permissions
+            .Where(p => !string.IsNullOrWhiteSpace(p))
+            .Select(p => p.Trim())
+            .Distinct()
+            .OrderBy(p => p)
+            .ToList();
+
+        return new PermissionSet(list);
     }
 
-    /// <summary>Returns true when this permission matches a wildcard or exact permission string.</summary>
-    public bool Satisfies(string required)
+    public static PermissionSet FromRaw(string raw)
     {
-        if (Value == "*:*") return true;
-        var req = Parse(required);
-        if (Resource == "*") return true;
-        if (Resource != req.Resource) return false;
-        return Action == "*" || Action == req.Action;
+        if (string.IsNullOrWhiteSpace(raw))
+            return Empty();
+
+        var parts = raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return From(parts);
     }
 
-    public override string ToString() => Value;
+    public string ToRaw() => string.Join(",", _permissions);
+
+    public bool Satisfies(string requiredPermission)
+    {
+        if (string.IsNullOrWhiteSpace(requiredPermission))
+            return false;
+
+        // Wildcard: "Opportunity:*" satisfies "Opportunity:Read"
+        var parts = requiredPermission.Split(':');
+        if (parts.Length == 2)
+        {
+            var wildcardKey = $"{parts[0]}:*";
+            if (_permissions.Contains(wildcardKey, StringComparer.OrdinalIgnoreCase))
+                return true;
+        }
+
+        return _permissions.Contains(requiredPermission, StringComparer.OrdinalIgnoreCase);
+    }
+
+    protected override IEnumerable<object> GetEqualityComponents()
+    {
+        foreach (var p in _permissions)
+            yield return p;
+    }
+}
+/// <summary>
+/// Allowed business unit IDs stored as comma-separated Guids on DataAccessPolicy.
+/// </summary>
+public sealed class AllowedBusinessUnitList : ValueObject
+{
+    private readonly IReadOnlyList<Guid> _ids;
+
+    public IReadOnlyList<Guid> Ids => _ids;
+
+    private AllowedBusinessUnitList(IReadOnlyList<Guid> ids)
+    {
+        _ids = ids;
+    }
+
+    public static AllowedBusinessUnitList Empty() => new([]);
+
+    public static AllowedBusinessUnitList From(IEnumerable<Guid> ids)
+    {
+        var list = ids.Distinct().OrderBy(id => id).ToList();
+        return new AllowedBusinessUnitList(list);
+    }
+
+    public static AllowedBusinessUnitList FromRaw(string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return Empty();
+
+        var parts = raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var guids = parts
+            .Where(p => Guid.TryParse(p, out _))
+            .Select(Guid.Parse)
+            .ToList();
+
+        return From(guids);
+    }
+
+    public string ToRaw() => string.Join(",", _ids.Select(id => id.ToString()));
+
+    public bool Allows(Guid businessUnitId) => _ids.Contains(businessUnitId);
+
+    protected override IEnumerable<object> GetEqualityComponents()
+    {
+        foreach (var id in _ids)
+            yield return id;
+    }
+}
+
+/// <summary>
+/// Allowed legal entity IDs stored as comma-separated Guids on DataAccessPolicy.
+/// </summary>
+public sealed class AllowedLegalEntityList : ValueObject
+{
+    private readonly IReadOnlyList<Guid> _ids;
+
+    public IReadOnlyList<Guid> Ids => _ids;
+
+    private AllowedLegalEntityList(IReadOnlyList<Guid> ids)
+    {
+        _ids = ids;
+    }
+
+    public static AllowedLegalEntityList Empty() => new([]);
+
+    public static AllowedLegalEntityList From(IEnumerable<Guid> ids)
+    {
+        var list = ids.Distinct().OrderBy(id => id).ToList();
+        return new AllowedLegalEntityList(list);
+    }
+
+    public static AllowedLegalEntityList FromRaw(string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return Empty();
+
+        var parts = raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var guids = parts
+            .Where(p => Guid.TryParse(p, out _))
+            .Select(Guid.Parse)
+            .ToList();
+
+        return From(guids);
+    }
+
+    public string ToRaw() => string.Join(",", _ids.Select(id => id.ToString()));
+
+    protected override IEnumerable<object> GetEqualityComponents()
+    {
+        foreach (var id in _ids)
+            yield return id;
+    }
 }

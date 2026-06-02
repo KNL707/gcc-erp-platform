@@ -1,9 +1,7 @@
 @page "/crm/accounts/{AccountId:guid}"
 @using IESEnterprise.Web.Auth
-@using IESEnterprise.CustomerRelationship.Application.Queries
-@using IESEnterprise.CustomerRelationship.Application.Commands
-@using MediatR
-@inject IMediator Mediator
+@using IESEnterprise.Web.Services
+@inject IESEnterprise.Web.Services.ApiClient Api
 @inject ICurrentUserContext CurrentUser
 @inject NavigationManager Nav
 @inject NotificationService Notifications
@@ -111,29 +109,29 @@ else
         }
         else
         {
-            <RadzenDataGrid Data="@_contacts" TItem="ContactResponse"
+            <RadzenDataGrid Data="@_contacts" TItem="IESEnterprise.Web.Services.ContactResponse"
                             AllowSorting="true" class="crm-grid">
                 <Columns>
-                    <RadzenDataGridColumn TItem="ContactResponse" Property="FullName" Title="Name" Width="200px">
+                    <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.ContactResponse" Property="FullName" Title="Name" Width="200px">
                         <Template Context="c">
                             <a class="grid-link" href="/crm/contacts/@c.ContactId">@c.FullName</a>
                             @if (c.IsPrimary) { <span class="badge-primary-contact">Primary</span> }
                         </Template>
                     </RadzenDataGridColumn>
-                    <RadzenDataGridColumn TItem="ContactResponse" Property="JobTitle" Title="Job Title" Width="180px">
+                    <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.ContactResponse" Property="JobTitle" Title="Job Title" Width="180px">
                         <Template Context="c"><span class="muted">@(c.JobTitle ?? "—")</span></Template>
                     </RadzenDataGridColumn>
-                    <RadzenDataGridColumn TItem="ContactResponse" Property="Email" Title="Email" Width="200px">
+                    <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.ContactResponse" Property="Email" Title="Email" Width="200px">
                         <Template Context="c">
                             @if (!string.IsNullOrEmpty(c.Email))
                             { <a href="mailto:@c.Email" class="grid-link-muted">@c.Email</a> }
                             else { <span class="muted">—</span> }
                         </Template>
                     </RadzenDataGridColumn>
-                    <RadzenDataGridColumn TItem="ContactResponse" Property="Phone" Title="Phone" Width="150px">
+                    <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.ContactResponse" Property="Phone" Title="Phone" Width="150px">
                         <Template Context="c"><span class="muted">@(c.Phone ?? "—")</span></Template>
                     </RadzenDataGridColumn>
-                    <RadzenDataGridColumn TItem="ContactResponse" Property="IsActive" Title="Status" Width="100px">
+                    <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.ContactResponse" Property="IsActive" Title="Status" Width="100px">
                         <Template Context="c">
                             <span class="badge @(c.IsActive ? "badge-active" : "badge-inactive")">
                                 @(c.IsActive ? "Active" : "Inactive")
@@ -147,102 +145,106 @@ else
     </div>
 }
 
-@* ── Edit Dialog ──────────────────────────────────────────────────────────── *@
+@* ── Edit Modal ───────────────────────────────────────────────────────────── *@
 @if (_showEdit && _account is not null)
 {
-    <RadzenDialog>
-        <div class="dialog-shell">
-            <h2 class="dialog-title">Edit Account</h2>
+    <div class="modal-overlay" @onclick="@(() => { _showEdit = false; _formError = string.Empty; })">
+        <div class="modal-content" @onclick:stopPropagation>
+            <div class="dialog-shell">
+                <h2 class="dialog-title">Edit Account</h2>
 
-            <div class="field-group">
-                <label>Account Name <span class="req">*</span></label>
-                <RadzenTextBox @bind-Value="_edit.Name" class="rz-w-full" />
-            </div>
-            <div class="field-row">
                 <div class="field-group">
-                    <label>Industry</label>
-                    <RadzenDropDown @bind-Value="_edit.Industry" Data="@Industries" class="rz-w-full" />
+                    <label>Account Name <span class="req">*</span></label>
+                    <RadzenTextBox @bind-Value="_edit.Name" class="rz-w-full" />
                 </div>
-                <div class="field-group">
-                    <label>Website</label>
-                    <RadzenTextBox @bind-Value="_edit.Website" class="rz-w-full" />
+                <div class="field-row">
+                    <div class="field-group">
+                        <label>Industry</label>
+                        <RadzenDropDown @bind-Value="_edit.Industry" Data="@Industries" class="rz-w-full" />
+                    </div>
+                    <div class="field-group">
+                        <label>Website</label>
+                        <RadzenTextBox @bind-Value="_edit.Website" class="rz-w-full" />
+                    </div>
                 </div>
-            </div>
-            <div class="field-row">
-                <div class="field-group">
-                    <label>City</label>
-                    <RadzenTextBox @bind-Value="_edit.BillingCity" class="rz-w-full" />
+                <div class="field-row">
+                    <div class="field-group">
+                        <label>City</label>
+                        <RadzenTextBox @bind-Value="_edit.BillingCity" class="rz-w-full" />
+                    </div>
+                    <div class="field-group">
+                        <label>Country</label>
+                        <RadzenTextBox @bind-Value="_edit.BillingCountry" class="rz-w-full" />
+                    </div>
                 </div>
-                <div class="field-group">
-                    <label>Country</label>
-                    <RadzenTextBox @bind-Value="_edit.BillingCountry" class="rz-w-full" />
-                </div>
-            </div>
 
-            @if (!string.IsNullOrEmpty(_formError))
-            { <div class="alert-error">@_formError</div> }
+                @if (!string.IsNullOrEmpty(_formError))
+                { <div class="alert-error">@_formError</div> }
 
-            <div class="dialog-actions">
-                <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
-                              Click="@(() => { _showEdit = false; _formError = string.Empty; })"
-                              Disabled="@_saving" />
-                <RadzenButton Text="Save Changes" ButtonStyle="ButtonStyle.Primary"
-                              Click="@SaveEdit" IsBusy="@_saving" BusyText="Saving…" />
+                <div class="dialog-actions">
+                    <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
+                                  Click="@(() => { _showEdit = false; _formError = string.Empty; })"
+                                  Disabled="@_saving" />
+                    <RadzenButton Text="Save Changes" ButtonStyle="ButtonStyle.Primary"
+                                  Click="@SaveEdit" IsBusy="@_saving" BusyText="Saving…" />
+                </div>
             </div>
         </div>
-    </RadzenDialog>
+    </div>
 }
 
-@* ── Add Contact Dialog ────────────────────────────────────────────────────── *@
+@* ── Add Contact Modal ────────────────────────────────────────────────────── *@
 @if (_showAddContact)
 {
-    <RadzenDialog>
-        <div class="dialog-shell">
-            <h2 class="dialog-title">Add Contact</h2>
+    <div class="modal-overlay" @onclick="@(() => { _showAddContact = false; _formError = string.Empty; })">
+        <div class="modal-content" @onclick:stopPropagation>
+            <div class="dialog-shell">
+                <h2 class="dialog-title">Add Contact</h2>
 
-            <div class="field-row">
-                <div class="field-group">
-                    <label>First Name <span class="req">*</span></label>
-                    <RadzenTextBox @bind-Value="_contact.FirstName" class="rz-w-full" />
+                <div class="field-row">
+                    <div class="field-group">
+                        <label>First Name <span class="req">*</span></label>
+                        <RadzenTextBox @bind-Value="_contact.FirstName" class="rz-w-full" />
+                    </div>
+                    <div class="field-group">
+                        <label>Last Name <span class="req">*</span></label>
+                        <RadzenTextBox @bind-Value="_contact.LastName" class="rz-w-full" />
+                    </div>
                 </div>
                 <div class="field-group">
-                    <label>Last Name <span class="req">*</span></label>
-                    <RadzenTextBox @bind-Value="_contact.LastName" class="rz-w-full" />
+                    <label>Job Title</label>
+                    <RadzenTextBox @bind-Value="_contact.JobTitle" class="rz-w-full" />
                 </div>
-            </div>
-            <div class="field-group">
-                <label>Job Title</label>
-                <RadzenTextBox @bind-Value="_contact.JobTitle" class="rz-w-full" />
-            </div>
-            <div class="field-row">
-                <div class="field-group">
-                    <label>Email</label>
-                    <RadzenTextBox @bind-Value="_contact.Email" class="rz-w-full" />
+                <div class="field-row">
+                    <div class="field-group">
+                        <label>Email</label>
+                        <RadzenTextBox @bind-Value="_contact.Email" class="rz-w-full" />
+                    </div>
+                    <div class="field-group">
+                        <label>Phone</label>
+                        <RadzenTextBox @bind-Value="_contact.Phone" class="rz-w-full" />
+                    </div>
                 </div>
-                <div class="field-group">
-                    <label>Phone</label>
-                    <RadzenTextBox @bind-Value="_contact.Phone" class="rz-w-full" />
+                <div class="field-group" style="flex-direction:row;align-items:center;gap:.5rem;">
+                    <RadzenCheckBox @bind-Value="_contact.IsPrimary" Name="isPrimary" />
+                    <label for="isPrimary" style="text-transform:none;letter-spacing:0;font-weight:400;">
+                        Set as primary contact
+                    </label>
                 </div>
-            </div>
-            <div class="field-group" style="flex-direction:row;align-items:center;gap:.5rem;">
-                <RadzenCheckBox @bind-Value="_contact.IsPrimary" Name="isPrimary" />
-                <label for="isPrimary" style="text-transform:none;letter-spacing:0;font-weight:400;">
-                    Set as primary contact
-                </label>
-            </div>
 
-            @if (!string.IsNullOrEmpty(_formError))
-            { <div class="alert-error">@_formError</div> }
+                @if (!string.IsNullOrEmpty(_formError))
+                { <div class="alert-error">@_formError</div> }
 
-            <div class="dialog-actions">
-                <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
-                              Click="@(() => { _showAddContact = false; _formError = string.Empty; })"
-                              Disabled="@_saving" />
-                <RadzenButton Text="Add Contact" ButtonStyle="ButtonStyle.Primary"
-                              Click="@AddContact" IsBusy="@_saving" BusyText="Adding…" />
+                <div class="dialog-actions">
+                    <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
+                                  Click="@(() => { _showAddContact = false; _formError = string.Empty; })"
+                                  Disabled="@_saving" />
+                    <RadzenButton Text="Add Contact" ButtonStyle="ButtonStyle.Primary"
+                                  Click="@AddContact" IsBusy="@_saving" BusyText="Adding…" />
+                </div>
             </div>
         </div>
-    </RadzenDialog>
+    </div>
 }
 
 <style>
@@ -287,6 +289,10 @@ else
     .dialog-shell   { padding: 1.5rem; min-width: 480px; max-width: 620px; }
     .dialog-title   { font-size: 1.1rem; font-weight: 700; margin: 0 0 1.25rem; }
     .dialog-actions { display: flex; justify-content: flex-end; gap: .75rem; margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--rz-border-disabled-color); }
+
+    .modal-overlay  { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0, 0, 0, 0.5); display: flex; align-items: center; justify-content: center; z-index: 1000; }
+    .modal-content  { background: var(--rz-base-background-color); border-radius: 8px; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.2); }
+
     .field-row  { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
     .field-group { display: flex; flex-direction: column; gap: .35rem; margin-bottom: 1rem; }
     .field-group label { font-size: .75rem; font-weight: 600; color: var(--rz-text-secondary-color); text-transform: uppercase; letter-spacing: .04em; }
@@ -303,8 +309,8 @@ else
     private bool _saving = false;
     private string _formError = string.Empty;
 
-    private AccountResponse? _account;
-    private List<ContactResponse> _contacts = [];
+    private IESEnterprise.Web.Services.AccountResponse? _account;
+    private List<IESEnterprise.Web.Services.ContactResponse> _contacts = [];
 
     private EditForm    _edit    = new();
     private ContactForm _contact = new();
@@ -318,6 +324,10 @@ else
 
     protected override async Task OnInitializedAsync()
     {
+        // Ensure CurrentUser is initialized before accessing its properties
+        if (CurrentUser is IESEnterprise.Web.Auth.BlazorCurrentUserContext ctx)
+            await ctx.InitialiseAsync();
+
         await LoadAsync();
     }
 
@@ -326,20 +336,21 @@ else
         _loading = true;
         try
         {
-            _account = await Mediator.Send(new GetAccountQuery(
-                CurrentUser.TenantId.Value, AccountId));
+            _account = await Api.GetAccountAsync(CurrentUser.TenantId.Value, AccountId);
 
-            _contacts = (await Mediator.Send(new ListContactsByAccountQuery(
-                CurrentUser.TenantId.Value, AccountId))).ToList();
+            _contacts = (await Api.ListContactsByAccountAsync(CurrentUser.TenantId.Value, AccountId))?.ToList() ?? [];
 
-            _edit = new EditForm
+            if (_account is not null)
             {
-                Name           = _account.Name,
-                Industry       = _account.Industry,
-                Website        = _account.Website,
-                BillingCity    = _account.BillingCity,
-                BillingCountry = _account.BillingCountry,
-            };
+                _edit = new EditForm
+                {
+                    Name           = _account.Name,
+                    Industry       = _account.Industry,
+                    Website        = _account.Website,
+                    BillingCity    = _account.BillingCity,
+                    BillingCountry = _account.BillingCountry,
+                };
+            }
         }
         catch (Exception ex)
         {
@@ -356,16 +367,15 @@ else
         _saving = true;
         try
         {
-            // UpdateDetails maps to Account.UpdateDetails(name, industry, website, city, country)
-            await Mediator.Send(new UpdateAccountCommand(
-                TenantId:       CurrentUser.TenantId.Value,
-                BusinessUnitId: CurrentUser.BusinessUnitId,
-                AccountId:      AccountId,
-                Name:           _edit.Name.Trim(),
-                Industry:       _edit.Industry ?? "Unknown",
-                Website:        NullIfEmpty(_edit.Website),
-                BillingCity:    NullIfEmpty(_edit.BillingCity),
-                BillingCountry: NullIfEmpty(_edit.BillingCountry)));
+            await Api.UpdateAccountAsync(CurrentUser.TenantId.Value, CurrentUser.BusinessUnitId, AccountId,
+                new IESEnterprise.Web.Services.UpdateAccountApiRequest(
+                    TenantId:       CurrentUser.TenantId.Value,
+                    BusinessUnitId: CurrentUser.BusinessUnitId,
+                    Name:           _edit.Name.Trim(),
+                    Industry:       _edit.Industry ?? "Unknown",
+                    Website:        NullIfEmpty(_edit.Website),
+                    BillingCity:    NullIfEmpty(_edit.BillingCity),
+                    BillingCountry: NullIfEmpty(_edit.BillingCountry)));
 
             Notifications.Notify(NotificationSeverity.Success, "Account updated");
             _showEdit = false;
@@ -380,10 +390,7 @@ else
         _saving = true;
         try
         {
-            await Mediator.Send(new DeactivateAccountCommand(
-                TenantId:       CurrentUser.TenantId.Value,
-                BusinessUnitId: CurrentUser.BusinessUnitId,
-                AccountId:      AccountId));
+            await Api.DeactivateAccountAsync(CurrentUser.TenantId.Value, CurrentUser.BusinessUnitId, AccountId);
 
             Notifications.Notify(NotificationSeverity.Warning, "Account deactivated");
             await LoadAsync();
@@ -404,16 +411,16 @@ else
         _saving = true;
         try
         {
-            await Mediator.Send(new CreateContactCommand(
-                TenantId:       CurrentUser.TenantId.Value,
-                BusinessUnitId: CurrentUser.BusinessUnitId,
-                AccountId:      AccountId,
-                FirstName:      _contact.FirstName.Trim(),
-                LastName:       _contact.LastName.Trim(),
-                JobTitle:       NullIfEmpty(_contact.JobTitle),
-                Email:          NullIfEmpty(_contact.Email),
-                Phone:          NullIfEmpty(_contact.Phone),
-                IsPrimary:      _contact.IsPrimary));
+            await Api.CreateContactAsync(CurrentUser.TenantId.Value, CurrentUser.BusinessUnitId, AccountId,
+                new IESEnterprise.Web.Services.CreateContactApiRequest(
+                    TenantId:       CurrentUser.TenantId.Value,
+                    BusinessUnitId: CurrentUser.BusinessUnitId,
+                    FirstName:      _contact.FirstName.Trim(),
+                    LastName:       _contact.LastName.Trim(),
+                    JobTitle:       NullIfEmpty(_contact.JobTitle),
+                    Email:          NullIfEmpty(_contact.Email),
+                    Phone:          NullIfEmpty(_contact.Phone),
+                    IsPrimary:      _contact.IsPrimary ? true : false));
 
             Notifications.Notify(NotificationSeverity.Success, "Contact added");
             _showAddContact = false;

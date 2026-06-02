@@ -3,6 +3,7 @@
 @inject NavigationManager Nav
 @inject IMediator Mediator
 @inject NotificationService Notifications
+@inject TenantSlugAccessor SlugAccessor
 @using IESEnterprise.Web.Auth
 @using MediatR
 
@@ -120,6 +121,16 @@
                 </RadzenPanelMenuItem>
             @* } *@
 
+            @* Security / Admin *@
+            @* @if (IsAdmin) *@
+            @* { *@
+                <RadzenPanelMenuItem Text="Security" Icon="admin_panel_settings"
+                                     Expanded="@_expanded[5]">
+                    <RadzenPanelMenuItem Text="Users" Icon="group" Path="/security/users" />
+                    <RadzenPanelMenuItem Text="Data Access Policies" Icon="security" Path="/security/policies" />
+                </RadzenPanelMenuItem>
+            @* } *@
+
         </RadzenPanelMenu>
 
         @* ── Sign out at bottom ───────────────────────────────────────────── *@
@@ -232,7 +243,7 @@
 </style>
 
 @code {
-    private bool[] _expanded    = [false, false, false, false, false];
+    private bool[] _expanded    = [false, false, false, false, false, false];
     private bool   _allExpanded = false;
 
     private List<BuItem> _businessUnits = [];
@@ -260,6 +271,9 @@
         // Eagerly resolve the principal so all CurrentUser properties work synchronously
         if (CurrentUser is IESEnterprise.Web.Auth.BlazorCurrentUserContext ctx)
             await ctx.InitialiseAsync();
+
+        // Populate the tenant slug accessor so outbound API requests include X-Tenant-Slug header
+        SlugAccessor.Slug = CurrentUser.TenantSlug;
 
         _activeBuId = CurrentUser.BusinessUnitId;
         _businessUnits = await LoadBusinessUnitsAsync();

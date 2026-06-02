@@ -1,6 +1,7 @@
 @page "/campaigns/{CampaignId:guid}/enrollments"
 @attribute [Authorize]
 @inject IESEnterprise.Web.Services.ApiClient Api
+@inject IESEnterprise.Web.Auth.ICurrentUserContext UserContext
 @inject NavigationManager Nav
 @inject NotificationService Notifications
 
@@ -15,8 +16,14 @@
 
     <RadzenCard>
         <RadzenStack Orientation="Orientation.Horizontal" Gap="1rem" AlignItems="AlignItems.End">
-            <RadzenFormField Text="Enroll Contact ID" Variant="Variant.Outlined">
-                <RadzenTextBox @bind-Value="_enrollContactId" Placeholder="Contact GUID" Style="width:280px;" />
+            <RadzenFormField Text="Select Contact" Variant="Variant.Outlined">
+                <RadzenDropDown @bind-Value="_enrollContactId"
+                                Data="_contactDisplays"
+                                TextProperty="Name"
+                                ValueProperty="Id"
+                                Placeholder="Select a contact..."
+                                Style="width:280px;"
+                                Disabled="@(_loadingContacts || _contactDisplays.Count == 0)" />
             </RadzenFormField>
             <RadzenButton Text="Enroll" Icon="person_add" ButtonStyle="ButtonStyle.Primary"
                           Size="ButtonSize.Small" IsBusy="_enrolling" Click="@EnrollAsync" />
@@ -71,16 +78,24 @@
 @code {
     [Parameter] public Guid CampaignId { get; set; }
 
+    private sealed class ContactDisplay
+    {
+        public Guid Id { get; set; }
+        public string Name { get; set; } = string.Empty;
+    }
+
     private IReadOnlyList<IESEnterprise.Web.Services.EnrollmentDto> _enrollments = [];
+    private List<IESEnterprise.Web.Services.ContactSummaryDto> _contacts = [];
+    private List<ContactDisplay> _contactDisplays = [];
     private bool   _loading;
     private bool   _enrolling;
-    private string _enrollContactId = string.Empty;
-    private Guid   _tenantId        = Guid.Empty;
-    private Guid   _businessUnitId   = Guid.Empty;
+    private bool   _loadingContacts;
+    private Guid   _enrollContactId = Guid.Empty;
 
     protected override async Task OnInitializedAsync()
     {
-        try { await LoadAsync(); } catch (HttpRequestException) { }
+        await ((IESEnterprise.Web.Auth.BlazorCurrentUserContext)UserContext).InitialiseAsync();
+        try { await Task.WhenAll(LoadAsync(), LoadContactsAsync()); } catch (HttpRequestException) { }
     }
 
     private async Task LoadAsync()
@@ -88,25 +103,44 @@
         _loading = true;
         try
         {
-            var result = await Api.ListEnrollmentsAsync(_tenantId, _businessUnitId, CampaignId);
+            var result = await Api.ListEnrollmentsAsync(UserContext.TenantId.Value, UserContext.BusinessUnitId, CampaignId);
             _enrollments = result ?? [];
         }
         catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message); }
         finally { _loading = false; }
     }
 
+    private async Task LoadContactsAsync()
+    {
+        _loadingContacts = true;
+        try
+        {
+            var result = await Api.ListContactsAsync(UserContext.TenantId.Value, UserContext.BusinessUnitId);
+            _contacts = result?.ToList() ?? [];
+            _contactDisplays = _contacts
+                .Select(c => new ContactDisplay 
+                { 
+                    Id = c.Id, 
+                    Name = $"{c.FirstName} {c.LastName}".Trim() 
+                })
+                .ToList();
+        }
+        catch (HttpRequestException) { }
+        finally { _loadingContacts = false; }
+    }
+
     private async Task EnrollAsync()
     {
-        if (!Guid.TryParse(_enrollContactId, out var contactGuid))
-        { Notifications.Notify(NotificationSeverity.Warning, "Validation", "Valid Contact ID required."); return; }
+        if (_enrollContactId == Guid.Empty)
+        { Notifications.Notify(NotificationSeverity.Warning, "Validation", "Please select a contact."); return; }
 
         _enrolling = true;
         try
         {
             await Api.EnrollContactAsync(new IESEnterprise.Web.Services.EnrollContactRequest(
-                _tenantId, _businessUnitId, CampaignId, contactGuid));
+                UserContext.TenantId.Value, UserContext.BusinessUnitId, CampaignId, _enrollContactId));
             Notifications.Notify(NotificationSeverity.Success, "Enrolled", "Contact enrolled successfully.");
-            _enrollContactId = string.Empty;
+            _enrollContactId = Guid.Empty;
             await LoadAsync();
         }
         catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message); }
@@ -117,7 +151,7 @@
     {
         try
         {
-            await Api.ExitEnrollmentAsync(new IESEnterprise.Web.Services.ApiClient.ExitEnrollmentRequest(_tenantId, _businessUnitId, enrollmentId, "Manually exited by operator"));
+            await Api.ExitEnrollmentAsync(new IESEnterprise.Web.Services.ExitEnrollmentRequest(UserContext.TenantId.Value, UserContext.BusinessUnitId, enrollmentId, "Manually exited by operator"));
             Notifications.Notify(NotificationSeverity.Info, "Exited", "Enrollment exited.");
             await LoadAsync();
         }

@@ -1,5 +1,6 @@
 using IESEnterprise.Platform.Provisioning.Domain.Aggregates;
 using IESEnterprise.Platform.Provisioning.Domain.ValueObjects;
+using IESEnterprise.Platform.Provisioning.Infrastructure.Persistence.Configurations;
 using MassTransit;
 using MassTransit.EntityFrameworkCoreIntegration;
 using Microsoft.EntityFrameworkCore;
@@ -52,7 +53,10 @@ public sealed class PlatformDbContext : DbContext
         modelBuilder.HasDefaultSchema("platform");
 
         // ── Tenant aggregate ──────────────────────────────────────────────────
-        modelBuilder.ApplyConfigurationsFromAssembly(typeof(PlatformDbContext).Assembly);
+        // Explicit registration — NOT ApplyConfigurationsFromAssembly.
+        // ApplyConfigurationsFromAssembly silently skips internal sealed classes
+        // at EF Core 10 design-time (rule 5.13).
+        modelBuilder.ApplyConfiguration(new TenantConfiguration());
 
         // ── MassTransit Transactional Outbox ──────────────────────────────────
         modelBuilder.AddInboxStateEntity();
@@ -71,7 +75,6 @@ public sealed class PlatformDbContext : DbContext
     // When EF materialises a Tenant from the DB the "TemplateCode" shadow property
     // is populated but Tenant.Template remains null (EF cannot construct the VO).
     // We rehydrate it immediately after load via the private setter.
-
     private static void OnEntityTracked(object? sender, EntityTrackedEventArgs e)
     {
         // Only act on Tenant entities materialised FROM a database query
@@ -90,7 +93,6 @@ public sealed class PlatformDbContext : DbContext
     // ── Sync TemplateCode shadow property before every save ───────────────────
     // On Add or Modify, copy Template.Code into the shadow property so EF writes
     // the correct string to the TemplateCode column.
-
     public override async Task<int> SaveChangesAsync(
         CancellationToken cancellationToken = default)
     {

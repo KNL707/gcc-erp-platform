@@ -7,6 +7,9 @@
 		<OutputType>Exe</OutputType>
 		<NoWarn>NU1903;NU1510</NoWarn>
 	</PropertyGroup>
+	<ItemGroup>
+	  <Compile Remove="Auth\BlazorCurrentUserContext.cs" />
+	</ItemGroup>
 
 	<ItemGroup>
 		<PackageReference Include="FluentValidation.AspNetCore" Version="11.3.0" />
@@ -29,6 +32,8 @@
 	</ItemGroup>
 
 	<ItemGroup>
+		<ProjectReference Include="..\..\Platform\IESEnterprise.Platform.Provisioning\IESEnterprise.Platform.Provisioning.csproj" />
+		<ProjectReference Include="..\IESEnterprise.Api\IESEnterprise.Api.csproj" />
 		<ProjectReference Include="..\IESEnterprise.ServiceDefaults\IESEnterprise.ServiceDefaults.csproj" />
 
 		<!-- Platform -->

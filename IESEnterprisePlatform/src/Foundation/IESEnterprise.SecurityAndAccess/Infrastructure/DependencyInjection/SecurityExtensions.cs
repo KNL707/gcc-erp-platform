@@ -1,61 +1,57 @@
-using IESEnterprise.SecurityAndAccess.Application.Behaviours;
-using IESEnterprise.SecurityAndAccess.Application.Ports;
+using IESEnterprise.Platform.Multitenancy;
+using IESEnterprise.SecurityAndAccess.Application.Handlers;
+using IESEnterprise.SecurityAndAccess.Domain.Aggregates;
+using IESEnterprise.SecurityAndAccess.Domain.Ports.Repositories;
 using IESEnterprise.SecurityAndAccess.Infrastructure.Persistence;
 using IESEnterprise.SecurityAndAccess.Infrastructure.Persistence.Repositories;
-using IESEnterprise.SecurityAndAccess.Infrastructure.Services;
-using MediatR;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using IESEnterprise.Platform.Multitenancy;
-using IUserRepository = IESEnterprise.SecurityAndAccess.Domain.Ports.Repositories.IUserRepository;
-using IApplicationRoleRepository = IESEnterprise.SecurityAndAccess.Domain.Ports.Repositories.IApplicationRoleRepository;
 
 namespace IESEnterprise.SecurityAndAccess.Infrastructure.DependencyInjection;
 
-/// <summary>
-/// Registers all SecurityAndAccess services.
-/// Call AddSecurityAndAccess() in Program.cs after AddMultitenancy().
-/// </summary>
 public static class SecurityExtensions
 {
+    /// <summary>
+    /// Registers all SecurityAndAccess services. Call AFTER AddMassTransit (rule 5.16).
+    /// </summary>
     public static IServiceCollection AddSecurityAndAccess(
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        // DbContext — tenant-scoped via ITenantConnectionResolver
+        // ── DbContext — per-request using tenant connection resolver ──────────
         services.AddDbContext<SecurityDbContext>((sp, opts) =>
         {
-            var resolver    = sp.GetRequiredService<ITenantConnectionResolver>();
-            var tenantCtx   = sp.GetRequiredService<ITenantContext>();
-            var connString  = resolver.Resolve(tenantCtx.CurrentTenantSlug, "security");
+            var tenantContext = sp.GetRequiredService<ITenantContext>();
+            var connectionResolver = sp.GetRequiredService<ITenantConnectionResolver>();
+
+            var connString = connectionResolver.Resolve(tenantContext.CurrentTenantSlug, "security");
+
+            var schemaResolver = sp.GetRequiredService<ITenantSchemaResolver>();
 
             opts.UseSqlServer(connString, sql =>
-            {
-                sql.MigrationsHistoryTable("__EFMigrationsHistory", "security");
-                sql.EnableRetryOnFailure(maxRetryCount: 3);
-                sql.CommandTimeout(30);
-            });
+                sql.MigrationsHistoryTable("__EFMigrationsHistory", "security"));
         });
+        // ── Seeding factory (used by AdminUserSeeder to bypass ITenantContext) ─
+        services.AddTransient<SeededSecurityDbContextFactory>();  // Transient — resolves scoped ITenantConnectionResolver per-call
 
-        // Repositories
+        // ── ISecurityQueryContext — same lifetime as DbContext ────────────────
+        services.AddScoped<ISecurityQueryContext>(sp => sp.GetRequiredService<SecurityDbContext>());
+
+        // ── Repositories ──────────────────────────────────────────────────────
         services.AddScoped<IUserRepository, SqlServerUserRepository>();
         services.AddScoped<IApplicationRoleRepository, SqlServerApplicationRoleRepository>();
+        services.AddScoped<IDataAccessPolicyRepository, SqlServerDataAccessPolicyRepository>();
 
-        // Application ports
-        services.AddScoped<ICurrentUser, HttpContextCurrentUser>();
-        services.AddScoped<IPermissionService, SqlServerPermissionService>();
+        // ── Password hasher (ASP.NET Core Identity convention) ────────────────
+        services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();
 
-        // MediatR pipeline behaviours — registered in execution order
-        services.AddTransient(typeof(IPipelineBehavior<,>), typeof(LoggingBehaviour<,>));
-        services.AddTransient(typeof(IPipelineBehavior<,>), typeof(ValidationBehaviour<,>));
-        services.AddTransient(typeof(IPipelineBehavior<,>), typeof(AuthorisationBehaviour<,>));
-        services.AddTransient(typeof(IPipelineBehavior<,>), typeof(PerformanceBehaviour<,>));
+        
+        // ── MediatR handlers registered via AddMediatR in Api project ─────────
+        // (handlers are auto-discovered by assembly scanning — no manual registration needed)
 
-        // MediatR handlers in this assembly
-        services.AddMediatR(cfg =>
-            cfg.RegisterServicesFromAssembly(
-                typeof(SecurityExtensions).Assembly));
+        // ── FluentValidation registered via AddValidatorsFromAssembly in Api project ─
 
         return services;
     }

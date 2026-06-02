@@ -1,0 +1,122 @@
+@* IESEnterprise.Web — Components/Pages/Security/CreateUser.razor *@
+@page "/security/users/create"
+@attribute [Authorize]
+@inherits TenantAwareComponentBase
+@using IESEnterprise.Web.Services
+@inject IESEnterprise.Web.Services.ApiClient Api
+@inject ICurrentUserContext UserContext
+@inject NavigationManager Nav
+@inject NotificationService NotificationService
+
+<PageTitle>Create User — IES Enterprise</PageTitle>
+
+<RadzenStack Orientation="Orientation.Vertical" Gap="1.5rem" Style="max-width:640px">
+
+    @* ── Breadcrumb ──────────────────────────────────────────────────────── *@
+    <RadzenBreadCrumb>
+        <RadzenBreadCrumbItem Path="/security/users" Text="Users" />
+        <RadzenBreadCrumbItem Text="Create User" />
+    </RadzenBreadCrumb>
+
+    <RadzenText TextStyle="TextStyle.H4" TagName="TagName.H1" class="rz-m-0">Create User</RadzenText>
+
+    @if (_errorMessage is not null)
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Danger" ShowIcon="true" Variant="Variant.Flat" Close="@(() => _errorMessage = null)">
+            @_errorMessage
+        </RadzenAlert>
+    }
+
+    <RadzenCard class="rz-p-6">
+        <RadzenStack Orientation="Orientation.Vertical" Gap="1.5rem">
+
+            <RadzenStack Orientation="Orientation.Vertical" Gap="0.5rem">
+                <RadzenLabel Text="Full Name *" />
+                <RadzenTextBox @bind-Value="_model.FullName" Placeholder="e.g. Sarah Ahmed"
+                               Style="width:100%" MaxLength="200" />
+            </RadzenStack>
+
+            <RadzenStack Orientation="Orientation.Vertical" Gap="0.5rem">
+                <RadzenLabel Text="Email Address *" />
+                <RadzenTextBox @bind-Value="_model.Email" Placeholder="sarah.ahmed@company.com"
+                               Style="width:100%" MaxLength="256" />
+            </RadzenStack>
+
+            <RadzenStack Orientation="Orientation.Vertical" Gap="0.5rem">
+                <RadzenLabel Text="Password *" />
+                <RadzenPassword @bind-Value="_model.Password" Placeholder="Min 8 chars, upper, lower, digit"
+                                Style="width:100%" MaxLength="128" />
+                <RadzenText TextStyle="TextStyle.Caption" class="rz-color-secondary">
+                    Must contain at least 8 characters, one uppercase, one lowercase, one digit.
+                </RadzenText>
+            </RadzenStack>
+
+            <RadzenStack Orientation="Orientation.Vertical" Gap="0.5rem">
+                <RadzenLabel Text="Confirm Password *" />
+                <RadzenPassword @bind-Value="_confirmPassword" Placeholder="Repeat password"
+                                Style="width:100%" MaxLength="128" />
+                @if (!string.IsNullOrEmpty(_confirmPassword) && _model.Password != _confirmPassword)
+                {
+                    <RadzenText TextStyle="TextStyle.Caption" class="rz-color-danger">
+                        Passwords do not match.
+                    </RadzenText>
+                }
+            </RadzenStack>
+
+            <RadzenStack Orientation="Orientation.Horizontal" Gap="1rem" JustifyContent="JustifyContent.End">
+                <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
+                              Click="@(() => Nav.NavigateTo("/security/users"))" Disabled="_saving" />
+                <RadzenButton Text="Create User" ButtonStyle="ButtonStyle.Primary"
+                              Icon="person_add" Click="CreateAsync" Disabled="_saving || !IsFormValid"
+                              IsBusy="_saving" BusyText="Creating…" />
+            </RadzenStack>
+
+        </RadzenStack>
+    </RadzenCard>
+
+</RadzenStack>
+
+@code {
+    private CreateUserModel _model = new();
+    private string _confirmPassword = string.Empty;
+    private bool _saving;
+    private string? _errorMessage;
+
+    private bool IsFormValid =>
+        !string.IsNullOrWhiteSpace(_model.FullName) &&
+        !string.IsNullOrWhiteSpace(_model.Email) &&
+        !string.IsNullOrWhiteSpace(_model.Password) &&
+        _model.Password == _confirmPassword;
+
+    private async Task CreateAsync()
+    {
+        if (!IsFormValid) return;
+        _saving = true;
+        _errorMessage = null;
+        try
+        {
+            var userId = await Api.CreateUserAsync(new CreateUserRequest(
+                UserContext.TenantId!.Value,
+                _model.Email.Trim(),
+                _model.FullName.Trim(),
+                _model.Password));
+
+            NotificationService.Notify(NotificationSeverity.Success, "User Created",
+                $"{_model.FullName} has been created successfully.");
+
+            Nav.NavigateTo($"/security/users/{userId}");
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = ex.Message;
+        }
+        finally { _saving = false; }
+    }
+
+    private sealed class CreateUserModel
+    {
+        public string FullName { get; set; } = string.Empty;
+        public string Email { get; set; } = string.Empty;
+        public string Password { get; set; } = string.Empty;
+    }
+}

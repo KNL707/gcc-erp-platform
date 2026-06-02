@@ -1,10 +1,13 @@
-using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
+// IESEnterprise.SecurityAndAccess — Infrastructure/Persistence/Configurations/SecurityDBConfigurations.cs
 using IESEnterprise.SecurityAndAccess.Domain.Aggregates;
 using IESEnterprise.SecurityAndAccess.Domain.ValueObjects;
+using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace IESEnterprise.SecurityAndAccess.Infrastructure.Persistence.Configurations;
+
+// ─── UserConfiguration ────────────────────────────────────────────────────────
 
 internal sealed class UserConfiguration : IEntityTypeConfiguration<User>
 {
@@ -12,45 +15,143 @@ internal sealed class UserConfiguration : IEntityTypeConfiguration<User>
     {
         builder.ToTable("Users");
 
-        builder.HasKey(u => u.Id);
-        builder.Property(u => u.Id)
-            .HasConversion(id => id.Value, v => new UserId(v))
-            .HasColumnName("UserId");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id)
+            .HasColumnName("UserId")
+            .IsRequired()
+            .HasConversion(id => id.Value, v => new UserId(v));
 
-        builder.Property(u => u.TenantId)
-            .HasConversion(id => id.Value, v => new TenantId(v))
-            .HasColumnName("TenantId")
+        builder.Property(x => x.TenantId)
+            .IsRequired()
+            .HasConversion(id => id.Value, v => new TenantId(v));
+
+        builder.Property(x => x.Email)
+            .IsRequired()
+            .HasMaxLength(256);
+
+        builder.Property(x => x.FullName)
+            .IsRequired()
+            .HasMaxLength(200);
+
+        builder.Property(x => x.IsActive)
             .IsRequired();
 
-        builder.Property(u => u.Email).HasMaxLength(256).IsRequired();
-        builder.Property(u => u.FullName).HasMaxLength(200).IsRequired();
-        builder.Property(u => u.IsActive).IsRequired();
-        builder.Property(u => u.CreatedAt).IsRequired();
+        builder.Property(x => x.CreatedAt)
+            .IsRequired();
 
-        builder.HasIndex(u => new { u.TenantId, u.Email })
-            .IsUnique()
-            .HasDatabaseName("UX_Users_TenantId_Email");
-
-        builder.HasIndex(u => u.TenantId)
-            .HasDatabaseName("IX_Users_TenantId");
-
-        // RoleAssignments — owned collection
-        builder.OwnsMany(u => u.RoleAssignments, ra =>
+        // ── HashedCredential (owned value object — no separate table) ─────────
+        builder.OwnsOne(x => x.PasswordCredential, pw =>
         {
-            ra.ToTable("UserRoleAssignments");
-            ra.WithOwner().HasForeignKey("UserId");
-            ra.Property(r => r.UserId)
-                .HasConversion(id => id.Value, v => new UserId(v));
-            ra.Property(r => r.RoleId)
-                .HasConversion(id => id.Value, v => new RoleId(v));
-            ra.Property(r => r.BusinessUnitId)
-                .HasConversion(id => id.Value, v => new BusinessUnitId(v));
-            ra.Property(r => r.AssignedAt).IsRequired();
-            ra.HasIndex(r => new { r.RoleId, r.BusinessUnitId })
-                .HasDatabaseName("IX_UserRoleAssignments_Role_BU");
+            pw.Property(p => p.Hash)
+                .HasColumnName("PasswordHash")
+                .IsRequired()
+                .HasMaxLength(512);
+
+            pw.Property(p => p.Algorithm)
+                .HasColumnName("PasswordHashAlgorithm")
+                .IsRequired()
+                .HasConversion<string>()
+                .HasMaxLength(50);
         });
+
+        // ── UserRoleAssignments (separate table, not owned — has own identity) ─
+        builder.HasMany(x => x.RoleAssignments)
+            .WithOne()
+            .HasForeignKey(ra => ra.UserId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        // ── UserDataAccessPolicies (separate table) ───────────────────────────
+        builder.HasMany(x => x.DataAccessPolicies)
+            .WithOne()
+            .HasForeignKey(udap => udap.UserId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        builder.HasIndex(x => x.TenantId);
+        builder.HasIndex(x => new { x.TenantId, x.Email }).IsUnique();
     }
 }
+
+// ─── UserRoleAssignmentConfiguration ─────────────────────────────────────────
+
+internal sealed class UserRoleAssignmentConfiguration : IEntityTypeConfiguration<UserRoleAssignment>
+{
+    public void Configure(EntityTypeBuilder<UserRoleAssignment> builder)
+    {
+        builder.ToTable("UserRoleAssignments");
+
+        // The database has a composite key (UserId, Id) where Id is int
+        // The entity's Id property (UserRoleAssignmentId/Guid) is NOT mapped to the DB
+        // Instead, we use a shadow int property for the database's Id column
+        builder.Property<int>("__EFId")
+            .HasColumnName("Id")
+            .UseIdentityColumn();
+
+        builder.HasKey("UserId", "__EFId");
+
+        // Do NOT configure the entity's Id property - it's not persisted to DB
+        // The actual entity identity is the combination of (UserId, __EFId)
+        // This is a workaround for the migration's composite key design
+
+        builder.Property(x => x.UserId)
+            .IsRequired()
+            .HasConversion(id => id.Value, v => new UserId(v));
+
+        builder.Property(x => x.RoleId)
+            .IsRequired()
+            .HasConversion(id => id.Value, v => new ApplicationRoleId(v));
+
+        builder.Property(x => x.TenantId)
+            .IsRequired()
+            .HasConversion(id => id.Value, v => new TenantId(v));
+
+        builder.Property(x => x.BusinessUnitId)
+            .IsRequired();
+
+        builder.Property(x => x.DataAccessPolicyId)
+            .HasConversion(
+                id => id == null ? Guid.Empty : id.Value,
+                v => v == Guid.Empty ? null : new DataAccessPolicyId(v));
+
+        builder.Property(x => x.AssignedAt).IsRequired();
+
+        builder.HasIndex(x => new { x.UserId, x.RoleId, x.BusinessUnitId }).IsUnique();
+        builder.HasIndex(x => x.TenantId);
+    }
+}
+
+// ─── UserDataAccessPolicyConfiguration ───────────────────────────────────────
+
+internal sealed class UserDataAccessPolicyConfiguration : IEntityTypeConfiguration<UserDataAccessPolicy>
+{
+    public void Configure(EntityTypeBuilder<UserDataAccessPolicy> builder)
+    {
+        builder.ToTable("UserDataAccessPolicies");
+
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id)
+            .IsRequired()
+            .HasConversion(id => id.Value, v => new DataAccessPolicyId(v));
+
+        builder.Property(x => x.UserId)
+            .IsRequired()
+            .HasConversion(id => id.Value, v => new UserId(v));
+
+        builder.Property(x => x.PolicyId)
+            .IsRequired()
+            .HasConversion(id => id.Value, v => new DataAccessPolicyId(v));
+
+        builder.Property(x => x.TenantId)
+            .IsRequired()
+            .HasConversion(id => id.Value, v => new TenantId(v));
+
+        builder.Property(x => x.AssignedAt).IsRequired();
+
+        builder.HasIndex(x => new { x.UserId, x.PolicyId }).IsUnique();
+        builder.HasIndex(x => x.TenantId);
+    }
+}
+
+// ─── ApplicationRoleConfiguration ────────────────────────────────────────────
 
 internal sealed class ApplicationRoleConfiguration : IEntityTypeConfiguration<ApplicationRole>
 {
@@ -58,28 +159,44 @@ internal sealed class ApplicationRoleConfiguration : IEntityTypeConfiguration<Ap
     {
         builder.ToTable("ApplicationRoles");
 
-        builder.HasKey(r => r.Id);
-        builder.Property(r => r.Id)
-            .HasConversion(id => id.Value, v => new RoleId(v))
-            .HasColumnName("RoleId");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id)
+            .HasColumnName("RoleId")
+            .IsRequired()
+            .HasConversion(id => id.Value, v => new ApplicationRoleId(v));
 
-        builder.Property(r => r.Name).HasMaxLength(100).IsRequired();
-        builder.Property(r => r.Description).HasMaxLength(500);
-        builder.Property(r => r.ContextName).HasMaxLength(100).IsRequired();
-        builder.Property(r => r.IsSystemRole).IsRequired();
-        builder.Property(r => r.TenantId);
+        builder.Property(x => x.TenantId)
+            .IsRequired()
+            .HasConversion(id => id.Value, v => new TenantId(v));
 
-        builder.HasIndex(r => r.Name)
-            .HasDatabaseName("IX_ApplicationRoles_Name");
+        builder.Property(x => x.Name)
+            .IsRequired()
+            .HasMaxLength(100);
 
-        // Permissions — stored as JSON
-        builder.Property<string>("PermissionsJson")
+        builder.Property(x => x.Description)
+            .HasMaxLength(500);
+
+        builder.Property(x => x.ContextName)
+            .IsRequired()
+            .HasMaxLength(100);
+
+        builder.Property(x => x.IsSystemRole).IsRequired();
+
+        // PermissionSet stored as comma-separated raw string
+        builder.Property(x => x.Permissions)
+            .IsRequired()
             .HasColumnName("Permissions")
-            .HasMaxLength(4000);
+            .HasConversion(
+                ps => ps.ToRaw(),
+                raw => PermissionSet.FromRaw(raw))
+            .HasMaxLength(2000);
 
-        builder.Ignore(r => r.Permissions);
+        builder.HasIndex(x => new { x.TenantId, x.Name }).IsUnique();
+        builder.HasIndex(x => x.TenantId);
     }
 }
+
+// ─── DataAccessPolicyConfiguration ───────────────────────────────────────────
 
 internal sealed class DataAccessPolicyConfiguration : IEntityTypeConfiguration<DataAccessPolicy>
 {
@@ -87,31 +204,39 @@ internal sealed class DataAccessPolicyConfiguration : IEntityTypeConfiguration<D
     {
         builder.ToTable("DataAccessPolicies");
 
-        builder.HasKey(p => p.Id);
-        builder.Property(p => p.Id)
-            .HasConversion(id => id.Value, v => new DataAccessPolicyId(v))
-            .HasColumnName("PolicyId");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id)
+            .HasColumnName("PolicyId")
+            .IsRequired()
+            .HasConversion(id => id.Value, v => new DataAccessPolicyId(v));
 
-        builder.Property(p => p.TenantId)
-            .HasConversion(id => id.Value, v => new TenantId(v))
-            .HasColumnName("TenantId")
-            .IsRequired();
+        builder.Property(x => x.TenantId)
+            .IsRequired()
+            .HasConversion(id => id.Value, v => new TenantId(v));
 
-        builder.Property(p => p.Name).HasMaxLength(200).IsRequired();
+        builder.Property(x => x.Name)
+            .IsRequired()
+            .HasMaxLength(150);
 
-        // Stored as JSON strings
-        builder.Property<string>("BusinessUnitIdsJson")
+        // AllowedBusinessUnitIds stored as comma-separated Guid string
+        builder.Property(x => x.AllowedBusinessUnitIds)
+            .IsRequired()
             .HasColumnName("AllowedBusinessUnitIds")
+            .HasConversion(
+                list => list.ToRaw(),
+                raw => AllowedBusinessUnitList.FromRaw(raw))
             .HasMaxLength(4000);
 
-        builder.Property<string>("LegalEntityIdsJson")
+        // AllowedLegalEntityIds stored as comma-separated Guid string
+        builder.Property(x => x.AllowedLegalEntityIds)
+            .IsRequired()
             .HasColumnName("AllowedLegalEntityIds")
+            .HasConversion(
+                list => list.ToRaw(),
+                raw => AllowedLegalEntityList.FromRaw(raw))
             .HasMaxLength(4000);
 
-        builder.Ignore(p => p.AllowedBusinessUnitIds);
-        builder.Ignore(p => p.AllowedLegalEntityIds);
-
-        builder.HasIndex(p => p.TenantId)
-            .HasDatabaseName("IX_DataAccessPolicies_TenantId");
+        builder.HasIndex(x => x.TenantId);
+        builder.HasIndex(x => new { x.TenantId, x.Name }).IsUnique();
     }
 }

@@ -1,6 +1,7 @@
 @page "/campaigns/create/single"
 @attribute [Authorize]
 @inject IESEnterprise.Web.Services.ApiClient Api
+@inject IESEnterprise.Web.Auth.ICurrentUserContext UserContext
 @inject NavigationManager Nav
 @inject NotificationService Notifications
 
@@ -22,8 +23,20 @@
             </RadzenFormField>
 
             <RadzenFormField Text="Audience Segment" Variant="Variant.Outlined">
-                <RadzenTextBox @bind-Value="_segmentId" Placeholder="Segment ID (GUID)" Style="width:100%;" />
+                <RadzenDropDown @bind-Value="_segmentId"
+                                Data="_segments"
+                                TextProperty="Name"
+                                ValueProperty="Id"
+                                Placeholder="Select a segment..."
+                                Style="width:100%;"
+                                Disabled="@(_segments.Count == 0)" />
             </RadzenFormField>
+            @if (_segments.Count == 0 && !_loadingSegments)
+            {
+                <RadzenText TextStyle="TextStyle.Caption" style="color:var(--rz-warning);">
+                    No active segments found. Create a segment first.
+                </RadzenText>
+            }
 
             <RadzenCheckBox @bind-Value="_isAbTest" Name="abTest" />
             <RadzenLabel Text="A/B Test Campaign" Component="abTest" />
@@ -72,29 +85,38 @@
 </RadzenStack>
 
 @code {
-    private string  _name               = string.Empty;
-    private string  _segmentId          = string.Empty;
-    private bool    _isAbTest;
-    private string  _variantATemplateId = string.Empty;
-    private string  _variantALabel      = "Variant A";
+    private string _name = string.Empty;
+    private Guid _segmentId = Guid.Empty;
+    private bool _isAbTest;
+    private string _variantATemplateId = string.Empty;
+    private string _variantALabel = "Variant A";
     private decimal _variantASplitRatio = 1.0m;
-    private string  _variantBTemplateId = string.Empty;
-    private string  _variantBLabel      = "Variant B";
+    private string _variantBTemplateId = string.Empty;
+    private string _variantBLabel = "Variant B";
     private decimal _variantBSplitRatio = 0.5m;
-    private bool    _saving;
+    private bool _saving;
+    private bool _loadingSegments;
 
-    private Guid _tenantId      = Guid.Empty;
-    private Guid _businessUnitId = Guid.Empty;
+    private List<IESEnterprise.Web.Services.CampaignSegmentDto> _segments = [];
 
     protected override async Task OnInitializedAsync()
     {
+        await ((IESEnterprise.Web.Auth.BlazorCurrentUserContext)UserContext).InitialiseAsync();
+        await LoadSegmentsAsync();
+    }
+
+    private async Task LoadSegmentsAsync()
+    {
+        _loadingSegments = true;
         try
         {
-            var segments = await Api.ListCampaignSegmentsAsync(_tenantId, _businessUnitId);
-            if (segments?.Count > 0)
-                _segmentId = segments[0].Id.ToString();
+            var result = await Api.ListCampaignSegmentsAsync(
+                UserContext.TenantId.Value,
+                UserContext.BusinessUnitId);
+            _segments = result?.Where(s => !s.IsArchived).ToList() ?? [];
         }
         catch (HttpRequestException) { }
+        finally { _loadingSegments = false; }
     }
 
     private async Task SaveAsync()
@@ -105,9 +127,15 @@
             return;
         }
 
-        if (!Guid.TryParse(_segmentId, out var segmentGuid))
+        if (_segmentId == Guid.Empty)
         {
-            Notifications.Notify(NotificationSeverity.Warning, "Validation", "Valid Segment ID is required.");
+            Notifications.Notify(NotificationSeverity.Warning, "Validation", "Please select a segment.");
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_variantATemplateId))
+        {
+            Notifications.Notify(NotificationSeverity.Warning, "Validation", "Variant A Template ID is required.");
             return;
         }
 
@@ -117,14 +145,14 @@
             if (_isAbTest)
             {
                 await Api.CreateAbTestCampaignAsync(new IESEnterprise.Web.Services.CreateAbTestCampaignRequest(
-                    _tenantId, _businessUnitId, _name, segmentGuid,
+                    UserContext.TenantId.Value, UserContext.BusinessUnitId, _name, _segmentId,
                     _variantATemplateId, _variantASplitRatio, _variantALabel,
                     _variantBTemplateId, _variantBSplitRatio, _variantBLabel));
             }
             else
             {
                 await Api.CreateSingleSendCampaignAsync(new IESEnterprise.Web.Services.CreateSingleSendCampaignRequest(
-                    _tenantId, _businessUnitId, _name, segmentGuid,
+                    UserContext.TenantId.Value, UserContext.BusinessUnitId, _name, _segmentId,
                     _variantATemplateId, _variantASplitRatio, _variantALabel));
             }
 

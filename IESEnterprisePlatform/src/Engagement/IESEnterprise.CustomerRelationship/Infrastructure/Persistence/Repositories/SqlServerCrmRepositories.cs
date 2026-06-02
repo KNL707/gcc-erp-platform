@@ -24,6 +24,8 @@ public sealed class SqlServerContactRepository(CrmDbContext db) : IContactReposi
         await db.Contacts.FirstOrDefaultAsync(c => c.Id == id && c.TenantId == tenantId, ct);
     public async Task<IReadOnlyList<Contact>> GetByAccountIdAsync(AccountId accountId, TenantId tenantId, CancellationToken ct = default) =>
         await db.Contacts.Where(c => c.AccountId == accountId && c.TenantId == tenantId).ToListAsync(ct);
+    public async Task<IReadOnlyList<Contact>> GetByBusinessUnitAsync(Guid businessUnitId, TenantId tenantId, CancellationToken ct = default) =>
+        await db.Contacts.Where(c => c.BusinessUnitId == businessUnitId && c.TenantId == tenantId).ToListAsync(ct);
     public async Task AddAsync(Contact contact, CancellationToken ct = default) { await db.Contacts.AddAsync(contact, ct); await db.SaveChangesAsync(ct); }
     public async Task UpdateAsync(Contact contact, CancellationToken ct = default) { db.Contacts.Update(contact); await db.SaveChangesAsync(ct); }
 }

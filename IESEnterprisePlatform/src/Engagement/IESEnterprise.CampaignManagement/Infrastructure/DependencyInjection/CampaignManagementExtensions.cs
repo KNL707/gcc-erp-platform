@@ -1,4 +1,5 @@
 using FluentValidation;
+using IESEnterprise.CampaignManagement.Application.Handlers;
 using IESEnterprise.CampaignManagement.Application.Validators;
 using IESEnterprise.CampaignManagement.Domain.Ports.Repositories;
 using IESEnterprise.CampaignManagement.Infrastructure.Messaging;
@@ -58,8 +59,8 @@ public static class CampaignManagementExtensions
         services.AddValidatorsFromAssemblyContaining<CreateCampaignSegmentValidator>();
 
         // MediatR handlers are registered via assembly scan in the API/AppHost project:
-        // builder.Services.AddMediatR(cfg => cfg.RegisterServicesFromAssemblies(
-        //     typeof(CampaignManagementExtensions).Assembly, ...));
+        services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(typeof(CampaignManagementExtensions).Assembly));
+        //services.AddMediatR(cfg => cfg.RegisterServicesFromAssemblyContaining<CreateCampaignSegmentHandler>());
 
         return services;
     }

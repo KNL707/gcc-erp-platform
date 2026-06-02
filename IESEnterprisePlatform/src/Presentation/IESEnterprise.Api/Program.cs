@@ -1,22 +1,65 @@
+using FluentValidation;
 using IESEnterprise.Api.Endpoints;
+using IESEnterprise.CampaignManagement.Infrastructure.DependencyInjection;
 using IESEnterprise.CustomerRelationship.Infrastructure.DependencyInjection;
 using IESEnterprise.EnterpriseStructure.Infrastructure.Extensions;
-using IESEnterprise.CampaignManagement.Infrastructure.DependencyInjection;
+using IESEnterprise.FinancialLedger.Infrastructure.DependencyInjection;
 using IESEnterprise.Platform.Multitenancy;
+using IESEnterprise.Platform.Provisioning.Application.Commands.CreateTenant;
 using IESEnterprise.Platform.Provisioning.Infrastructure.DependencyInjection;
 using IESEnterprise.Platform.Provisioning.Infrastructure.Persistence;
+using IESEnterprise.SalesManagement.Infrastructure.DependencyInjection;
+using IESEnterprise.SecurityAndAccess.Application.Commands;
+using IESEnterprise.SecurityAndAccess.Infrastructure.DependencyInjection;
+using IESEnterprise.Api.Seed;
 using MassTransit;
+using MediatR;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Mvc.RazorPages;
 using OpenIddict.Abstractions;
 using OpenIddict.Server.AspNetCore;
 using System.Security.Claims;
+using Microsoft.AspNetCore.Mvc;
+
+
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.AddServiceDefaults();
 builder.Services.AddMultitenancy();
+
+// ── MediatR — scan all bounded-context handler assemblies ────────────────────
+builder.Services.AddMediatR(cfg =>
+{
+    cfg.RegisterServicesFromAssemblies(
+        // Platform
+        typeof(IESEnterprise.Platform.Provisioning.Application.Commands.CreateTenant.CreateTenantCommand).Assembly,
+        // Foundation
+        typeof(IESEnterprise.EnterpriseStructure.Application.Commands.CreateEnterpriseCommand).Assembly,
+        typeof(IESEnterprise.SecurityAndAccess.Application.Commands.CreateUserCommand).Assembly,
+        // Financial
+        typeof(IESEnterprise.FinancialLedger.Application.Commands.InitialiseLedgerCommand).Assembly,
+        // Engagement
+        typeof(IESEnterprise.CustomerRelationship.Application.Commands.CreateAccountCommand).Assembly,
+        typeof(IESEnterprise.SalesManagement.Application.Commands.CreateSalesMethodCommand).Assembly,
+        typeof(IESEnterprise.CampaignManagement.Application.Commands.CreateCampaignSegmentCommand).Assembly
+    );
+});
+
+// ── FluentValidation — scan same assemblies ───────────────────────────────────
+builder.Services.AddValidatorsFromAssemblyContaining<IESEnterprise.Platform.Provisioning.Application.Commands.CreateTenant.CreateTenantCommand>();
+builder.Services.AddValidatorsFromAssemblyContaining<IESEnterprise.EnterpriseStructure.Application.Commands.CreateEnterpriseCommand>();
+builder.Services.AddValidatorsFromAssemblyContaining<IESEnterprise.SecurityAndAccess.Application.Commands.CreateUserCommand>();
+builder.Services.AddValidatorsFromAssemblyContaining<IESEnterprise.FinancialLedger.Application.Commands.InitialiseLedgerCommand>();
+builder.Services.AddValidatorsFromAssemblyContaining<IESEnterprise.CustomerRelationship.Application.Commands.CreateAccountCommand>();
+builder.Services.AddValidatorsFromAssemblyContaining<IESEnterprise.SalesManagement.Application.Commands.CreateSalesMethodCommand>();
+builder.Services.AddValidatorsFromAssemblyContaining<IESEnterprise.CampaignManagement.Application.Commands.CreateCampaignSegmentCommand>();
+
 builder.Services.AddEnterpriseStructure(builder.Configuration);
+builder.Services.AddSecurityAndAccess(builder.Configuration);
+builder.Services.AddFinancialLedger(builder.Configuration);   // ← was missing — IPrimaryLedgerRepository, IChartOfAccountsRepository
+builder.Services.AddSalesManagement(builder.Configuration);   // ← was missing — ISalesMethodRepository, IQuoteRepository, etc.
 builder.Services.AddCustomerRelationship(builder.Configuration);
 builder.Services.AddCampaignManagement(builder.Configuration);
 
@@ -57,6 +100,8 @@ builder.Services.AddOpenIddict()
                .SetTokenEndpointUris("/connect/token")
                .SetEndSessionEndpointUris("/connect/logout")
                .SetIntrospectionEndpointUris("/connect/introspect");
+        // ✅ ADD THIS LINE to enable password grant
+        options.AllowPasswordFlow();
 
         options.AllowAuthorizationCodeFlow()
                .AllowRefreshTokenFlow()
@@ -87,7 +132,7 @@ builder.Services.AddOpenIddict()
         options.UseLocalServer();
         options.UseAspNetCore();
     });
-
+builder.Services.AddRazorPages();
 // ── Cookie auth ───────────────────────────────────────────────────────────────
 // Used to hold the user session on the API side between the login form POST
 // and the final CompleteAuthorizationAsync SignIn to OpenIddict.
@@ -107,9 +152,22 @@ builder.Services.AddAuthentication(options =>
     options.ExpireTimeSpan = TimeSpan.FromMinutes(30);
     options.Events.OnRedirectToLogin = ctx =>
     {
-        if (ctx.Request.Path.StartsWithSegments("/connect"))
+        // API requests and OIDC endpoints must never receive a cookie redirect.
+        // Return 401 so ApiClient and OpenIddict can handle auth failures correctly.
+        if (ctx.Request.Path.StartsWithSegments("/connect") ||
+            ctx.Request.Path.StartsWithSegments("/api"))
         {
             ctx.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            return Task.CompletedTask;
+        }
+        ctx.Response.Redirect(ctx.RedirectUri);
+        return Task.CompletedTask;
+    };
+    options.Events.OnRedirectToAccessDenied = ctx =>
+    {
+        if (ctx.Request.Path.StartsWithSegments("/api"))
+        {
+            ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
             return Task.CompletedTask;
         }
         ctx.Response.Redirect(ctx.RedirectUri);
@@ -137,18 +195,36 @@ builder.Services.AddHostedService<IESEnterprise.Platform.Provisioning.Infrastruc
 
 var app = builder.Build();
 
+var seederLogger = app.Services.GetRequiredService<ILoggerFactory>()
+                              .CreateLogger("AdminUserSeeder");
+await AdminUserSeeder.SeedAsync(app.Services, seederLogger);
+
 app.MapDefaultEndpoints();
 
 if (app.Environment.IsDevelopment())
     app.MapOpenApi();
 
+app.MapRazorPages();
+app.MapOpenIddictEndpoints();  // ← registers password grant handler from OpenIddictEndpoints.cs
 app.UseHttpsRedirection();
 app.UseAuthentication();
-app.UseTenantResolution();
+// Skip tenant resolution for OpenIddict endpoints — they have no tenant context.
+// /connect/* — token, authorize, logout endpoints
+// /.well-known/* — OIDC discovery document
+// /account/* — login/logout form (pre-authentication)
+app.UseWhen(
+    ctx => !ctx.Request.Path.StartsWithSegments("/connect")
+        && !ctx.Request.Path.StartsWithSegments("/.well-known")
+        && !ctx.Request.Path.StartsWithSegments("/account"),
+    branch => branch.UseTenantResolution());
 app.UseAuthorization();
 app.MapEnterpriseEndpoints();
 app.MapProvisioningEndpoints();
 app.MapCampaignEndpoints();
+app.MapCrmEndpoints();
+// Security endpoints registered inline below — MapSecurityEndpoints() call removed
+// to prevent AmbiguousMatchException on GET /api/security/users
+
 
 // ── GET /connect/authorize — OIDC entry point ─────────────────────────────────
 // OpenIddict validates the OIDC parameters (client_id, redirect_uri, etc.) during
@@ -200,43 +276,49 @@ app.MapPost("/account/login", async (HttpContext ctx) =>
     if (string.IsNullOrWhiteSpace(returnUrl) || !returnUrl.StartsWith("/connect/authorize"))
         returnUrl = "/";
 
-    // Phase 1 dev stub — accepts any non-empty credentials.
-    // Phase 2: look up SecurityAndAccess.User by email, verify password hash.
-    var isValid = !string.IsNullOrWhiteSpace(email)
-               && !string.IsNullOrWhiteSpace(password);
+    // ── Look up user and verify password against security.Users ─────────────
+    var userRepo = ctx.RequestServices.GetRequiredService<IESEnterprise.SecurityAndAccess.Domain.Ports.Repositories.IUserRepository>();
+    var tenantStore = ctx.RequestServices.GetRequiredService<ITenantStore>();
+    var demoTenant = await tenantStore.FindBySlugAsync("demo", CancellationToken.None);
+    var tenantId = demoTenant?.TenantId.Value ?? Guid.Parse("43310732-92cd-4953-afb7-17c34e30838e");
+    var tenantSlug = demoTenant?.Slug ?? "demo";
 
-    if (!isValid)
+    var tenantIdVo = new IESEnterprise.Platform.SharedKernel.Domain.ValueObjects.TenantId(tenantId);
+    var user = await userRepo.FindByEmailAsync(email, tenantIdVo, CancellationToken.None);
+
+    static string HashPw(string pw) => Convert.ToBase64String(
+        System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(pw)));
+
+    if (user is null || !user.IsActive || user.PasswordCredential.Hash != HashPw(password))
     {
         return Results.Redirect(
             "/account/login?returnUrl=" + Uri.EscapeDataString(returnUrl)
             + "&error=" + Uri.EscapeDataString("Invalid email or password."));
     }
 
-    // Build cookie identity.
-    // Look up the demo tenant from the store to get its real TenantId so that
-    // domain queries receive a valid (non-empty) TenantId.
-    // Phase 2: replace with real SecurityAndAccess.User lookup by email.
-    var tenantStore = ctx.RequestServices.GetRequiredService<ITenantStore>();
-    var demoTenant = await tenantStore.FindBySlugAsync("demo", CancellationToken.None);
-    var tenantId = demoTenant?.TenantId.Value ?? Guid.Empty;
-    var tenantSlug = demoTenant?.Slug ?? "demo";
-
+    // ── Build cookie identity from real user data ─────────────────────────
+    var primaryRole = user.RoleAssignments.FirstOrDefault();
     var claims = new List<Claim>
     {
-        new(OpenIddictConstants.Claims.Subject, Guid.NewGuid().ToString()),
-        new(OpenIddictConstants.Claims.Email,   email),
-        new(OpenIddictConstants.Claims.Name,    email),
+        new(OpenIddictConstants.Claims.Subject, user.Id.Value.ToString()),   // ← real UserId, not random
+        new(OpenIddictConstants.Claims.Email,   user.Email),
+        new(OpenIddictConstants.Claims.Name,    user.FullName),
         new("tenant_slug", tenantSlug),
         new("tenant_id",   tenantId.ToString()),
-        new("bu_id",       Guid.Empty.ToString()),  // Phase 2: resolve from SecurityAndAccess.UserRoleAssignment
+        new("bu_id",       primaryRole?.BusinessUnitId.ToString() ?? Guid.Empty.ToString()),
         new(ClaimTypes.Role, "EnterpriseAdministrator"),
     };
 
-    var identity = new ClaimsIdentity(
-    claims,
-    CookieAuthenticationDefaults.AuthenticationScheme,
-    OpenIddictConstants.Claims.Name,
-    ClaimTypes.Role);
+    //var identity = new ClaimsIdentity(
+    //claims,
+    //CookieAuthenticationDefaults.AuthenticationScheme,
+    //OpenIddictConstants.Claims.Name,
+    //ClaimTypes.Role);
+    var identity = new ClaimsIdentity(claims,
+                                    OpenIddictServerAspNetCoreDefaults.AuthenticationScheme,  // ← "OpenIddict.Server.AspNetCore"
+                                    OpenIddictConstants.Claims.Name,
+                                    ClaimTypes.Role);
 
     await ctx.SignInAsync(
         CookieAuthenticationDefaults.AuthenticationScheme,
@@ -249,27 +331,9 @@ app.MapPost("/account/login", async (HttpContext ctx) =>
 })
 .DisableAntiforgery();
 
-// ── POST /connect/token — authorization code exchange ────────────────────────
-app.MapPost("/connect/token", async (HttpContext ctx) =>
-{
-    var result = await ctx.AuthenticateAsync(
-        OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
-
-    if (!result.Succeeded)
-        return Results.Forbid(
-            authenticationSchemes: [OpenIddictServerAspNetCoreDefaults.AuthenticationScheme]);
-
-    var principal = result.Principal!;
-
-    foreach (var claim in principal.Claims)
-    {
-        if (!claim.GetDestinations().Any())
-            claim.SetDestinations(OpenIddictConstants.Destinations.AccessToken);
-    }
-
-    return Results.SignIn(principal,
-        authenticationScheme: OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
-});
+// ── POST /connect/token — handled by OpenIddictEndpoints.MapOpenIddictEndpoints() ──
+// Password grant handler is in OpenIddictEndpoints.cs — registered above via
+// app.MapOpenIddictEndpoints(). Do not add a second handler here.
 
 // ── GET + POST /connect/logout ────────────────────────────────────────────────
 // Signs the user out of the cookie scheme, then signals OpenIddict to complete
@@ -293,6 +357,205 @@ app.MapPost("/connect/logout", async (HttpContext ctx) =>
             CookieAuthenticationDefaults.AuthenticationScheme,
             OpenIddictServerAspNetCoreDefaults.AuthenticationScheme
         ]);
+});
+
+// ────────────────────────────────────────────────────────────────────────────
+// SECURITY — Users
+// ────────────────────────────────────────────────────────────────────────────
+
+var security = app.MapGroup("/api/security").RequireAuthorization();
+
+// GET /api/security/users?tenantId=&page=&pageSize=&isActive=&search=
+security.MapGet("/users", async (
+    [FromQuery] Guid tenantId,
+    [FromQuery] bool? isActive,
+    [FromQuery] string? search,
+    [FromQuery] int page = 1,
+    [FromQuery] int pageSize = 25,
+    IMediator mediator = null!,
+    CancellationToken ct = default) =>
+{
+    if (tenantId == Guid.Empty) return Results.BadRequest("tenantId is required.");
+    var result = await mediator.Send(new ListUsersQuery(tenantId, isActive, search, page, pageSize), ct);
+    return Results.Ok(result);
+});
+
+// GET /api/security/users/{userId}?tenantId=
+security.MapGet("/users/{userId:guid}", async (
+    Guid userId,
+    [FromQuery] Guid tenantId,
+    IMediator mediator,
+    CancellationToken ct) =>
+{
+    if (tenantId == Guid.Empty) return Results.BadRequest("tenantId is required.");
+    var dto = await mediator.Send(new GetUserDetailQuery(tenantId, userId), ct);
+    return dto is null ? Results.NotFound() : Results.Ok(dto);
+});
+
+// POST /api/security/users
+security.MapPost("/users", async (
+    CreateUserCommand command,
+    IMediator mediator,
+    CancellationToken ct) =>
+{
+    var id = await mediator.Send(command, ct);
+    return Results.Created($"/api/security/users/{id}", new { id });
+});
+
+// PUT /api/security/users/{userId}/full-name
+security.MapPut("/users/{userId:guid}/full-name", async (
+    Guid userId,
+    UpdateUserFullNameCommand command,
+    IMediator mediator,
+    CancellationToken ct) =>
+{
+    await mediator.Send(command, ct);
+    return Results.NoContent();
+});
+
+// POST /api/security/users/{userId}/deactivate
+security.MapPost("/users/{userId:guid}/deactivate", async (
+    Guid userId,
+    DeactivateUserCommand command,
+    IMediator mediator,
+    CancellationToken ct) =>
+{
+    await mediator.Send(command, ct);
+    return Results.NoContent();
+});
+
+// POST /api/security/users/{userId}/reactivate
+security.MapPost("/users/{userId:guid}/reactivate", async (
+    Guid userId,
+    ReactivateUserCommand command,
+    IMediator mediator,
+    CancellationToken ct) =>
+{
+    await mediator.Send(command, ct);
+    return Results.NoContent();
+});
+
+// POST /api/security/users/{userId}/reset-password
+security.MapPost("/users/{userId:guid}/reset-password", async (
+    Guid userId,
+    ResetUserPasswordCommand command,
+    IMediator mediator,
+    CancellationToken ct) =>
+{
+    await mediator.Send(command, ct);
+    return Results.NoContent();
+});
+
+// ────────────────────────────────────────────────────────────────────────────
+// SECURITY — Role Assignments
+// ────────────────────────────────────────────────────────────────────────────
+
+// POST /api/security/users/{userId}/roles
+security.MapPost("/users/{userId:guid}/roles", async (
+    Guid userId,
+    AssignRoleToUserCommand command,
+    IMediator mediator,
+    CancellationToken ct) =>
+{
+    var assignmentId = await mediator.Send(command, ct);
+    return Results.Created($"/api/security/users/{userId}/roles/{assignmentId}", new { assignmentId });
+});
+
+// DELETE /api/security/users/{userId}/roles/{assignmentId}?tenantId=
+security.MapDelete("/users/{userId:guid}/roles/{assignmentId:guid}", async (
+    Guid userId,
+    Guid assignmentId,
+    [FromQuery] Guid tenantId,
+    IMediator mediator,
+    CancellationToken ct) =>
+{
+    await mediator.Send(new RevokeRoleFromUserCommand(tenantId, userId, assignmentId), ct);
+    return Results.NoContent();
+});
+
+// ────────────────────────────────────────────────────────────────────────────
+// SECURITY — Application Roles (read-only in Phase 1)
+// ────────────────────────────────────────────────────────────────────────────
+
+// GET /api/security/roles?tenantId=
+security.MapGet("/roles", async (
+    [FromQuery] Guid tenantId,
+    IMediator mediator,
+    CancellationToken ct) =>
+{
+    if (tenantId == Guid.Empty) return Results.BadRequest("tenantId is required.");
+    var roles = await mediator.Send(new ListApplicationRolesQuery(tenantId), ct);
+    return Results.Ok(roles);
+});
+
+// ────────────────────────────────────────────────────────────────────────────
+// SECURITY — Data Access Policies
+// ────────────────────────────────────────────────────────────────────────────
+
+// GET /api/security/policies?tenantId=
+security.MapGet("/policies", async (
+    [FromQuery] Guid tenantId,
+    IMediator mediator,
+    CancellationToken ct) =>
+{
+    if (tenantId == Guid.Empty) return Results.BadRequest("tenantId is required.");
+    var policies = await mediator.Send(new ListDataAccessPoliciesQuery(tenantId), ct);
+    return Results.Ok(policies);
+});
+
+// GET /api/security/policies/{policyId}?tenantId=
+security.MapGet("/policies/{policyId:guid}", async (
+    Guid policyId,
+    [FromQuery] Guid tenantId,
+    IMediator mediator,
+    CancellationToken ct) =>
+{
+    var dto = await mediator.Send(new GetDataAccessPolicyQuery(tenantId, policyId), ct);
+    return dto is null ? Results.NotFound() : Results.Ok(dto);
+});
+
+// POST /api/security/policies
+security.MapPost("/policies", async (
+    CreateDataAccessPolicyCommand command,
+    IMediator mediator,
+    CancellationToken ct) =>
+{
+    var id = await mediator.Send(command, ct);
+    return Results.Created($"api/security/policies/{id}", new { id });
+});
+
+// PUT /api/security/policies/{policyId}
+security.MapPut("/policies/{policyId:guid}", async (
+    Guid policyId,
+    UpdateDataAccessPolicyCommand command,
+    IMediator mediator,
+    CancellationToken ct) =>
+{
+    await mediator.Send(command, ct);
+    return Results.NoContent();
+});
+
+// POST /api/security/users/{userId}/policies
+security.MapPost("/users/{userId:guid}/policies", async (
+    Guid userId,
+    AssignDataAccessPolicyToUserCommand command,
+    IMediator mediator,
+    CancellationToken ct) =>
+{
+    await mediator.Send(command, ct);
+    return Results.NoContent();
+});
+
+// DELETE /api/security/users/{userId}/policies/{policyId}?tenantId=
+security.MapDelete("/users/{userId:guid}/policies/{policyId:guid}", async (
+    Guid userId,
+    Guid policyId,
+    [FromQuery] Guid tenantId,
+    IMediator mediator,
+    CancellationToken ct) =>
+{
+    await mediator.Send(new RevokeDataAccessPolicyFromUserCommand(tenantId, userId, policyId), ct);
+    return Results.NoContent();
 });
 
 app.Run();
@@ -518,4 +781,6 @@ public sealed class OpenIddictSeeder(IServiceProvider serviceProvider) : IHosted
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+
 }

@@ -1,6 +1,7 @@
 @page "/campaigns/segments"
 @attribute [Authorize]
 @inject IESEnterprise.Web.Services.ApiClient Api
+@inject IESEnterprise.Web.Auth.ICurrentUserContext UserContext
 @inject NavigationManager Nav
 @inject NotificationService Notifications
 
@@ -80,15 +81,13 @@
 
 @code {
     private IReadOnlyList<IESEnterprise.Web.Services.CampaignSegmentDto> _segments = [];
-    private bool   _loading;
-    private bool   _saving;
-    private bool   _showCreate;
-    private string _newName        = string.Empty;
+    private bool _loading;
+    private bool _saving;
+    private bool _showCreate;
+    private string _newName = string.Empty;
     private string _newDescription = string.Empty;
-    private int    _newSourceType  = 1;
+    private int _newSourceType = 1;
     private string _newExternalRef = string.Empty;
-    private Guid   _tenantId       = Guid.Empty;
-    private Guid   _businessUnitId  = Guid.Empty;
 
     private readonly List<object> _sourceTypes =
     [
@@ -98,6 +97,7 @@
 
     protected override async Task OnInitializedAsync()
     {
+        await ((IESEnterprise.Web.Auth.BlazorCurrentUserContext)UserContext).InitialiseAsync();
         try { await LoadAsync(); } catch (HttpRequestException) { }
     }
 
@@ -106,7 +106,9 @@
         _loading = true;
         try
         {
-            var result = await Api.ListCampaignSegmentsAsync(_tenantId, _businessUnitId);
+            var result = await Api.ListCampaignSegmentsAsync(
+                UserContext.TenantId.Value,
+                UserContext.BusinessUnitId);
             _segments = result ?? [];
         }
         catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message); }
@@ -122,7 +124,9 @@
         try
         {
             await Api.CreateCampaignSegmentAsync(new IESEnterprise.Web.Services.CreateCampaignSegmentRequest(
-                _tenantId, _businessUnitId, _newName, _newDescription, _newSourceType, _newExternalRef));
+                UserContext.TenantId.Value,
+                UserContext.BusinessUnitId,
+                _newName, _newDescription, _newSourceType, _newExternalRef));
             Notifications.Notify(NotificationSeverity.Success, "Created", "Segment created.");
             _showCreate = false;
             _newName = _newDescription = _newExternalRef = string.Empty;

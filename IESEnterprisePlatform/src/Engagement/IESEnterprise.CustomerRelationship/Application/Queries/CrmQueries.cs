@@ -85,6 +85,24 @@ internal sealed class ListContactsByAccountQueryHandler(IContactRepository repo)
     }
 }
 
+[Permission("Contact:Read")]
+public sealed record ListContactsByBusinessUnitQuery(Guid TenantId, Guid BusinessUnitId) : IQuery<IReadOnlyList<ContactResponse>>, IBusinessUnitScoped
+{
+    Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
+}
+
+internal sealed class ListContactsByBusinessUnitQueryHandler(IContactRepository repo)
+    : IQueryHandler<ListContactsByBusinessUnitQuery, IReadOnlyList<ContactResponse>>
+{
+    public async Task<IReadOnlyList<ContactResponse>> Handle(ListContactsByBusinessUnitQuery q, CancellationToken ct)
+    {
+        var contacts = await repo.GetByBusinessUnitAsync(q.BusinessUnitId, new TenantId(q.TenantId), ct);
+        return contacts.Select(c => new ContactResponse(c.Id.Value, c.AccountId.Value, c.FullName,
+            c.FirstName, c.LastName, c.JobTitle, c.Email?.Value,
+            c.Phone?.Value, c.IsPrimary, c.IsActive, c.CreatedAt)).ToList().AsReadOnly();
+    }
+}
+
 [Permission("Lead:Read")]
 public sealed record GetLeadQuery(Guid TenantId, Guid LeadId) : IQuery<LeadResponse>;
 

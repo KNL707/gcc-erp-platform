@@ -1,48 +1,38 @@
 @page "/login"
 @using Microsoft.AspNetCore.Authentication
-@inject NavigationManager Nav
-@inject IHttpContextAccessor HttpContextAccessor
+@using Microsoft.AspNetCore.Authentication.Cookies
+@inject NavigationManager Navigation
 
-<PageTitle>Sign In — IES Enterprise</PageTitle>
+@* This page exists only to trigger the OIDC challenge.
+   It renders briefly before the redirect fires.
+   All actual credential collection happens on the API's Login Razor Page. *@
 
-<div class="rz-d-flex rz-justify-content-center rz-align-items-center"
-     style="min-height:100vh; background:var(--rz-base-background-color);">
-    <RadzenCard Style="width:380px; padding:2rem;">
-        <RadzenStack Gap="1.5rem" AlignItems="AlignItems.Center">
-
-            <RadzenStack Gap="0.25rem" AlignItems="AlignItems.Center">
-                <RadzenText TextStyle="TextStyle.H5" TextAlign="TextAlign.Center">IES Enterprise</RadzenText>
-                <RadzenText TextStyle="TextStyle.Body2" TextAlign="TextAlign.Center"
-                            Style="color:var(--rz-text-secondary-color);">
-                    Sign in to your workspace
-                </RadzenText>
-            </RadzenStack>
-
-            <RadzenButton Text="Continue with IES Identity"
-                          ButtonStyle="ButtonStyle.Primary"
-                          Size="ButtonSize.Large" Style="width:100%;"
-                          Click="@Challenge" />
-
-            <RadzenText TextStyle="TextStyle.Caption" TextAlign="TextAlign.Center"
-                        Style="color:var(--rz-text-disabled-color);">
-                Secure sign-in powered by OpenIddict
-            </RadzenText>
-        </RadzenStack>
-    </RadzenCard>
+<div class="login-redirect">
+    <div class="spinner"></div>
+    <p>Redirecting to sign in…</p>
 </div>
 
-@code {
-    [SupplyParameterFromQuery]
-    private string? ReturnUrl { get; set; }
-
-    private void Challenge()
-    {
-        // Navigate to the dedicated challenge endpoint (a minimal-API route on this app)
-        // which calls HttpContext.ChallengeAsync with the correct redirect URI.
-        // We cannot call ChallengeAsync directly from a Blazor component because
-        // Blazor Server runs on a SignalR circuit — the HttpContext is not the
-        // live request context and cannot write HTTP responses directly.
-        var returnUrl = Uri.EscapeDataString(ReturnUrl ?? "/");
-        Nav.NavigateTo($"/auth/challenge?returnUrl={returnUrl}", forceLoad: true);
+<style>
+    .login-redirect {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        min-height: 100vh;
+        gap: 1rem;
+        color: #94a3b8;
+        background: #0f172a;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
     }
-}
+
+    .spinner {
+        width: 36px;
+        height: 36px;
+        border: 3px solid #334155;
+        border-top-color: #6366f1;
+        border-radius: 50%;
+        animation: spin .8s linear infinite;
+    }
+
+    @@keyframes spin { to { transform: rotate(360deg); } }
+</style>
