@@ -1,0 +1,237 @@
+@page "/security/policies/create"
+@using IESEnterprise.Web.Services
+@using IESEnterprise.Web.Auth
+@inject ApiClient Api
+@inject ICurrentUserContext UserContext
+@inject NavigationManager Nav
+
+<PageTitle>New Data Access Policy — IES Enterprise</PageTitle>
+
+<RadzenStack Gap="1.5rem" Style="max-width:680px;">
+
+    @* ── Breadcrumb ───────────────────────────────────────────────────── *@
+    <RadzenBreadCrumb>
+        <RadzenBreadCrumbItem Path="/security/policies" Text="Data Access Policies" />
+        <RadzenBreadCrumbItem Text="New Policy" />
+    </RadzenBreadCrumb>
+
+    @* ── Page header ──────────────────────────────────────────────────── *@
+    <RadzenStack Gap="0.25rem">
+        <RadzenText TextStyle="TextStyle.H5" TagName="TagName.H1"
+                    Style="margin:0;font-weight:600;">New Data Access Policy</RadzenText>
+        <RadzenText TextStyle="TextStyle.Body2"
+                    Style="color:var(--rz-text-secondary-color);margin:0;">
+            Define which Business Units and Legal Entities this policy permits access to.
+            Leave a picker empty to allow access to all.
+        </RadzenText>
+    </RadzenStack>
+
+    @* ── Error banner ─────────────────────────────────────────────────── *@
+    @if (_errorMessage is not null)
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Danger" ShowIcon="true" Variant="Variant.Flat"
+                     Close="@(() => _errorMessage = null)">
+            @_errorMessage
+        </RadzenAlert>
+    }
+
+    @* ── Form ─────────────────────────────────────────────────────────── *@
+    <RadzenCard>
+        <RadzenStack Gap="1.25rem">
+
+            @* Policy name *@
+            <RadzenStack Gap="0.25rem">
+                <RadzenLabel Text="Policy Name *" />
+                <RadzenTextBox @bind-Value="_name"
+                               Placeholder="e.g. UAE Operations Only"
+                               Style="width:100%;" />
+                @if (_showValidation && string.IsNullOrWhiteSpace(_name))
+                {
+                    <RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-danger);">
+                        Policy name is required.
+                    </RadzenText>
+                }
+            </RadzenStack>
+                        
+            @* BU multi-select *@
+            <RadzenStack Gap="0.25rem">
+                <RadzenLabel Text="Allowed Business Units" />
+                <RadzenText TextStyle="TextStyle.Caption"
+                            Style="color:var(--rz-text-secondary-color);">
+                    Leave empty to allow access to <strong>all</strong> Business Units.
+                </RadzenText>
+                @if (_loadingPickers)
+                {
+                    <RadzenText TextStyle="TextStyle.Caption"
+                                Style="color:var(--rz-text-secondary-color);">
+                        Loading…
+                    </RadzenText>
+                }
+                else
+                {
+                    <RadzenDropDown @bind-Value="_selectedBuIds"
+                                    Data="_availableBusinessUnits"
+                                    TextProperty="Name"
+                                    ValueProperty="Id"
+                                    Multiple="true"
+                                    AllowClear="true"
+                                    Placeholder="All Business Units (unrestricted)"
+                                    Style="width:100%;" />
+                }
+                @if (_selectedBuIds.Count > 0)
+                {
+                    <RadzenStack Orientation="Orientation.Horizontal" Gap="0.25rem" Wrap="FlexWrap.Wrap">
+                        @foreach (var id in _selectedBuIds)
+                        {
+                            <RadzenBadge BadgeStyle="BadgeStyle.Info"
+                                         Text="@BuName(id)"
+                                         Style="font-size:0.75rem;" />
+                        }
+                    </RadzenStack>
+                }
+            </RadzenStack>
+
+            @* LE multi-select *@
+            <RadzenStack Gap="0.25rem">
+                <RadzenLabel Text="Allowed Legal Entities" />
+                <RadzenText TextStyle="TextStyle.Caption"
+                            Style="color:var(--rz-text-secondary-color);">
+                    Leave empty to allow access to <strong>all</strong> Legal Entities.
+                </RadzenText>
+                @if (_loadingPickers)
+                {
+                    <RadzenText TextStyle="TextStyle.Caption"
+                                Style="color:var(--rz-text-secondary-color);">
+                        Loading…
+                    </RadzenText>
+                }
+                else
+                {
+                    <RadzenDropDown @bind-Value="_selectedLeIds"
+                                    Data="_availableLegalEntities"
+                                    TextProperty="Name"
+                                    ValueProperty="Id"
+                                    Multiple="true"
+                                    AllowClear="true"
+                                    Placeholder="All Legal Entities (unrestricted)"
+                                    Style="width:100%;" />
+                }
+                @if (_selectedLeIds.Count > 0)
+                {
+                    <RadzenStack Orientation="Orientation.Horizontal" Gap="0.25rem" Wrap="FlexWrap.Wrap">
+                        @foreach (var id in _selectedLeIds)
+                        {
+                            <RadzenBadge BadgeStyle="BadgeStyle.Warning"
+                                         Text="@LeName(id)"
+                                         Style="font-size:0.75rem;" />
+                        }
+                    </RadzenStack>
+                }
+            </RadzenStack>
+
+            @* Actions *@
+            <RadzenStack Orientation="Orientation.Horizontal"
+                         JustifyContent="JustifyContent.End"
+                         Gap="0.5rem"
+                         Style="margin-top:0.5rem;">
+                <RadzenButton Text="Cancel"
+                              ButtonStyle="ButtonStyle.Light"
+                              Click="@(() => Nav.NavigateTo("/security/policies"))" />
+                <RadzenButton Text="Create Policy"
+                              Icon="add_moderator"
+                              ButtonStyle="ButtonStyle.Primary"
+                              IsBusy="_saving"
+                              Click="@Submit" />
+            </RadzenStack>
+
+        </RadzenStack>
+    </RadzenCard>
+
+</RadzenStack>
+
+@code {
+    // ── State ─────────────────────────────────────────────────────────────────
+    private string         _name            = string.Empty;
+    private List<Guid>     _selectedBuIds   = [];
+    private List<Guid>     _selectedLeIds   = [];
+
+    private IReadOnlyList<BusinessUnitDto>  _availableBusinessUnits = [];
+    private IReadOnlyList<LegalEntityDto>   _availableLegalEntities = [];
+
+    private bool    _saving;
+    private bool    _loadingPickers = true;
+    private bool    _showValidation;
+    private string? _errorMessage;
+
+    // ── Lifecycle ─────────────────────────────────────────────────────────────
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Rule 5.20 — initialise auth context before any API call
+        await ((BlazorCurrentUserContext)UserContext).InitialiseAsync();
+
+        var tenantId = UserContext.TenantId.Value;
+        try
+        {
+            // Parallel load — both pickers independent
+            var busTask = Api.ListBusinessUnitsForTenantAsync(tenantId);
+            var lesTask = Api.ListLegalEntitiesByTenantAsync(tenantId);
+            await Task.WhenAll(busTask, lesTask);
+            _availableBusinessUnits = await busTask ?? [];
+            _availableLegalEntities = await lesTask ?? [];
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = $"Could not load business units / legal entities: {ex.Message}";
+        }
+        finally
+        {
+            _loadingPickers = false;
+        }
+    }
+
+    // ── Submit ────────────────────────────────────────────────────────────────
+
+    private async Task Submit()
+    {
+        _showValidation = true;
+        _errorMessage   = null;
+
+        if (string.IsNullOrWhiteSpace(_name)) return;
+
+        _saving = true;
+        try
+        {
+            var newId = await Api.CreateDataAccessPolicyAsync(
+                new CreateDataAccessPolicyRequest(
+                    UserContext.TenantId.Value,
+                    _name.Trim(),
+                    _selectedBuIds.Count > 0 ? _selectedBuIds : null,
+                    _selectedLeIds.Count > 0 ? _selectedLeIds : null));
+
+            Nav.NavigateTo("/security/policies");
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = $"Failed to create policy: {ex.Message}";
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    // ── Helpers ───────────────────────────────────────────────────────────────
+
+    private string BuName(Guid id)
+    {
+        var bu = _availableBusinessUnits.FirstOrDefault(b => b.Id == id);
+        return bu?.Name ?? id.ToString()[..8];
+    }
+
+    private string LeName(Guid id)
+    {
+        var le = _availableLegalEntities.FirstOrDefault(l => l.Id == id);
+        return le?.Name ?? id.ToString()[..8];
+    }
+}

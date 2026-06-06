@@ -1,12 +1,10 @@
 @page "/crm/contacts"
-@using IESEnterprise.Web.Auth
-@using IESEnterprise.CustomerRelationship.Application.Queries
-@using MediatR
-@inject IMediator Mediator
-@inject ICurrentUserContext CurrentUser
+@attribute [Authorize]
+@inherits IESEnterprise.Web.Components.TenantAwareComponentBase
+@using IESEnterprise.Web.Services
+@inject IESEnterprise.Web.Services.ApiClient Api
 @inject NavigationManager Nav
 @inject NotificationService Notifications
-@rendermode InteractiveServer
 
 <PageTitle>Contacts — CRM</PageTitle>
 
@@ -18,6 +16,11 @@
             <p class="page-sub">All contacts across accounts. To add a contact, open the Account detail.</p>
         </div>
     </div>
+
+    @if (ClaimError is not null)
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Danger" ShowIcon="true">@ClaimError</RadzenAlert>
+    }
 
     <div class="filter-bar">
         <RadzenTextBox @bind-Value="_search"
@@ -52,15 +55,8 @@
             <Columns>
                 <RadzenDataGridColumn TItem="ContactItem" Property="FullName" Title="Name" Width="200px">
                     <Template Context="c">
-                        <a class="grid-link" href="/crm/contacts/@c.ContactId">
-                            @c.FullName
-                        </a>
-                        @if (c.IsPrimary)
-                        { <span class="badge-primary-sm">Primary</span> }
+                        <a class="grid-link" href="/crm/contacts/@c.ContactId">@c.FullName</a>
                     </Template>
-                </RadzenDataGridColumn>
-                <RadzenDataGridColumn TItem="ContactItem" Property="JobTitle" Title="Title" Width="160px">
-                    <Template Context="c"><span class="muted">@(c.JobTitle ?? "—")</span></Template>
                 </RadzenDataGridColumn>
                 <RadzenDataGridColumn TItem="ContactItem" Property="Email" Title="Email" Width="210px">
                     <Template Context="c">
@@ -110,7 +106,6 @@
     .badge { padding: .2rem .6rem; border-radius: 999px; font-size: .75rem; font-weight: 600; }
     .badge-active   { background: #d1fae5; color: #065f46; }
     .badge-inactive { background: #fee2e2; color: #991b1b; }
-    .badge-primary-sm { background: #818cf8; color: #fff; padding: .1rem .45rem; border-radius: 999px; font-size: .7rem; font-weight: 700; margin-left: .35rem; }
 </style>
 
 @code {
@@ -120,37 +115,29 @@
     private List<ContactItem> _all      = [];
     private List<ContactItem> _filtered = [];
 
-    protected override async Task OnInitializedAsync()
-    {
-        // Ensure CurrentUser is initialized before accessing its properties
-        if (CurrentUser is IESEnterprise.Web.Auth.BlazorCurrentUserContext ctx)
-            await ctx.InitialiseAsync();
-
-        await LoadAsync();
-    }
+    // TenantAwareComponentBase resolves TenantId then calls OnTenantLoadAsync.
+    protected override async Task OnTenantLoadAsync() => await LoadAsync();
 
     private async Task LoadAsync()
     {
         _loading = true;
         try
         {
-            // Load all accounts then aggregate their contacts
-            var accounts = await Mediator.Send(new ListAccountsQuery(
-                CurrentUser.TenantId.Value,
-                CurrentUser.BusinessUnitId));
+            // Load all accounts then aggregate their contacts via ApiClient.
+            var accounts = await Api.ListAccountsAsync(TenantId, BusinessUnitId);
+            if (accounts is null) { _all = []; ApplyFilter(); return; }
 
             var contactTasks = accounts.Select(a =>
-                Mediator.Send(new ListContactsByAccountQuery(
-                    CurrentUser.TenantId.Value, a.AccountId)));
+                Api.ListContactsByAccountAsync(a.Id, TenantId));
 
             var results = await Task.WhenAll(contactTasks);
 
             _all = results
-                .SelectMany(r => r)
+                .Where(r => r is not null)
+                .SelectMany(r => r!)
                 .Select(c => new ContactItem(
-                    c.ContactId, c.FullName, c.FirstName, c.LastName,
-                    c.JobTitle, c.Email, c.Phone, c.IsPrimary, c.IsActive,
-                    c.AccountId, c.CreatedAt))
+                    c.Id, c.FirstName + " " + c.LastName,
+                    c.Email, c.Phone, c.IsActive))
                 .OrderBy(c => c.FullName)
                 .ToList();
 
@@ -182,13 +169,7 @@
     private sealed record ContactItem(
         Guid    ContactId,
         string  FullName,
-        string  FirstName,
-        string  LastName,
-        string? JobTitle,
         string? Email,
         string? Phone,
-        bool    IsPrimary,
-        bool    IsActive,
-        Guid    AccountId,
-        DateTimeOffset CreatedAt);
+        bool    IsActive);
 }

@@ -46,7 +46,6 @@ public sealed record RoleAssignedToUser(
     UserRoleAssignmentId AssignmentId,
     UserId UserId,
     ApplicationRoleId RoleId,
-    Guid BusinessUnitId,
     TenantId TenantId,
     DateTimeOffset OccurredAt) : IDomainEvent;
 

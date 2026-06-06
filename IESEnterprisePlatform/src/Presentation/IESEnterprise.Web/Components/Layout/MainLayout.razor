@@ -1,11 +1,9 @@
 @inherits LayoutComponentBase
 @inject ICurrentUserContext CurrentUser
 @inject NavigationManager Nav
-@inject IMediator Mediator
 @inject NotificationService Notifications
 @inject TenantSlugAccessor SlugAccessor
 @using IESEnterprise.Web.Auth
-@using MediatR
 
 <RadzenLayout>
 
@@ -56,8 +54,15 @@
             @* { *@
                 <RadzenPanelMenuItem Text="Enterprise" Icon="corporate_fare"
                                      Expanded="@_expanded[0]">
-                    <RadzenPanelMenuItem Text="Setup Wizard" Icon="settings"
-                                     Path="/setup/enterprise" />
+                    <RadzenPanelMenuItem Text="Setup Wizard" Icon="settings" Path="/setup/enterprise" />
+                <RadzenPanelMenuItem Text="Enterprise Structure" Icon="account_tree" Expanded="false">
+                    <ChildContent>
+                        <RadzenPanelMenuItem Text="Divisions" Icon="device_hub" Path="/enterprise/divisions" />
+                        <RadzenPanelMenuItem Text="Business Units" Icon="business" Path="/enterprise/business-units" />
+                        <RadzenPanelMenuItem Text="Legal Entities & LRUs" Icon="gavel"Path="/enterprise/legal-entities" />
+                        <RadzenPanelMenuItem Text="Departments" Icon="people_alt" Path="/enterprise/departments" />
+                    </ChildContent>
+                </RadzenPanelMenuItem>
                 </RadzenPanelMenuItem>
             @* } *@
 
@@ -127,7 +132,8 @@
                 <RadzenPanelMenuItem Text="Security" Icon="admin_panel_settings"
                                      Expanded="@_expanded[5]">
                     <RadzenPanelMenuItem Text="Users" Icon="group" Path="/security/users" />
-                    <RadzenPanelMenuItem Text="Data Access Policies" Icon="security" Path="/security/policies" />
+                    <RadzenPanelMenuItem Text="Application Roles" Icon="security" Path="/security/roles" />
+                <RadzenPanelMenuItem Text="Data Access Policies" Icon="security" Path="/security/policies" />
                 </RadzenPanelMenuItem>
             @* } *@
 
@@ -268,35 +274,28 @@
 
     protected override async Task OnInitializedAsync()
     {
-        // Eagerly resolve the principal so all CurrentUser properties work synchronously
+        // Skip SSR pre-render pass. AuthState is unavailable until the interactive
+        // SignalR circuit connects. Without this guard InitialiseAsync() resolves
+        // an unauthenticated principal and leaves BearerTokenAccessor.Token null,
+        // causing 401s on every API call during the interactive pass.
+        if (!RendererInfo.IsInteractive) return;
+
+        // Eagerly resolve the principal so all CurrentUser properties work synchronously.
+        // This populates TenantSlug, BusinessUnitId, DisplayName etc. before first render.
         if (CurrentUser is IESEnterprise.Web.Auth.BlazorCurrentUserContext ctx)
             await ctx.InitialiseAsync();
 
-        // Populate the tenant slug accessor so outbound API requests include X-Tenant-Slug header
+        // Populate the tenant slug accessor so outbound API requests include X-Tenant-Slug header.
         SlugAccessor.Slug = CurrentUser.TenantSlug;
 
+        // Phase 1: single BU from JWT claims. BU switcher is wired in Sprint 11
+        // when GetUserBusinessUnitsQuery is implemented in SecurityAndAccess.
         _activeBuId = CurrentUser.BusinessUnitId;
-        _businessUnits = await LoadBusinessUnitsAsync();
-    }
-
-    private async Task<List<BuItem>> LoadBusinessUnitsAsync()
-    {
-        try
-        {
-            var result = await Mediator.Send(
-                new GetUserBusinessUnitsQuery(CurrentUser.UserId, CurrentUser.TenantId.Value));
-            return [.. result.Select(b => new BuItem(b.Id, b.Name))];
-        }
-        catch
-        {
-            return [new BuItem(CurrentUser.BusinessUnitId, "Default")];
-        }
+        _businessUnits = [new BuItem(CurrentUser.BusinessUnitId, "Default BU")];
     }
 
     private void OnBusinessUnitChanged(object _)
         => Nav.NavigateTo(Nav.Uri, forceLoad: false);
 
     private sealed record BuItem(Guid Id, string Name);
-    private sealed record GetUserBusinessUnitsQuery(Guid UserId, Guid TenantId)
-        : IRequest<IReadOnlyList<BuItem>>;
 }

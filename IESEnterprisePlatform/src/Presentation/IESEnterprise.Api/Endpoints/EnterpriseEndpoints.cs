@@ -1,6 +1,7 @@
 using IESEnterprise.EnterpriseStructure.Application.Commands;
 using IESEnterprise.EnterpriseStructure.Application.Queries;
 using MediatR;
+using Microsoft.AspNetCore.Mvc;
 
 namespace IESEnterprise.Api.Endpoints;
 
@@ -23,14 +24,31 @@ public static class EnterpriseEndpoints
             return Results.Ok(id);
         }).WithName("CreateEnterprise");
 
+        // GET /api/enterprise/{enterpriseId} — wizard / known-ID lookup
         group.MapGet("/{enterpriseId:guid}", async (
-            Guid enterpriseId, Guid tenantId,
+            Guid enterpriseId,
+            [FromQuery] Guid tenantId,
             IMediator mediator, CancellationToken ct) =>
         {
+            if (tenantId == Guid.Empty)
+                return Results.BadRequest("tenantId is required.");
             var result = await mediator.Send(
                 new GetEnterpriseByIdQuery(tenantId, enterpriseId), ct);
             return result is null ? Results.NotFound() : Results.Ok(result);
         }).WithName("GetEnterpriseById");
+
+        // GET /api/enterprise?tenantId= — EnterpriseContext bootstrap (tenant → enterprise)
+        // Phase 1: one enterprise per tenant; returns the first (and only) match.
+        group.MapGet("", async (
+            [FromQuery] Guid tenantId,
+            IMediator mediator, CancellationToken ct) =>
+        {
+            if (tenantId == Guid.Empty)
+                return Results.BadRequest("tenantId is required.");
+            var result = await mediator.Send(
+                new GetEnterpriseByTenantQuery(tenantId), ct);
+            return result is null ? Results.NotFound() : Results.Ok(result);
+        }).WithName("GetEnterpriseByTenant");
 
         // ── Divisions ─────────────────────────────────────────────────────────
 
@@ -59,10 +77,22 @@ public static class EnterpriseEndpoints
             return Results.Ok();
         }).WithName("DeactivateDivision");
 
+        // NEW — rename a division
+        group.MapPost("/divisions/rename", async (
+            RenameDivisionRequest req, IMediator mediator, CancellationToken ct) =>
+        {
+            await mediator.Send(
+                new RenameDivisionCommand(req.TenantId, req.DivisionId, req.NewName), ct);
+            return Results.Ok();
+        }).WithName("RenameDivision");
+
         group.MapGet("/{enterpriseId:guid}/divisions", async (
-            Guid enterpriseId, Guid tenantId,
+            Guid enterpriseId,
+            [FromQuery] Guid tenantId,
             IMediator mediator, CancellationToken ct) =>
         {
+            if (tenantId == Guid.Empty)
+                return Results.BadRequest("tenantId is required.");
             var result = await mediator.Send(
                 new GetDivisionsByEnterpriseQuery(tenantId, enterpriseId), ct);
             return Results.Ok(result);
@@ -87,10 +117,25 @@ public static class EnterpriseEndpoints
             return Results.Ok();
         }).WithName("DeactivateBusinessUnit");
 
-        group.MapGet("/divisions/{divisionId:guid}/business-units", async (
-            Guid divisionId, Guid tenantId,
+        // Flat tenant-scoped list — Security role-assignment pickers
+        group.MapGet("/business-units", async (
+            [FromQuery] Guid tenantId,
             IMediator mediator, CancellationToken ct) =>
         {
+            if (tenantId == Guid.Empty)
+                return Results.BadRequest("tenantId is required.");
+            var result = await mediator.Send(
+                new GetBusinessUnitsByTenantQuery(tenantId), ct);
+            return Results.Ok(result);
+        }).WithName("GetBusinessUnitsByTenant");
+
+        group.MapGet("/divisions/{divisionId:guid}/business-units", async (
+            Guid divisionId,
+            [FromQuery] Guid tenantId,
+            IMediator mediator, CancellationToken ct) =>
+        {
+            if (tenantId == Guid.Empty)
+                return Results.BadRequest("tenantId is required.");
             var result = await mediator.Send(
                 new GetBusinessUnitsByDivisionQuery(tenantId, divisionId), ct);
             return Results.Ok(result);
@@ -106,10 +151,25 @@ public static class EnterpriseEndpoints
             return Results.Ok(id);
         }).WithName("CreateLegalEntity");
 
-        group.MapGet("/{enterpriseId:guid}/legal-entities", async (
-            Guid enterpriseId, Guid tenantId,
+        // Flat tenant-scoped list — DataAccessPolicy LE pickers
+        group.MapGet("/legal-entities", async (
+            [FromQuery] Guid tenantId,
             IMediator mediator, CancellationToken ct) =>
         {
+            if (tenantId == Guid.Empty)
+                return Results.BadRequest("tenantId is required.");
+            var result = await mediator.Send(
+                new GetLegalEntitiesByTenantQuery(tenantId), ct);
+            return Results.Ok(result);
+        }).WithName("GetLegalEntitiesByTenant");
+
+        group.MapGet("/{enterpriseId:guid}/legal-entities", async (
+            Guid enterpriseId,
+            [FromQuery] Guid tenantId,
+            IMediator mediator, CancellationToken ct) =>
+        {
+            if (tenantId == Guid.Empty)
+                return Results.BadRequest("tenantId is required.");
             var result = await mediator.Send(
                 new GetLegalEntitiesByEnterpriseQuery(tenantId, enterpriseId), ct);
             return Results.Ok(result);
@@ -128,9 +188,12 @@ public static class EnterpriseEndpoints
         }).WithName("CreateLegalReportingUnit");
 
         group.MapGet("/legal-entities/{legalEntityId:guid}/reporting-units", async (
-            Guid legalEntityId, Guid tenantId,
+            Guid legalEntityId,
+            [FromQuery] Guid tenantId,
             IMediator mediator, CancellationToken ct) =>
         {
+            if (tenantId == Guid.Empty)
+                return Results.BadRequest("tenantId is required.");
             var result = await mediator.Send(
                 new GetLegalReportingUnitsByLegalEntityQuery(tenantId, legalEntityId), ct);
             return Results.Ok(result);
@@ -157,9 +220,13 @@ public static class EnterpriseEndpoints
         }).WithName("AssignDepartmentToBusinessUnit");
 
         group.MapGet("/{enterpriseId:guid}/departments", async (
-            Guid enterpriseId, Guid tenantId, string? scopeType,
+            Guid enterpriseId,
+            [FromQuery] Guid tenantId,
+            [FromQuery] string? scopeType,
             IMediator mediator, CancellationToken ct) =>
         {
+            if (tenantId == Guid.Empty)
+                return Results.BadRequest("tenantId is required.");
             var result = await mediator.Send(
                 new GetDepartmentsByEnterpriseQuery(tenantId, enterpriseId, scopeType), ct);
             return Results.Ok(result);
@@ -185,6 +252,10 @@ public sealed record ActivateDivisionRequest(
 
 public sealed record DeactivateDivisionRequest(
     Guid TenantId, Guid DivisionId);
+
+// NEW
+public sealed record RenameDivisionRequest(
+    Guid TenantId, Guid DivisionId, string NewName);
 
 public sealed record CreateBusinessUnitRequest(
     Guid TenantId, Guid DivisionId, Guid LegalReportingUnitId,

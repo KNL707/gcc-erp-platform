@@ -27,7 +27,9 @@ public interface ILeadRepository
     Task<Lead?> FindByIdAsync(LeadId id, TenantId tenantId, CancellationToken ct = default);
     Task<IReadOnlyList<Lead>> GetByStatusAsync(LeadStatus status, Guid businessUnitId, TenantId tenantId, CancellationToken ct = default);
     Task AddAsync(Lead lead, CancellationToken ct = default);
-    Task UpdateAsync(Lead lead, CancellationToken ct = default);
+    Task UpdateAsync(Lead lead, CancellationToken ct = default); 
+    Task<IReadOnlyList<Lead>> GetByBusinessUnitAsync(Guid businessUnitId, TenantId tenantId, CancellationToken ct = default); // ADD THIS
+    
 }
 
 public interface IOpportunityRepository

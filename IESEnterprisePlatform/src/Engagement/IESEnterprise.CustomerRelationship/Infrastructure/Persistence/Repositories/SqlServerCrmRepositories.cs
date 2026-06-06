@@ -36,6 +36,8 @@ public sealed class SqlServerLeadRepository(CrmDbContext db) : ILeadRepository
         await db.Leads.FirstOrDefaultAsync(l => l.Id == id && l.TenantId == tenantId, ct);
     public async Task<IReadOnlyList<Lead>> GetByStatusAsync(LeadStatus status, Guid businessUnitId, TenantId tenantId, CancellationToken ct = default) =>
         await db.Leads.Where(l => l.Status == status && l.BusinessUnitId == businessUnitId && l.TenantId == tenantId).ToListAsync(ct);
+    public async Task<IReadOnlyList<Lead>> GetByBusinessUnitAsync(Guid businessUnitId, TenantId tenantId, CancellationToken ct = default) =>
+        await db.Leads.Where(l => l.BusinessUnitId == businessUnitId && l.TenantId == tenantId).ToListAsync(ct);
     public async Task AddAsync(Lead lead, CancellationToken ct = default) { await db.Leads.AddAsync(lead, ct); await db.SaveChangesAsync(ct); }
     public async Task UpdateAsync(Lead lead, CancellationToken ct = default) { db.Leads.Update(lead); await db.SaveChangesAsync(ct); }
 }
@@ -55,3 +57,4 @@ public sealed class SqlServerOpportunityRepository(CrmDbContext db) : IOpportuni
     public async Task<IReadOnlyList<Opportunity>> GetByBusinessUnitAsync(Guid businessUnitId, TenantId tenantId, CancellationToken ct = default) =>
     await db.Opportunities.Where(o => o.BusinessUnitId == businessUnitId && o.TenantId == tenantId).ToListAsync(ct);
 }
+

@@ -1,0 +1,338 @@
+@* FILE: src\Presentation\IESEnterprise.Web\Components\Pages\Enterprise\Departments.razor *@
+@page "/enterprise/departments"
+@using IESEnterprise.Web.Auth
+@using IESEnterprise.Web.Services
+@inject ICurrentUserContext UserContext
+@inject EnterpriseContext EnterpriseCtx
+@inject ApiClient Api
+@inject NotificationService NotificationService
+
+<PageTitle>Departments — IES Enterprise</PageTitle>
+
+<RadzenStack Gap="1.5rem">
+
+    <RadzenRow AlignItems="AlignItems.Center">
+        <RadzenColumn Size="8">
+            <RadzenText TextStyle="TextStyle.H4" TagName="TagName.H1" class="rz-mb-0">Departments</RadzenText>
+            @if (_enterprise is not null)
+            {
+                <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-color-secondary">@_enterprise.Name</RadzenText>
+            }
+        </RadzenColumn>
+        <RadzenColumn Size="4" class="rz-text-align-end">
+            <RadzenButton Text="New Department" Icon="add" ButtonStyle="ButtonStyle.Primary"
+                          Click="@OpenCreatePanel" Disabled="@(_enterprise is null)" />
+        </RadzenColumn>
+    </RadzenRow>
+
+    <RadzenTabs @bind-SelectedIndex="_tabIndex" Change="@OnTabChange">
+        <Tabs>
+            <RadzenTabsItem Text="All" />
+            <RadzenTabsItem Text="Corporate Center" />
+            <RadzenTabsItem Text="Shared Service" />
+            <RadzenTabsItem Text="Brand Operational" />
+        </Tabs>
+    </RadzenTabs>
+
+    @if (_error is not null)
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Danger" ShowIcon="true" Variant="Variant.Flat">@_error</RadzenAlert>
+    }
+
+    @if (_loading)
+    {
+        <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate" Size="ProgressBarCircularSize.Large" />
+    }
+    else
+    {
+        <RadzenDataGrid Data="@_filtered" TItem="DepartmentDto"
+                        AllowSorting="true" AllowPaging="true" PageSize="15"
+                        ExpandMode="DataGridExpandMode.Single"
+                        EmptyText="No departments found.">
+
+            <Template Context="dept">
+                <RadzenStack Gap="0.5rem" class="rz-p-3">
+                    <RadzenText TextStyle="TextStyle.Subtitle2">Business Unit Assignments</RadzenText>
+                    @{
+                        var activeAssignments = dept.Assignments.Where(a => a.IsActive).ToList();
+                    }
+                    @if (!activeAssignments.Any())
+                    {
+                        <RadzenText TextStyle="TextStyle.Body2" class="rz-color-secondary">
+                            @(dept.ScopeType == "CorporateCenter"
+                                ? "CorporateCenter departments cannot be assigned to a Business Unit."
+                                : "No active assignments.")
+                        </RadzenText>
+                    }
+                    else
+                    {
+                        @foreach (var a in activeAssignments)
+                        {
+                            <RadzenText>
+                                <RadzenIcon Icon="business" />
+                                @(_allBUs.FirstOrDefault(bu => bu.Id == a.BusinessUnitId)?.Name ?? a.BusinessUnitId.ToString()[..8] + "...")
+                            </RadzenText>
+                        }
+                    }
+
+                    @if (dept.IsActive && dept.ScopeType != "CorporateCenter" &&
+                         !(dept.ScopeType == "BrandOperational" && activeAssignments.Any()))
+                    {
+                        <RadzenButton Text="Assign to Business Unit" Icon="link" Size="ButtonSize.Small"
+                                      ButtonStyle="ButtonStyle.Secondary" Variant="Variant.Outlined"
+                                      Click="@(() => OpenAssignPanel(dept))" />
+                    }
+                </RadzenStack>
+            </Template>
+
+            <Columns>
+                <RadzenDataGridColumn TItem="DepartmentDto" Property="Code" Title="Code" Width="100px" />
+                <RadzenDataGridColumn TItem="DepartmentDto" Property="Name" Title="Name" />
+                <RadzenDataGridColumn TItem="DepartmentDto" Title="Scope Type" Width="170px">
+                    <Template Context="dept">
+                        <RadzenBadge BadgeStyle="@ScopeBadge(dept.ScopeType)" Text="@dept.ScopeType" />
+                    </Template>
+                </RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="DepartmentDto" Property="CostCenterCode" Title="Cost Center" Width="130px" />
+                <RadzenDataGridColumn TItem="DepartmentDto" Title="Assignments" Width="110px">
+                    <Template Context="dept">@dept.Assignments.Count(a => a.IsActive) active</Template>
+                </RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="DepartmentDto" Title="Status" Width="90px">
+                    <Template Context="dept">
+                        <RadzenBadge BadgeStyle="@(dept.IsActive ? BadgeStyle.Success : BadgeStyle.Danger)"
+                                     Text="@(dept.IsActive ? "Active" : "Inactive")" />
+                    </Template>
+                </RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="DepartmentDto" Title="Actions" Width="120px" Sortable="false">
+                    <Template Context="dept">
+                        @if (dept.IsActive)
+                        {
+                            <RadzenButton Icon="block" Text="Deactivate" Size="ButtonSize.Small"
+                                          ButtonStyle="ButtonStyle.Warning" Variant="Variant.Outlined"
+                                          Click="@(() => DeactivateAsync(dept.Id))" />
+                        }
+                    </Template>
+                </RadzenDataGridColumn>
+            </Columns>
+        </RadzenDataGrid>
+    }
+
+</RadzenStack>
+
+@* ── Create Department Panel ── *@
+@if (_showCreate)
+{
+    <RadzenSidebar @bind-Expanded="_showCreate" Style="position:fixed;right:0;top:0;height:100vh;width:440px;z-index:1000;background:var(--rz-panel-background-color);box-shadow:var(--rz-shadow-4);">
+        <RadzenStack Gap="1rem" class="rz-p-4">
+            <RadzenText TextStyle="TextStyle.H5">New Department</RadzenText>
+
+            <RadzenFormField Text="Code *" Variant="Variant.Outlined">
+                <RadzenTextBox @bind-Value="_createCode" Placeholder="e.g. FIN (stored as uppercase)" class="rz-w-100" />
+            </RadzenFormField>
+            <RadzenText TextStyle="TextStyle.Caption" class="rz-color-secondary">Stored in uppercase automatically.</RadzenText>
+
+            <RadzenFormField Text="Name *" Variant="Variant.Outlined">
+                <RadzenTextBox @bind-Value="_createName" Placeholder="e.g. Finance" class="rz-w-100" />
+            </RadzenFormField>
+
+            <RadzenFormField Text="Scope Type *" Variant="Variant.Outlined">
+                <RadzenDropDown @bind-Value="_createScopeType" Data="@_scopeTypes"
+                                Placeholder="Select scope type" class="rz-w-100" />
+            </RadzenFormField>
+
+            @if (!string.IsNullOrEmpty(_createScopeType))
+            {
+                <RadzenAlert AlertStyle="AlertStyle.Info" Variant="Variant.Flat" ShowIcon="false">
+                    @ScopeTypeHint(_createScopeType)
+                </RadzenAlert>
+            }
+
+            <RadzenFormField Text="Cost Center Code *" Variant="Variant.Outlined">
+                <RadzenTextBox @bind-Value="_createCostCenter" Placeholder="e.g. CC-001" class="rz-w-100" />
+            </RadzenFormField>
+
+            @if (_panelError is not null)
+            {
+                <RadzenAlert AlertStyle="AlertStyle.Danger" ShowIcon="true" Variant="Variant.Flat">@_panelError</RadzenAlert>
+            }
+
+            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" JustifyContent="JustifyContent.End">
+                <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
+                              Click="@(() => { _showCreate = false; _panelError = null; })" />
+                <RadzenButton Text="Create" ButtonStyle="ButtonStyle.Primary" Click="@CreateAsync"
+                              Disabled="@(string.IsNullOrWhiteSpace(_createCode)
+                                          || string.IsNullOrWhiteSpace(_createName)
+                                          || string.IsNullOrWhiteSpace(_createScopeType)
+                                          || string.IsNullOrWhiteSpace(_createCostCenter) || _saving)" />
+            </RadzenStack>
+        </RadzenStack>
+    </RadzenSidebar>
+}
+
+@* ── Assign to BU Panel ── *@
+@if (_showAssign && _assignTarget is not null)
+{
+    <RadzenSidebar @bind-Expanded="_showAssign" Style="position:fixed;right:0;top:0;height:100vh;width:420px;z-index:1000;background:var(--rz-panel-background-color);box-shadow:var(--rz-shadow-4);">
+        <RadzenStack Gap="1rem" class="rz-p-4">
+            <RadzenText TextStyle="TextStyle.H5">Assign Department to Business Unit</RadzenText>
+            <RadzenAlert AlertStyle="AlertStyle.Info" Variant="Variant.Flat" ShowIcon="false">
+                Department: <strong>@_assignTarget.Name</strong> (@_assignTarget.ScopeType)
+            </RadzenAlert>
+            @if (_assignTarget.ScopeType == "BrandOperational")
+            {
+                <RadzenAlert AlertStyle="AlertStyle.Warning" ShowIcon="true" Variant="Variant.Flat">
+                    BrandOperational: exactly <strong>one</strong> Business Unit assignment allowed.
+                </RadzenAlert>
+            }
+            <RadzenFormField Text="Business Unit *" Variant="Variant.Outlined">
+                <RadzenDropDown @bind-Value="_assignBuId"
+                                Data="@_allBUs"
+                                TextProperty="Name" ValueProperty="Id"
+                                Placeholder="Select business unit" class="rz-w-100" />
+            </RadzenFormField>
+            @if (_assignError is not null)
+            {
+                <RadzenAlert AlertStyle="AlertStyle.Danger" ShowIcon="true" Variant="Variant.Flat">@_assignError</RadzenAlert>
+            }
+            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" JustifyContent="JustifyContent.End">
+                <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
+                              Click="@(() => { _showAssign = false; _assignError = null; })" />
+                <RadzenButton Text="Assign" ButtonStyle="ButtonStyle.Primary" Click="@AssignAsync"
+                              Disabled="@(_assignBuId == Guid.Empty || _saving)" />
+            </RadzenStack>
+        </RadzenStack>
+    </RadzenSidebar>
+}
+
+@code {
+    private EnterpriseDto? _enterprise;
+    private List<DepartmentDto> _departments = new();
+    private List<DepartmentDto> _filtered = new();
+    private List<BusinessUnitDto> _allBUs = new();
+    private bool _loading = true;
+    private string? _error;
+    private int _tabIndex;
+
+    private bool _showCreate;
+    private string _createCode = string.Empty;
+    private string _createName = string.Empty;
+    private string _createScopeType = string.Empty;
+    private string _createCostCenter = string.Empty;
+    private string? _panelError;
+    private bool _saving;
+
+    private bool _showAssign;
+    private DepartmentDto? _assignTarget;
+    private Guid _assignBuId = Guid.Empty;
+    private string? _assignError;
+
+    private readonly List<string> _scopeTypes = new() { "CorporateCenter", "SharedService", "BrandOperational" };
+
+    protected override async Task OnInitializedAsync()
+    {
+        await ((BlazorCurrentUserContext)UserContext).InitialiseAsync();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true; _error = null;
+        try
+        {
+            _enterprise = await EnterpriseCtx.GetAsync(UserContext.TenantId.Value);
+            if (_enterprise is null) { _error = "No enterprise found."; return; }
+
+            _departments = await Api.ListDepartmentsAsync(UserContext.TenantId.Value, _enterprise.Id);
+
+            var divisions = await Api.ListDivisionsAsync(UserContext.TenantId.Value, _enterprise.Id);
+            var buTasks = divisions.Select(d => Api.ListBusinessUnitsByDivisionAsync(UserContext.TenantId.Value, d.Id));
+            _allBUs = (await Task.WhenAll(buTasks)).SelectMany(x => x).Where(bu => bu.IsActive).ToList();
+
+            ApplyTabFilter();
+        }
+        catch (Exception ex) { _error = $"Failed to load: {ex.Message}"; }
+        finally { _loading = false; }
+    }
+
+    private void OnTabChange(int index) { _tabIndex = index; ApplyTabFilter(); }
+
+    private void ApplyTabFilter() => _filtered = _tabIndex switch
+    {
+        1 => _departments.Where(d => d.ScopeType == "CorporateCenter").ToList(),
+        2 => _departments.Where(d => d.ScopeType == "SharedService").ToList(),
+        3 => _departments.Where(d => d.ScopeType == "BrandOperational").ToList(),
+        _ => _departments.ToList()
+    };
+
+    private void OpenCreatePanel()
+    {
+        _createCode = _createName = _createScopeType = _createCostCenter = string.Empty;
+        _panelError = null; _showCreate = true;
+    }
+
+    private async Task CreateAsync()
+    {
+        if (_enterprise is null) return;
+        _saving = true; _panelError = null;
+        try
+        {
+            await Api.CreateDepartmentAsync(new CreateDepartmentRequest(
+                UserContext.TenantId.Value, _enterprise.Id,
+                _createCode.Trim(), _createName.Trim(), _createScopeType, _createCostCenter.Trim()));
+            _showCreate = false;
+            await LoadAsync();
+            NotificationService.Notify(NotificationSeverity.Success, "Department created");
+        }
+        catch (Exception ex) { _panelError = ex.Message; }
+        finally { _saving = false; }
+    }
+
+    private void OpenAssignPanel(DepartmentDto dept)
+    {
+        _assignTarget = dept; _assignBuId = Guid.Empty; _assignError = null; _showAssign = true;
+    }
+
+    private async Task AssignAsync()
+    {
+        if (_assignTarget is null) return;
+        _saving = true; _assignError = null;
+        try
+        {
+            await Api.AssignDepartmentAsync(new AssignDepartmentToBusinessUnitRequest(
+                UserContext.TenantId.Value, _assignTarget.Id, _assignBuId));
+            _showAssign = false;
+            await LoadAsync();
+            NotificationService.Notify(NotificationSeverity.Success, "Department assigned");
+        }
+        catch (Exception ex) { _assignError = ex.Message; } // scope invariant errors surface here
+        finally { _saving = false; }
+    }
+
+    private async Task DeactivateAsync(Guid departmentId)
+    {
+        try
+        {
+            // No dedicated deactivate endpoint exists yet — add to EnterpriseEndpoints if needed
+            // For now this is a placeholder; wire up when endpoint is added
+            NotificationService.Notify(NotificationSeverity.Warning, "Deactivate endpoint not yet wired");
+        }
+        catch (Exception ex) { NotificationService.Notify(NotificationSeverity.Error, "Deactivate failed", ex.Message); }
+        await Task.CompletedTask;
+    }
+
+    private static BadgeStyle ScopeBadge(string scopeType) => scopeType switch
+    {
+        "CorporateCenter"  => BadgeStyle.Info,
+        "SharedService"    => BadgeStyle.Secondary,
+        "BrandOperational" => BadgeStyle.Primary,
+        _                  => BadgeStyle.Light
+    };
+
+    private static string ScopeTypeHint(string scopeType) => scopeType switch
+    {
+        "CorporateCenter"  => "Cannot be assigned to any Business Unit.",
+        "SharedService"    => "Can be assigned to multiple Business Units.",
+        "BrandOperational" => "Can only be assigned to exactly one Business Unit.",
+        _                  => string.Empty
+    };
+}

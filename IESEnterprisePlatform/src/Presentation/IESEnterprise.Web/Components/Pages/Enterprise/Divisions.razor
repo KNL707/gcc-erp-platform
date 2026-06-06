@@ -1,0 +1,234 @@
+@* FILE: src\Presentation\IESEnterprise.Web\Components\Pages\Enterprise\Divisions.razor *@
+@page "/enterprise/divisions"
+@using IESEnterprise.Web.Auth
+@using IESEnterprise.Web.Services
+@inject ICurrentUserContext UserContext
+@inject EnterpriseContext EnterpriseCtx
+@inject ApiClient Api
+@inject NotificationService NotificationService
+
+<PageTitle>Divisions — IES Enterprise</PageTitle>
+
+<RadzenStack Gap="1.5rem">
+
+    <RadzenRow AlignItems="AlignItems.Center">
+        <RadzenColumn Size="8">
+            <RadzenText TextStyle="TextStyle.H4" TagName="TagName.H1" class="rz-mb-0">Divisions</RadzenText>
+            @if (_enterprise is not null)
+            {
+                <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-color-secondary">@_enterprise.Name</RadzenText>
+            }
+        </RadzenColumn>
+        <RadzenColumn Size="4" class="rz-text-align-end">
+            <RadzenButton Text="New Division" Icon="add" ButtonStyle="ButtonStyle.Primary"
+                          Click="@(() => OpenCreatePanel(null))" Disabled="@(_enterprise is null)" />
+        </RadzenColumn>
+    </RadzenRow>
+
+    @if (_error is not null)
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Danger" ShowIcon="true" Variant="Variant.Flat">@_error</RadzenAlert>
+    }
+
+    @if (_loading)
+    {
+        <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate" Size="ProgressBarCircularSize.Large" />
+    }
+    else if (!_divisions.Any())
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Info" ShowIcon="true" Variant="Variant.Flat">
+            No divisions yet. Click <strong>New Division</strong> to create the first one.
+        </RadzenAlert>
+    }
+    else
+    {
+        @foreach (var root in _divisions.Where(d => d.ParentDivisionId is null).OrderBy(d => d.Name))
+        {
+            <RadzenCard class="rz-p-3 rz-mb-2">
+                <DivisionRow Division="@root"
+                             Children="@GetChildren(root.Id)"
+                             OnCreate="@OpenCreatePanel"
+                             OnActivate="@ActivateDivisionAsync"
+                             OnDeactivate="@DeactivateDivisionAsync"
+                             OnRename="@OpenRenamePanel"
+                             AllDivisions="@_divisions" />
+            </RadzenCard>
+        }
+    }
+
+</RadzenStack>
+
+@* ── Create Panel ── *@
+@if (_showCreate)
+{
+    <RadzenSidebar @bind-Expanded="_showCreate" Style="position:fixed;right:0;top:0;height:100vh;width:420px;z-index:1000;background:var(--rz-panel-background-color);box-shadow:var(--rz-shadow-4);">
+        <RadzenStack Gap="1rem" class="rz-p-4">
+            <RadzenText TextStyle="TextStyle.H5">@(_createParentId.HasValue ? "New Sub-Division" : "New Division")</RadzenText>
+
+            @if (_createParentId.HasValue)
+            {
+                var parent = _divisions.FirstOrDefault(d => d.Id == _createParentId);
+                <RadzenAlert AlertStyle="AlertStyle.Info" Variant="Variant.Flat" ShowIcon="false">
+                    Parent: <strong>@parent?.Name</strong> — child will be Depth @((parent?.Depth ?? 0) + 1)
+                </RadzenAlert>
+                @if ((parent?.Depth ?? 0) >= 2)
+                {
+                    <RadzenAlert AlertStyle="AlertStyle.Warning" ShowIcon="true" Variant="Variant.Flat">
+                        MaxDepth = 2 reached. Cannot nest further.
+                    </RadzenAlert>
+                }
+            }
+
+            <RadzenFormField Text="Division Name *" Variant="Variant.Outlined">
+                <RadzenTextBox @bind-Value="_createName" Placeholder="e.g. Operations" class="rz-w-100" />
+            </RadzenFormField>
+
+            <RadzenFormField Text="Description" Variant="Variant.Outlined">
+                <RadzenTextArea @bind-Value="_createDescription" Rows="3" class="rz-w-100" />
+            </RadzenFormField>
+
+            @if (_panelError is not null)
+            {
+                <RadzenAlert AlertStyle="AlertStyle.Danger" ShowIcon="true" Variant="Variant.Flat">@_panelError</RadzenAlert>
+            }
+
+            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" JustifyContent="JustifyContent.End">
+                <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Click="@(() => { _showCreate = false; _panelError = null; })" />
+                <RadzenButton Text="Create" ButtonStyle="ButtonStyle.Primary" Click="@CreateDivisionAsync"
+                              Disabled="@(string.IsNullOrWhiteSpace(_createName) || _saving
+                                          || (_createParentId.HasValue && (_divisions.FirstOrDefault(d => d.Id == _createParentId)?.Depth ?? 0) >= 2))" />
+            </RadzenStack>
+        </RadzenStack>
+    </RadzenSidebar>
+}
+
+@* ── Rename Panel ── *@
+@if (_showRename && _renameTarget is not null)
+{
+    <RadzenSidebar @bind-Expanded="_showRename" Style="position:fixed;right:0;top:0;height:100vh;width:420px;z-index:1000;background:var(--rz-panel-background-color);box-shadow:var(--rz-shadow-4);">
+        <RadzenStack Gap="1rem" class="rz-p-4">
+            <RadzenText TextStyle="TextStyle.H5">Rename Division</RadzenText>
+            <RadzenAlert AlertStyle="AlertStyle.Info" Variant="Variant.Flat" ShowIcon="false">
+                Current name: <strong>@_renameTarget.Name</strong>
+            </RadzenAlert>
+            <RadzenFormField Text="New Name *" Variant="Variant.Outlined">
+                <RadzenTextBox @bind-Value="_renameName" class="rz-w-100" />
+            </RadzenFormField>
+            @if (_panelError is not null)
+            {
+                <RadzenAlert AlertStyle="AlertStyle.Danger" ShowIcon="true" Variant="Variant.Flat">@_panelError</RadzenAlert>
+            }
+            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" JustifyContent="JustifyContent.End">
+                <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Click="@(() => { _showRename = false; _panelError = null; })" />
+                <RadzenButton Text="Rename" ButtonStyle="ButtonStyle.Primary" Click="@RenameDivisionAsync"
+                              Disabled="@(string.IsNullOrWhiteSpace(_renameName) || _saving)" />
+            </RadzenStack>
+        </RadzenStack>
+    </RadzenSidebar>
+}
+
+@code {
+    private EnterpriseDto? _enterprise;
+    private List<DivisionDto> _divisions = new();
+    private bool _loading = true;
+    private string? _error;
+    private string? _panelError;
+    private bool _saving;
+
+    private bool _showCreate;
+    private Guid? _createParentId;
+    private string _createName = string.Empty;
+    private string? _createDescription;
+
+    private bool _showRename;
+    private DivisionDto? _renameTarget;
+    private string _renameName = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await ((BlazorCurrentUserContext)UserContext).InitialiseAsync();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true; _error = null;
+        try
+        {
+            _enterprise = await EnterpriseCtx.GetAsync(UserContext.TenantId.Value);
+            if (_enterprise is null) { _error = "No enterprise found. Complete the setup wizard first."; return; }
+            _divisions = await Api.ListDivisionsAsync(UserContext.TenantId.Value, _enterprise.Id);
+        }
+        catch (Exception ex) { _error = $"Failed to load: {ex.Message}"; }
+        finally { _loading = false; }
+    }
+
+    private List<DivisionDto> GetChildren(Guid parentId) =>
+        _divisions.Where(d => d.ParentDivisionId == parentId).OrderBy(d => d.Name).ToList();
+
+    private void OpenCreatePanel(Guid? parentId)
+    {
+        _createParentId = parentId; _createName = string.Empty;
+        _createDescription = null; _panelError = null; _showCreate = true;
+    }
+
+    private async Task CreateDivisionAsync()
+    {
+        if (_enterprise is null || string.IsNullOrWhiteSpace(_createName)) return;
+        _saving = true; _panelError = null;
+        try
+        {
+            await Api.CreateDivisionAsync(new CreateDivisionRequest(
+                UserContext.TenantId.Value, _enterprise.Id,
+                _createName.Trim(), _createDescription?.Trim(), _createParentId));
+            _showCreate = false;
+            await LoadAsync();
+            NotificationService.Notify(NotificationSeverity.Success, "Division created");
+        }
+        catch (Exception ex) { _panelError = ex.Message; }
+        finally { _saving = false; }
+    }
+
+    private void OpenRenamePanel(DivisionDto division)
+    {
+        _renameTarget = division; _renameName = division.Name; _panelError = null; _showRename = true;
+    }
+
+    private async Task RenameDivisionAsync()
+    {
+        if (_renameTarget is null || string.IsNullOrWhiteSpace(_renameName)) return;
+        _saving = true; _panelError = null;
+        try
+        {
+            await Api.RenameDivisionAsync(
+                new RenameDivisionRequest(UserContext.TenantId.Value, _renameTarget.Id, _renameName.Trim()));
+            _showRename = false;
+            await LoadAsync();
+            NotificationService.Notify(NotificationSeverity.Success, "Division renamed");
+        }
+        catch (Exception ex) { _panelError = ex.Message; }
+        finally { _saving = false; }
+    }
+
+    private async Task ActivateDivisionAsync(Guid divisionId)
+    {
+        try
+        {
+            await Api.ActivateDivisionAsync(new ActivateDivisionRequest(UserContext.TenantId.Value, divisionId));
+            await LoadAsync();
+            NotificationService.Notify(NotificationSeverity.Success, "Division activated");
+        }
+        catch (Exception ex) { NotificationService.Notify(NotificationSeverity.Error, "Activate failed", ex.Message); }
+    }
+
+    private async Task DeactivateDivisionAsync(Guid divisionId)
+    {
+        try
+        {
+            await Api.DeactivateDivisionAsync(new DeactivateDivisionRequest(UserContext.TenantId.Value, divisionId));
+            await LoadAsync();
+            NotificationService.Notify(NotificationSeverity.Success, "Division deactivated");
+        }
+        catch (Exception ex) { NotificationService.Notify(NotificationSeverity.Error, "Deactivate failed", ex.Message); }
+    }
+}

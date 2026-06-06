@@ -1,14 +1,11 @@
 @page "/crm/opportunities"
 @page "/crm/opportunities/{OpportunityId:guid}"
-@using IESEnterprise.Web.Auth
-@using IESEnterprise.CustomerRelationship.Application.Queries
-@using IESEnterprise.CustomerRelationship.Application.Commands
-@using MediatR
-@inject IMediator Mediator
-@inject ICurrentUserContext CurrentUser
+@attribute [Authorize]
+@inherits IESEnterprise.Web.Components.TenantAwareComponentBase
+@using IESEnterprise.Web.Services
+@inject IESEnterprise.Web.Services.ApiClient Api
 @inject NotificationService Notifications
 @inject NavigationManager Nav
-@rendermode InteractiveServer
 
 <PageTitle>Opportunities — CRM</PageTitle>
 
@@ -21,6 +18,11 @@
         </div>
     </div>
 
+    @if (ClaimError is not null)
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Danger" ShowIcon="true">@ClaimError</RadzenAlert>
+    }
+
     @if (_loading)
     {
         <div class="loading-state">
@@ -31,7 +33,6 @@
     else
     {
         <div class="kanban-board">
-
             @foreach (var stage in Stages)
             {
                 var cards = _byStage.GetValueOrDefault(stage, []);
@@ -57,20 +58,14 @@
                                             var n = next;
                                             <button class="card-btn advance-btn"
                                                     @onclick:stopPropagation="true"
-                                                    @onclick="@(() => OpenAdvance(opp, n))">
-                                                → @n
-                                            </button>
+                                                    @onclick="@(() => OpenAdvance(opp, n))">→ @n</button>
                                         }
                                         <button class="card-btn won-btn"
                                                 @onclick:stopPropagation="true"
-                                                @onclick="@(() => OpenWon(opp))">
-                                            Won
-                                        </button>
+                                                @onclick="@(() => OpenWon(opp))">Won</button>
                                         <button class="card-btn lost-btn"
                                                 @onclick:stopPropagation="true"
-                                                @onclick="@(() => OpenLost(opp))">
-                                            Lost
-                                        </button>
+                                                @onclick="@(() => OpenLost(opp))">Lost</button>
                                     </div>
                                 }
                             </div>
@@ -80,7 +75,6 @@
                     </div>
                 </div>
             }
-
         </div>
     }
 </div>
@@ -88,12 +82,12 @@
 @* ── Advance Stage Dialog ─────────────────────────────────────────────────── *@
 @if (_showAdvance && _selected is not null)
 {
-    <RadzenDialog>
-        <div class="dialog-shell">
+    <div class="overlay" @onclick="@(() => _showAdvance = false)">
+        <div class="dialog-shell" @onclick:stopPropagation="true">
             <h2 class="dialog-title">Advance Stage</h2>
             <p class="dialog-sub">
                 Move "<strong>@_selected.Title</strong>"
-                from <strong>@_selected.Status</strong> → <strong>@_advanceTo</strong>?
+                from <strong>@_selected.Status</strong> to <strong>@_advanceTo</strong>?
             </p>
             @if (!string.IsNullOrEmpty(_formError))
             { <div class="alert-error">@_formError</div> }
@@ -104,15 +98,15 @@
                               Click="@AdvanceStage" IsBusy="@_saving" BusyText="Saving…" />
             </div>
         </div>
-    </RadzenDialog>
+    </div>
 }
 
 @* ── Mark Won Dialog ──────────────────────────────────────────────────────── *@
 @if (_showWon && _selected is not null)
 {
-    <RadzenDialog>
-        <div class="dialog-shell">
-            <h2 class="dialog-title">Mark as Won 🎉</h2>
+    <div class="overlay" @onclick="@(() => _showWon = false)">
+        <div class="dialog-shell" @onclick:stopPropagation="true">
+            <h2 class="dialog-title">Mark as Won</h2>
             <div class="field-group">
                 <label>Close Reason <span class="req">*</span></label>
                 <RadzenDropDown @bind-Value="_closeReason" Data="@CloseReasons" class="rz-w-full" />
@@ -130,14 +124,14 @@
                               Click="@MarkWon" IsBusy="@_saving" BusyText="Saving…" />
             </div>
         </div>
-    </RadzenDialog>
+    </div>
 }
 
 @* ── Mark Lost Dialog ─────────────────────────────────────────────────────── *@
 @if (_showLost && _selected is not null)
 {
-    <RadzenDialog>
-        <div class="dialog-shell">
+    <div class="overlay" @onclick="@(() => _showLost = false)">
+        <div class="dialog-shell" @onclick:stopPropagation="true">
             <h2 class="dialog-title">Mark as Lost</h2>
             <div class="field-group">
                 <label>Close Reason <span class="req">*</span></label>
@@ -156,7 +150,7 @@
                               Click="@MarkLost" IsBusy="@_saving" BusyText="Saving…" />
             </div>
         </div>
-    </RadzenDialog>
+    </div>
 }
 
 <style>
@@ -167,32 +161,28 @@
     .loading-state { display: flex; align-items: center; gap: 1rem; padding: 3rem; color: var(--rz-text-secondary-color); }
 
     .kanban-board { display: grid; grid-template-columns: repeat(6, 1fr); gap: .875rem; align-items: start; overflow-x: auto; }
-
     .kanban-col { background: var(--rz-base-background-color); border: 1px solid var(--rz-border-disabled-color); border-radius: 10px; overflow: hidden; min-width: 180px; }
-
     .col-header { display: flex; align-items: center; justify-content: space-between; padding: .75rem 1rem; font-size: .78rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; border-bottom: 1px solid var(--rz-border-disabled-color); }
     .col-count  { background: var(--rz-border-disabled-color); border-radius: 999px; padding: .1rem .45rem; font-size: .72rem; }
-
     .col-body   { padding: .75rem; display: flex; flex-direction: column; gap: .5rem; min-height: 120px; }
     .col-empty  { text-align: center; color: var(--rz-text-secondary-color); font-size: .8rem; padding: 1.5rem 0; }
 
-    .opp-card   { background: var(--rz-card-background-color, #fff); border: 1px solid var(--rz-border-disabled-color); border-radius: 8px; padding: .875rem; cursor: pointer; transition: box-shadow .15s; }
+    .opp-card { background: var(--rz-card-background-color, #fff); border: 1px solid var(--rz-border-disabled-color); border-radius: 8px; padding: .875rem; cursor: pointer; transition: box-shadow .15s; }
     .opp-card:hover { box-shadow: 0 4px 12px rgba(0,0,0,.08); }
     .opp-card.closed { opacity: .6; cursor: default; }
     .opp-card.closed:hover { box-shadow: none; }
-
-    .opp-title  { font-size: .875rem; font-weight: 600; color: var(--rz-text-color); margin-bottom: .4rem; line-height: 1.3; }
-    .opp-meta   { display: flex; justify-content: flex-end; font-size: .72rem; color: var(--rz-text-secondary-color); margin-bottom: .5rem; }
-    .opp-date   {}
-
+    .opp-title { font-size: .875rem; font-weight: 600; color: var(--rz-text-color); margin-bottom: .4rem; line-height: 1.3; }
+    .opp-meta  { display: flex; justify-content: flex-end; font-size: .72rem; color: var(--rz-text-secondary-color); margin-bottom: .5rem; }
     .opp-actions { display: flex; flex-wrap: wrap; gap: .3rem; }
-    .card-btn    { border: none; border-radius: 5px; padding: .25rem .55rem; font-size: .7rem; font-weight: 600; cursor: pointer; transition: opacity .12s; }
-    .card-btn:hover { opacity: .8; }
-    .advance-btn { background: #e0f2fe; color: #0369a1; }
-    .won-btn     { background: #d1fae5; color: #065f46; }
-    .lost-btn    { background: #fee2e2; color: #991b1b; }
 
-    .dialog-shell   { padding: 1.5rem; min-width: 400px; max-width: 520px; }
+    .card-btn      { border: none; border-radius: 6px; padding: .25rem .55rem; font-size: .72rem; font-weight: 600; cursor: pointer; transition: opacity .12s; }
+    .card-btn:hover { opacity: .85; }
+    .advance-btn   { background: #e0e7ff; color: #3730a3; }
+    .won-btn       { background: #d1fae5; color: #065f46; }
+    .lost-btn      { background: #fee2e2; color: #991b1b; }
+
+    .overlay { position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 1000; display: flex; align-items: center; justify-content: center; }
+    .dialog-shell   { background: var(--rz-card-background-color, #fff); border-radius: 12px; padding: 1.5rem; min-width: 420px; max-width: 560px; box-shadow: 0 20px 60px rgba(0,0,0,.3); }
     .dialog-title   { font-size: 1.1rem; font-weight: 700; margin: 0 0 .4rem; }
     .dialog-sub     { color: var(--rz-text-secondary-color); font-size: .875rem; margin: 0 0 1.25rem; }
     .dialog-actions { display: flex; justify-content: flex-end; gap: .75rem; margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--rz-border-disabled-color); }
@@ -201,54 +191,61 @@
     .req   { color: #ef4444; }
     .alert-error { background: #fef2f2; border: 1px solid #fecaca; border-radius: 6px; color: #991b1b; font-size: .875rem; padding: .75rem 1rem; margin-bottom: 1rem; }
 
-    @@media (max-width: 900px) {
-        .kanban-board { grid-template-columns: repeat(3, 1fr); }
-    }
+    @@media (max-width: 900px) { .kanban-board { grid-template-columns: repeat(3, 1fr); } }
 </style>
 
 @code {
     [Parameter] public Guid? OpportunityId { get; set; }
 
-    private bool _loading = true;
-    private bool _saving  = false;
+    private bool _loading    = true;
+    private bool _saving     = false;
     private bool _showAdvance = false;
     private bool _showWon     = false;
     private bool _showLost    = false;
 
-    private string _formError    = string.Empty;
-    private string _advanceTo    = string.Empty;
-    private string _closeReason  = string.Empty;
-    private string _closeNotes   = string.Empty;
+    private string _formError   = string.Empty;
+    private string _advanceTo   = string.Empty;
+    private string _closeReason = string.Empty;
+    private string _closeNotes  = string.Empty;
 
-    private OpportunityResponse? _selected;
-
-    // Keyed by status string
-    private Dictionary<string, List<OpportunityResponse>> _byStage = new();
+    private OppItem? _selected;
+    private Dictionary<string, List<OppItem>> _byStage = new();
 
     private static readonly string[] Stages =
     [
-        "Prospecting", "Qualification", "Proposal", "Negotiation",
-        "ClosedWon", "ClosedLost"
+        "Prospecting", "Qualification", "Proposal",
+        "Negotiation", "ClosedWon", "ClosedLost"
     ];
 
     private static readonly string[] CloseReasons =
     [
         "BudgetApproved", "CompetitorSelected", "NoDecision", "LostToCompetitor",
-        "PriceTooHigh", "RequirementsNotMet", "RelationshipWon", "TimeingNotRight",
+        "PriceTooHigh", "RequirementsNotMet", "RelationshipWon", "TimingNotRight",
         "ProductFit", "Other"
     ];
 
-    protected override async Task OnInitializedAsync() => await LoadAsync();
+    // TenantAwareComponentBase resolves TenantId then calls OnTenantLoadAsync.
+    protected override async Task OnTenantLoadAsync() => await LoadAsync();
 
     private async Task LoadAsync()
     {
         _loading = true;
         try
         {
-            // No ListOpportunitiesQuery exists yet — stub data until Phase 2 query is added
-            _byStage = Stages.ToDictionary(s => s, _ => new List<OpportunityResponse>());
-            Notifications.Notify(NotificationSeverity.Info, "Opportunities",
-                "Opportunities appear here after converting qualified leads.");
+            _byStage = Stages.ToDictionary(s => s, _ => new List<OppItem>());
+
+            var opps = await Api.ListOpportunitiesAsync(TenantId, BusinessUnitId);
+            if (opps is not null)
+            {
+                foreach (var o in opps)
+                {
+                    var item = new OppItem(o.Id, o.Title, o.Status, DateTimeOffset.UtcNow);
+                    var key  = Stages.FirstOrDefault(s => o.Status.Contains(s, StringComparison.OrdinalIgnoreCase))
+                               ?? "Prospecting";
+                    if (_byStage.TryGetValue(key, out var list))
+                        list.Add(item);
+                }
+            }
         }
         catch (Exception ex)
         {
@@ -257,32 +254,23 @@
         finally { _loading = false; }
     }
 
-    private void SelectOpportunity(OpportunityResponse opp) => _selected = opp;
+    private void SelectOpportunity(OppItem opp) => _selected = opp;
 
-    private void OpenAdvance(OpportunityResponse opp, string to)
+    private void OpenAdvance(OppItem opp, string to)
     {
-        _selected  = opp;
-        _advanceTo = to;
-        _formError = string.Empty;
-        _showAdvance = true;
+        _selected = opp; _advanceTo = to; _formError = string.Empty; _showAdvance = true;
     }
 
-    private void OpenWon(OpportunityResponse opp)
+    private void OpenWon(OppItem opp)
     {
-        _selected    = opp;
-        _closeReason = string.Empty;
-        _closeNotes  = string.Empty;
-        _formError   = string.Empty;
-        _showWon     = true;
+        _selected = opp; _closeReason = string.Empty; _closeNotes = string.Empty;
+        _formError = string.Empty; _showWon = true;
     }
 
-    private void OpenLost(OpportunityResponse opp)
+    private void OpenLost(OppItem opp)
     {
-        _selected    = opp;
-        _closeReason = string.Empty;
-        _closeNotes  = string.Empty;
-        _formError   = string.Empty;
-        _showLost    = true;
+        _selected = opp; _closeReason = string.Empty; _closeNotes = string.Empty;
+        _formError = string.Empty; _showLost = true;
     }
 
     private async Task AdvanceStage()
@@ -290,11 +278,8 @@
         _saving = true;
         try
         {
-            await Mediator.Send(new AdvanceOpportunityStageCommand(
-                TenantId:       CurrentUser.TenantId.Value,
-                BusinessUnitId: CurrentUser.BusinessUnitId,
-                OpportunityId:  _selected!.OpportunityId,
-                NextStatus:     _advanceTo));
+            await Api.AdvanceOpportunityStageAsync(_selected!.OpportunityId,
+                new AdvanceStageRequest(TenantId, BusinessUnitId, _advanceTo));
 
             Notifications.Notify(NotificationSeverity.Success, "Stage advanced");
             _showAdvance = false;
@@ -308,19 +293,13 @@
     {
         _formError = string.Empty;
         if (string.IsNullOrWhiteSpace(_closeReason)) { _formError = "Close reason is required."; return; }
-
         _saving = true;
         try
         {
-            await Mediator.Send(new MarkOpportunityWonCommand(
-                TenantId:          CurrentUser.TenantId.Value,
-                BusinessUnitId:    CurrentUser.BusinessUnitId,
-                OpportunityId:     _selected!.OpportunityId,
-                CloseReason:       _closeReason,
-                CloseNotes:        NullIfEmpty(_closeNotes),
-                ClosedByUserId:    CurrentUser.UserId));
+            await Api.MarkOpportunityWonAsync(_selected!.OpportunityId,
+                new MarkWonRequest(TenantId, BusinessUnitId, _closeReason, null));
 
-            Notifications.Notify(NotificationSeverity.Success, "Opportunity won! 🎉");
+            Notifications.Notify(NotificationSeverity.Success, "Opportunity won!");
             _showWon = false;
             await LoadAsync();
         }
@@ -332,17 +311,11 @@
     {
         _formError = string.Empty;
         if (string.IsNullOrWhiteSpace(_closeReason)) { _formError = "Close reason is required."; return; }
-
         _saving = true;
         try
         {
-            await Mediator.Send(new MarkOpportunityLostCommand(
-                TenantId:          CurrentUser.TenantId.Value,
-                BusinessUnitId:    CurrentUser.BusinessUnitId,
-                OpportunityId:     _selected!.OpportunityId,
-                CloseReason:       _closeReason,
-                CloseNotes:        NullIfEmpty(_closeNotes),
-                ClosedByUserId:    CurrentUser.UserId));
+            await Api.MarkOpportunityLostAsync(_selected!.OpportunityId,
+                new MarkLostRequest(TenantId, BusinessUnitId, _closeReason));
 
             Notifications.Notify(NotificationSeverity.Warning, "Opportunity marked lost");
             _showLost = false;
@@ -354,30 +327,26 @@
 
     private static IEnumerable<string> NextStages(string current) => current switch
     {
-        "Prospecting"  => ["Qualification"],
-        "Qualification"=> ["Proposal"],
-        "Proposal"     => ["Negotiation"],
-        _              => []
+        "Prospecting"   => ["Qualification"],
+        "Qualification" => ["Proposal"],
+        "Proposal"      => ["Negotiation"],
+        _               => []
     };
 
     private static string StageColor(string stage) => stage switch
     {
-        "Prospecting"  => "#60a5fa",
-        "Qualification"=> "#a78bfa",
-        "Proposal"     => "#f59e0b",
-        "Negotiation"  => "#f97316",
-        "ClosedWon"    => "#34d399",
-        "ClosedLost"   => "#f87171",
-        _              => "#9ca3af"
+        "Prospecting"   => "#60a5fa",
+        "Qualification" => "#a78bfa",
+        "Proposal"      => "#f59e0b",
+        "Negotiation"   => "#f97316",
+        "ClosedWon"     => "#34d399",
+        "ClosedLost"    => "#f87171",
+        _               => "#9ca3af"
     };
 
-    private static string? NullIfEmpty(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
-
-    // Local DTO since no ListOpportunitiesQuery exists yet
-    private sealed record OpportunityResponse(
+    private sealed record OppItem(
         Guid   OpportunityId,
         string Title,
         string Status,
-        Guid   AccountId,
         DateTimeOffset CreatedAt);
 }

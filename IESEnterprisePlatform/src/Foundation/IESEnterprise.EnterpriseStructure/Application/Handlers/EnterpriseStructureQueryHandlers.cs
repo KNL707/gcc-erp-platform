@@ -9,6 +9,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace IESEnterprise.EnterpriseStructure.Application.Handlers;
 
+// ─── GetEnterpriseByIdHandler ─────────────────────────────────────────────────
+
 internal sealed class GetEnterpriseByIdHandler(EnterpriseStructureDbContext db)
     : IRequestHandler<GetEnterpriseByIdQuery, EnterpriseDto?>
 {
@@ -27,6 +29,30 @@ internal sealed class GetEnterpriseByIdHandler(EnterpriseStructureDbContext db)
             .FirstOrDefaultAsync(ct);
     }
 }
+
+// ─── GetEnterpriseByTenantHandler ────────────────────────────────────────────
+// Returns the single Enterprise for the current tenant.
+// Phase 1: 1 tenant = 1 enterprise. Safe to use FirstOrDefaultAsync.
+
+internal sealed class GetEnterpriseByTenantHandler(EnterpriseStructureDbContext db)
+    : IRequestHandler<GetEnterpriseByTenantQuery, EnterpriseDto?>
+{
+    public async Task<EnterpriseDto?> Handle(GetEnterpriseByTenantQuery query, CancellationToken ct)
+    {
+        var tenantId = new TenantId(query.TenantId);
+
+        return await db.Enterprises
+            .Where(e => e.TenantId == tenantId)
+            .Select(e => new EnterpriseDto(
+                e.Id.Value,
+                e.Name,
+                e.Description,
+                e.InitialisedAt))
+            .FirstOrDefaultAsync(ct);
+    }
+}
+
+// ─── GetDivisionsByEnterpriseHandler ─────────────────────────────────────────
 
 internal sealed class GetDivisionsByEnterpriseHandler(EnterpriseStructureDbContext db)
     : IRequestHandler<GetDivisionsByEnterpriseQuery, IReadOnlyList<DivisionDto>>
@@ -54,6 +80,8 @@ internal sealed class GetDivisionsByEnterpriseHandler(EnterpriseStructureDbConte
     }
 }
 
+// ─── GetBusinessUnitsByDivisionHandler ───────────────────────────────────────
+
 internal sealed class GetBusinessUnitsByDivisionHandler(EnterpriseStructureDbContext db)
     : IRequestHandler<GetBusinessUnitsByDivisionQuery, IReadOnlyList<BusinessUnitDto>>
 {
@@ -78,6 +106,35 @@ internal sealed class GetBusinessUnitsByDivisionHandler(EnterpriseStructureDbCon
     }
 }
 
+// ─── GetBusinessUnitsByTenantHandler ─────────────────────────────────────────
+// NEW — returns flat list of all active BUs for a tenant, across all divisions.
+// Used by Security role-assignment pickers that do not have EnterpriseId in context.
+
+internal sealed class GetBusinessUnitsByTenantHandler(EnterpriseStructureDbContext db)
+    : IRequestHandler<GetBusinessUnitsByTenantQuery, IReadOnlyList<BusinessUnitDto>>
+{
+    public async Task<IReadOnlyList<BusinessUnitDto>> Handle(
+        GetBusinessUnitsByTenantQuery query, CancellationToken ct)
+    {
+        var tenantId = new TenantId(query.TenantId);
+
+        return await db.BusinessUnits
+            .Where(bu => bu.TenantId == tenantId && bu.IsActive)
+            .OrderBy(bu => bu.Name)
+            .Select(bu => new BusinessUnitDto(
+                bu.Id.Value,
+                bu.DivisionId.Value,
+                bu.LegalReportingUnitId.Value,
+                bu.Name,
+                bu.Description,
+                bu.IsActive,
+                bu.CreatedAt))
+            .ToListAsync(ct);
+    }
+}
+
+// ─── GetLegalEntitiesByEnterpriseHandler ─────────────────────────────────────
+
 internal sealed class GetLegalEntitiesByEnterpriseHandler(EnterpriseStructureDbContext db)
     : IRequestHandler<GetLegalEntitiesByEnterpriseQuery, IReadOnlyList<LegalEntityDto>>
 {
@@ -99,6 +156,33 @@ internal sealed class GetLegalEntitiesByEnterpriseHandler(EnterpriseStructureDbC
             .ToListAsync(ct);
     }
 }
+
+// ─── GetLegalEntitiesByTenantHandler ─────────────────────────────────────────
+// NEW — returns flat list of all active LegalEntities for a tenant.
+// Used by DataAccessPolicy BU/LE pickers where EnterpriseId is not in context.
+
+internal sealed class GetLegalEntitiesByTenantHandler(EnterpriseStructureDbContext db)
+    : IRequestHandler<GetLegalEntitiesByTenantQuery, IReadOnlyList<LegalEntityDto>>
+{
+    public async Task<IReadOnlyList<LegalEntityDto>> Handle(
+        GetLegalEntitiesByTenantQuery query, CancellationToken ct)
+    {
+        var tenantId = new TenantId(query.TenantId);
+
+        return await db.LegalEntities
+            .Where(le => le.TenantId == tenantId && le.IsActive)
+            .OrderBy(le => le.Name)
+            .Select(le => new LegalEntityDto(
+                le.Id.Value,
+                le.EnterpriseId.Value,
+                le.Name,
+                le.IsActive,
+                le.RegisteredAt))
+            .ToListAsync(ct);
+    }
+}
+
+// ─── GetLegalReportingUnitsByLegalEntityHandler ───────────────────────────────
 
 internal sealed class GetLegalReportingUnitsByLegalEntityHandler(EnterpriseStructureDbContext db)
     : IRequestHandler<GetLegalReportingUnitsByLegalEntityQuery, IReadOnlyList<LegalReportingUnitDto>>
@@ -128,6 +212,8 @@ internal sealed class GetLegalReportingUnitsByLegalEntityHandler(EnterpriseStruc
             .ToListAsync(ct);
     }
 }
+
+// ─── GetDepartmentsByEnterpriseHandler ───────────────────────────────────────
 
 internal sealed class GetDepartmentsByEnterpriseHandler(EnterpriseStructureDbContext db)
     : IRequestHandler<GetDepartmentsByEnterpriseQuery, IReadOnlyList<DepartmentDto>>
@@ -169,6 +255,8 @@ internal sealed class GetDepartmentsByEnterpriseHandler(EnterpriseStructureDbCon
             .ToListAsync(ct);
     }
 }
+
+// ─── GetDepartmentsByBusinessUnitHandler ─────────────────────────────────────
 
 internal sealed class GetDepartmentsByBusinessUnitHandler(EnterpriseStructureDbContext db)
     : IRequestHandler<GetDepartmentsByBusinessUnitQuery, IReadOnlyList<DepartmentDto>>

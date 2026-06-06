@@ -30,13 +30,15 @@ public sealed class UserRoleAssignment : Entity<UserRoleAssignmentId>
     public TenantId TenantId { get; private set; } = null!;
     public DateTimeOffset AssignedAt { get; private set; }
 
+    public DateTimeOffset? RevokedAt { get; private set; }
+    public Guid? RevokedBy { get; private set; }
+
     /// <summary>Null means no data access policy restriction for this specific assignment.</summary>
     public DataAccessPolicyId? DataAccessPolicyId { get; private set; }
 
     internal static UserRoleAssignment Create(
         UserId userId,
         ApplicationRoleId roleId,
-        Guid businessUnitId,
         TenantId tenantId)
     {
         return new UserRoleAssignment
@@ -44,7 +46,6 @@ public sealed class UserRoleAssignment : Entity<UserRoleAssignmentId>
             Id = UserRoleAssignmentId.New(),
             UserId = userId,
             RoleId = roleId,
-            BusinessUnitId = businessUnitId,
             TenantId = tenantId,
             AssignedAt = DateTimeOffset.UtcNow
         };

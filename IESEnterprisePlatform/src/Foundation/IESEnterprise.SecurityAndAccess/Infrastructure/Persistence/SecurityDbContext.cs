@@ -41,9 +41,9 @@ public sealed class SecurityDbContext : DbContext, ISecurityQueryContext
         var schema = _schemaResolver.Resolve("security");
         modelBuilder.HasDefaultSchema(schema);
 
-        modelBuilder.Ignore<UserRoleAssignmentId>();
-        modelBuilder.Ignore<DataAccessPolicyId>();
-        modelBuilder.Ignore<ApplicationRoleId>();
+        //modelBuilder.Ignore<UserRoleAssignmentId>();
+        //modelBuilder.Ignore<DataAccessPolicyId>();
+        //modelBuilder.Ignore<ApplicationRoleId>();
 
         // ── Explicit registration (rule 5.13 — never ApplyConfigurationsFromAssembly) ──
         modelBuilder.ApplyConfiguration(new UserConfiguration());
@@ -93,7 +93,7 @@ public sealed class SecurityDbContextFactory : IDesignTimeDbContextFactory<Secur
 
     private sealed class DesignTimeTenantContext : ITenantContext
     {
-        public TenantId CurrentTenantId => new(Guid.Empty);
+        public TenantId CurrentTenantId => new(Guid.Parse("43310732-92CD-4953-AFB7-17C34E30838E"));
         public string CurrentTenantSlug => "__design__";
         public bool IsResolved => true;
     }

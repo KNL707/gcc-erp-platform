@@ -1,0 +1,233 @@
+@* FILE: src\Presentation\IESEnterprise.Web\Components\Pages\Enterprise\BusinessUnits.razor *@
+@page "/enterprise/business-units"
+@using IESEnterprise.Web.Auth
+@using IESEnterprise.Web.Services
+@inject ICurrentUserContext UserContext
+@inject EnterpriseContext EnterpriseCtx
+@inject ApiClient Api
+@inject NotificationService NotificationService
+
+<PageTitle>Business Units — IES Enterprise</PageTitle>
+
+<RadzenStack Gap="1.5rem">
+
+    <RadzenRow AlignItems="AlignItems.Center">
+        <RadzenColumn Size="8">
+            <RadzenText TextStyle="TextStyle.H4" TagName="TagName.H1" class="rz-mb-0">Business Units</RadzenText>
+            @if (_enterprise is not null)
+            {
+                <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-color-secondary">@_enterprise.Name</RadzenText>
+            }
+        </RadzenColumn>
+        <RadzenColumn Size="4" class="rz-text-align-end">
+            <RadzenButton Text="New Business Unit" Icon="add" ButtonStyle="ButtonStyle.Primary"
+                          Click="@OpenCreatePanel" Disabled="@(_enterprise is null)" />
+        </RadzenColumn>
+    </RadzenRow>
+
+    @if (_divisions.Any())
+    {
+        <RadzenRow>
+            <RadzenColumn Size="4">
+                <RadzenFormField Text="Filter by Division" Variant="Variant.Outlined" class="rz-w-100">
+                    <RadzenDropDown @bind-Value="_filterDivisionId"
+                                    Data="@_divisions"
+                                    TextProperty="Name" ValueProperty="Id"
+                                    AllowClear="true" Placeholder="All divisions"
+                                    class="rz-w-100"
+                                    Change="@(_ => FilterBUs())" />
+                </RadzenFormField>
+            </RadzenColumn>
+        </RadzenRow>
+    }
+
+    @if (_error is not null)
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Danger" ShowIcon="true" Variant="Variant.Flat">@_error</RadzenAlert>
+    }
+
+    @if (_loading)
+    {
+        <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate" Size="ProgressBarCircularSize.Large" />
+    }
+    else
+    {
+        <RadzenDataGrid Data="@_filteredBUs" TItem="BusinessUnitDto"
+                        AllowSorting="true" AllowPaging="true" PageSize="15"
+                        EmptyText="No business units found.">
+            <Columns>
+                <RadzenDataGridColumn TItem="BusinessUnitDto" Property="Name" Title="Name" />
+                <RadzenDataGridColumn TItem="BusinessUnitDto" Title="Division">
+                    <Template Context="bu">
+                        @(_divisions.FirstOrDefault(d => d.Id == bu.DivisionId)?.Name ?? "—")
+                    </Template>
+                </RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="BusinessUnitDto" Title="Legal Reporting Unit">
+                    <Template Context="bu">
+                        @(_lrus.FirstOrDefault(l => l.Id == bu.LegalReportingUnitId)?.Name ?? "—")
+                    </Template>
+                </RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="BusinessUnitDto" Property="Description" Title="Description" />
+                <RadzenDataGridColumn TItem="BusinessUnitDto" Title="Status" Width="100px">
+                    <Template Context="bu">
+                        <RadzenBadge BadgeStyle="@(bu.IsActive ? BadgeStyle.Success : BadgeStyle.Danger)"
+                                     Text="@(bu.IsActive ? "Active" : "Inactive")" />
+                    </Template>
+                </RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="BusinessUnitDto" Title="Actions" Width="130px" Sortable="false">
+                    <Template Context="bu">
+                        @if (bu.IsActive)
+                        {
+                            <RadzenButton Icon="block" Text="Deactivate" ButtonStyle="ButtonStyle.Warning"
+                                          Size="ButtonSize.Small" Variant="Variant.Outlined"
+                                          Click="@(() => DeactivateAsync(bu.Id))" />
+                        }
+                    </Template>
+                </RadzenDataGridColumn>
+            </Columns>
+        </RadzenDataGrid>
+    }
+
+</RadzenStack>
+
+@* ── Create Panel ── *@
+@if (_showCreate)
+{
+    <RadzenSidebar @bind-Expanded="_showCreate" Style="position:fixed;right:0;top:0;height:100vh;width:460px;z-index:1000;background:var(--rz-panel-background-color);box-shadow:var(--rz-shadow-4);">
+        <RadzenStack Gap="1rem" class="rz-p-4">
+            <RadzenText TextStyle="TextStyle.H5">New Business Unit</RadzenText>
+
+            <RadzenFormField Text="Name *" Variant="Variant.Outlined">
+                <RadzenTextBox @bind-Value="_createName" Placeholder="e.g. UAE Operations Hub" class="rz-w-100" />
+            </RadzenFormField>
+
+            <RadzenFormField Text="Description" Variant="Variant.Outlined">
+                <RadzenTextArea @bind-Value="_createDescription" Rows="2" class="rz-w-100" />
+            </RadzenFormField>
+
+            <RadzenFormField Text="Division *" Variant="Variant.Outlined">
+                <RadzenDropDown @bind-Value="_createDivisionId"
+                                Data="@_divisions"
+                                TextProperty="Name" ValueProperty="Id"
+                                Placeholder="Select division" class="rz-w-100" />
+            </RadzenFormField>
+
+            <RadzenFormField Text="Legal Reporting Unit *" Variant="Variant.Outlined">
+                <RadzenDropDown @bind-Value="_createLruId"
+                                Data="@_lrus"
+                                TextProperty="Name" ValueProperty="Id"
+                                Placeholder="Select legal reporting unit" class="rz-w-100" />
+            </RadzenFormField>
+
+            @if (!_lrus.Any())
+            {
+                <RadzenAlert AlertStyle="AlertStyle.Warning" ShowIcon="true" Variant="Variant.Flat">
+                    No Legal Reporting Units found. Create one first under
+                    <a href="/enterprise/legal-entities">Legal Entities &amp; LRUs</a>.
+                </RadzenAlert>
+            }
+
+            @if (_panelError is not null)
+            {
+                <RadzenAlert AlertStyle="AlertStyle.Danger" ShowIcon="true" Variant="Variant.Flat">@_panelError</RadzenAlert>
+            }
+
+            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" JustifyContent="JustifyContent.End">
+                <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
+                              Click="@(() => { _showCreate = false; _panelError = null; })" />
+                <RadzenButton Text="Create" ButtonStyle="ButtonStyle.Primary" Click="@CreateAsync"
+                              Disabled="@(string.IsNullOrWhiteSpace(_createName)
+                                          || _createDivisionId == Guid.Empty
+                                          || _createLruId == Guid.Empty || _saving)" />
+            </RadzenStack>
+        </RadzenStack>
+    </RadzenSidebar>
+}
+
+@code {
+    private EnterpriseDto? _enterprise;
+    private List<DivisionDto> _divisions = new();
+    private List<BusinessUnitDto> _allBUs = new();
+    private List<BusinessUnitDto> _filteredBUs = new();
+    private List<LegalReportingUnitDto> _lrus = new();
+    private Guid? _filterDivisionId;
+    private bool _loading = true;
+    private string? _error;
+
+    private bool _showCreate;
+    private string _createName = string.Empty;
+    private string? _createDescription;
+    private Guid _createDivisionId = Guid.Empty;
+    private Guid _createLruId = Guid.Empty;
+    private string? _panelError;
+    private bool _saving;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await ((BlazorCurrentUserContext)UserContext).InitialiseAsync();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true; _error = null;
+        try
+        {
+            _enterprise = await EnterpriseCtx.GetAsync(UserContext.TenantId.Value);
+            if (_enterprise is null) { _error = "No enterprise found. Complete the setup wizard first."; return; }
+
+            _divisions = await Api.ListDivisionsAsync(UserContext.TenantId.Value, _enterprise.Id);
+
+            var buTasks = _divisions.Select(d => Api.ListBusinessUnitsByDivisionAsync(UserContext.TenantId.Value, d.Id));
+            _allBUs = (await Task.WhenAll(buTasks)).SelectMany(x => x).ToList();
+
+            var legalEntities = await Api.ListLegalEntitiesAsync(UserContext.TenantId.Value, _enterprise.Id);
+            var lruTasks = legalEntities.Select(le => Api.ListLegalReportingUnitsAsync(UserContext.TenantId.Value, le.Id));
+            _lrus = (await Task.WhenAll(lruTasks)).SelectMany(x => x).ToList();
+
+            FilterBUs();
+        }
+        catch (Exception ex) { _error = $"Failed to load: {ex.Message}"; }
+        finally { _loading = false; }
+    }
+
+    private void FilterBUs() =>
+        _filteredBUs = _filterDivisionId.HasValue
+            ? _allBUs.Where(bu => bu.DivisionId == _filterDivisionId.Value).ToList()
+            : _allBUs.ToList();
+
+    private void OpenCreatePanel()
+    {
+        _createName = string.Empty; _createDescription = null;
+        _createDivisionId = Guid.Empty; _createLruId = Guid.Empty;
+        _panelError = null; _showCreate = true;
+    }
+
+    private async Task CreateAsync()
+    {
+        if (_enterprise is null) return;
+        _saving = true; _panelError = null;
+        try
+        {
+            await Api.CreateBusinessUnitAsync(new CreateBusinessUnitRequest(
+                UserContext.TenantId.Value, _createDivisionId, _createLruId,
+                _createName.Trim(), _createDescription?.Trim()));
+            _showCreate = false;
+            await LoadAsync();
+            NotificationService.Notify(NotificationSeverity.Success, "Business unit created");
+        }
+        catch (Exception ex) { _panelError = ex.Message; }
+        finally { _saving = false; }
+    }
+
+    private async Task DeactivateAsync(Guid buId)
+    {
+        try
+        {
+            await Api.DeactivateBusinessUnitAsync(new DeactivateBusinessUnitRequest(UserContext.TenantId.Value, buId));
+            await LoadAsync();
+            NotificationService.Notify(NotificationSeverity.Success, "Business unit deactivated");
+        }
+        catch (Exception ex) { NotificationService.Notify(NotificationSeverity.Error, "Deactivate failed", ex.Message); }
+    }
+}

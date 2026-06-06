@@ -1,3 +1,4 @@
+@* IESEnterprise.Web — Components/App.razor *@
 <link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet" />
 <!DOCTYPE html>
 <html lang="en">
@@ -8,10 +9,21 @@
     <base href="/" />
     <link rel="stylesheet" href="_content/Radzen.Blazor/css/default.css" />
     <link rel="stylesheet" href="css/web.css" />
-    <HeadOutlet />
+    <HeadOutlet @rendermode="InteractiveServer" />
 </head>
 <body>
+    @* Radzen circuit-level service hosts — must be self-closing, never wrap child content.
+       RadzenDialog  : required for DialogService.Confirm() / .Open()
+       RadzenNotification : required for NotificationService.Notify()
+       RadzenContextMenu  : required for ContextMenuService
+       RadzenTooltip      : required for TooltipService
+       These components must be inside the interactive render tree, so they sit
+       inside <Routes> scope — App.razor is the right place. *@
     <Routes @rendermode="InteractiveServer" />
+    <RadzenDialog />
+    <RadzenNotification />
+    <RadzenContextMenu />
+    <RadzenTooltip />
     <script src="_framework/blazor.server.js"></script>
     <script src="_content/Radzen.Blazor/Radzen.Blazor.js"></script>
 </body>

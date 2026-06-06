@@ -1,0 +1,201 @@
+@page "/security/roles"
+@using IESEnterprise.Web.Services
+@using IESEnterprise.Web.Auth
+@inject ApiClient Api
+@inject ICurrentUserContext UserContext
+@inject NavigationManager Nav
+
+<PageTitle>Application Roles — IES Enterprise</PageTitle>
+
+<RadzenStack Gap="1.5rem">
+
+    @* ── Page header ─────────────────────────────────────────────────── *@
+    <RadzenStack Orientation="Orientation.Horizontal"
+                 JustifyContent="JustifyContent.SpaceBetween"
+                 AlignItems="AlignItems.Center">
+        <RadzenStack Gap="0.25rem">
+            <RadzenText TextStyle="TextStyle.H5" TagName="TagName.H1"
+                        Style="margin:0;font-weight:600;">Application Roles</RadzenText>
+            <RadzenText TextStyle="TextStyle.Body2"
+                        Style="color:var(--rz-text-secondary-color);margin:0;">
+                Roles define named permission sets scoped to a module.
+                Assign roles to users from the User Detail screen.
+            </RadzenText>
+        </RadzenStack>
+        <RadzenButton Text="New Role"
+                      Icon="shield"
+                      ButtonStyle="ButtonStyle.Primary"
+                      Click="@(() => Nav.NavigateTo("/security/roles/create"))" />
+    </RadzenStack>
+
+    @* ── Error banner ────────────────────────────────────────────────── *@
+    @if (_errorMessage is not null)
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Danger" ShowIcon="true" Variant="Variant.Flat"
+                     Close="@(() => _errorMessage = null)">
+            @_errorMessage
+        </RadzenAlert>
+    }
+
+    @* ── Role grid ───────────────────────────────────────────────────── *@
+    <RadzenCard Style="padding:0;overflow:hidden;">
+        <RadzenDataGrid Data="_roles"
+                        TItem="ApplicationRoleDto"
+                        IsLoading="_loading"
+                        AllowSorting="true"
+                        AllowFiltering="true"
+                        FilterMode="FilterMode.Simple"
+                        ColumnWidth="200px"
+                        Style="border:none;">
+            <Columns>
+
+                <RadzenDataGridColumn TItem="ApplicationRoleDto"
+                                      Property="Name"
+                                      Title="Role Name"
+                                      Width="220px">
+                    <Template Context="r">
+                        <RadzenStack Orientation="Orientation.Horizontal"
+                                     Gap="0.5rem"
+                                     AlignItems="AlignItems.Center">
+                            <RadzenIcon Icon="shield"
+                                        Style="color:var(--rz-primary);font-size:1.1rem;" />
+                            <RadzenText Style="font-weight:500;margin:0;">@r.Name</RadzenText>
+                        </RadzenStack>
+                    </Template>
+                </RadzenDataGridColumn>
+
+                <RadzenDataGridColumn TItem="ApplicationRoleDto"
+                                      Property="Description"
+                                      Title="Description"
+                                      Width="280px">
+                    <Template Context="r">
+                        <RadzenText TextStyle="TextStyle.Body2"
+                                    Style="color:var(--rz-text-secondary-color);margin:0;">
+                            @(string.IsNullOrWhiteSpace(r.Description) ? "—" : r.Description)
+                        </RadzenText>
+                    </Template>
+                </RadzenDataGridColumn>
+
+                <RadzenDataGridColumn TItem="ApplicationRoleDto"
+                                      Property="ContextName"
+                                      Title="Module"
+                                      Width="150px">
+                    <Template Context="r">
+                        <RadzenBadge BadgeStyle="BadgeStyle.Info"
+                                     Variant="Variant.Outlined"
+                                     Text="@r.ContextName" />
+                    </Template>
+                </RadzenDataGridColumn>
+
+                <RadzenDataGridColumn TItem="ApplicationRoleDto"
+                                      Property="IsSystemRole"
+                                      Title="Type"
+                                      Width="110px">
+                    <Template Context="r">
+                        @if (r.IsSystemRole)
+                        {
+                            <RadzenBadge BadgeStyle="BadgeStyle.Warning" Text="System" />
+                        }
+                        else
+                        {
+                            <RadzenBadge BadgeStyle="BadgeStyle.Light" Text="Custom" />
+                        }
+                    </Template>
+                </RadzenDataGridColumn>
+
+                <RadzenDataGridColumn TItem="ApplicationRoleDto"
+                                      Title="Permissions"
+                                      Width="120px"
+                                      Sortable="false">
+                    <Template Context="r">
+                        <RadzenBadge BadgeStyle="BadgeStyle.Secondary"
+                                     Text="@($"{r.Permissions.Count} claim{(r.Permissions.Count == 1 ? "" : "s")}")" />
+                    </Template>
+                </RadzenDataGridColumn>
+
+                @* Expandable permissions list *@
+                <RadzenDataGridColumn TItem="ApplicationRoleDto"
+                                      Title="Permission Claims"
+                                      Width="320px"
+                                      Sortable="false"
+                                      Filterable="false">
+                    <Template Context="r">
+                        @if (r.Permissions.Count == 0)
+                        {
+                            <RadzenText TextStyle="TextStyle.Caption"
+                                        Style="color:var(--rz-text-disabled-color);">—</RadzenText>
+                        }
+                        else
+                        {
+                            <RadzenStack Orientation="Orientation.Horizontal"
+                                         Gap="0.25rem"
+                                         Wrap="FlexWrap.Wrap">
+                                @foreach (var p in r.Permissions.Take(4))
+                                {
+                                    <RadzenBadge BadgeStyle="BadgeStyle.Light"
+                                                 Variant="Variant.Outlined"
+                                                 Text="@p"
+                                                 Style="font-size:0.7rem;" />
+                                }
+                                @if (r.Permissions.Count > 4)
+                                {
+                                    <RadzenBadge BadgeStyle="BadgeStyle.Secondary"
+                                                 Text="@($"+{r.Permissions.Count - 4} more")"
+                                                 Style="font-size:0.7rem;" />
+                                }
+                            </RadzenStack>
+                        }
+                    </Template>
+                </RadzenDataGridColumn>
+
+            </Columns>
+        </RadzenDataGrid>
+    </RadzenCard>
+
+    @* ── Role count summary ───────────────────────────────────────────── *@
+    @if (!_loading && _roles.Count > 0)
+    {
+        <RadzenText TextStyle="TextStyle.Caption"
+                    Style="color:var(--rz-text-secondary-color);text-align:right;">
+            @_roles.Count(r => r.IsSystemRole) system role(s) ·
+            @_roles.Count(r => !r.IsSystemRole) custom role(s)
+        </RadzenText>
+    }
+
+</RadzenStack>
+
+@code {
+    // ── State ─────────────────────────────────────────────────────────────────
+    private IReadOnlyList<ApplicationRoleDto> _roles = [];
+    private bool    _loading = true;
+    private string? _errorMessage;
+
+    // ── Lifecycle ─────────────────────────────────────────────────────────────
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Rule 5.20 — initialise auth context before any API call
+        await ((BlazorCurrentUserContext)UserContext).InitialiseAsync();
+        await LoadAsync();
+    }
+
+    // ── Data loading ──────────────────────────────────────────────────────────
+
+    private async Task LoadAsync()
+    {
+        _loading      = true;
+        _errorMessage = null;
+        try
+        {
+            _roles = await Api.ListApplicationRolesAsync(UserContext.TenantId.Value) ?? [];
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = $"Failed to load roles: {ex.Message}";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+}

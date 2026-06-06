@@ -136,6 +136,12 @@ internal sealed class SqlServerApplicationRoleRepository(SecurityDbContext db) :
         db.ApplicationRoles.Update(role);
         await db.SaveChangesAsync(ct);
     }
+
+    public async Task DeleteAsync(ApplicationRole role, CancellationToken ct = default)
+    {
+        db.ApplicationRoles.Remove(role);
+        await db.SaveChangesAsync(ct);
+    }
 }
 
 // ─── SqlServerDataAccessPolicyRepository ─────────────────────────────────────

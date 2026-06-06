@@ -1,0 +1,165 @@
+@page "/security/policies"
+@using IESEnterprise.Web.Services
+@using IESEnterprise.Web.Auth
+@inject ApiClient Api
+@inject ICurrentUserContext UserContext
+@inject NavigationManager Nav
+
+<PageTitle>Data Access Policies — IES Enterprise</PageTitle>
+
+<RadzenStack Gap="1.5rem">
+
+    @* ── Page header ──────────────────────────────────────────────────── *@
+    <RadzenStack Orientation="Orientation.Horizontal"
+                 JustifyContent="JustifyContent.SpaceBetween"
+                 AlignItems="AlignItems.Center">
+        <RadzenStack Gap="0.25rem">
+            <RadzenText TextStyle="TextStyle.H5" TagName="TagName.H1"
+                        Style="margin:0;font-weight:600;">Data Access Policies</RadzenText>
+            <RadzenText TextStyle="TextStyle.Body2"
+                        Style="color:var(--rz-text-secondary-color);margin:0;">
+                Restrict which Business Units and Legal Entities a user can see.
+                Assign policies to users from the User Detail screen.
+            </RadzenText>
+        </RadzenStack>
+        <RadzenButton Text="New Policy"
+                      Icon="add_moderator"
+                      ButtonStyle="ButtonStyle.Primary"
+                      Click="@(() => Nav.NavigateTo("/security/policies/create"))" />
+    </RadzenStack>
+
+    @* ── Banners ──────────────────────────────────────────────────────── *@
+    @if (_errorMessage is not null)
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Danger" ShowIcon="true" Variant="Variant.Flat"
+                     Close="@(() => _errorMessage = null)">
+            @_errorMessage
+        </RadzenAlert>
+    }
+    @if (_successMessage is not null)
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Success" ShowIcon="true" Variant="Variant.Flat"
+                     Close="@(() => _successMessage = null)">
+            @_successMessage
+        </RadzenAlert>
+    }
+
+    @* ── Grid ─────────────────────────────────────────────────────────── *@
+    <RadzenCard Style="padding:0;overflow:hidden;">
+        <RadzenDataGrid Data="_policies"
+                        TItem="DataAccessPolicyDto"
+                        IsLoading="_loading"
+                        AllowSorting="true"
+                        EmptyText="No data access policies defined."
+                        Style="border:none;">
+            <Columns>
+
+                <RadzenDataGridColumn TItem="DataAccessPolicyDto"
+                                      Property="Name"
+                                      Title="Policy Name"
+                                      Width="260px">
+                    <Template Context="p">
+                        <RadzenStack Orientation="Orientation.Horizontal"
+                                     Gap="0.5rem" AlignItems="AlignItems.Center">
+                            <RadzenIcon Icon="policy"
+                                        Style="color:var(--rz-primary);font-size:1.1rem;" />
+                            <RadzenText Style="font-weight:500;margin:0;">@p.Name</RadzenText>
+                        </RadzenStack>
+                    </Template>
+                </RadzenDataGridColumn>
+
+                <RadzenDataGridColumn TItem="DataAccessPolicyDto"
+                                      Title="Business Units"
+                                      Width="160px"
+                                      Sortable="false">
+                    <Template Context="p">
+                        @if (p.AllowedBusinessUnitIds.Count == 0)
+                        {
+                            <RadzenBadge BadgeStyle="BadgeStyle.Success"
+                                         Text="All BUs" />
+                        }
+                        else
+                        {
+                            <RadzenBadge BadgeStyle="BadgeStyle.Info"
+                                         Text="@($"{p.AllowedBusinessUnitIds.Count} BU(s)")" />
+                        }
+                    </Template>
+                </RadzenDataGridColumn>
+
+                <RadzenDataGridColumn TItem="DataAccessPolicyDto"
+                                      Title="Legal Entities"
+                                      Width="160px"
+                                      Sortable="false">
+                    <Template Context="p">
+                        @if (p.AllowedLegalEntityIds.Count == 0)
+                        {
+                            <RadzenBadge BadgeStyle="BadgeStyle.Success"
+                                         Text="All LEs" />
+                        }
+                        else
+                        {
+                            <RadzenBadge BadgeStyle="BadgeStyle.Info"
+                                         Text="@($"{p.AllowedLegalEntityIds.Count} LE(s)")" />
+                        }
+                    </Template>
+                </RadzenDataGridColumn>
+
+                <RadzenDataGridColumn TItem="DataAccessPolicyDto"
+                                      Title=""
+                                      Width="120px"
+                                      Sortable="false">
+                    <Template Context="p">
+                        <RadzenStack Orientation="Orientation.Horizontal" Gap="0.25rem">
+                            <RadzenButton Icon="edit"
+                                          ButtonStyle="ButtonStyle.Light"
+                                          Size="ButtonSize.Small"
+                                          Click="@(() => Nav.NavigateTo($"/security/policies/{p.PolicyId}/edit"))"
+                                          title="Edit policy" />
+                        </RadzenStack>
+                    </Template>
+                </RadzenDataGridColumn>
+
+            </Columns>
+        </RadzenDataGrid>
+    </RadzenCard>
+
+    @if (!_loading && _policies.Count > 0)
+    {
+        <RadzenText TextStyle="TextStyle.Caption"
+                    Style="color:var(--rz-text-secondary-color);text-align:right;">
+            @_policies.Count polic@(_policies.Count == 1 ? "y" : "ies") defined
+        </RadzenText>
+    }
+
+</RadzenStack>
+
+@code {
+    private IReadOnlyList<DataAccessPolicyDto> _policies = [];
+    private bool    _loading = true;
+    private string? _errorMessage;
+    private string? _successMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await ((BlazorCurrentUserContext)UserContext).InitialiseAsync();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading      = true;
+        _errorMessage = null;
+        try
+        {
+            _policies = await Api.ListDataAccessPoliciesAsync(UserContext.TenantId.Value) ?? [];
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = $"Failed to load policies: {ex.Message}";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+}

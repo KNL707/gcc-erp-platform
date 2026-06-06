@@ -1,5 +1,7 @@
+using FluentValidation;
 using IESEnterprise.Platform.Multitenancy;
 using IESEnterprise.SecurityAndAccess.Application.Handlers;
+using IESEnterprise.SecurityAndAccess.Application.Validators;
 using IESEnterprise.SecurityAndAccess.Domain.Aggregates;
 using IESEnterprise.SecurityAndAccess.Domain.Ports.Repositories;
 using IESEnterprise.SecurityAndAccess.Infrastructure.Persistence;
@@ -47,12 +49,13 @@ public static class SecurityExtensions
         // ── Password hasher (ASP.NET Core Identity convention) ────────────────
         services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();
 
-        
+        // FluentValidation — register all validators from this assembly
+        services.AddValidatorsFromAssemblyContaining<CreateUserValidator>();
+
         // ── MediatR handlers registered via AddMediatR in Api project ─────────
-        // (handlers are auto-discovered by assembly scanning — no manual registration needed)
-
-        // ── FluentValidation registered via AddValidatorsFromAssembly in Api project ─
-
+        // Register MediatR handlers from this assembly
+        services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(typeof(SecurityExtensions).Assembly));
+        
         return services;
     }
 }

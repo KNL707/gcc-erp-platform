@@ -1,11 +1,6 @@
-using IESEnterprise.EnterpriseStructure.Domain.Exceptions;
-using IESEnterprise.EnterpriseStructure.Domain.Ports.Repositories;
-using IESEnterprise.EnterpriseStructure.Domain.ValueObjects;
 using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
-using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 
 namespace IESEnterprise.EnterpriseStructure.Application.Queries;
-
 
 // =============================================================================
 // QUERIES
@@ -23,9 +18,27 @@ public sealed record GetBusinessUnitsByDivisionQuery(
     Guid TenantId,
     Guid DivisionId) : IQuery<IReadOnlyList<BusinessUnitDto>>;
 
+/// <summary>
+/// Returns all BusinessUnits for a tenant across all divisions.
+/// Used by Security screens (role assignment BU picker) where EnterpriseId
+/// is not available in context — the picker needs a flat tenant-scoped list.
+/// </summary>
+[Permission("BusinessUnit:Read")]
+public sealed record GetBusinessUnitsByTenantQuery(
+    Guid TenantId) : IQuery<IReadOnlyList<BusinessUnitDto>>;
+
 public sealed record GetLegalEntitiesByEnterpriseQuery(
     Guid TenantId,
     Guid EnterpriseId) : IQuery<IReadOnlyList<LegalEntityDto>>;
+
+/// <summary>
+/// Returns all LegalEntities for a tenant across all enterprises.
+/// Used by DataAccessPolicy screens where EnterpriseId is not
+/// available in context — the picker needs a flat tenant-scoped list.
+/// </summary>
+[Permission("LegalEntity:Read")]
+public sealed record GetLegalEntitiesByTenantQuery(
+    Guid TenantId) : IQuery<IReadOnlyList<LegalEntityDto>>;
 
 public sealed record GetLegalReportingUnitsByLegalEntityQuery(
     Guid TenantId,
@@ -41,7 +54,7 @@ public sealed record GetDepartmentsByBusinessUnitQuery(
     Guid BusinessUnitId) : IQuery<IReadOnlyList<DepartmentDto>>;
 
 // =============================================================================
-// DTOs  — output only, never expose aggregates outward
+// DTOs — output only, never expose aggregates outward
 // =============================================================================
 
 public sealed record EnterpriseDto(

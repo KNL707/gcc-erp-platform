@@ -25,6 +25,12 @@ public sealed class User : AggregateRoot<UserId>
     public bool IsActive { get; private set; }
     public HashedCredential PasswordCredential { get; private set; } = null!;
     public DateTimeOffset CreatedAt { get; private set; }
+    public string? PasswordHash { get; private set; }
+    public string? PasswordHashAlgorithm { get; private set; }
+    public DateTimeOffset? LastLoginAt { get; private set; }
+    public DateTimeOffset? LastModifiedAt { get; private set; }
+    public DateTimeOffset? DeactivatedAt { get; private set; }
+    public Guid? DeactivatedBy { get; private set; }
 
     // ── Navigation ────────────────────────────────────────────────────────────
     // Read-only exposure; EF hydrates the backing list.
@@ -117,20 +123,20 @@ public sealed class User : AggregateRoot<UserId>
     }
     // ── Role Assignment ───────────────────────────────────────────────────────
 
-    public UserRoleAssignment AssignRole(ApplicationRoleId roleId, Guid businessUnitId)
+    public UserRoleAssignment AssignRole(ApplicationRoleId roleId)
     {
         // Idempotency guard: same role + same BU
         var existing = _roleAssignments.FirstOrDefault(
-            ra => ra.RoleId == roleId && ra.BusinessUnitId == businessUnitId);
+            ra => ra.RoleId == roleId );
 
         if (existing is not null)
-            throw new RoleAlreadyAssignedDomainException(Id.Value, roleId.Value, businessUnitId);
+            throw new RoleAlreadyAssignedDomainException(Id.Value, roleId.Value);
 
-        var assignment = UserRoleAssignment.Create(Id, roleId, businessUnitId, TenantId);
+        var assignment = UserRoleAssignment.Create(Id, roleId, TenantId);
         _roleAssignments.Add(assignment);
 
         RaiseDomainEvent(new RoleAssignedToUser(
-            assignment.Id, Id, roleId, businessUnitId, TenantId, DateTimeOffset.UtcNow));
+            assignment.Id, Id, roleId, TenantId, DateTimeOffset.UtcNow));
 
         return assignment;
     }

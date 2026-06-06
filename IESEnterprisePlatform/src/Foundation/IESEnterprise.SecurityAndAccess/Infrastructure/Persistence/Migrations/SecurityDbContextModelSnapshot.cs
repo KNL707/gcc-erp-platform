@@ -47,18 +47,21 @@ namespace IESEnterprise.SecurityAndAccess.Infrastructure.Persistence.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
-                    b.Property<string>("PermissionsJson")
-                        .HasMaxLength(4000)
-                        .HasColumnType("nvarchar(4000)")
+                    b.Property<string>("Permissions")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)")
                         .HasColumnName("Permissions");
 
-                    b.Property<Guid?>("TenantId")
+                    b.Property<Guid>("TenantId")
                         .HasColumnType("uniqueidentifier");
 
                     b.HasKey("Id");
 
-                    b.HasIndex("Name")
-                        .HasDatabaseName("IX_ApplicationRoles_Name");
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "Name")
+                        .IsUnique();
 
                     b.ToTable("ApplicationRoles", "security");
                 });
@@ -69,29 +72,32 @@ namespace IESEnterprise.SecurityAndAccess.Infrastructure.Persistence.Migrations
                         .HasColumnType("uniqueidentifier")
                         .HasColumnName("PolicyId");
 
-                    b.Property<string>("BusinessUnitIdsJson")
+                    b.Property<string>("AllowedBusinessUnitIds")
+                        .IsRequired()
                         .HasMaxLength(4000)
                         .HasColumnType("nvarchar(4000)")
                         .HasColumnName("AllowedBusinessUnitIds");
 
-                    b.Property<string>("LegalEntityIdsJson")
+                    b.Property<string>("AllowedLegalEntityIds")
+                        .IsRequired()
                         .HasMaxLength(4000)
                         .HasColumnType("nvarchar(4000)")
                         .HasColumnName("AllowedLegalEntityIds");
 
                     b.Property<string>("Name")
                         .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("nvarchar(200)");
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
 
                     b.Property<Guid>("TenantId")
-                        .HasColumnType("uniqueidentifier")
-                        .HasColumnName("TenantId");
+                        .HasColumnType("uniqueidentifier");
 
                     b.HasKey("Id");
 
-                    b.HasIndex("TenantId")
-                        .HasDatabaseName("IX_DataAccessPolicies_TenantId");
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "Name")
+                        .IsUnique();
 
                     b.ToTable("DataAccessPolicies", "security");
                 });
@@ -104,6 +110,12 @@ namespace IESEnterprise.SecurityAndAccess.Infrastructure.Persistence.Migrations
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("DeactivatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("DeactivatedBy")
+                        .HasColumnType("uniqueidentifier");
 
                     b.Property<string>("Email")
                         .IsRequired()
@@ -118,54 +130,162 @@ namespace IESEnterprise.SecurityAndAccess.Infrastructure.Persistence.Migrations
                     b.Property<bool>("IsActive")
                         .HasColumnType("bit");
 
+                    b.Property<DateTimeOffset?>("LastLoginAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("LastModifiedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("PasswordHash")
+                        .HasMaxLength(512)
+                        .HasColumnType("nvarchar(512)");
+
+                    b.Property<string>("PasswordHashAlgorithm")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
                     b.Property<Guid>("TenantId")
-                        .HasColumnType("uniqueidentifier")
-                        .HasColumnName("TenantId");
+                        .HasColumnType("uniqueidentifier");
 
                     b.HasKey("Id");
 
-                    b.HasIndex("TenantId")
-                        .HasDatabaseName("IX_Users_TenantId");
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("TenantId", "Email")
-                        .IsUnique()
-                        .HasDatabaseName("UX_Users_TenantId_Email");
+                        .IsUnique();
 
-                    b.ToTable("Users", "security");
+                    b.ToTable("Users", "security", t =>
+                        {
+                            t.Property("PasswordHash")
+                                .HasColumnName("User_PasswordHash");
+
+                            t.Property("PasswordHashAlgorithm")
+                                .HasColumnName("User_PasswordHashAlgorithm");
+                        });
+                });
+
+            modelBuilder.Entity("IESEnterprise.SecurityAndAccess.Domain.Aggregates.UserDataAccessPolicy", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("AssignedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("PolicyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("UserId", "PolicyId")
+                        .IsUnique();
+
+                    b.ToTable("UserDataAccessPolicies", "security");
+                });
+
+            modelBuilder.Entity("IESEnterprise.SecurityAndAccess.Domain.Aggregates.UserRoleAssignment", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("__EFId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasColumnName("Id");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("__EFId"));
+
+                    b.Property<DateTimeOffset>("AssignedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("BusinessUnitId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("DataAccessPolicyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("RevokedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("RevokedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("RoleId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("UserId", "__EFId");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("UserId", "RoleId", "BusinessUnitId")
+                        .IsUnique();
+
+                    b.ToTable("UserRoleAssignments", "security");
                 });
 
             modelBuilder.Entity("IESEnterprise.SecurityAndAccess.Domain.Aggregates.User", b =>
                 {
-                    b.OwnsMany("IESEnterprise.SecurityAndAccess.Domain.Aggregates.RoleAssignment", "RoleAssignments", b1 =>
+                    b.OwnsOne("IESEnterprise.SecurityAndAccess.Domain.ValueObjects.HashedCredential", "PasswordCredential", b1 =>
                         {
                             b1.Property<Guid>("UserId")
                                 .HasColumnType("uniqueidentifier");
 
-                            b1.Property<int>("Id")
-                                .ValueGeneratedOnAdd()
-                                .HasColumnType("int");
+                            b1.Property<string>("Algorithm")
+                                .IsRequired()
+                                .HasMaxLength(50)
+                                .HasColumnType("nvarchar(50)")
+                                .HasColumnName("PasswordHashAlgorithm");
 
-                            SqlServerPropertyBuilderExtensions.UseIdentityColumn(b1.Property<int>("Id"));
+                            b1.Property<string>("Hash")
+                                .IsRequired()
+                                .HasMaxLength(512)
+                                .HasColumnType("nvarchar(512)")
+                                .HasColumnName("PasswordHash");
 
-                            b1.Property<DateTimeOffset>("AssignedAt")
-                                .HasColumnType("datetimeoffset");
+                            b1.HasKey("UserId");
 
-                            b1.Property<Guid>("BusinessUnitId")
-                                .HasColumnType("uniqueidentifier");
-
-                            b1.Property<Guid>("RoleId")
-                                .HasColumnType("uniqueidentifier");
-
-                            b1.HasKey("UserId", "Id");
-
-                            b1.HasIndex("RoleId", "BusinessUnitId")
-                                .HasDatabaseName("IX_UserRoleAssignments_Role_BU");
-
-                            b1.ToTable("UserRoleAssignments", "security");
+                            b1.ToTable("Users", "security");
 
                             b1.WithOwner()
                                 .HasForeignKey("UserId");
                         });
+
+                    b.Navigation("PasswordCredential")
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("IESEnterprise.SecurityAndAccess.Domain.Aggregates.UserDataAccessPolicy", b =>
+                {
+                    b.HasOne("IESEnterprise.SecurityAndAccess.Domain.Aggregates.User", null)
+                        .WithMany("DataAccessPolicies")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("IESEnterprise.SecurityAndAccess.Domain.Aggregates.UserRoleAssignment", b =>
+                {
+                    b.HasOne("IESEnterprise.SecurityAndAccess.Domain.Aggregates.User", null)
+                        .WithMany("RoleAssignments")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("IESEnterprise.SecurityAndAccess.Domain.Aggregates.User", b =>
+                {
+                    b.Navigation("DataAccessPolicies");
 
                     b.Navigation("RoleAssignments");
                 });

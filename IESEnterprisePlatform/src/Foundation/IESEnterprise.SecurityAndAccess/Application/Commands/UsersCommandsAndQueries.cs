@@ -54,19 +54,27 @@ public sealed record ReactivateUserCommand(
 // ROLE ASSIGNMENT COMMANDS
 // ═══════════════════════════════════════════════════════════════════════════════
 
-/// <summary>Assigns an ApplicationRole to a user, scoped to a specific BusinessUnit.</summary>
+/// <summary>
+/// Assigns an ApplicationRole to a user, scoped to a specific BusinessUnit (ADR-007).
+/// BusinessUnitId is required — roles are always BU-scoped.
+/// </summary>
 [Permission("ApplicationRole:Assign")]
 public sealed record AssignRoleToUserCommand(
     Guid TenantId,
     Guid UserId,
-    Guid RoleId) : ICommand<Guid>;
+    Guid RoleId,
+    Guid BusinessUnitId) : ICommand<Guid>;
 
-/// <summary>Revokes a specific role assignment from a user.</summary>
+/// <summary>
+/// Revokes a role assignment identified by (UserId, RoleId, BusinessUnitId).
+/// Uses the natural key — UserRoleAssignmentId is ephemeral (not persisted to DB).
+/// Uniqueness index: security.UserRoleAssignments (UserId, RoleId, BusinessUnitId) UNIQUE.
+/// </summary>
 [Permission("ApplicationRole:Assign")]
 public sealed record RevokeRoleFromUserCommand(
     Guid TenantId,
     Guid UserId,
-    Guid AssignmentId) : ICommand;
+    Guid RoleId) : ICommand;
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // DATA ACCESS POLICY COMMANDS
@@ -102,6 +110,26 @@ public sealed record RevokeDataAccessPolicyFromUserCommand(
     Guid TenantId,
     Guid UserId,
     Guid PolicyId) : ICommand;
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// APPLICATION ROLE COMMANDS
+// ═══════════════════════════════════════════════════════════════════════════════
+
+/// <summary>Creates a new ApplicationRole for the tenant.</summary>
+[Permission("ApplicationRole:Create")]
+public sealed record CreateApplicationRoleCommand(
+    Guid TenantId,
+    string Name,
+    string Description,
+    string ContextName,
+    bool IsSystemRole,
+    IEnumerable<string> Permissions) : ICommand<Guid>;
+
+/// <summary>Deletes a custom (non-system) ApplicationRole.</summary>
+[Permission("ApplicationRole:Delete")]
+public sealed record DeleteApplicationRoleCommand(
+    Guid TenantId,
+    Guid RoleId) : ICommand;
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // QUERIES
@@ -192,22 +220,3 @@ public sealed record PagedResult<T>(
     public bool HasNextPage => Page < TotalPages;
     public bool HasPreviousPage => Page > 1;
 }
-// ═══════════════════════════════════════════════════════════════════════════════
-// APPLICATION ROLE COMMANDS
-// ═══════════════════════════════════════════════════════════════════════════════
-
-/// <summary>Creates a new ApplicationRole for the tenant.</summary>
-[Permission("ApplicationRole:Create")]
-public sealed record CreateApplicationRoleCommand(
-    Guid TenantId,
-    string Name,
-    string Description,
-    string ContextName,
-    bool IsSystemRole,
-    IEnumerable<string> Permissions) : ICommand<Guid>;
-
-/// <summary>Deletes a custom (non-system) ApplicationRole.</summary>
-[Permission("ApplicationRole:Delete")]
-public sealed record DeleteApplicationRoleCommand(
-    Guid TenantId,
-    Guid RoleId) : ICommand;

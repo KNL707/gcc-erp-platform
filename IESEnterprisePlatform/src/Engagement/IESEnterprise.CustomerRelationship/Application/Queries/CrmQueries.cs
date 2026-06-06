@@ -1,3 +1,4 @@
+using IESEnterprise.CustomerRelationship.Domain.Aggregates;
 using IESEnterprise.CustomerRelationship.Domain.Exceptions;
 using IESEnterprise.CustomerRelationship.Domain.Ports.Repositories;
 using IESEnterprise.CustomerRelationship.Domain.ValueObjects;
@@ -116,5 +117,111 @@ internal sealed class GetLeadQueryHandler(ILeadRepository repo)
         return new LeadResponse(lead.Id.Value, lead.BusinessUnitId, lead.AccountId?.Value,
             lead.ContactId?.Value, lead.Description, lead.Source.ToString(),
             lead.Status.ToString(), lead.DisqualificationReason, lead.CreatedAt, lead.QualifiedAt);
+    }
+}
+[Permission("Lead:Read")]
+public sealed record ListLeadsQuery(Guid TenantId, Guid BusinessUnitId, string? Status = null)
+    : IQuery<IReadOnlyList<LeadResponse>>, IBusinessUnitScoped
+{
+    Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
+}
+
+internal sealed class ListLeadsQueryHandler(ILeadRepository repo)
+    : IQueryHandler<ListLeadsQuery, IReadOnlyList<LeadResponse>>
+{
+    public async Task<IReadOnlyList<LeadResponse>> Handle(ListLeadsQuery q, CancellationToken ct)
+    {
+        IReadOnlyList<Lead> leads;
+
+        if (!string.IsNullOrWhiteSpace(q.Status) &&
+            Enum.TryParse<LeadStatus>(q.Status, ignoreCase: true, out var status))
+        {
+            leads = await repo.GetByStatusAsync(status, q.BusinessUnitId, new TenantId(q.TenantId), ct);
+        }
+        else
+        {
+            // You'll need to add this method to ILeadRepository
+            leads = await repo.GetByBusinessUnitAsync(q.BusinessUnitId, new TenantId(q.TenantId), ct);
+        }
+
+        return leads.Select(l => new LeadResponse(
+            l.Id.Value,
+            l.BusinessUnitId,
+            l.AccountId?.Value,
+            l.ContactId?.Value,
+            l.Description,
+            l.Source.ToString(),
+            l.Status.ToString(),
+            l.DisqualificationReason,
+            l.CreatedAt,
+            l.QualifiedAt)).ToList().AsReadOnly();
+    }
+}
+
+// Add OpportunityResponse DTO and queries
+public sealed record OpportunityResponse(
+    Guid OpportunityId,
+    Guid BusinessUnitId,
+    Guid? AccountId,
+    Guid? ContactId,
+    string Title,
+    string Status,
+    DateTimeOffset CreatedAt);
+
+[Permission("Opportunity:Read")]
+public sealed record GetOpportunityQuery(Guid TenantId, Guid OpportunityId)
+    : IQuery<OpportunityResponse>;
+
+internal sealed class GetOpportunityQueryHandler(IOpportunityRepository repo)
+    : IQueryHandler<GetOpportunityQuery, OpportunityResponse>
+{
+    public async Task<OpportunityResponse> Handle(GetOpportunityQuery q, CancellationToken ct)
+    {
+        var opp = await repo.FindByIdAsync(new OpportunityId(q.OpportunityId), new TenantId(q.TenantId), ct)
+            ?? throw new OpportunityNotFoundException(new OpportunityId(q.OpportunityId));
+
+        return new OpportunityResponse(
+            opp.Id.Value,
+            opp.BusinessUnitId,
+            opp.AccountId?.Value,
+            opp.ContactId?.Value,
+            opp.Title,
+            opp.Status.ToString(),
+            opp.CreatedAt);
+    }
+}
+
+[Permission("Opportunity:Read")]
+public sealed record ListOpportunitiesQuery(Guid TenantId, Guid BusinessUnitId, string? Status = null)
+    : IQuery<IReadOnlyList<OpportunityResponse>>, IBusinessUnitScoped
+{
+    Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
+}
+
+internal sealed class ListOpportunitiesQueryHandler(IOpportunityRepository repo)
+    : IQueryHandler<ListOpportunitiesQuery, IReadOnlyList<OpportunityResponse>>
+{
+    public async Task<IReadOnlyList<OpportunityResponse>> Handle(ListOpportunitiesQuery q, CancellationToken ct)
+    {
+        IReadOnlyList<Opportunity> opportunities;
+
+        if (!string.IsNullOrWhiteSpace(q.Status) &&
+            Enum.TryParse<OpportunityStatus>(q.Status, ignoreCase: true, out var status))
+        {
+            opportunities = await repo.GetByStatusAsync(status, q.BusinessUnitId, new TenantId(q.TenantId), ct);
+        }
+        else
+        {
+            opportunities = await repo.GetByBusinessUnitAsync(q.BusinessUnitId, new TenantId(q.TenantId), ct);
+        }
+
+        return opportunities.Select(o => new OpportunityResponse(
+            o.Id.Value,
+            o.BusinessUnitId,
+            o.AccountId?.Value,
+            o.ContactId?.Value,
+            o.Title,
+            o.Status.ToString(),
+            o.CreatedAt)).ToList().AsReadOnly();
     }
 }

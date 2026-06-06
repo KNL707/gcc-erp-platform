@@ -89,8 +89,8 @@ public static class AdminUserSeeder
                 var roleId = new IESEnterprise.SecurityAndAccess.Domain.ValueObjects.ApplicationRoleId(
                     securityAdminRoleId.Value);
                 // User.AssignRole(ApplicationRoleId roleId, Guid businessUnitId)
-                // Guid.Empty = platform-level scope (no BU yet at seed time)
-                adminUser.AssignRole(roleId, Guid.Parse("E6009CB1-CE39-4D91-9CF8-E0774825A442"));
+                // Guid.Empty = platform-level scope (no BU yet at seed time)  Guid.Parse("E6009CB1-CE39-4D91-9CF8-E0774825A442")
+                adminUser.AssignRole(roleId );
                 logger.LogInformation("AdminUserSeeder: assigned SecurityAdministrator role.");
             }
             else

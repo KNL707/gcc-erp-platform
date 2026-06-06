@@ -39,6 +39,18 @@ internal sealed class UserConfiguration : IEntityTypeConfiguration<User>
         builder.Property(x => x.CreatedAt)
             .IsRequired();
 
+        // PasswordHash and PasswordHashAlgorithm are mapped via OwnsOne(PasswordCredential) below.
+        // Explicitly ignore the scalar properties to prevent EF generating shadow columns
+        // named User_PasswordHash / User_PasswordHashAlgorithm.
+        builder.Ignore(x => x.PasswordHash);
+        builder.Ignore(x => x.PasswordHashAlgorithm);
+        builder.Property(x => x.LastLoginAt);
+        builder.Property(x => x.LastModifiedAt);
+        builder.Property(x => x.DeactivatedAt);
+        builder.Property(x => x.DeactivatedBy);
+        //.HasConversion(id => id == null ? Guid.Empty : id.Value,
+        //               v => v == Guid.Empty ? null : new UserId(v));
+
         // ── HashedCredential (owned value object — no separate table) ─────────
         builder.OwnsOne(x => x.PasswordCredential, pw =>
         {
@@ -75,9 +87,16 @@ internal sealed class UserConfiguration : IEntityTypeConfiguration<User>
 
 internal sealed class UserRoleAssignmentConfiguration : IEntityTypeConfiguration<UserRoleAssignment>
 {
+
     public void Configure(EntityTypeBuilder<UserRoleAssignment> builder)
     {
         builder.ToTable("UserRoleAssignments");
+
+        // ✅ CRITICAL FIX: Ignore the strongly-typed Id property from the base Entity<T> class.
+        // The database uses a composite key (UserId, __EFId) where __EFId is an int identity column.
+        // If we don't ignore the UserRoleAssignmentId property, EF Core tries to map it as an entity 
+        // and throws "requires a primary key to be defined".
+        builder.Ignore(x => x.Id);
 
         // The database has a composite key (UserId, Id) where Id is int
         // The entity's Id property (UserRoleAssignmentId/Guid) is NOT mapped to the DB
@@ -116,6 +135,15 @@ internal sealed class UserRoleAssignmentConfiguration : IEntityTypeConfiguration
 
         builder.HasIndex(x => new { x.UserId, x.RoleId, x.BusinessUnitId }).IsUnique();
         builder.HasIndex(x => x.TenantId);
+
+        builder.Property(x => x.DataAccessPolicyId)
+               .HasConversion(id => id == null ? Guid.Empty : id.Value,
+                   v => v == Guid.Empty ? null : new DataAccessPolicyId(v));
+        builder.Property(x => x.RevokedAt);
+        builder.Property(x => x.RevokedBy);
+        //.HasConversion(id => id == null ? Guid.Empty : id.Value,
+        //            v => v == Guid.Empty ? null : new UserId(v));
+
     }
 }
 

@@ -1,0 +1,86 @@
+@* FILE: src\Presentation\IESEnterprise.Web\Components\Pages\Enterprise\DivisionRow.razor *@
+@using IESEnterprise.Web.Services
+
+<RadzenStack Gap="0.5rem">
+    <RadzenRow AlignItems="AlignItems.Center">
+        <RadzenColumn Size="1">
+            <span style="display:inline-block;width:@((Division.Depth - 1) * 24)px"></span>
+            @if (Division.Depth > 1)
+            {
+                <RadzenIcon Icon="subdirectory_arrow_right" Style="color:var(--rz-color-secondary);vertical-align:middle;" />
+            }
+            else
+            {
+                <RadzenIcon Icon="account_tree" Style="color:var(--rz-color-primary);vertical-align:middle;" />
+            }
+        </RadzenColumn>
+
+        <RadzenColumn Size="5">
+            <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-mb-0" Style="font-weight:600;">@Division.Name</RadzenText>
+            @if (!string.IsNullOrEmpty(Division.Description))
+            {
+                <RadzenText TextStyle="TextStyle.Caption" class="rz-color-secondary rz-mb-0">@Division.Description</RadzenText>
+            }
+        </RadzenColumn>
+
+        <RadzenColumn Size="2">
+            <RadzenBadge BadgeStyle="@StatusBadge(Division.Status)" Text="@Division.Status" />
+        </RadzenColumn>
+
+        <RadzenColumn Size="4" class="rz-text-align-end">
+            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.25rem" JustifyContent="JustifyContent.End">
+                @if (Division.Status == "Draft")
+                {
+                    <RadzenButton Icon="check_circle" Text="Activate" ButtonStyle="ButtonStyle.Success"
+                                  Size="ButtonSize.Small" Variant="Variant.Outlined"
+                                  Click="@(() => OnActivate.InvokeAsync(Division.Id))" />
+                }
+                @if (Division.Status == "Active")
+                {
+                    <RadzenButton Icon="block" Text="Deactivate" ButtonStyle="ButtonStyle.Warning"
+                                  Size="ButtonSize.Small" Variant="Variant.Outlined"
+                                  Click="@(() => OnDeactivate.InvokeAsync(Division.Id))" />
+                }
+                <RadzenButton Icon="drive_file_rename_outline" Text="Rename" ButtonStyle="ButtonStyle.Light"
+                              Size="ButtonSize.Small" Variant="Variant.Outlined"
+                              Click="@(() => OnRename.InvokeAsync(Division))" />
+                @if (Division.Depth < 2)
+                {
+                    <RadzenButton Icon="add" Text="Sub-Division" ButtonStyle="ButtonStyle.Primary"
+                                  Size="ButtonSize.Small" Variant="Variant.Outlined"
+                                  Click="@(() => OnCreate.InvokeAsync((Guid?)Division.Id))" />
+                }
+            </RadzenStack>
+        </RadzenColumn>
+    </RadzenRow>
+
+    @* Children passed in as a resolved list — no inline new List<> in markup (fixes RZ9986) *@
+    @foreach (var child in Children)
+    {
+        var grandchildren = AllDivisions.Where(d => d.ParentDivisionId == child.Id).OrderBy(d => d.Name).ToList();
+        <DivisionRow Division="@child"
+                     Children="@grandchildren"
+                     AllDivisions="@AllDivisions"
+                     OnCreate="@OnCreate"
+                     OnActivate="@OnActivate"
+                     OnDeactivate="@OnDeactivate"
+                     OnRename="@OnRename" />
+    }
+</RadzenStack>
+
+@code {
+    [Parameter, EditorRequired] public DivisionDto Division { get; set; } = null!;
+    [Parameter] public List<DivisionDto> Children { get; set; } = new();
+    [Parameter] public List<DivisionDto> AllDivisions { get; set; } = new();
+    [Parameter] public EventCallback<Guid?> OnCreate { get; set; }
+    [Parameter] public EventCallback<Guid> OnActivate { get; set; }
+    [Parameter] public EventCallback<Guid> OnDeactivate { get; set; }
+    [Parameter] public EventCallback<DivisionDto> OnRename { get; set; }
+
+    private static BadgeStyle StatusBadge(string status) => status switch
+    {
+        "Active"   => BadgeStyle.Success,
+        "Inactive" => BadgeStyle.Danger,
+        _          => BadgeStyle.Warning
+    };
+}

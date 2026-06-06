@@ -52,8 +52,8 @@ public sealed class UserAlreadyActiveDomainException(Guid userId)
 public sealed class ApplicationRoleNotFoundDomainException(Guid roleId)
     : Exception($"ApplicationRole '{roleId}' was not found.");
 
-public sealed class RoleAlreadyAssignedDomainException(Guid userId, Guid roleId, Guid businessUnitId)
-    : Exception($"Role '{roleId}' is already assigned to user '{userId}' in business unit '{businessUnitId}'.");
+public sealed class RoleAlreadyAssignedDomainException(Guid userId, Guid roleId)
+    : Exception($"Role '{roleId}' is already assigned to user '{userId}'.");
 
 public sealed class RoleAssignmentNotFoundDomainException(Guid assignmentId)
     : Exception($"RoleAssignment '{assignmentId}' was not found.");

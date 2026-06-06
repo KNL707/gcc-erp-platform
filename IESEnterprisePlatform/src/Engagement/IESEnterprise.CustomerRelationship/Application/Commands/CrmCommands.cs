@@ -254,3 +254,39 @@ internal sealed class ConvertLeadHandler(
         return opportunity.Id.Value;
     }
 }
+
+// Add this after the ConvertLeadCommand handler
+
+[Permission("Opportunity:Create")]
+public sealed record CreateOpportunityCommand(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid LeadId,       // <-- Added to satisfy domain invariant
+    Guid AccountId,
+    string Title) : ICommand<Guid>, IBusinessUnitScoped
+{
+    Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
+}
+
+internal sealed class CreateOpportunityHandler(
+    IOpportunityRepository opportunityRepository) : ICommandHandler<CreateOpportunityCommand, Guid>
+{
+    public async Task<Guid> Handle(CreateOpportunityCommand command, CancellationToken ct)
+    {
+        var tenantId = new TenantId(command.TenantId);
+        var leadId = new LeadId(command.LeadId);
+        var accountId = new AccountId(command.AccountId);
+
+        // ✅ USE EXISTING DOMAIN FACTORY: CreateFromLead
+        var opportunity = Opportunity.CreateFromLead(
+            leadId,
+            tenantId,
+            command.BusinessUnitId,
+            accountId,
+            null, // ContactId is optional
+            command.Title);
+
+        await opportunityRepository.AddAsync(opportunity, ct);
+        return opportunity.Id.Value;
+    }
+}

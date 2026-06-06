@@ -1,0 +1,256 @@
+@page "/security/users/create"
+@using IESEnterprise.Web.Services
+@using IESEnterprise.Web.Auth
+@inject ApiClient Api
+@inject ICurrentUserContext UserContext
+@inject NavigationManager Nav
+
+<PageTitle>Create User — IES Enterprise</PageTitle>
+
+<RadzenStack Gap="1.5rem" Style="max-width:680px;">
+
+    @* ── Breadcrumb ──────────────────────────────────────────────────── *@
+    <RadzenBreadCrumb>
+        <RadzenBreadCrumbItem Path="/security/users" Text="Users" />
+        <RadzenBreadCrumbItem Text="New User" />
+    </RadzenBreadCrumb>
+
+    @* ── Page header ─────────────────────────────────────────────────── *@
+    <RadzenStack Gap="0.25rem">
+        <RadzenText TextStyle="TextStyle.H5" TagName="TagName.H1"
+                    Style="margin:0;font-weight:600;">New User</RadzenText>
+        <RadzenText TextStyle="TextStyle.Body2"
+                    Style="color:var(--rz-text-secondary-color);margin:0;">
+            Create a new platform user for this tenant.
+        </RadzenText>
+    </RadzenStack>
+
+    @* ── Error banner ────────────────────────────────────────────────── *@
+    @if (_errorMessage is not null)
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Danger" ShowIcon="true" Variant="Variant.Flat"
+                     Close="@(() => _errorMessage = null)">
+            @_errorMessage
+        </RadzenAlert>
+    }
+
+    @* ── Form card ───────────────────────────────────────────────────── *@
+    <RadzenCard>
+        <RadzenStack Gap="1.25rem">
+
+            @* Full Name *@
+            <RadzenStack Gap="0.25rem">
+                <RadzenLabel Text="Full Name *" />
+                <RadzenTextBox @bind-Value="_fullName"
+                               Placeholder="e.g. Ahmed Al-Mansouri"
+                               Style="width:100%;" />
+                @if (_showValidation && string.IsNullOrWhiteSpace(_fullName))
+                {
+                    <RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-danger);">
+                        Full name is required.
+                    </RadzenText>
+                }
+            </RadzenStack>
+
+            @* Email *@
+            <RadzenStack Gap="0.25rem">
+                <RadzenLabel Text="Email Address *" />
+                <RadzenTextBox @bind-Value="_email"
+                               InputType="InputType.Email"
+                               Placeholder="user@company.com"
+                               Style="width:100%;" />
+                @if (_showValidation && !IsValidEmail(_email))
+                {
+                    <RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-danger);">
+                        A valid email address is required.
+                    </RadzenText>
+                }
+            </RadzenStack>
+
+            @* Password *@
+            <RadzenStack Gap="0.25rem">
+                <RadzenLabel Text="Password *" />
+                <RadzenPassword @bind-Value="_password"
+                                Placeholder="Min 8 chars, 1 uppercase, 1 digit"
+                                Style="width:100%;" />
+                @if (_showValidation && !IsValidPassword(_password))
+                {
+                    <RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-danger);">
+                        Password must be at least 8 characters with one uppercase letter and one digit.
+                    </RadzenText>
+                }
+            </RadzenStack>
+
+            @* Confirm Password *@
+            <RadzenStack Gap="0.25rem">
+                <RadzenLabel Text="Confirm Password *" />
+                <RadzenPassword @bind-Value="_confirmPassword"
+                                Style="width:100%;" />
+                @if (_showValidation && _password != _confirmPassword)
+                {
+                    <RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-danger);">
+                        Passwords do not match.
+                    </RadzenText>
+                }
+            </RadzenStack>
+
+            @* Optional: Initial Role *@
+            <RadzenStack Gap="0.25rem">
+                <RadzenLabel Text="Initial Role (optional)" />
+                <RadzenDropDown @bind-Value="_initialRoleId"
+                                Data="_availableRoles"
+                                TextProperty="Name"
+                                ValueProperty="RoleId"
+                                Placeholder="— assign later —"
+                                AllowClear="true"
+                                Style="width:100%;" />
+                <RadzenText TextStyle="TextStyle.Caption"
+                            Style="color:var(--rz-text-secondary-color);">
+                    You can assign roles from the user detail page at any time.
+                </RadzenText>
+            </RadzenStack>
+
+            @* Optional: Business Unit for initial role *@
+            @if (_initialRoleId != Guid.Empty && _initialRoleId != default)
+            {
+                <RadzenStack Gap="0.25rem">
+                    <RadzenLabel Text="Business Unit for Initial Role *" />
+                    <RadzenDropDown @bind-Value="_initialBusinessUnitId"
+                                    Data="_availableBusinessUnits"
+                                    TextProperty="Name"
+                                    ValueProperty="Id"
+                                    Placeholder="Select business unit…"
+                                    Style="width:100%;" />
+                    @if (_showValidation && _initialRoleId != Guid.Empty && _initialBusinessUnitId == Guid.Empty)
+                    {
+                        <RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-danger);">
+                            Business unit is required when assigning an initial role.
+                        </RadzenText>
+                    }
+                </RadzenStack>
+            }
+
+            @* Actions *@
+            <RadzenStack Orientation="Orientation.Horizontal"
+                         JustifyContent="JustifyContent.End"
+                         Gap="0.5rem"
+                         Style="margin-top:0.5rem;">
+                <RadzenButton Text="Cancel"
+                              ButtonStyle="ButtonStyle.Light"
+                              Click="@(() => Nav.NavigateTo("/security/users"))" />
+                <RadzenButton Text="Create User"
+                              Icon="person_add"
+                              ButtonStyle="ButtonStyle.Primary"
+                              IsBusy="_saving"
+                              Click="@Submit" />
+            </RadzenStack>
+
+        </RadzenStack>
+    </RadzenCard>
+
+</RadzenStack>
+
+@code {
+    // ── State ─────────────────────────────────────────────────────────────────
+    private string _fullName       = string.Empty;
+    private string _email          = string.Empty;
+    private string _password       = string.Empty;
+    private string _confirmPassword = string.Empty;
+    private Guid   _initialRoleId;
+    private Guid   _initialBusinessUnitId;
+
+    private IReadOnlyList<ApplicationRoleDto> _availableRoles         = [];
+    private IReadOnlyList<BusinessUnitDto>    _availableBusinessUnits = [];
+
+    private bool    _saving;
+    private bool    _showValidation;
+    private string? _errorMessage;
+
+    // ── Lifecycle ─────────────────────────────────────────────────────────────
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Rule 5.20 — initialise auth context before any API call
+        await ((BlazorCurrentUserContext)UserContext).InitialiseAsync();
+
+        var tenantId = UserContext.TenantId.Value;
+        try
+        {
+            var rolesTask = Api.ListApplicationRolesAsync(tenantId);
+            var busTask   = Api.ListBusinessUnitsForTenantAsync(tenantId);
+            await Task.WhenAll(rolesTask, busTask);
+            _availableRoles         = await rolesTask ?? [];
+            _availableBusinessUnits = await busTask   ?? [];
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = $"Could not load roles/business units: {ex.Message}";
+        }
+    }
+
+    // ── Submit ────────────────────────────────────────────────────────────────
+
+    private async Task Submit()
+    {
+        _showValidation = true;
+        _errorMessage   = null;
+
+        if (!IsFormValid()) return;
+
+        _saving = true;
+        try
+        {
+            var tenantId = UserContext.TenantId.Value;
+
+            // Step 1 — create the user
+            var newUserId = await Api.CreateUserAsync(
+                tenantId, _email.Trim(), _fullName.Trim(), _password);
+
+            // Step 2 — assign initial role if selected (ADR-007 — must have BU)
+            if (_initialRoleId != Guid.Empty && _initialBusinessUnitId != Guid.Empty)
+            {
+                await Api.AssignRoleToUserAsync(
+                    userId:         newUserId,
+                    roleId:         _initialRoleId,
+                    businessUnitId: _initialBusinessUnitId,
+                    tenantId:       tenantId);
+            }
+
+            Nav.NavigateTo($"/security/users/{newUserId}");
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = $"Failed to create user: {ex.Message}";
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    // ── Validation helpers ────────────────────────────────────────────────────
+
+    private bool IsFormValid()
+    {
+        if (string.IsNullOrWhiteSpace(_fullName))          return false;
+        if (!IsValidEmail(_email))                         return false;
+        if (!IsValidPassword(_password))                   return false;
+        if (_password != _confirmPassword)                 return false;
+        if (_initialRoleId != Guid.Empty
+            && _initialBusinessUnitId == Guid.Empty)       return false;
+        return true;
+    }
+
+    private static bool IsValidEmail(string? email)
+    {
+        if (string.IsNullOrWhiteSpace(email)) return false;
+        var trimmed = email.Trim();
+        return trimmed.Contains('@') && trimmed.Contains('.') && trimmed.Length >= 5;
+    }
+
+    private static bool IsValidPassword(string? pwd)
+    {
+        if (string.IsNullOrWhiteSpace(pwd) || pwd.Length < 8) return false;
+        return pwd.Any(char.IsUpper) && pwd.Any(char.IsDigit);
+    }
+}

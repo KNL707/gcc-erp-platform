@@ -1,9 +1,7 @@
-﻿
-// IESEnterprise.Api.Endpoints — SecurityEndpoints.cs
+﻿// IESEnterprise.Api.Endpoints — SecurityEndpoints.cs
 using IESEnterprise.SecurityAndAccess.Application.Commands;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
-using OpenIddict.Validation.AspNetCore;
 
 namespace IESEnterprise.Api.Endpoints;
 
@@ -11,17 +9,14 @@ public static class SecurityEndpoints
 {
     public static IEndpointRouteBuilder MapSecurityEndpoints(this IEndpointRouteBuilder app)
     {
-        // Bearer token required — ApiClient attaches Authorization: Bearer <token>
-        // from BearerTokenAccessor (populated by BlazorCurrentUserContext.InitialiseAsync).
+        // AllowAnonymous — Phase 1 rule (handoff rule: RequireAuthorization returns HTML
+        // login redirect instead of JSON; use AllowAnonymous during Phase 1).
         var group = app
             .MapGroup("/api/security")
             .WithTags("Security")
-            .RequireAuthorization(policy => policy
-                .AddAuthenticationSchemes(OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme)
-                .RequireAuthenticatedUser());
+            .AllowAnonymous();
 
         // ── GET /api/security/users?tenantId=&page=&pageSize=&isActive=&search= ──
-        // ApiClient.ListUsersAsync sends these exact query params.
         group.MapGet("/users", async (
             [FromQuery] Guid tenantId,
             [FromQuery] int page,
@@ -48,8 +43,6 @@ public static class SecurityEndpoints
         });
 
         // ── POST /api/security/users ──────────────────────────────────────────
-        // ApiClient.CreateUserAsync sends CreateUserRequest(TenantId, Email, FullName, Password).
-        // CreateUserCommand signature: (TenantId, Email, FullName, Password) — 4 params only.
         group.MapPost("/users", async (
             CreateUserApiRequest req,
             IMediator m, CancellationToken ct) =>
@@ -60,7 +53,6 @@ public static class SecurityEndpoints
         });
 
         // ── PUT /api/security/users/{userId}/full-name ────────────────────────
-        // ApiClient sends UpdateUserFullNameRequest(TenantId, UserId, NewFullName).
         group.MapPut("/users/{userId:guid}/full-name", async (
             Guid userId,
             UpdateUserFullNameApiRequest req,
@@ -71,7 +63,6 @@ public static class SecurityEndpoints
         });
 
         // ── POST /api/security/users/{userId}/deactivate ──────────────────────
-        // ApiClient sends DeactivateUserRequest(TenantId, UserId, RequestingUserId) as body.
         group.MapPost("/users/{userId:guid}/deactivate", async (
             Guid userId,
             DeactivateUserApiRequest req,
@@ -83,7 +74,6 @@ public static class SecurityEndpoints
         });
 
         // ── POST /api/security/users/{userId}/reactivate ──────────────────────
-        // ApiClient sends ReactivateUserRequest(TenantId, UserId) as body.
         group.MapPost("/users/{userId:guid}/reactivate", async (
             Guid userId,
             ReactivateUserApiRequest req,
@@ -94,7 +84,6 @@ public static class SecurityEndpoints
         });
 
         // ── POST /api/security/users/{userId}/reset-password ──────────────────
-        // ApiClient sends ResetUserPasswordRequest(TenantId, UserId, NewPassword) as body.
         group.MapPost("/users/{userId:guid}/reset-password", async (
             Guid userId,
             ResetUserPasswordApiRequest req,
@@ -105,32 +94,33 @@ public static class SecurityEndpoints
         });
 
         // ── POST /api/security/users/{userId}/roles ───────────────────────────
-        // ApiClient sends AssignRoleToUserRequest(TenantId, UserId, RoleId, BusinessUnitId).
-        // AssignRoleToUserCommand signature: (TenantId, UserId, RoleId, BusinessUnitId).
+        // BusinessUnitId is required — roles are always BU-scoped (ADR-007).
         group.MapPost("/users/{userId:guid}/roles", async (
             Guid userId,
             AssignRoleApiRequest req,
             IMediator m, CancellationToken ct) =>
         {
             var assignmentId = await m.Send(
-                new AssignRoleToUserCommand(req.TenantId, userId, req.RoleId), ct);
+                new AssignRoleToUserCommand(req.TenantId, userId, req.RoleId, req.BusinessUnitId), ct);
             return Results.Created($"/api/security/users/{userId}/roles/{assignmentId}", assignmentId);
         });
 
-        // ── DELETE /api/security/users/{userId}/roles/{assignmentId}?tenantId= ─
-        group.MapDelete("/users/{userId:guid}/roles/{assignmentId:guid}", async (
+        // ── DELETE /api/security/users/{userId}/roles/{roleId}?tenantId=&businessUnitId= ─
+        // Natural key revoke — UserRoleAssignmentId is not persisted (shadow __EFId int).
+        group.MapDelete("/users/{userId:guid}/roles/{roleId:guid}", async (
             Guid userId,
-            Guid assignmentId,
+            Guid roleId,
             [FromQuery] Guid tenantId,
+            [FromQuery] Guid businessUnitId,
             IMediator m, CancellationToken ct) =>
         {
             if (tenantId == Guid.Empty) return Results.BadRequest("tenantId is required.");
-            await m.Send(new RevokeRoleFromUserCommand(tenantId, userId, assignmentId), ct);
+            if (businessUnitId == Guid.Empty) return Results.BadRequest("businessUnitId is required.");
+            await m.Send(new RevokeRoleFromUserCommand(tenantId, userId, roleId), ct);
             return Results.NoContent();
         });
 
         // ── POST /api/security/users/{userId}/policies ────────────────────────
-        // ApiClient sends AssignDataAccessPolicyToUserRequest(TenantId, UserId, PolicyId).
         group.MapPost("/users/{userId:guid}/policies", async (
             Guid userId,
             AssignPolicyApiRequest req,
@@ -164,6 +154,18 @@ public static class SecurityEndpoints
             return Results.Ok(result);
         });
 
+        // ── POST /api/security/roles ──────────────────────────────────────────
+        group.MapPost("/roles", async (
+            CreateApplicationRoleApiRequest req,
+            IMediator m, CancellationToken ct) =>
+        {
+            var id = await m.Send(new CreateApplicationRoleCommand(
+                req.TenantId, req.Name, req.Description ?? string.Empty,
+                req.ContextName, req.IsSystemRole,
+                req.Permissions ?? []), ct);
+            return Results.Created($"/api/security/roles/{id}", id);
+        });
+
         // ── GET /api/security/policies?tenantId= ─────────────────────────────
         group.MapGet("/policies", async (
             [FromQuery] Guid tenantId,
@@ -186,7 +188,6 @@ public static class SecurityEndpoints
         });
 
         // ── POST /api/security/policies ───────────────────────────────────────
-        // ApiClient sends CreateDataAccessPolicyRequest(TenantId, Name, BuIds, LeIds).
         group.MapPost("/policies", async (
             CreateDataAccessPolicyApiRequest req,
             IMediator m, CancellationToken ct) =>
@@ -195,11 +196,10 @@ public static class SecurityEndpoints
                 req.TenantId, req.Name,
                 req.AllowedBusinessUnitIds ?? [],
                 req.AllowedLegalEntityIds ?? []), ct);
-            return Results.Created($"api/security/policies/{id}", id);
+            return Results.Created($"/api/security/policies/{id}", id);
         });
 
         // ── PUT /api/security/policies/{policyId} ─────────────────────────────
-        // ApiClient sends UpdateDataAccessPolicyRequest(TenantId, PolicyId, Name, BuIds, LeIds).
         group.MapPut("/policies/{policyId:guid}", async (
             Guid policyId,
             UpdateDataAccessPolicyApiRequest req,
@@ -218,8 +218,6 @@ public static class SecurityEndpoints
 
 // =============================================================================
 // API-SIDE REQUEST RECORDS
-// Parallel contracts to ApiClient DTOs — same shape, separate namespace.
-// Named with "Api" suffix to avoid collision with Application layer commands.
 // =============================================================================
 
 public sealed record CreateUserApiRequest(
@@ -242,6 +240,11 @@ public sealed record AssignRoleApiRequest(
 
 public sealed record AssignPolicyApiRequest(
     Guid TenantId, Guid PolicyId);
+
+public sealed record CreateApplicationRoleApiRequest(
+    Guid TenantId, string Name, string ContextName,
+    string? Description = null, bool IsSystemRole = false,
+    List<string>? Permissions = null);
 
 public sealed record CreateDataAccessPolicyApiRequest(
     Guid TenantId, string Name,

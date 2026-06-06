@@ -222,6 +222,7 @@ app.MapEnterpriseEndpoints();
 app.MapProvisioningEndpoints();
 app.MapCampaignEndpoints();
 app.MapCrmEndpoints();
+app.MapSecurityEndpoints();
 // Security endpoints registered inline below — MapSecurityEndpoints() call removed
 // to prevent AmbiguousMatchException on GET /api/security/users
 
@@ -265,6 +266,8 @@ app.MapGet("/account/login", (HttpContext ctx) =>
 // (which is /connect/authorize?client_id=...&...). That GET hits the handler above,
 // finds the cookie, and calls CompleteAuthorizationAsync — clean OIDC flow.
 // On failure: redirects back to /account/login with an error query param.
+//app.MapPost("/account/login", async (HttpContext ctx) =>
+
 app.MapPost("/account/login", async (HttpContext ctx) =>
 {
     var form = await ctx.Request.ReadFormAsync();
@@ -272,11 +275,9 @@ app.MapPost("/account/login", async (HttpContext ctx) =>
     var password = form["password"].ToString();
     var returnUrl = form["returnUrl"].ToString();
 
-    // Safety check — only allow redirects back to /connect/authorize
     if (string.IsNullOrWhiteSpace(returnUrl) || !returnUrl.StartsWith("/connect/authorize"))
         returnUrl = "/";
 
-    // ── Look up user and verify password against security.Users ─────────────
     var userRepo = ctx.RequestServices.GetRequiredService<IESEnterprise.SecurityAndAccess.Domain.Ports.Repositories.IUserRepository>();
     var tenantStore = ctx.RequestServices.GetRequiredService<ITenantStore>();
     var demoTenant = await tenantStore.FindBySlugAsync("demo", CancellationToken.None);
@@ -297,39 +298,38 @@ app.MapPost("/account/login", async (HttpContext ctx) =>
             + "&error=" + Uri.EscapeDataString("Invalid email or password."));
     }
 
-    // ── Build cookie identity from real user data ─────────────────────────
     var primaryRole = user.RoleAssignments.FirstOrDefault();
     var claims = new List<Claim>
     {
-        new(OpenIddictConstants.Claims.Subject, user.Id.Value.ToString()),   // ← real UserId, not random
+        new(OpenIddictConstants.Claims.Subject, user.Id.Value.ToString()),
         new(OpenIddictConstants.Claims.Email,   user.Email),
         new(OpenIddictConstants.Claims.Name,    user.FullName),
         new("tenant_slug", tenantSlug),
-        new("tenant_id",   tenantId.ToString()),
+        new("tenant_id",   tenantId.ToString()),   // ← GUID string, NOT empty
         new("bu_id",       primaryRole?.BusinessUnitId.ToString() ?? Guid.Empty.ToString()),
         new(ClaimTypes.Role, "EnterpriseAdministrator"),
     };
 
-    //var identity = new ClaimsIdentity(
-    //claims,
-    //CookieAuthenticationDefaults.AuthenticationScheme,
-    //OpenIddictConstants.Claims.Name,
-    //ClaimTypes.Role);
-    var identity = new ClaimsIdentity(claims,
-                                    OpenIddictServerAspNetCoreDefaults.AuthenticationScheme,  // ← "OpenIddict.Server.AspNetCore"
-                                    OpenIddictConstants.Claims.Name,
-                                    ClaimTypes.Role);
+    // ── authenticationType MUST be CookieAuthenticationDefaults ──────────
+    // CompleteAuthorizationAsync calls AuthenticateAsync(CookieDefaults) —
+    // if the authenticationType doesn't match, IsAuthenticated is false and
+    // the OIDC flow loops back to login. OpenIddict's scheme is applied only
+    // when we rebuild the identity in CompleteAuthorizationAsync.
+    var identity = new ClaimsIdentity(
+        claims,
+        CookieAuthenticationDefaults.AuthenticationScheme,   // ← FIXED
+        OpenIddictConstants.Claims.Name,
+        ClaimTypes.Role);
 
     await ctx.SignInAsync(
         CookieAuthenticationDefaults.AuthenticationScheme,
         new ClaimsPrincipal(identity),
         new AuthenticationProperties { IsPersistent = false });
 
-    // Redirect back to /connect/authorize — cookie is now set, CompleteAuthorizationAsync
-    // will run on the next GET and issue the authorization code to the Blazor app.
     return Results.Redirect(returnUrl);
 })
 .DisableAntiforgery();
+
 
 // ── POST /connect/token — handled by OpenIddictEndpoints.MapOpenIddictEndpoints() ──
 // Password grant handler is in OpenIddictEndpoints.cs — registered above via
@@ -359,242 +359,101 @@ app.MapPost("/connect/logout", async (HttpContext ctx) =>
         ]);
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// SECURITY — Users
-// ────────────────────────────────────────────────────────────────────────────
-
-var security = app.MapGroup("/api/security").RequireAuthorization();
-
-// GET /api/security/users?tenantId=&page=&pageSize=&isActive=&search=
-security.MapGet("/users", async (
-    [FromQuery] Guid tenantId,
-    [FromQuery] bool? isActive,
-    [FromQuery] string? search,
-    [FromQuery] int page = 1,
-    [FromQuery] int pageSize = 25,
-    IMediator mediator = null!,
-    CancellationToken ct = default) =>
-{
-    if (tenantId == Guid.Empty) return Results.BadRequest("tenantId is required.");
-    var result = await mediator.Send(new ListUsersQuery(tenantId, isActive, search, page, pageSize), ct);
-    return Results.Ok(result);
-});
-
-// GET /api/security/users/{userId}?tenantId=
-security.MapGet("/users/{userId:guid}", async (
-    Guid userId,
-    [FromQuery] Guid tenantId,
-    IMediator mediator,
-    CancellationToken ct) =>
-{
-    if (tenantId == Guid.Empty) return Results.BadRequest("tenantId is required.");
-    var dto = await mediator.Send(new GetUserDetailQuery(tenantId, userId), ct);
-    return dto is null ? Results.NotFound() : Results.Ok(dto);
-});
-
-// POST /api/security/users
-security.MapPost("/users", async (
-    CreateUserCommand command,
-    IMediator mediator,
-    CancellationToken ct) =>
-{
-    var id = await mediator.Send(command, ct);
-    return Results.Created($"/api/security/users/{id}", new { id });
-});
-
-// PUT /api/security/users/{userId}/full-name
-security.MapPut("/users/{userId:guid}/full-name", async (
-    Guid userId,
-    UpdateUserFullNameCommand command,
-    IMediator mediator,
-    CancellationToken ct) =>
-{
-    await mediator.Send(command, ct);
-    return Results.NoContent();
-});
-
-// POST /api/security/users/{userId}/deactivate
-security.MapPost("/users/{userId:guid}/deactivate", async (
-    Guid userId,
-    DeactivateUserCommand command,
-    IMediator mediator,
-    CancellationToken ct) =>
-{
-    await mediator.Send(command, ct);
-    return Results.NoContent();
-});
-
-// POST /api/security/users/{userId}/reactivate
-security.MapPost("/users/{userId:guid}/reactivate", async (
-    Guid userId,
-    ReactivateUserCommand command,
-    IMediator mediator,
-    CancellationToken ct) =>
-{
-    await mediator.Send(command, ct);
-    return Results.NoContent();
-});
-
-// POST /api/security/users/{userId}/reset-password
-security.MapPost("/users/{userId:guid}/reset-password", async (
-    Guid userId,
-    ResetUserPasswordCommand command,
-    IMediator mediator,
-    CancellationToken ct) =>
-{
-    await mediator.Send(command, ct);
-    return Results.NoContent();
-});
-
-// ────────────────────────────────────────────────────────────────────────────
-// SECURITY — Role Assignments
-// ────────────────────────────────────────────────────────────────────────────
-
-// POST /api/security/users/{userId}/roles
-security.MapPost("/users/{userId:guid}/roles", async (
-    Guid userId,
-    AssignRoleToUserCommand command,
-    IMediator mediator,
-    CancellationToken ct) =>
-{
-    var assignmentId = await mediator.Send(command, ct);
-    return Results.Created($"/api/security/users/{userId}/roles/{assignmentId}", new { assignmentId });
-});
-
-// DELETE /api/security/users/{userId}/roles/{assignmentId}?tenantId=
-security.MapDelete("/users/{userId:guid}/roles/{assignmentId:guid}", async (
-    Guid userId,
-    Guid assignmentId,
-    [FromQuery] Guid tenantId,
-    IMediator mediator,
-    CancellationToken ct) =>
-{
-    await mediator.Send(new RevokeRoleFromUserCommand(tenantId, userId, assignmentId), ct);
-    return Results.NoContent();
-});
-
-// ────────────────────────────────────────────────────────────────────────────
-// SECURITY — Application Roles (read-only in Phase 1)
-// ────────────────────────────────────────────────────────────────────────────
-
-// GET /api/security/roles?tenantId=
-security.MapGet("/roles", async (
-    [FromQuery] Guid tenantId,
-    IMediator mediator,
-    CancellationToken ct) =>
-{
-    if (tenantId == Guid.Empty) return Results.BadRequest("tenantId is required.");
-    var roles = await mediator.Send(new ListApplicationRolesQuery(tenantId), ct);
-    return Results.Ok(roles);
-});
-
-// ────────────────────────────────────────────────────────────────────────────
-// SECURITY — Data Access Policies
-// ────────────────────────────────────────────────────────────────────────────
-
-// GET /api/security/policies?tenantId=
-security.MapGet("/policies", async (
-    [FromQuery] Guid tenantId,
-    IMediator mediator,
-    CancellationToken ct) =>
-{
-    if (tenantId == Guid.Empty) return Results.BadRequest("tenantId is required.");
-    var policies = await mediator.Send(new ListDataAccessPoliciesQuery(tenantId), ct);
-    return Results.Ok(policies);
-});
-
-// GET /api/security/policies/{policyId}?tenantId=
-security.MapGet("/policies/{policyId:guid}", async (
-    Guid policyId,
-    [FromQuery] Guid tenantId,
-    IMediator mediator,
-    CancellationToken ct) =>
-{
-    var dto = await mediator.Send(new GetDataAccessPolicyQuery(tenantId, policyId), ct);
-    return dto is null ? Results.NotFound() : Results.Ok(dto);
-});
-
-// POST /api/security/policies
-security.MapPost("/policies", async (
-    CreateDataAccessPolicyCommand command,
-    IMediator mediator,
-    CancellationToken ct) =>
-{
-    var id = await mediator.Send(command, ct);
-    return Results.Created($"api/security/policies/{id}", new { id });
-});
-
-// PUT /api/security/policies/{policyId}
-security.MapPut("/policies/{policyId:guid}", async (
-    Guid policyId,
-    UpdateDataAccessPolicyCommand command,
-    IMediator mediator,
-    CancellationToken ct) =>
-{
-    await mediator.Send(command, ct);
-    return Results.NoContent();
-});
-
-// POST /api/security/users/{userId}/policies
-security.MapPost("/users/{userId:guid}/policies", async (
-    Guid userId,
-    AssignDataAccessPolicyToUserCommand command,
-    IMediator mediator,
-    CancellationToken ct) =>
-{
-    await mediator.Send(command, ct);
-    return Results.NoContent();
-});
-
-// DELETE /api/security/users/{userId}/policies/{policyId}?tenantId=
-security.MapDelete("/users/{userId:guid}/policies/{policyId:guid}", async (
-    Guid userId,
-    Guid policyId,
-    [FromQuery] Guid tenantId,
-    IMediator mediator,
-    CancellationToken ct) =>
-{
-    await mediator.Send(new RevokeDataAccessPolicyFromUserCommand(tenantId, userId, policyId), ct);
-    return Results.NoContent();
-});
 
 app.Run();
 
-// ── CompleteAuthorizationAsync ────────────────────────────────────────────────
-// Called when the user is already authenticated (cookie present) and hits
-// GET /connect/authorize. Rebuilds a ClaimsIdentity under the OpenIddict scheme
-// from the cookie principal and issues the authorization code back to the client.
 static async Task<IResult> CompleteAuthorizationAsync(HttpContext ctx)
 {
     var cookieResult = await ctx.AuthenticateAsync(CookieAuthenticationDefaults.AuthenticationScheme);
 
     if (!cookieResult.Succeeded)
     {
-        // Cookie missing or expired — send back to login preserving the OIDC query string
         var returnUrl = "/connect/authorize" + ctx.Request.QueryString.ToString();
-        return Results.Redirect(
-            "/account/login?returnUrl=" + Uri.EscapeDataString(returnUrl));
+        return Results.Redirect("/account/login?returnUrl=" + Uri.EscapeDataString(returnUrl));
     }
 
-    //var identity = new ClaimsIdentity(
-    //    cookieResult.Principal!.Claims,
-    //    OpenIddictServerAspNetCoreDefaults.AuthenticationScheme,
-    //    OpenIddictConstants.Claims.Name,
-    //    OpenIddictConstants.Claims.Role);
+    var cookiePrincipal = cookieResult.Principal!;
 
+    // ── Rebuild identity with fresh Claim objects ─────────────────────────
+    // CRITICAL: do NOT enumerate cookiePrincipal.Claims and call SetDestinations
+    // on the existing objects — those instances are read-only after cookie
+    // deserialization. Create new Claim instances so SetDestinations() takes effect.
     var identity = new ClaimsIdentity(
-                        cookieResult.Principal!.Claims,
-                                OpenIddictServerAspNetCoreDefaults.AuthenticationScheme,
-                                OpenIddictConstants.Claims.Name,
-                        System.Security.Claims.ClaimTypes.Role);
+        authenticationType: OpenIddictServerAspNetCoreDefaults.AuthenticationScheme,
+        nameType: OpenIddictConstants.Claims.Name,
+        roleType: ClaimTypes.Role);
 
-    foreach (var claim in identity.Claims)
-        claim.SetDestinations(
-            OpenIddictConstants.Destinations.AccessToken,
-            OpenIddictConstants.Destinations.IdentityToken);
+    // Helper: create a new Claim with destinations set
+    static Claim Dest(string type, string? value,
+                      params string[] destinations)
+    {
+        var c = new Claim(type, value ?? string.Empty);
+        c.SetDestinations(destinations);
+        return c;
+    }
+
+    string Val(string claimType) =>
+        cookiePrincipal.FindFirstValue(claimType) ?? string.Empty;
+
+    // ── Standard OIDC claims → AccessToken + IdentityToken ───────────────
+    identity.AddClaim(Dest(OpenIddictConstants.Claims.Subject,
+        Val(OpenIddictConstants.Claims.Subject),
+        OpenIddictConstants.Destinations.AccessToken,
+        OpenIddictConstants.Destinations.IdentityToken));
+
+    identity.AddClaim(Dest(OpenIddictConstants.Claims.Email,
+        Val(OpenIddictConstants.Claims.Email),
+        OpenIddictConstants.Destinations.AccessToken,
+        OpenIddictConstants.Destinations.IdentityToken));
+
+    identity.AddClaim(Dest(OpenIddictConstants.Claims.Name,
+        Val(OpenIddictConstants.Claims.Name),
+        OpenIddictConstants.Destinations.AccessToken,
+        OpenIddictConstants.Destinations.IdentityToken));
+
+    // ── IES custom claims → AccessToken only ─────────────────────────────
+    // These are the claims TenantAwareComponentBase reads from the stored
+    // access token. They MUST reach the access token — identity token is
+    // not read by the Blazor app.
+    identity.AddClaim(Dest("tenant_id",
+        Val("tenant_id"),
+        OpenIddictConstants.Destinations.AccessToken));
+
+    identity.AddClaim(Dest("tenant_slug",
+        Val("tenant_slug"),
+        OpenIddictConstants.Destinations.AccessToken));
+
+    identity.AddClaim(Dest("bu_id",
+        Val("bu_id"),
+        OpenIddictConstants.Destinations.AccessToken));
+
+    // ── Role claims — copy all, access token only ─────────────────────────
+    foreach (var roleClaim in cookiePrincipal.FindAll(ClaimTypes.Role))
+        identity.AddClaim(Dest(ClaimTypes.Role, roleClaim.Value,
+            OpenIddictConstants.Destinations.AccessToken));
+
+    // ── Guard: if tenant_id is still empty, abort rather than issuing a
+    // useless token that causes every Blazor component to fail silently ───
+    var tenantIdValue = Val("tenant_id");
+    if (string.IsNullOrWhiteSpace(tenantIdValue) || tenantIdValue == Guid.Empty.ToString())
+    {
+        ctx.Response.StatusCode = 500;
+        await ctx.Response.WriteAsync(
+            "CompleteAuthorizationAsync: tenant_id claim missing from cookie principal. " +
+            "Ensure POST /account/login adds new(\"tenant_id\", tenantId.ToString()) to the claims list.");
+        return Results.Empty;
+    }
+
+    var principal = new ClaimsPrincipal(identity);
+    principal.SetScopes(
+        OpenIddictConstants.Scopes.OpenId,
+        OpenIddictConstants.Scopes.Profile,
+        OpenIddictConstants.Scopes.Email,
+        OpenIddictConstants.Scopes.Roles);
+    principal.SetResources("IESEnterprise");
 
     return Results.SignIn(
-        new ClaimsPrincipal(identity),
+        principal,
         authenticationScheme: OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
 }
 

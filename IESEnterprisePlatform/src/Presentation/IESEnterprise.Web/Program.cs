@@ -1,4 +1,5 @@
 using IESEnterprise.Web.Auth;
+using IESEnterprise.Web.Components;
 using IESEnterprise.Web.Components.Shared;
 using IESEnterprise.Web.Services;
 using Microsoft.AspNetCore.Authentication;
@@ -6,7 +7,6 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Components.Authorization;
 using Radzen;
 using System.Security.Claims;
-
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -24,11 +24,12 @@ builder.Services.AddScoped<NotificationService>();
 builder.Services.AddScoped<TooltipService>();
 builder.Services.AddScoped<ContextMenuService>();
 
-builder.Services.AddMediatR(cfg =>
-    cfg.RegisterServicesFromAssemblyContaining<BearerTokenAccessor>());
 
 // ── Circuit-scoped auth accessors ─────────────────────────────────────────────
-// Populated in BlazorCurrentUserContext.InitialiseAsync() before any API call.
+// TenantSlugAccessor  — populated by TenantAwareComponentBase, read by ApiClient
+//                       to attach X-Tenant-Slug header on every outbound request.
+// BearerTokenAccessor — populated by TenantAwareComponentBase from the "access_token"
+//                       cookie claim; read by ApiClient to attach Authorization: Bearer.
 builder.Services.AddScoped<TenantSlugAccessor>();
 builder.Services.AddScoped<BearerTokenAccessor>();
 builder.Services.AddScoped<ICurrentUserContext>(sp =>
@@ -37,9 +38,14 @@ builder.Services.AddScoped<ICurrentUserContext>(sp =>
         sp.GetRequiredService<TenantSlugAccessor>(),
         sp.GetRequiredService<BearerTokenAccessor>()));
 
+// Add this line alongside other scoped service registrations (near ApiClient registration).
+// EnterpriseContext is Scoped — one per Blazor circuit (server-side session).
+builder.Services.AddScoped<IESEnterprise.Web.Services.EnterpriseContext>();
+
 // ── API HttpClient ────────────────────────────────────────────────────────────
-// Aspire injects services__api__https__0. appsettings.Development.json provides
-// the same key as a dev fallback. Never hardcode here per rule 5.17.
+// Aspire injects services__api__https__0 / services__api__http__0 at runtime.
+// appsettings.Development.json mirrors these keys as a local fallback (rule 5.17).
+// Never hardcode the URL here — ports change on every Aspire restart.
 builder.Services.AddHttpClient("api", (sp, client) =>
 {
     var config = sp.GetRequiredService<IConfiguration>();
@@ -47,28 +53,37 @@ builder.Services.AddHttpClient("api", (sp, client) =>
         config["services__api__https__0"]
         ?? config["services__api__http__0"]
         ?? "https://localhost:7262";
+
     sp.GetRequiredService<ILoggerFactory>()
       .CreateLogger("ApiClient")
       .LogInformation(">>> API BASE URL: {Url}", url);
+
     client.BaseAddress = new Uri(url);
 })
 .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
 {
+    // Dev only — accept self-signed Aspire dev certificate.
+    // Remove in production and configure a trusted certificate instead.
     ServerCertificateCustomValidationCallback =
         HttpClientHandler.DangerousAcceptAnyServerCertificateValidator,
-    AllowAutoRedirect = false   // surface 302 as exception, never follow to login page
+    // Never follow 302 redirects — a redirect means the API returned a login
+    // page instead of JSON, which should surface as an error to the caller.
+    AllowAutoRedirect = false
 });
 
 builder.Services.AddScoped<ApiClient>();
 
-// ── Authentication — Cookie only ──────────────────────────────────────────────
-// The Web app does NOT use OpenIddict client (no OIDC code flow).
-// Instead: user submits credentials on /account/login → Web POSTs them to
-// the API's /connect/token (resource owner password grant) → receives JWT →
-// stores JWT as a cookie claim → ApiClient attaches it as Bearer on every request.
-//
-// This avoids the need for AddCore()/EF store on the Web side and keeps the
-// auth flow simple: one POST, one JWT, stored in cookie.
+// ── Authentication — Cookie + password grant to API ───────────────────────────
+// Auth flow (no OIDC code flow, no OpenIddict client on the Web side):
+//   1. User GETs /account/login → served a plain HTML form (no Blazor).
+//   2. Form POSTs to /account/login (this server).
+//   3. Handler POSTs resource-owner password grant to API /connect/token.
+//   4. API validates credentials, returns signed JWT access token.
+//   5. Handler decodes JWT, copies all claims + raw token into a cookie identity.
+//   6. Cookie is set; user is redirected to /.
+//   7. All Blazor components inherit TenantAwareComponentBase which reads
+//      "tenant_id", "tenant_slug", "bu_id" from the cookie principal and
+//      populates TenantSlugAccessor + BearerTokenAccessor for ApiClient.
 builder.Services.AddAuthentication(options =>
 {
     options.DefaultScheme = CookieAuthenticationDefaults.AuthenticationScheme;
@@ -82,10 +97,13 @@ builder.Services.AddAuthentication(options =>
     options.AccessDeniedPath = "/access-denied";
     options.ExpireTimeSpan = TimeSpan.FromHours(8);
     options.SlidingExpiration = true;
+
     options.Events.OnRedirectToLogin = ctx =>
     {
-        // Blazor circuit requests must never get a 302 — return 401 so the
-        // component can handle it rather than the browser following a redirect.
+        // Blazor SignalR circuit requests must never receive a 302 redirect —
+        // the browser cannot follow a redirect on a WebSocket or fetch request.
+        // Return 401 so TenantAwareComponentBase can show the ClaimError banner
+        // rather than the browser navigating away mid-circuit.
         if (ctx.Request.Headers["Accept"].ToString().Contains("application/json") ||
             ctx.Request.Path.StartsWithSegments("/_blazor"))
         {
@@ -111,7 +129,7 @@ if (!app.Environment.IsDevelopment())
 app.UseHttpsRedirection();
 app.UseStaticFiles();
 app.UseRouting();
-app.UseAuthentication();   // ← must be before UseAuthorization and UseAntiforgery
+app.UseAuthentication();    // must precede UseAuthorization and UseAntiforgery
 app.UseAuthorization();
 app.UseAntiforgery();
 
@@ -121,7 +139,7 @@ app.MapRazorPages();
 // ── GET /account/login ────────────────────────────────────────────────────────
 app.MapGet("/account/login", (HttpContext ctx) =>
 {
-    // Already authenticated — go home
+    // Already authenticated — skip the login form
     if (ctx.User.Identity?.IsAuthenticated == true)
         return Results.Redirect("/");
 
@@ -134,10 +152,6 @@ app.MapGet("/account/login", (HttpContext ctx) =>
 }).AllowAnonymous();
 
 // ── POST /account/login ───────────────────────────────────────────────────────
-// Calls the API's /connect/token endpoint with the resource owner password grant.
-// The API validates credentials against security.Users and returns a JWT.
-// We decode the JWT claims and store them (including the raw token) in the cookie
-// so BlazorCurrentUserContext can read them and BearerTokenAccessor can forward them.
 app.MapPost("/account/login", async (HttpContext ctx) =>
 {
     var form = await ctx.Request.ReadFormAsync();
@@ -148,13 +162,16 @@ app.MapPost("/account/login", async (HttpContext ctx) =>
         return Results.Redirect("/account/login?error=" +
             Uri.EscapeDataString("Email and password are required."));
 
-    // ── Call API token endpoint ───────────────────────────────────────────────
+    // ── Resolve API base URL (same logic as HttpClient factory above) ─────────
     var config = ctx.RequestServices.GetRequiredService<IConfiguration>();
+    var logger = ctx.RequestServices.GetRequiredService<ILoggerFactory>()
+                                     .CreateLogger("LoginHandler");
     var apiBase =
         config["services__api__https__0"]
         ?? config["services__api__http__0"]
         ?? "https://localhost:7262";
 
+    // ── POST resource-owner password grant to API /connect/token ─────────────
     using var httpClient = new HttpClient(new HttpClientHandler
     {
         ServerCertificateCustomValidationCallback =
@@ -178,8 +195,9 @@ app.MapPost("/account/login", async (HttpContext ctx) =>
     {
         tokenResponse = await httpClient.PostAsync("/connect/token", tokenRequest);
     }
-    catch
+    catch (Exception ex)
     {
+        logger.LogError(ex, "LoginHandler: could not reach API token endpoint at {Base}", apiBase);
         return Results.Redirect("/account/login?error=" +
             Uri.EscapeDataString("Could not reach the authentication server. Try again."));
     }
@@ -193,32 +211,77 @@ app.MapPost("/account/login", async (HttpContext ctx) =>
         return Results.Redirect("/account/login?error=" +
             Uri.EscapeDataString("Authentication failed — no token received."));
 
-    // ── Decode JWT claims ─────────────────────────────────────────────────────
-    // Parse the JWT payload to extract the custom claims we set on the API side.
-    var jwt = new System.IdentityModel.Tokens.Jwt.JwtSecurityToken(tokenJson.AccessToken);
-    var tenantId = jwt.Claims.FirstOrDefault(c => c.Type == "tenant_id")?.Value ?? string.Empty;
-    var tenantSlug = jwt.Claims.FirstOrDefault(c => c.Type == "tenant_slug")?.Value ?? string.Empty;
-    var buId = jwt.Claims.FirstOrDefault(c => c.Type == "bu_id")?.Value ?? string.Empty;
-    var sub = jwt.Claims.FirstOrDefault(c => c.Type == "sub")?.Value ?? string.Empty;
-    var name = jwt.Claims.FirstOrDefault(c => c.Type == "name")?.Value ?? email;
-    var userEmail = jwt.Claims.FirstOrDefault(c => c.Type == "email")?.Value ?? email;
+    // ── Decode JWT payload ────────────────────────────────────────────────────
+    // JwtSecurityToken reads the raw payload without signature validation —
+    // validation is the API's responsibility. We only need the claim values here.
+    // OpenIddict access token is opaque - JwtSecurityToken cannot extract claims from it.
+    // The id_token is always a plain signed JWT with all IdentityToken-destination claims.
+    if (string.IsNullOrEmpty(tokenJson.IdToken))
+        return Results.Redirect("/account/login?error=" +
+            Uri.EscapeDataString("Authentication failed - id_token missing from response."));
 
-    // ── Build cookie identity with all required claims ────────────────────────
+    var jwt = new System.IdentityModel.Tokens.Jwt.JwtSecurityToken(tokenJson.IdToken);
+
+    // Log all claims on first login — confirms tenant_id is present after
+    // the OpenIddictEndpoints.cs AC() helper fix.
+    logger.LogInformation("JWT claims from API: {Claims}",
+        string.Join(" | ", jwt.Claims.Select(c => $"{c.Type}={c.Value}")));
+
+    string JwtVal(params string[] types)
+    {
+        foreach (var t in types)
+        {
+            var v = jwt.Claims.FirstOrDefault(c => c.Type == t)?.Value;
+            if (!string.IsNullOrEmpty(v)) return v;
+        }
+        return string.Empty;
+    }
+
+    var tenantId = JwtVal("tenant_id");
+    var tenantSlug = JwtVal("tenant_slug");
+    var buId = JwtVal("bu_id");
+    var sub = JwtVal("sub");
+    var name = JwtVal("name");
+    var userEmail = JwtVal("email");
+
+    // ── Hard-fail if tenant_id is missing ─────────────────────────────────────
+    // This means OpenIddictEndpoints.cs did not include tenant_id in the token.
+    // Fix: ensure AC() helper is used in OpenIddictEndpoints.cs (see that file).
+    if (string.IsNullOrEmpty(tenantId))
+    {
+        logger.LogError(
+            "LoginHandler: tenant_id is absent from the JWT. " +
+            "Verify OpenIddictEndpoints.cs uses the AC() helper to set claim destinations " +
+            "BEFORE calling identity.AddClaim(). All claims: {Claims}",
+            string.Join(" | ", jwt.Claims.Select(c => $"{c.Type}={c.Value}")));
+
+        return Results.Redirect("/account/login?error=" +
+            Uri.EscapeDataString(
+                "Login configuration error: tenant_id missing from token. Check API logs."));
+    }
+
+    // ── Build cookie identity ─────────────────────────────────────────────────
+    // All claims copied from JWT into the cookie so TenantAwareComponentBase
+    // can read them synchronously from the AuthenticationState principal
+    // without making any additional HTTP calls.
     var claims = new List<Claim>
     {
         new(ClaimTypes.NameIdentifier, sub),
-        new("sub",          sub),
-        new(ClaimTypes.Name, name),
-        new(ClaimTypes.Email, userEmail),
-        new("tenant_id",   tenantId),
-        new("tenant_slug", tenantSlug),
-        new("bu_id",       buId),
-        new("access_token", tokenJson.AccessToken),   // ← BearerTokenAccessor reads this
+        new("sub",             sub),
+        new(ClaimTypes.Name,   name),
+        new(ClaimTypes.Email,  userEmail),
+        new("tenant_id",       tenantId),
+        new("tenant_slug",     tenantSlug),
+        new("bu_id",           buId),
+        // Raw access token stored under "access_token".
+        // TenantAwareComponentBase reads it via BearerTokenAccessor so
+        // ApiClient can attach it as Authorization: Bearer on every request.
+        new("urn:oidc:access_token",    tokenJson.AccessToken),
     };
 
-    // Copy role claims from JWT
-    foreach (var roleClaim in jwt.Claims.Where(c => c.Type is "role" or ClaimTypes.Role))
-        claims.Add(new Claim(ClaimTypes.Role, roleClaim.Value));
+    // Copy role claims — JWT may use "role" (OpenIddict) or ClaimTypes.Role
+    foreach (var rc in jwt.Claims.Where(c => c.Type is "role" or "roles" or ClaimTypes.Role))
+        claims.Add(new Claim(ClaimTypes.Role, rc.Value));
 
     var identity = new ClaimsIdentity(
         claims,
@@ -247,12 +310,15 @@ app.MapGet("/account/logout", async (HttpContext ctx) =>
     return Results.Redirect("/account/login");
 }).AllowAnonymous();
 
+// ── Blazor Server ─────────────────────────────────────────────────────────────
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 
 app.Run();
 
-// ── BuildLoginHtml ─────────────────────────────────────────────────────────────
+// ── BuildLoginHtml ────────────────────────────────────────────────────────────
+// Plain HTML login form — rendered before Blazor is initialised so there is
+// no dependency on the Blazor circuit or authentication state.
 static string BuildLoginHtml(string errorHtml)
 {
     const string css =
@@ -281,7 +347,7 @@ static string BuildLoginHtml(string errorHtml)
         "<!DOCTYPE html><html lang=\"en\"><head>" +
         "  <meta charset=\"utf-8\"/>" +
         "  <meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"/>" +
-        "  <title>IES Enterprise — Sign In</title>" +
+        "  <title>IES Enterprise \u2014 Sign In</title>" +
         "  <style>__CSS__</style></head><body>" +
         "  <div class=\"card\">" +
         "    <div class=\"logo\">IES Enterprise</div>" +
@@ -290,22 +356,26 @@ static string BuildLoginHtml(string errorHtml)
         "    <form method=\"post\" action=\"/account/login\">" +
         "      <label for=\"email\">Email address</label>" +
         "      <input id=\"email\" name=\"email\" type=\"email\"" +
-        "             autocomplete=\"email\" required autofocus placeholder=\"you@company.com\"/>" +
+        "             autocomplete=\"email\" required autofocus" +
+        "             placeholder=\"you@company.com\"/>" +
         "      <label for=\"password\">Password</label>" +
         "      <input id=\"password\" name=\"password\" type=\"password\"" +
-        "             autocomplete=\"current-password\" required placeholder=\"••••••••\"/>" +
+        "             autocomplete=\"current-password\" required" +
+        "             placeholder=\"\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\"/>" +
         "      <button type=\"submit\">Sign in</button>" +
         "    </form>" +
         "  </div></body></html>";
 
     return template.Replace("__CSS__", css).Replace("__ERROR__", errorHtml);
 }
+
 // ── Token response DTO ────────────────────────────────────────────────────────
 file sealed record TokenResponse(
     [property: System.Text.Json.Serialization.JsonPropertyName("access_token")]
     string? AccessToken,
+    [property: System.Text.Json.Serialization.JsonPropertyName("id_token")]
+    string? IdToken,
     [property: System.Text.Json.Serialization.JsonPropertyName("token_type")]
     string? TokenType,
     [property: System.Text.Json.Serialization.JsonPropertyName("expires_in")]
     int ExpiresIn);
-

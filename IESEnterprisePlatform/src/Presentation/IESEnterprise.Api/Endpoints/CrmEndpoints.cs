@@ -1,8 +1,8 @@
-using IESEnterprise.CampaignManagement.Application.Commands;
 using IESEnterprise.CustomerRelationship.Application.Commands;
 using IESEnterprise.CustomerRelationship.Application.Queries;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
+using OpenIddict.Validation.AspNetCore;
 
 namespace IESEnterprise.Api.Endpoints;
 
@@ -12,203 +12,315 @@ public static class CrmEndpoints
     {
         var group = app.MapGroup("/api/crm")
             .WithTags("CRM")
-            .AllowAnonymous();
+            .RequireAuthorization(policy => policy
+                .AddAuthenticationSchemes(OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme)
+                .RequireAuthenticatedUser());
 
-        // =========================================================================
+        // =====================================================================
         // ACCOUNTS
-        // =========================================================================
+        // =====================================================================
 
-        // GET /api/crm/accounts?tenantId=...&businessUnitId=...
-        // Lists all accounts for the tenant/business unit.
         group.MapGet("/accounts", async (
-            Guid tenantId,
-            Guid businessUnitId,
-            IMediator mediator,
-            CancellationToken ct) =>
-        {
-            var result = await mediator.Send(new ListAccountsQuery(tenantId, businessUnitId), ct);
-            return Results.Ok(result);
-        }).WithName("ListAccounts");
+            [FromQuery] Guid tenantId,
+            [FromQuery] Guid businessUnitId,
+            IMediator mediator, CancellationToken ct) =>
+            Results.Ok(await mediator.Send(new ListAccountsQuery(tenantId, businessUnitId), ct))
+        ).WithName("ListAccounts");
 
-
-        // GET /api/crm/accounts/{id:guid}?tenantId=...
-        // Gets a single account by ID.
         group.MapGet("/accounts/{id:guid}", async (
-            Guid id,
-            Guid tenantId,
-            IMediator mediator,
-            CancellationToken ct) =>
+            Guid id, [FromQuery] Guid tenantId,
+            IMediator mediator, CancellationToken ct) =>
         {
             var result = await mediator.Send(new GetAccountQuery(tenantId, id), ct);
-            return Results.Ok(result);
+            return result is null ? Results.NotFound() : Results.Ok(result);
         }).WithName("GetAccount");
 
-        // POST /api/crm/accounts
-        // Creates a new account.
         group.MapPost("/accounts", async (
-            [FromBody] CreateAccountApiRequest request,
-            IMediator mediator,
-            CancellationToken ct) =>
+            [FromBody] CreateAccountApiRequest req,
+            IMediator mediator, CancellationToken ct) =>
         {
             var id = await mediator.Send(new CreateAccountCommand(
-                request.TenantId,
-                request.BusinessUnitId,
-                request.Name,
-                request.AccountType,
-                request.Industry ?? "Unknown",
-                request.Website,
-                request.Email,
-                request.Phone,
-                request.BillingCity,
-                request.BillingCountry), ct);
-            return Results.Ok(id);
+                req.TenantId, req.BusinessUnitId, req.Name, req.AccountType,
+                req.Industry ?? "Unknown", req.Website, req.Email, req.Phone,
+                req.BillingCity, req.BillingCountry), ct);
+            return Results.Created($"/api/crm/accounts/{id}", id);
         }).WithName("CreateAccount");
 
-        // PUT /api/crm/accounts/{id:guid}
-        // Updates an existing account.
         group.MapPut("/accounts/{id:guid}", async (
-            Guid id,
-            [FromBody] UpdateAccountApiRequest request,
-            IMediator mediator,
-            CancellationToken ct) =>
+            Guid id, [FromBody] UpdateAccountApiRequest req,
+            IMediator mediator, CancellationToken ct) =>
         {
             await mediator.Send(new UpdateAccountCommand(
-                request.TenantId,
-                request.BusinessUnitId,
-                id,
-                request.Name,
-                request.Industry ?? "Unknown",
-                request.Website,
-                request.BillingCity,
-                request.BillingCountry), ct);
+                req.TenantId, req.BusinessUnitId, id, req.Name,
+                req.Industry ?? "Unknown", req.Website,
+                req.BillingCity, req.BillingCountry), ct);
             return Results.NoContent();
         }).WithName("UpdateAccount");
 
-        // PUT /api/crm/accounts/{id:guid}/deactivate
-        // Deactivates an account.
         group.MapPut("/accounts/{id:guid}/deactivate", async (
-            Guid id,
-            [FromBody] DeactivateAccountApiRequest request,
-            IMediator mediator,
-            CancellationToken ct) =>
+            Guid id, [FromBody] DeactivateAccountApiRequest req,
+            IMediator mediator, CancellationToken ct) =>
         {
-            await mediator.Send(new DeactivateAccountCommand(
-                request.TenantId,
-                request.BusinessUnitId,
-                id), ct);
+            await mediator.Send(new DeactivateAccountCommand(req.TenantId, req.BusinessUnitId, id), ct);
             return Results.NoContent();
         }).WithName("DeactivateAccount");
 
-        // =========================================================================
+        // =====================================================================
         // CONTACTS
-        // =========================================================================
+        // =====================================================================
 
-        // GET /api/crm/contacts?tenantId=...&businessUnitId=...
-        // Lists all contacts for a business unit.
         group.MapGet("/contacts", async (
-            Guid tenantId,
-            Guid businessUnitId,
-            IMediator mediator,
-            CancellationToken ct) =>
-        {
-            var result = await mediator.Send(new ListContactsByBusinessUnitQuery(tenantId, businessUnitId), ct);
-            return Results.Ok(result);
-        }).WithName("ListContactsByBusinessUnit");
+            [FromQuery] Guid tenantId, [FromQuery] Guid businessUnitId,
+            IMediator mediator, CancellationToken ct) =>
+            Results.Ok(await mediator.Send(new ListContactsByBusinessUnitQuery(tenantId, businessUnitId), ct))
+        ).WithName("ListContactsByBusinessUnit");
 
-        // GET /api/crm/accounts/{accountId:guid}/contacts?tenantId=...
-        // Lists all contacts for an account.
+        group.MapGet("/contacts/{id:guid}", async (
+            Guid id, [FromQuery] Guid tenantId,
+            IMediator mediator, CancellationToken ct) =>
+        {
+            var result = await mediator.Send(new GetContactQuery(tenantId, id), ct);
+            return result is null ? Results.NotFound() : Results.Ok(result);
+        }).WithName("GetContact");
+
         group.MapGet("/accounts/{accountId:guid}/contacts", async (
-            Guid accountId,
-            Guid tenantId,
-            IMediator mediator,
-            CancellationToken ct) =>
-        {
-            var result = await mediator.Send(new ListContactsByAccountQuery(tenantId, accountId), ct);
-            return Results.Ok(result);
-        }).WithName("ListContactsByAccount");
+            Guid accountId, [FromQuery] Guid tenantId,
+            IMediator mediator, CancellationToken ct) =>
+            Results.Ok(await mediator.Send(new ListContactsByAccountQuery(tenantId, accountId), ct))
+        ).WithName("ListContactsByAccount");
 
-        // POST /api/crm/accounts/{accountId:guid}/contacts
-        // Creates a new contact for an account.
         group.MapPost("/accounts/{accountId:guid}/contacts", async (
-            Guid accountId,
-            [FromBody] CreateContactApiRequest request,
-            IMediator mediator,
-            CancellationToken ct) =>
+            Guid accountId, [FromBody] CreateContactApiRequest req,
+            IMediator mediator, CancellationToken ct) =>
         {
             var id = await mediator.Send(new CreateContactCommand(
-                request.TenantId,
-                request.BusinessUnitId,
-                accountId,
-                request.FirstName,
-                request.LastName,
-                request.JobTitle,
-                request.Email,
-                request.Phone,
-                request.IsPrimary ?? false), ct);
-            return Results.Ok(id);
+                req.TenantId, req.BusinessUnitId, accountId,
+                req.FirstName, req.LastName, req.JobTitle,
+                req.Email, req.Phone, req.IsPrimary ?? false), ct);
+            return Results.Created($"/api/crm/contacts/{id}", id);
         }).WithName("CreateContact");
+
+        group.MapPut("/contacts/{id:guid}", async (
+            Guid id, [FromBody] UpdateContactApiRequest req,
+            IMediator mediator, CancellationToken ct) =>
+        {
+            await mediator.Send(new UpdateContactCommand(
+                req.TenantId, req.BusinessUnitId, id,
+                req.FirstName, req.LastName, req.JobTitle,
+                req.Email, req.Phone), ct);
+            return Results.NoContent();
+        }).WithName("UpdateContact");
+
+        // =====================================================================
+        // LEADS
+        // =====================================================================
+
+        group.MapGet("/leads", async (
+            [FromQuery] Guid tenantId, [FromQuery] Guid businessUnitId,
+            [FromQuery] string? status,
+            IMediator mediator, CancellationToken ct) =>
+            Results.Ok(await mediator.Send(new ListLeadsQuery(tenantId, businessUnitId, status), ct))
+        ).WithName("ListLeads");
+
+        group.MapGet("/leads/{id:guid}", async (
+            Guid id, [FromQuery] Guid tenantId,
+            IMediator mediator, CancellationToken ct) =>
+        {
+            var result = await mediator.Send(new GetLeadQuery(tenantId, id), ct);
+            return result is null ? Results.NotFound() : Results.Ok(result);
+        }).WithName("GetLead");
+
+        // CreateLeadCommand(TenantId, BusinessUnitId, Description, Source, AccountId?, ContactId?)
+        // Web sends: FirstName, LastName, Company, LeadSource
+        // Map: Description = FirstName + " " + LastName (+ Company if present)
+        //      Source = LeadSource ?? "Other"
+        group.MapPost("/leads", async (
+            [FromBody] CreateLeadApiRequest req,
+            IMediator mediator, CancellationToken ct) =>
+        {
+            var description = string.IsNullOrWhiteSpace(req.Company)
+                ? $"{req.FirstName} {req.LastName}".Trim()
+                : $"{req.FirstName} {req.LastName} — {req.Company}".Trim();
+
+            var id = await mediator.Send(new CreateLeadCommand(
+                req.TenantId,
+                req.BusinessUnitId,
+                description,
+                req.LeadSource ?? "Other"), ct);
+
+            return Results.Created($"/api/crm/leads/{id}", id);
+        }).WithName("CreateLead");
+
+        // QualifyLeadCommand(TenantId, BusinessUnitId, LeadId, AccountId, QualifiedByUserId)
+        // AccountId is Guid (non-nullable) — default to Guid.Empty if not supplied
+        group.MapPut("/leads/{id:guid}/qualify", async (
+            Guid id, [FromBody] QualifyLeadApiRequest req,
+            IMediator mediator, CancellationToken ct) =>
+        {
+            await mediator.Send(new QualifyLeadCommand(
+                req.TenantId,
+                req.BusinessUnitId,
+                id,
+                req.AccountId ?? Guid.Empty,        // Guid (non-nullable) in command
+                req.UserId), ct);
+            return Results.NoContent();
+        }).WithName("QualifyLead");
+
+        // DisqualifyLeadCommand(TenantId, BusinessUnitId, LeadId, Reason)
+        group.MapPut("/leads/{id:guid}/disqualify", async (
+            Guid id, [FromBody] DisqualifyLeadApiRequest req,
+            IMediator mediator, CancellationToken ct) =>
+        {
+            await mediator.Send(new DisqualifyLeadCommand(
+                req.TenantId, req.BusinessUnitId, id, req.Reason), ct);
+            return Results.NoContent();
+        }).WithName("DisqualifyLead");
+
+        // ConvertLeadCommand(TenantId, BusinessUnitId, LeadId, OpportunityTitle) — 4 args only
+        // The command derives AccountId from the Lead aggregate itself
+        group.MapPut("/leads/{id:guid}/convert", async (
+            Guid id, [FromBody] ConvertLeadApiRequest req,
+            IMediator mediator, CancellationToken ct) =>
+        {
+            var opportunityId = await mediator.Send(new ConvertLeadCommand(
+                req.TenantId,
+                req.BusinessUnitId,
+                id,
+                req.OpportunityTitle), ct);
+            return Results.Ok(opportunityId);
+        }).WithName("ConvertLead");
+
+        // =====================================================================
+        // OPPORTUNITIES
+        // =====================================================================
+
+        group.MapGet("/opportunities", async (
+            [FromQuery] Guid tenantId, [FromQuery] Guid businessUnitId,
+            [FromQuery] string? status,
+            IMediator mediator, CancellationToken ct) =>
+            Results.Ok(await mediator.Send(new ListOpportunitiesQuery(tenantId, businessUnitId, status), ct))
+        ).WithName("ListOpportunities");
+
+        group.MapGet("/opportunities/{id:guid}", async (
+            Guid id, [FromQuery] Guid tenantId,
+            IMediator mediator, CancellationToken ct) =>
+        {
+            var result = await mediator.Send(new GetOpportunityQuery(tenantId, id), ct);
+            return result is null ? Results.NotFound() : Results.Ok(result);
+        }).WithName("GetOpportunity");
+
+        group.MapPost("/opportunities", async (
+            [FromBody] CreateOpportunityApiRequest req,
+            IMediator mediator, CancellationToken ct) =>
+        {
+            var id = await mediator.Send(new CreateOpportunityCommand(
+                req.TenantId, req.BusinessUnitId, req.LeadId, req.AccountId, req.Title), ct);
+            return Results.Created($"/api/crm/opportunities/{id}", id);
+        }).WithName("CreateOpportunity");
+
+        // AdvanceOpportunityStageCommand(TenantId, BusinessUnitId, OpportunityId, NextStatus)
+        group.MapPut("/opportunities/{id:guid}/advance", async (
+            Guid id, [FromBody] AdvanceStageApiRequest req,
+            IMediator mediator, CancellationToken ct) =>
+        {
+            await mediator.Send(new AdvanceOpportunityStageCommand(
+                req.TenantId, req.BusinessUnitId, id, req.NewStage), ct);
+            return Results.NoContent();
+        }).WithName("AdvanceOpportunityStage");
+
+        // MarkOpportunityWonCommand(TenantId, BusinessUnitId, OpportunityId,
+        //     CloseReason, CloseNotes?, ClosedByUserId?)
+        group.MapPut("/opportunities/{id:guid}/won", async (
+            Guid id, [FromBody] MarkWonApiRequest req,
+            IMediator mediator, CancellationToken ct) =>
+        {
+            await mediator.Send(new MarkOpportunityWonCommand(
+                req.TenantId, req.BusinessUnitId, id,
+                req.CloseReason, req.CloseNotes), ct);
+            return Results.NoContent();
+        }).WithName("MarkOpportunityWon");
+
+        // MarkOpportunityLostCommand(TenantId, BusinessUnitId, OpportunityId,
+        //     CloseReason, CloseNotes?, ClosedByUserId?)
+        group.MapPut("/opportunities/{id:guid}/lost", async (
+            Guid id, [FromBody] MarkLostApiRequest req,
+            IMediator mediator, CancellationToken ct) =>
+        {
+            await mediator.Send(new MarkOpportunityLostCommand(
+                req.TenantId, req.BusinessUnitId, id,
+                req.CloseReason, req.CloseNotes), ct);
+            return Results.NoContent();
+        }).WithName("MarkOpportunityLost");
 
         return app;
     }
 }
 
-// ── API Request DTOs ──────────────────────────────────────────────────────────
+// =============================================================================
+// API REQUEST DTOs — parallel to ApiClient DTOs, Api-side only
+// =============================================================================
 
 public sealed record CreateAccountApiRequest(
-    Guid TenantId,
-    Guid BusinessUnitId,
-    string Name,
-    string AccountType,
-    string? Industry = null,
-    string? Website = null,
-    string? Email = null,
-    string? Phone = null,
-    string? BillingCity = null,
-    string? BillingCountry = null);
+    Guid TenantId, Guid BusinessUnitId, string Name, string AccountType,
+    string? Industry = null, string? Website = null,
+    string? Email = null, string? Phone = null,
+    string? BillingCity = null, string? BillingCountry = null);
 
 public sealed record UpdateAccountApiRequest(
-    Guid TenantId,
-    Guid BusinessUnitId,
-    string Name,
-    string? Industry = null,
-    string? Website = null,
-    string? BillingCity = null,
-    string? BillingCountry = null);
+    Guid TenantId, Guid BusinessUnitId, string Name,
+    string? Industry = null, string? Website = null,
+    string? BillingCity = null, string? BillingCountry = null);
 
-public sealed record DeactivateAccountApiRequest(
-    Guid TenantId,
-    Guid BusinessUnitId);
+public sealed record DeactivateAccountApiRequest(Guid TenantId, Guid BusinessUnitId);
 
 public sealed record CreateContactApiRequest(
-    Guid TenantId,
-    Guid BusinessUnitId,
-    string FirstName,
-    string LastName,
-    string? JobTitle = null,
-    string? Email = null,
-    string? Phone = null,
-    bool? IsPrimary = null);
+    Guid TenantId, Guid BusinessUnitId,
+    string FirstName, string LastName,
+    string? JobTitle = null, string? Email = null,
+    string? Phone = null, bool? IsPrimary = null);
 
-// Missing — Contacts
-public sealed record GetContactApiRequest(Guid TenantId);
 public sealed record UpdateContactApiRequest(
     Guid TenantId, Guid BusinessUnitId,
     string FirstName, string LastName,
-    string? JobTitle, string? Email, string? Phone);
+    string? JobTitle = null, string? Email = null, string? Phone = null);
 
-// Missing — Leads
+// Lead — Description+Source model (matches CreateLeadCommand signature)
 public sealed record CreateLeadApiRequest(
     Guid TenantId, Guid BusinessUnitId,
     string FirstName, string LastName,
-    string? Email, string? Phone, string? Company, string? Source);
-public sealed record QualifyLeadApiRequest(Guid TenantId, Guid BusinessUnitId);
-public sealed record DisqualifyLeadApiRequest(Guid TenantId, Guid BusinessUnitId, string Reason);
-public sealed record ConvertLeadApiRequest(Guid TenantId, Guid BusinessUnitId);
+    string? Email = null, string? Phone = null,
+    string? Company = null, string? LeadSource = null);
 
-// Missing — Opportunities
-public sealed record CreateOpportunityApiRequest(
+// QualifyLeadCommand.AccountId is Guid (non-nullable) — UserId maps to QualifiedByUserId
+public sealed record QualifyLeadApiRequest(
     Guid TenantId, Guid BusinessUnitId,
-    string Name, Guid AccountId, decimal? EstimatedValue, string? Currency);
-public sealed record AdvanceStageApiRequest(Guid TenantId, Guid BusinessUnitId, Guid StageId);
-public sealed record MarkWonApiRequest(Guid TenantId, Guid BusinessUnitId);
-public sealed record MarkLostApiRequest(Guid TenantId, Guid BusinessUnitId, string Reason);
+    Guid UserId, Guid? AccountId = null);
+
+public sealed record DisqualifyLeadApiRequest(
+    Guid TenantId, Guid BusinessUnitId, string Reason);
+
+// ConvertLeadCommand takes only 4 args — AccountId is on the Lead aggregate
+public sealed record ConvertLeadApiRequest(
+    Guid TenantId, Guid BusinessUnitId, string OpportunityTitle,
+    Guid? AccountId = null,                 // ignored — kept for Web ApiClient compat
+    decimal? EstimatedValue = null,         // ignored — not in command
+    string? Currency = null);              // ignored — not in command
+
+public sealed record CreateOpportunityApiRequest(
+    Guid TenantId, Guid BusinessUnitId, Guid LeadId, Guid AccountId, string Title);
+
+// AdvanceOpportunityStageCommand uses NextStatus (string enum name)
+public sealed record AdvanceStageApiRequest(
+    Guid TenantId, Guid BusinessUnitId, string NewStage);
+
+// MarkOpportunityWonCommand uses CloseReason (string), not FinalValue
+public sealed record MarkWonApiRequest(
+    Guid TenantId, Guid BusinessUnitId,
+    string CloseReason = "RelationshipWon",
+    string? CloseNotes = null);
+
+// MarkOpportunityLostCommand uses CloseReason (string), not just Reason
+public sealed record MarkLostApiRequest(
+    Guid TenantId, Guid BusinessUnitId,
+    string CloseReason = "Other",
+    string? CloseNotes = null);

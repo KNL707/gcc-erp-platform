@@ -1,5 +1,7 @@
-﻿using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
+﻿using IESEnterprise.EnterpriseStructure.Application.Queries;
 using IESEnterprise.EnterpriseStructure.Domain.ValueObjects;
+using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
+using MediatR;
 
 namespace IESEnterprise.EnterpriseStructure.Application.Commands;
 
@@ -12,6 +14,14 @@ public sealed record CreateEnterpriseCommand(
     Guid TenantId,
     string Name,
     string? Description = null) : ICommand<Guid>;
+
+/// <summary>
+/// Resolves the single Enterprise for a tenant.
+/// Phase 1: one Enterprise per tenant — returns FirstOrDefault.
+/// Used by EnterpriseContext in the Blazor Web app to bootstrap all
+/// Enterprise Structure screens without requiring a known EnterpriseId.
+/// </summary>
+public sealed record GetEnterpriseByTenantQuery(Guid TenantId) : IRequest<EnterpriseDto?>;
 
 // =============================================================================
 // DIVISION

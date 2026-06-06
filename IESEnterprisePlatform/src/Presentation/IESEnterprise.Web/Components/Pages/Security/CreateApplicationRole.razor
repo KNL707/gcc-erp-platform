@@ -1,0 +1,280 @@
+@page "/security/roles/create"
+@using IESEnterprise.Web.Services
+@using IESEnterprise.Web.Auth
+@inject ApiClient Api
+@inject ICurrentUserContext UserContext
+@inject NavigationManager Nav
+
+<PageTitle>Create Role — IES Enterprise</PageTitle>
+
+<RadzenStack Gap="1.5rem" Style="max-width:680px;">
+
+    @* ── Breadcrumb ──────────────────────────────────────────────────── *@
+    <RadzenBreadCrumb>
+        <RadzenBreadCrumbItem Path="/security/roles" Text="Application Roles" />
+        <RadzenBreadCrumbItem Text="New Role" />
+    </RadzenBreadCrumb>
+
+    @* ── Page header ─────────────────────────────────────────────────── *@
+    <RadzenStack Gap="0.25rem">
+        <RadzenText TextStyle="TextStyle.H5" TagName="TagName.H1"
+                    Style="margin:0;font-weight:600;">New Application Role</RadzenText>
+        <RadzenText TextStyle="TextStyle.Body2"
+                    Style="color:var(--rz-text-secondary-color);margin:0;">
+            Define a named permission set scoped to a module.
+            Permissions use the format <code>Resource:Action</code>
+            (e.g. <code>Opportunity:Create</code>, <code>Invoice:*</code>).
+        </RadzenText>
+    </RadzenStack>
+
+    @* ── Error banner ────────────────────────────────────────────────── *@
+    @if (_errorMessage is not null)
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Danger" ShowIcon="true" Variant="Variant.Flat"
+                     Close="@(() => _errorMessage = null)">
+            @_errorMessage
+        </RadzenAlert>
+    }
+
+    @* ── Form card ───────────────────────────────────────────────────── *@
+    <RadzenCard>
+        <RadzenStack Gap="1.25rem">
+
+            @* Role name *@
+            <RadzenStack Gap="0.25rem">
+                <RadzenLabel Text="Role Name *" />
+                <RadzenTextBox @bind-Value="_name"
+                               Placeholder="e.g. SalesManager"
+                               Style="width:100%;" />
+                @if (_showValidation && string.IsNullOrWhiteSpace(_name))
+                {
+                    <RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-danger);">
+                        Role name is required.
+                    </RadzenText>
+                }
+            </RadzenStack>
+
+            @* Description *@
+            <RadzenStack Gap="0.25rem">
+                <RadzenLabel Text="Description" />
+                <RadzenTextArea @bind-Value="_description"
+                                Placeholder="What does this role allow?"
+                                Rows="2"
+                                Style="width:100%;" />
+            </RadzenStack>
+
+            @* Context / Module *@
+            <RadzenStack Gap="0.25rem">
+                <RadzenLabel Text="Module (Context Name) *" />
+                <RadzenDropDown @bind-Value="_contextName"
+                                Data="_contextOptions"
+                                Placeholder="Select module…"
+                                Style="width:100%;" />
+                @if (_showValidation && string.IsNullOrWhiteSpace(_contextName))
+                {
+                    <RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-danger);">
+                        Module is required.
+                    </RadzenText>
+                }
+            </RadzenStack>
+
+            @* System role toggle *@
+            <RadzenStack Orientation="Orientation.Horizontal"
+                         Gap="0.75rem"
+                         AlignItems="AlignItems.Center">
+                <RadzenCheckBox @bind-Value="_isSystemRole" />
+                <RadzenLabel Text="System Role (seeded — cannot be deleted)" />
+            </RadzenStack>
+
+            
+            @* Permissions entry *@
+            <RadzenStack Gap="0.5rem">
+                <RadzenLabel Text="Permission Claims" />
+                <RadzenText TextStyle="TextStyle.Caption"
+                            Style="color:var(--rz-text-secondary-color);">
+                    Format: <code>Resource:Action</code> — use <code>*</code> for wildcard
+                    (e.g. <code>Opportunity:*</code> grants all Opportunity actions).
+                    One claim per line.
+                </RadzenText>
+
+                @* Input row *@
+                <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" AlignItems="AlignItems.Center">
+                    <RadzenTextBox @bind-Value="_newPermission"
+                                   Placeholder="e.g. Opportunity:Create"
+                                   Style="flex:1;"
+                                   @onkeydown="OnPermissionKeyDown" />
+                    <RadzenButton Icon="add"
+                                  ButtonStyle="ButtonStyle.Secondary"
+                                  Size="ButtonSize.Small"
+                                  Disabled="@string.IsNullOrWhiteSpace(_newPermission)"
+                                  Click="@AddPermission"
+                                  title="Add permission" />
+                </RadzenStack>
+
+                @if (_permissionError is not null)
+                {
+                    <RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-danger);">
+                        @_permissionError
+                    </RadzenText>
+                }
+
+                @* Current permissions list *@
+                @if (_permissions.Count > 0)
+                {
+                    <RadzenStack Gap="0.25rem">
+                        @foreach (var p in _permissions)
+                        {
+                            <RadzenStack Orientation="Orientation.Horizontal"
+                                         Gap="0.5rem"
+                                         AlignItems="AlignItems.Center"
+                                         Style="padding:0.25rem 0.5rem;background:var(--rz-base-200);border-radius:4px;">
+                                <RadzenIcon Icon="verified_user"
+                                            Style="font-size:1rem;color:var(--rz-primary);" />
+                                <RadzenText Style="flex:1;margin:0;font-family:monospace;font-size:0.85rem;">
+                                    @p
+                                </RadzenText>
+                                <RadzenButton Icon="close"
+                                              ButtonStyle="ButtonStyle.Danger"
+                                              Variant="Variant.Text"
+                                              Size="ButtonSize.ExtraSmall"
+                                              Click="@(() => RemovePermission(p))"
+                                              title="Remove" />
+                            </RadzenStack>
+                        }
+                    </RadzenStack>
+                }
+                else
+                {
+                    <RadzenText TextStyle="TextStyle.Caption"
+                                Style="color:var(--rz-text-disabled-color);font-style:italic;">
+                        No permissions added yet.
+                    </RadzenText>
+                }
+            </RadzenStack>
+
+            @* Actions *@
+            <RadzenStack Orientation="Orientation.Horizontal"
+                         JustifyContent="JustifyContent.End"
+                         Gap="0.5rem"
+                         Style="margin-top:0.5rem;">
+                <RadzenButton Text="Cancel"
+                              ButtonStyle="ButtonStyle.Light"
+                              Click="@(() => Nav.NavigateTo("/security/roles"))" />
+                <RadzenButton Text="Create Role"
+                              Icon="shield"
+                              ButtonStyle="ButtonStyle.Primary"
+                              IsBusy="_saving"
+                              Click="@Submit" />
+            </RadzenStack>
+
+        </RadzenStack>
+    </RadzenCard>
+
+</RadzenStack>
+
+@code {
+    // ── State ─────────────────────────────────────────────────────────────────
+    private string _name          = string.Empty;
+    private string _description   = string.Empty;
+    private string _contextName   = string.Empty;
+    private bool   _isSystemRole;
+
+    private readonly List<string> _permissions    = [];
+    private string                _newPermission  = string.Empty;
+    private string?               _permissionError;
+
+    private bool    _saving;
+    private bool    _showValidation;
+    private string? _errorMessage;
+
+    // Bounded context module names — matches ContextName values used across the platform
+    private static readonly List<string> _contextOptions =
+    [
+        "EnterpriseStructure",
+        "SecurityAndAccess",
+        "FinancialLedger",
+        "CustomerRelationship",
+        "SalesManagement",
+        "CampaignManagement",
+        "Platform"
+    ];
+
+    // ── Lifecycle ─────────────────────────────────────────────────────────────
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Rule 5.20 — initialise auth context before any API call
+        await ((BlazorCurrentUserContext)UserContext).InitialiseAsync();
+    }
+
+    // ── Permission management ─────────────────────────────────────────────────
+
+    private void AddPermission()
+    {
+        _permissionError = null;
+        var trimmed = _newPermission.Trim();
+
+        if (string.IsNullOrWhiteSpace(trimmed))
+            return;
+
+        // Validate format: "Resource:Action" or "Resource:*"
+        var parts = trimmed.Split(':');
+        if (parts.Length != 2 || string.IsNullOrWhiteSpace(parts[0])
+                               || string.IsNullOrWhiteSpace(parts[1]))
+        {
+            _permissionError = "Invalid format. Use Resource:Action (e.g. Opportunity:Create).";
+            return;
+        }
+
+        if (_permissions.Contains(trimmed, StringComparer.OrdinalIgnoreCase))
+        {
+            _permissionError = $"'{trimmed}' is already in the list.";
+            return;
+        }
+
+        _permissions.Add(trimmed);
+        _newPermission = string.Empty;
+    }
+
+    private void RemovePermission(string permission)
+        => _permissions.Remove(permission);
+
+    private void OnPermissionKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") AddPermission();
+    }
+
+    // ── Submit ────────────────────────────────────────────────────────────────
+
+    private async Task Submit()
+    {
+        _showValidation = true;
+        _errorMessage   = null;
+
+        if (string.IsNullOrWhiteSpace(_name))     return;
+        if (string.IsNullOrWhiteSpace(_contextName)) return;
+
+        _saving = true;
+        try
+        {
+            var newId = await Api.CreateApplicationRoleAsync(
+                new CreateApplicationRoleRequest(
+                    UserContext.TenantId.Value,
+                    _name.Trim(),
+                    _contextName,
+                    _description.Trim(),
+                    _isSystemRole,
+                    _permissions));
+
+            Nav.NavigateTo("/security/roles");
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = $"Failed to create role: {ex.Message}";
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+}
