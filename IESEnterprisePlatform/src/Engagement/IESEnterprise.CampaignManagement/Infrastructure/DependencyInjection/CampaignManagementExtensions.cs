@@ -1,11 +1,14 @@
 using FluentValidation;
 using IESEnterprise.CampaignManagement.Application.Handlers;
+using IESEnterprise.CampaignManagement.Application.Services;
 using IESEnterprise.CampaignManagement.Application.Validators;
 using IESEnterprise.CampaignManagement.Domain.Ports.Repositories;
 using IESEnterprise.CampaignManagement.Infrastructure.Messaging;
 using IESEnterprise.CampaignManagement.Infrastructure.Persistence;
 using IESEnterprise.CampaignManagement.Infrastructure.Persistence.Repositories;
+using IESEnterprise.CampaignManagement.Infrastructure.Services;
 using IESEnterprise.Platform.Multitenancy;
+using MassTransit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -15,7 +18,8 @@ namespace IESEnterprise.CampaignManagement.Infrastructure.DependencyInjection;
 public static class CampaignManagementExtensions
 {
     /// <summary>
-    /// Registers all Campaign Management services, repositories, DbContext and validators.
+    /// Registers all Campaign Management services, repositories, DbContext, validators,
+    /// and workflow execution infrastructure.
     ///
     /// FIX for Known Issue #1 (Master Handoff §11):
     /// Uses ITenantContext.CurrentTenantSlug + ITenantConnectionResolver.Resolve(slug, "marketing")
@@ -48,6 +52,14 @@ public static class CampaignManagementExtensions
         services.AddScoped<CampaignOutboxDispatcher>();
         services.AddScoped<CampaignResponseRecordedPublisher>();
 
+        // ── Workflow action services (Phase 1 stubs) ──────────────────────────
+        // Phase 2: replace each stub binding with the real implementation.
+        // The consumer (WorkflowStepExecutor) and all handlers depend only on the
+        // interface — swap is a one-line change per service in this file.
+        services.AddScoped<IEmailDispatcher, StubEmailDispatcher>();
+        services.AddScoped<ISdrNotificationService, StubSdrNotificationService>();
+        services.AddScoped<IContactTagService, StubContactTagService>();
+
         // Repository registrations — implementations ONLY (interfaces in Domain/Ports/Repositories/)
         services.AddScoped<ICampaignSegmentRepository, SqlServerCampaignSegmentRepository>();
         services.AddScoped<ISingleSendCampaignRepository, SqlServerSingleSendCampaignRepository>();
@@ -58,10 +70,31 @@ public static class CampaignManagementExtensions
         // FluentValidation — register all validators from this assembly
         services.AddValidatorsFromAssemblyContaining<CreateCampaignSegmentValidator>();
 
-        // MediatR handlers are registered via assembly scan in the API/AppHost project:
-        services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(typeof(CampaignManagementExtensions).Assembly));
-        //services.AddMediatR(cfg => cfg.RegisterServicesFromAssemblyContaining<CreateCampaignSegmentHandler>());
+        // MediatR handlers — registered via assembly scan
+        services.AddMediatR(cfg =>
+            cfg.RegisterServicesFromAssembly(typeof(CampaignManagementExtensions).Assembly));
 
         return services;
+    }
+
+    /// <summary>
+    /// Registers the WorkflowStepExecutor MassTransit consumer.
+    /// Called inside the AddMassTransit() configurator in Program.cs / AppHost,
+    /// AFTER AddCampaignManagement() — this follows the MassTransit-before-context
+    /// registration order (rule 5.16 inverse: consumer registration is additive here
+    /// because MassTransit is already configured at the call site).
+    ///
+    /// Usage in Program.cs:
+    ///   builder.Services.AddMassTransit(x =>
+    ///   {
+    ///       x.AddCampaignManagementConsumers();
+    ///       x.UsingRabbitMq(...);
+    ///   });
+    /// </summary>
+    public static IBusRegistrationConfigurator AddCampaignManagementConsumers(
+        this IBusRegistrationConfigurator configurator)
+    {
+        configurator.AddConsumer<WorkflowStepExecutor>();
+        return configurator;
     }
 }

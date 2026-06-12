@@ -232,6 +232,16 @@ public static class EnterpriseEndpoints
             return Results.Ok(result);
         }).WithName("GetDepartmentsByEnterprise");
 
+         group.MapPost("/departments/deactivate", async (
+             [FromBody] DeactivateDepartmentRequest req,
+             IMediator mediator, CancellationToken ct) =>
+         {
+             if (req.TenantId == Guid.Empty || req.DepartmentId == Guid.Empty)
+                 return Results.BadRequest("TenantId and DepartmentId are required.");
+             await mediator.Send(new DeactivateDepartmentCommand(req.TenantId, req.DepartmentId), ct);
+             return Results.Ok();
+         });
+
         return app;
     }
 }
@@ -279,3 +289,5 @@ public sealed record CreateDepartmentRequest(
 
 public sealed record AssignDepartmentToBusinessUnitRequest(
     Guid TenantId, Guid DepartmentId, Guid BusinessUnitId);
+
+public sealed record DeactivateDepartmentRequest(Guid TenantId, Guid DepartmentId);

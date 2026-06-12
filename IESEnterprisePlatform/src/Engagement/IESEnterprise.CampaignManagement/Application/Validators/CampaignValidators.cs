@@ -114,9 +114,9 @@ public sealed class AddWorkflowStepValidator : AbstractValidator<AddWorkflowStep
         RuleFor(x => x.TenantId).NotEmpty();
         RuleFor(x => x.BusinessUnitId).NotEmpty();
         RuleFor(x => x.WorkflowCampaignId).NotEmpty();
-        RuleFor(x => x.StepName).NotEmpty().MaximumLength(200);
+        RuleFor(x => x.Label).NotEmpty().MaximumLength(200);
         RuleFor(x => x.ActionType).InclusiveBetween(1, 4);
-        RuleFor(x => x.StepOrder).GreaterThan(0);
+        RuleFor(x => x.Order).GreaterThan(0);
         RuleFor(x => x.ActionData).MaximumLength(2000).When(x => x.ActionData is not null);
     }
 }

@@ -1,8 +1,11 @@
 ﻿using IESEnterprise.CampaignManagement.Application.Commands;
 using IESEnterprise.CampaignManagement.Domain;
 using IESEnterprise.CampaignManagement.Domain.Ports.Repositories;
+using IESEnterprise.CampaignManagement.Domain.ValueObjects;
+using IESEnterprise.CampaignManagement.Infrastructure.Persistence;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using MediatR;
+using Microsoft.EntityFrameworkCore;
 
 namespace IESEnterprise.CampaignManagement.Application.Handlers;
 
@@ -88,9 +91,9 @@ internal sealed class ListEnrollmentsHandler(ICampaignEnrollmentRepository repo)
                 e.Id.Value,
                 e.ContactId,
                 e.Status.ToString(),
-                e.CurrentStepId?.Value,
                 e.EnrolledAt,
-                e.CompletedAt))
+                e.CompletedAt,
+                e.CurrentStepId?.Value))
             .ToList();
     }
 }
@@ -113,5 +116,60 @@ internal sealed class ListCampaignResponsesHandler(ICampaignResponseRepository r
                 r.Notes,
                 r.RecordedAt))
             .ToList();
+    }
+}
+
+// ── Handler ───────────────────────────────────────────────────────────────────
+// GetWorkflowCampaignQuery is declared in CampaignCommandsandQueries_.cs:
+//   public sealed record GetWorkflowCampaignQuery(Guid TenantId, Guid CampaignId)
+//       : IQuery<WorkflowCampaignDetailDto?>;
+// DO NOT redeclare it here — duplicate declaration causes CS0101 and MediatR mismatch.
+internal sealed class GetWorkflowCampaignHandler(MarketingDbContext db)
+    : IRequestHandler<GetWorkflowCampaignQuery, WorkflowCampaignDetailDto?>
+{
+    public async Task<WorkflowCampaignDetailDto?> Handle(
+        GetWorkflowCampaignQuery request,
+        CancellationToken cancellationToken)
+    {
+        // Canonical query has: request.TenantId, request.CampaignId
+        // Rule 5.22: EF.Property<Guid> for VO-mapped ID comparison
+        var campaign = await db.WorkflowCampaigns
+            .Include(w => w.Steps)
+            .Include(w => w.Transitions)
+            .AsNoTracking()
+            .FirstOrDefaultAsync(
+                w => w.Id == new WorkflowCampaignId(request.CampaignId)
+                  && w.TenantId == new TenantId(request.TenantId),
+                cancellationToken);
+
+        if (campaign is null)
+            return null;
+
+        var steps = campaign.Steps
+            .OrderBy(s => s.StepOrder)
+            .Select(s => new WorkflowStepDto(
+                s.Id.Value,
+                s.StepOrder,
+                s.Name,
+                s.ActionType.ToString()))
+            .ToList();
+
+        var transitions = campaign.Transitions
+            .Select(t => new StepTransitionDto(
+                t.Id.Value,
+                t.FromStepId.Value,
+                t.ToStepId.Value,
+                t.Condition.ToString()))
+            .ToList();
+
+        return new WorkflowCampaignDetailDto(
+            campaign.Id.Value,
+            campaign.Name,
+            campaign.Description,
+            campaign.Status.ToString(),
+            campaign.Steps.Count,
+            campaign.CreatedAt,
+            steps,
+            transitions);
     }
 }

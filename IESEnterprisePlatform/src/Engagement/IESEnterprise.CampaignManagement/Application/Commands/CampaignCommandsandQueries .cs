@@ -133,9 +133,9 @@ public sealed record EnrollmentDto(
     Guid Id,
     Guid ContactId,
     string Status,
-    Guid? CurrentStepId,
     DateTimeOffset EnrolledAt,
-    DateTimeOffset? CompletedAt);
+    DateTimeOffset? CompletedAt,
+    Guid? CurrentStepId);
 
 public sealed record CampaignResponseDto(
     Guid Id,
@@ -144,3 +144,28 @@ public sealed record CampaignResponseDto(
     string ResponseType,
     string? Notes,
     DateTimeOffset RecordedAt);
+
+public sealed record GetWorkflowCampaignQuery(Guid TenantId, Guid CampaignId)
+    : IQuery<WorkflowCampaignDetailDto?>;
+
+public sealed record WorkflowStepDto(
+    Guid StepId,
+    int Order,
+    string Label,
+    string ActionType);
+
+public sealed record StepTransitionDto(
+    Guid TransitionId,
+    Guid FromStepId,
+    Guid ToStepId,
+    string ConditionType);
+
+public sealed record WorkflowCampaignDetailDto(
+    Guid Id,
+    string Name,
+    string? Description,
+    string Status,
+    int StepCount,
+    DateTimeOffset CreatedAt,
+    IReadOnlyList<WorkflowStepDto> Steps,
+    IReadOnlyList<StepTransitionDto> Transitions);

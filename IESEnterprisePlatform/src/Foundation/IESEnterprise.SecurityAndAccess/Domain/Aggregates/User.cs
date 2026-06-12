@@ -123,16 +123,20 @@ public sealed class User : AggregateRoot<UserId>
     }
     // ── Role Assignment ───────────────────────────────────────────────────────
 
-    public UserRoleAssignment AssignRole(ApplicationRoleId roleId)
+    public UserRoleAssignment AssignRole(ApplicationRoleId roleId, Guid businessUnitId)
     {
-        // Idempotency guard: same role + same BU
+        if (businessUnitId == Guid.Empty)
+            throw new ArgumentException(
+                "BusinessUnitId is required for role assignments (ADR-007).", nameof(businessUnitId));
+
+        // Natural key idempotency: same role in same BU is a duplicate
         var existing = _roleAssignments.FirstOrDefault(
-            ra => ra.RoleId == roleId );
+            ra => ra.RoleId == roleId && ra.BusinessUnitId == businessUnitId);
 
         if (existing is not null)
             throw new RoleAlreadyAssignedDomainException(Id.Value, roleId.Value);
 
-        var assignment = UserRoleAssignment.Create(Id, roleId, TenantId);
+        var assignment = UserRoleAssignment.Create(Id, roleId, TenantId, businessUnitId);
         _roleAssignments.Add(assignment);
 
         RaiseDomainEvent(new RoleAssignedToUser(

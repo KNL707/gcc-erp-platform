@@ -1,4 +1,5 @@
 ﻿using IESEnterprise.Api.Endpoints;
+using IESEnterprise.CampaignManagement.Application.Commands;
 using IESEnterprise.SecurityAndAccess.Domain.Aggregates;
 using IESEnterprise.Web.Auth;
 using Microsoft.AspNetCore.Components.Routing;
@@ -130,12 +131,12 @@ public sealed class ApiClient
     public Task ReactivateTenantAsync(Guid id, CancellationToken ct = default) =>
         PutAsync($"/api/tenants/{id}/reactivate", new { }, ct);
 
-    
+
     // =========================================================================
     // ENTERPRISE STRUCTURE
     // =========================================================================
 
-    
+
     // ---------- Enterprise (bootstrap resolution) ----------
 
     // GET /api/enterprise?tenantId=
@@ -190,7 +191,7 @@ public sealed class ApiClient
         => await PostAsync("/api/enterprise/divisions/rename",
                new RenameDivisionRequest(tenantId, divisionId, newName));
 
-   
+
 
     // ── Business Units ──────────────────────────────────────────────────────
     public Task<Guid> CreateBusinessUnitAsync(CreateBusinessUnitRequest request, CancellationToken ct = default) =>
@@ -283,7 +284,7 @@ public sealed class ApiClient
         var qs = BuildQueryString(("scopeType", scopeTypeFilter));
         return GetAsync<IReadOnlyList<DepartmentDto>>($"/api/enterprise/{enterpriseId}/departments{qs}", ct);
     }
-       
+
 
     // ---------- Legal Reporting Units ----------
 
@@ -315,6 +316,8 @@ public sealed class ApiClient
     // POST /api/enterprise/departments/assign-business-unit
     public async Task PostAssignDepartmentAsync(AssignDepartmentToBusinessUnitRequest req)
         => await PostAsync("/api/enterprise/departments/assign-business-unit", req);
+    public Task DeactivateDepartmentAsync(DeactivateDepartmentRequest req, CancellationToken ct = default)
+    => PostAsync("/api/enterprise/departments/deactivate", req, ct);
 
     // =========================================================================
     // FINANCIAL LEDGER
@@ -610,17 +613,43 @@ public sealed class ApiClient
     public Task<Guid> CreateWorkflowCampaignAsync(CreateWorkflowCampaignRequest request, CancellationToken ct = default) =>
         PostStructAsync<CreateWorkflowCampaignRequest, Guid>("/api/campaigns/workflows", request, ct);
 
-    public Task<Guid> AddWorkflowStepAsync(Guid id, AddWorkflowStepRequest request, CancellationToken ct = default) =>
-        PostStructAsync<AddWorkflowStepRequest, Guid>($"/api/campaigns/workflows/{id}/steps", request, ct);
+    //public Task<Guid> AddWorkflowStepAsync(Guid id, AddWorkflowStepRequest request, CancellationToken ct = default) =>
+    //    PostStructAsync<AddWorkflowStepRequest, Guid>($"/api/campaigns/workflows/{id}/steps", request, ct);
 
-    public Task AddWorkflowTransitionAsync(Guid id, AddWorkflowTransitionRequest request, CancellationToken ct = default) =>
-        PostAsync($"/api/campaigns/workflows/{id}/transitions", request, ct);
+    //public Task AddWorkflowTransitionAsync(Guid id, AddWorkflowTransitionRequest request, CancellationToken ct = default) =>
+    //    PostAsync($"/api/campaigns/workflows/{id}/transitions", request, ct);
 
-    public Task ActivateWorkflowAsync(Guid id, ActivateWorkflowCampaignRequest request, CancellationToken ct = default) =>
-        PutAsync($"/api/campaigns/workflows/{id}/activate", request, ct);
+    //public Task ActivateWorkflowAsync(Guid id, ActivateWorkflowCampaignRequest request, CancellationToken ct = default) =>
+    //    PutAsync($"/api/campaigns/workflows/{id}/activate", request, ct);
+    // POST /api/campaigns/workflow/steps
+    public async Task AddWorkflowStepAsync(
+        AddWorkflowStepRequest request, CancellationToken ct = default)
+    {
+        // Send the request object directly so property names match the backend DTO exactly
+        await PostAsync("/api/campaigns/workflow/steps", request, ct);
+    }
+
+    // POST /api/campaigns/workflow/transitions
+    public async Task AddWorkflowTransitionAsync(
+        AddWorkflowTransitionRequest request, CancellationToken ct = default)
+    {
+        await PostAsync("/api/campaigns/workflow/transitions", request, ct);
+    }
+
+    // POST /api/campaigns/workflow/activate
+    public async Task ActivateWorkflowCampaignAsync(
+        ActivateWorkflowCampaignRequest request, CancellationToken ct = default)
+    {
+        await PostAsync("/api/campaigns/workflow/activate", request, ct);
+    }
 
     public Task PauseWorkflowAsync(Guid id, PauseWorkflowCampaignRequest request, CancellationToken ct = default) =>
         PutAsync($"/api/campaigns/workflows/{id}/pause", request, ct);
+    public Task<WorkflowCampaignDetailDto?> GetWorkflowCampaignAsync(
+    Guid tenantId, Guid campaignId, CancellationToken ct = default)
+    => GetAsync<WorkflowCampaignDetailDto>(
+        $"/api/campaigns/workflow/{campaignId}?tenantId={tenantId}");
+
 
     // =========================================================================
     // CAMPAIGN — Enrollments & Responses
@@ -634,6 +663,10 @@ public sealed class ApiClient
             ("campaignId", campaignId.ToString()));
         return GetAsync<IReadOnlyList<EnrollmentDto>>($"/api/campaigns/enrollments{qs}", ct);
     }
+
+    public Task AdvanceEnrollmentStepAsync(
+        AdvanceEnrollmentStepRequest request, CancellationToken ct = default)
+        => PostAsync($"/api/campaigns/enrollments/{request.EnrollmentId}/advance", request);
 
     public Task<Guid> EnrollContactAsync(EnrollContactRequest request, CancellationToken ct = default) =>
         PostStructAsync<EnrollContactRequest, Guid>("/api/campaigns/enrollments", request, ct);
@@ -751,6 +784,32 @@ public sealed class ApiClient
             $"?tenantId={tenantId}&businessUnitId={businessUnitId}", ct);
 
     // =========================================================================
+    // SECURITY — Data Access Policy Assignments
+    // =========================================================================
+
+    /// <summary>
+    /// Assigns a DataAccessPolicy to a user.
+    /// Maps to POST /api/security/users/{userId}/policies.
+    /// Request record field order: UserId, PolicyId, TenantId (matches existing record).
+    /// </summary>
+    public Task AssignDataAccessPolicyToUserAsync(
+        Guid userId, Guid policyId, Guid tenantId,
+        CancellationToken ct = default) =>
+        PostAsync(
+            $"/api/security/users/{userId}/policies",
+            new AssignDataAccessPolicyToUserRequest(userId, policyId, tenantId), ct);
+
+    /// <summary>
+    /// Revokes a DataAccessPolicy from a user.
+    /// Maps to DELETE /api/security/users/{userId}/policies/{policyId}?tenantId=
+    /// </summary>
+    public Task RevokeDataAccessPolicyFromUserAsync(
+        Guid userId, Guid policyId, Guid tenantId,
+        CancellationToken ct = default) =>
+        DeleteAsync(
+            $"/api/security/users/{userId}/policies/{policyId}?tenantId={tenantId}", ct);
+
+    // =========================================================================
     // SECURITY — Roles
     // =========================================================================
 
@@ -799,7 +858,7 @@ public sealed class ApiClient
         var qs = string.Join("&", parts);
         return string.IsNullOrEmpty(qs) ? string.Empty : $"?{qs}";
     }
-     
+
 
 }
 
@@ -856,7 +915,7 @@ public sealed record CreateDepartmentRequest(Guid TenantId, Guid EnterpriseId, s
 public sealed record AssignDepartmentToBusinessUnitRequest(Guid TenantId, Guid DepartmentId, Guid BusinessUnitId);
 public sealed record DepartmentDto(Guid Id, Guid EnterpriseId, string Code, string Name, string ScopeType, string CostCenterCode, bool IsActive, List<DepartmentAssignmentDto> Assignments);
 public sealed record DepartmentAssignmentDto(Guid Id, Guid BusinessUnitId, bool IsActive, DateTimeOffset AssignedAt);
-
+public sealed record DeactivateDepartmentRequest(Guid TenantId, Guid DepartmentId);
 // ── Financial Ledger ──────────────────────────────────────────────────────────
 public sealed record InitialiseLedgerRequest(Guid TenantId, Guid BusinessUnitId, Guid LegalEntityId, string BaseCurrency);
 public sealed record AddAccountSegmentRequest(Guid TenantId, Guid BusinessUnitId, Guid ChartOfAccountsId, string Code, string Name, string AccountType);
@@ -904,7 +963,7 @@ public sealed record AccountDetailDto(Guid Id, string Name, string AccountType, 
 public sealed record CreateAccountRequest(Guid TenantId, Guid BusinessUnitId, string Name, string AccountType, string? Industry);
 public sealed record UpdateAccountRequest(Guid TenantId, Guid BusinessUnitId, string Name, string? Industry);
 public sealed record DeactivateAccountRequest(Guid TenantId, Guid BusinessUnitId);
-public sealed record ContactSummaryDto(Guid Id, string FirstName, string LastName, string? Email, bool IsActive);
+public sealed record ContactSummaryDto(Guid ContactId, string FirstName, string LastName, string? Email, bool IsActive);
 public sealed record ContactDetailDto(Guid Id, string FirstName, string LastName, string? Email, string? Phone, Guid AccountId, bool IsActive);
 public sealed record CreateContactRequest(Guid TenantId, Guid BusinessUnitId, Guid AccountId, string FirstName, string LastName, string? Email, string? Phone);
 public sealed record UpdateContactRequest(Guid TenantId, Guid BusinessUnitId, string FirstName, string LastName, string? Email, string? Phone);
@@ -946,15 +1005,22 @@ public sealed record ScheduleCampaignRequest(Guid TenantId, Guid BusinessUnitId,
 public sealed record SelectWinningVariantRequest(Guid TenantId, Guid BusinessUnitId, string WinningLabel);
 public sealed record WorkflowCampaignDto(Guid Id, string Name, string Description, string Status, Guid SegmentId, int StepCount, DateTimeOffset CreatedAt);
 public sealed record CreateWorkflowCampaignRequest(Guid TenantId, Guid BusinessUnitId, string Name, string Description, Guid SegmentId, decimal? BudgetAmount, string? BudgetCurrency);
-public sealed record AddWorkflowStepRequest(Guid TenantId, Guid BusinessUnitId, string StepName, int ActionType, int StepOrder, string? ActionData);
-public sealed record AddWorkflowTransitionRequest(Guid TenantId, Guid BusinessUnitId, Guid FromStepId, Guid ToStepId, int ConditionType);
-public sealed record ActivateWorkflowCampaignRequest(Guid TenantId, Guid BusinessUnitId);
+public sealed record AddWorkflowStepRequest(Guid TenantId, Guid BusinessUnitId, Guid CampaignId, int Order, string Label, int ActionType);
+public sealed record AddWorkflowTransitionRequest(Guid TenantId, Guid BusinessUnitId, Guid CampaignId, Guid FromStepId, Guid ToStepId, int ConditionType);
+public sealed record ActivateWorkflowCampaignRequest(Guid TenantId, Guid BusinessUnitId, Guid CampaignId);
 public sealed record PauseWorkflowCampaignRequest(Guid TenantId, Guid BusinessUnitId);
-public sealed record EnrollmentDto(Guid Id, Guid ContactId, string Status, Guid? CurrentStepId, DateTimeOffset EnrolledAt, DateTimeOffset? CompletedAt);
+public sealed record EnrollmentDto(Guid Id, Guid ContactId, string Status, DateTimeOffset EnrolledAt, DateTimeOffset? CompletedAt, Guid? CurrentStepId);
 public sealed record EnrollContactRequest(Guid TenantId, Guid BusinessUnitId, Guid WorkflowCampaignId, Guid ContactId);
 public sealed record ExitEnrollmentRequest(Guid TenantId, Guid BusinessUnitId, Guid CampaignEnrollmentId, string Reason);
 public sealed record CampaignResponseDto(Guid Id, Guid ContactId, Guid CampaignId, string ResponseType, string? Notes, DateTimeOffset RecordedAt);
 public sealed record RecordCampaignResponseRequest(Guid TenantId, Guid BusinessUnitId, Guid CampaignId, Guid ContactId, int ResponseType, string? Notes);
+public sealed record WorkflowStepDto(Guid StepId, int Order, string Label, string ActionType);
+public sealed record StepTransitionDto(Guid TransitionId, Guid FromStepId, Guid ToStepId, string ConditionType);
+public sealed record WorkflowCampaignDetailDto(Guid Id, string Name, string? Description, string Status,
+                                            int StepCount, DateTimeOffset CreatedAt, IReadOnlyList<WorkflowStepDto> Steps,
+                                            IReadOnlyList<StepTransitionDto> Transitions);
+public sealed record AdvanceEnrollmentStepRequest(Guid TenantId, Guid BusinessUnitId, Guid EnrollmentId);
+
 
 // ── Security — paged result wrapper ──────────────────────────────────────────
 public sealed record PagedResultDto<T>(IReadOnlyList<T> Items, int TotalCount, int Page, int PageSize)
@@ -970,24 +1036,36 @@ public sealed record UserSummaryDto(
     DateTimeOffset CreatedAt, int RoleCount);
 
 public sealed record UserDetailDto(
-    Guid UserId, Guid TenantId, string Email, string FullName, bool IsActive,
+    Guid UserId,
+    Guid TenantId,
+    string Email,
+    string FullName,
+    bool IsActive,
     DateTimeOffset CreatedAt,
     IReadOnlyList<UserRoleAssignmentDto> RoleAssignments,
     IReadOnlyList<UserDataAccessPolicyDto> DataAccessPolicies);
 
 public sealed record UserRoleAssignmentDto(
-    Guid AssignmentId, Guid RoleId, string RoleName, string ContextName,
-    Guid BusinessUnitId, DateTimeOffset AssignedAt);
+    Guid AssignmentId,
+    Guid RoleId,
+    string RoleName,
+    string ContextName,
+    Guid BusinessUnitId,
+    DateTimeOffset AssignedAt);
+
 
 public sealed record UserDataAccessPolicyDto(
-    Guid PolicyId, string PolicyName, DateTimeOffset AssignedAt);
+    Guid PolicyId,
+    string PolicyName,
+    DateTimeOffset AssignedAt);
 
 public sealed record ApplicationRoleDto(
     Guid RoleId, string Name, string Description, string ContextName,
     bool IsSystemRole, IReadOnlyList<string> Permissions);
 
 public sealed record DataAccessPolicyDto(
-    Guid PolicyId, string Name,
+    Guid PolicyId,
+    string Name,
     IReadOnlyList<Guid> AllowedBusinessUnitIds,
     IReadOnlyList<Guid> AllowedLegalEntityIds);
 

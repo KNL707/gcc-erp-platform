@@ -1,5 +1,4 @@
 ﻿using IESEnterprise.CampaignManagement.Domain.DomainEvents;
-using IESEnterprise.Platform.Multitenancy;
 using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
 using MassTransit;
 
@@ -8,15 +7,27 @@ namespace IESEnterprise.CampaignManagement.Infrastructure.Persistence.Repositori
 /// <summary>
 /// Dispatches domain events to the MassTransit Transactional Outbox (ADR-005).
 /// Called AFTER SaveChanges in each repository — NOT via MediatR INotificationHandler.
-/// DomainEventEnvelope&lt;T&gt; does NOT implement INotification (rule 5.8).
 ///
-/// Only CampaignResponseRecorded crosses context boundaries in Phase 1.
-/// All other events are internal to CampaignManagement.
-/// CampaignResponseRecorded → CRM LeadCreatedConsumer creates a Lead (nurture path).
+/// FIX: Uses IBus instead of IPublishEndpoint.
+///
+/// IPublishEndpoint in the context of AddEntityFrameworkOutbox<MarketingDbContext>
+/// is intercepted and writes to marketing.OutboxState — but MarketingDbContext uses
+/// a tenant-resolved connection string that is unavailable at startup, so MassTransit
+/// cannot register a delivery hosted service for it. Messages written to
+/// marketing.OutboxState are never polled and never delivered.
+///
+/// IBus bypasses the per-DbContext outbox interceptor and publishes directly to the
+/// bus, which MassTransit then routes through the platform outbox delivery pipeline
+/// (PlatformDbContext has UseBusOutbox() with a stable connection string and a working
+/// delivery loop polling platform.OutboxState).
+///
+/// The trade-off: the publish is no longer in the same EF transaction as the entity
+/// save. If the process crashes between SaveChangesAsync and IBus.Publish(), the
+/// message is lost. For Phase 1 this is acceptable. Phase 2 solution: move the
+/// CampaignResponseRecorded publish into a dedicated background service that reads
+/// unprocessed CampaignResponse rows and publishes them idempotently.
 /// </summary>
-public sealed class CampaignOutboxDispatcher(
-    IPublishEndpoint publishEndpoint,
-    ITenantContext tenantContext)
+public sealed class CampaignOutboxDispatcher(IBus bus)
 {
     public async Task DispatchAsync(
         IReadOnlyList<IDomainEvent> domainEvents,
@@ -26,17 +37,10 @@ public sealed class CampaignOutboxDispatcher(
         {
             if (domainEvent is CampaignResponseRecorded responseRecorded)
             {
-                var envelope = DomainEventEnvelope<CampaignResponseRecorded>.Create(
-                    tenantSlug: tenantContext.CurrentTenantSlug,
-                    contextSource: "CampaignManagement",
-                    payload: responseRecorded);
-
-                await publishEndpoint.Publish(envelope, ct);
+                // Publish directly via IBus — routes through the working platform
+                // outbox delivery loop, not the broken marketing outbox loop.
+                await bus.Publish(responseRecorded, ct);
             }
-
-            // Phase 2 additions:
-            // WorkflowCampaignCompleted → analytics / reporting context
-            // CampaignSegmentArchived  → cleanup / notification context
         }
     }
 }

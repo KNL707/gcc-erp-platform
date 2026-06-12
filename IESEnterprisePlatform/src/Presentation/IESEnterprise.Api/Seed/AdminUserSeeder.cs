@@ -47,13 +47,21 @@ public static class AdminUserSeeder
             var factory = sp.GetRequiredService<SeededSecurityDbContextFactory>();
             using var context = factory.CreateForTenant(DemoTenantSlug, DemoTenantId);
 
-            // ── 2. Idempotency check — use AdminEmail constant ────────────────
-            // Use AnyAsync + email projection — avoids SELECT on PK column which may
-            // have a different column name (UserId vs Id) in the EF configuration.
+            // ── 2. Idempotency check ──────────────────────────────────────────
+            // Do NOT use .Where(u => u.TenantId == DemoTenantId) — VO record equality
+            // in EF LINQ triggers ValueConverter.Sanitize → Convert.ChangeType(TenantId, Guid)
+            // → InvalidCastException because TenantId does not implement IConvertible.
+            // The HasQueryFilter on SecurityDbContext already scopes all queries to the
+            // correct tenant via EF.Property<Guid> — the explicit Where is redundant and harmful.
+            //var alreadyExists = await context.Users
+            //    .AsNoTracking()
+            //    .AnyAsync(u => u.Email == AdminEmail);
             var alreadyExists = await context.Users
                 .AsNoTracking()
-                .Where(u => u.TenantId == DemoTenantId)
-                .AnyAsync(u => u.Email == AdminEmail);
+                .IgnoreQueryFilters() // 🔴 CRITICAL: Bypass global filter during seeding
+                .AnyAsync(u => EF.Property<Guid>(u, "TenantId") == DemoTenantId.Value
+                            && u.Email == AdminEmail);
+
 
             if (alreadyExists)
             {
@@ -78,27 +86,27 @@ public static class AdminUserSeeder
             // Admin can reassign via UI once a real BU is provisioned.
             // Query only the RoleId — avoids SELECT on PK column name mismatch.
             // ApplicationRoleId is the strongly-typed VO; the Guid value is what we need.
-            var securityAdminRoleId = await context.ApplicationRoles
-                .AsNoTracking()
-                .Where(r => r.Name == "SecurityAdministrator" && r.TenantId == DemoTenantId)
-                .Select(r => (Guid?)r.Id.Value)
-                .FirstOrDefaultAsync();
+            //var securityAdminRoleId = await context.ApplicationRoles
+            //    .AsNoTracking()
+            //    .Where(r => r.Name == "SecurityAdministrator" && r.TenantId == DemoTenantId)
+            //    .Select(r => (Guid?)r.Id.Value)
+            //    .FirstOrDefaultAsync();
 
-            if (securityAdminRoleId.HasValue)
-            {
-                var roleId = new IESEnterprise.SecurityAndAccess.Domain.ValueObjects.ApplicationRoleId(
-                    securityAdminRoleId.Value);
-                // User.AssignRole(ApplicationRoleId roleId, Guid businessUnitId)
-                // Guid.Empty = platform-level scope (no BU yet at seed time)  Guid.Parse("E6009CB1-CE39-4D91-9CF8-E0774825A442")
-                adminUser.AssignRole(roleId );
-                logger.LogInformation("AdminUserSeeder: assigned SecurityAdministrator role.");
-            }
-            else
-            {
-                logger.LogWarning(
-                    "AdminUserSeeder: SecurityAdministrator role not found. " +
-                    "Seed roles first via ApplicationRoles screen, then assign via UI.");
-            }
+            //if (securityAdminRoleId.HasValue)
+            //{
+            //    var roleId = new IESEnterprise.SecurityAndAccess.Domain.ValueObjects.ApplicationRoleId(
+            //        securityAdminRoleId.Value);
+            //    // User.AssignRole(ApplicationRoleId roleId, Guid businessUnitId)
+            //    // Guid.Empty = platform-level scope (no BU yet at seed time)  Guid.Parse("E6009CB1-CE39-4D91-9CF8-E0774825A442")
+            //    adminUser.AssignRole(roleId,  );
+            //    logger.LogInformation("AdminUserSeeder: assigned SecurityAdministrator role.");
+            //}
+            //else
+            //{
+            //    logger.LogWarning(
+            //        "AdminUserSeeder: SecurityAdministrator role not found. " +
+            //        "Seed roles first via ApplicationRoles screen, then assign via UI.");
+            //}
 
             // ── 6. Save directly via DbContext (NOT IUserRepository) ──────────
             // IUserRepository.AddAsync calls IOutboxDispatcher which needs IBus.
@@ -113,8 +121,10 @@ public static class AdminUserSeeder
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "AdminUserSeeder: failed to seed admin user.");
-            throw;
+            // Log but do NOT rethrow — a seeder failure must never crash the API process.
+            // If admin@ies.local already exists (duplicate key) or any other transient
+            // error occurs, the API should still start. Admin can be created via UI.
+            logger.LogError(ex, "AdminUserSeeder: failed to seed admin user — continuing startup.");
         }
     }
 

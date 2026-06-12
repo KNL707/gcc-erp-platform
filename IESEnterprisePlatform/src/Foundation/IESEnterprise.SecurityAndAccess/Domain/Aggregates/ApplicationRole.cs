@@ -39,14 +39,20 @@ public sealed class UserRoleAssignment : Entity<UserRoleAssignmentId>
     internal static UserRoleAssignment Create(
         UserId userId,
         ApplicationRoleId roleId,
-        TenantId tenantId)
+        TenantId tenantId,
+        Guid businessUnitId)
     {
+        if (businessUnitId == Guid.Empty)
+            throw new ArgumentException(
+                "BusinessUnitId is required for role assignments (ADR-007).", nameof(businessUnitId));
+
         return new UserRoleAssignment
         {
             Id = UserRoleAssignmentId.New(),
             UserId = userId,
             RoleId = roleId,
             TenantId = tenantId,
+            BusinessUnitId = businessUnitId,
             AssignedAt = DateTimeOffset.UtcNow
         };
     }

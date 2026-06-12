@@ -17,6 +17,11 @@ public sealed class SecurityDbContext : DbContext, ISecurityQueryContext
     private readonly ITenantSchemaResolver _schemaResolver;
     private readonly ITenantContext _tenantContext;
 
+    // Raw Guid stored as an instance field.
+    // Used in HasQueryFilter — EF captures field access on the DbContext instance
+    // as a parameter binding evaluated at query execution time.
+    private Guid _currentTenantId;
+
     public SecurityDbContext(
         DbContextOptions<SecurityDbContext> options,
         ITenantSchemaResolver schemaResolver,
@@ -25,25 +30,28 @@ public sealed class SecurityDbContext : DbContext, ISecurityQueryContext
     {
         _schemaResolver = schemaResolver;
         _tenantContext = tenantContext;
+        // Extract the raw Guid value immediately. 
+        // This ensures _currentTenantId is always a primitive Guid.
+        _currentTenantId = tenantContext.CurrentTenantId.Value;
     }
 
     public DbSet<User> Users => Set<User>();
     public DbSet<ApplicationRole> ApplicationRoles => Set<ApplicationRole>();
     public DbSet<DataAccessPolicy> DataAccessPolicies => Set<DataAccessPolicy>();
+    public DbSet<UserRoleAssignment> UserRoleAssignments => Set<UserRoleAssignment>();
+    public DbSet<UserDataAccessPolicy> UserDataAccessPolicies => Set<UserDataAccessPolicy>();
 
     // ISecurityQueryContext — explicit interface implementation for IQueryable exposure
     IQueryable<User> ISecurityQueryContext.Users => Users.AsNoTracking();
     IQueryable<ApplicationRole> ISecurityQueryContext.ApplicationRoles => ApplicationRoles.AsNoTracking();
     IQueryable<DataAccessPolicy> ISecurityQueryContext.DataAccessPolicies => DataAccessPolicies.AsNoTracking();
+    IQueryable<UserRoleAssignment> ISecurityQueryContext.UserRoleAssignments => Set<UserRoleAssignment>().AsNoTracking();
+    IQueryable<UserDataAccessPolicy> ISecurityQueryContext.UserDataAccessPolicies => Set<UserDataAccessPolicy>().AsNoTracking();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         var schema = _schemaResolver.Resolve("security");
         modelBuilder.HasDefaultSchema(schema);
-
-        //modelBuilder.Ignore<UserRoleAssignmentId>();
-        //modelBuilder.Ignore<DataAccessPolicyId>();
-        //modelBuilder.Ignore<ApplicationRoleId>();
 
         // ── Explicit registration (rule 5.13 — never ApplyConfigurationsFromAssembly) ──
         modelBuilder.ApplyConfiguration(new UserConfiguration());
@@ -52,14 +60,27 @@ public sealed class SecurityDbContext : DbContext, ISecurityQueryContext
         modelBuilder.ApplyConfiguration(new ApplicationRoleConfiguration());
         modelBuilder.ApplyConfiguration(new DataAccessPolicyConfiguration());
 
-        // ── Global query filter — all reads scoped to current tenant ─────────
-        var currentTenantId = _tenantContext.CurrentTenantId;
+        // ── Global query filter ───────────────────────────────────────────────
+        // CORRECT APPROACH:
+        // 1. Use EF.Property<Guid>(x, "TenantId") to access the raw DB column.
+        // 2. Compare it against the raw Guid field (_currentTenantId).
+        // This bypasses the TenantId Value Object and its Converter during filter translation,
+        // preventing both 'IConvertible' crashes and 'Could not be translated' errors.
+
         modelBuilder.Entity<User>()
-            .HasQueryFilter(x => x.TenantId == currentTenantId);
+            .HasQueryFilter(x => EF.Property<Guid>(x, "TenantId") == _currentTenantId);
+
         modelBuilder.Entity<ApplicationRole>()
-            .HasQueryFilter(x => x.TenantId == currentTenantId);
+            .HasQueryFilter(x => EF.Property<Guid>(x, "TenantId") == _currentTenantId);
+
         modelBuilder.Entity<DataAccessPolicy>()
-            .HasQueryFilter(x => x.TenantId == currentTenantId);
+            .HasQueryFilter(x => EF.Property<Guid>(x, "TenantId") == _currentTenantId);
+
+        modelBuilder.Entity<UserRoleAssignment>()
+            .HasQueryFilter(x => EF.Property<Guid>(x, "TenantId") == _currentTenantId);
+
+        modelBuilder.Entity<UserDataAccessPolicy>()
+            .HasQueryFilter(x => EF.Property<Guid>(x, "TenantId") == _currentTenantId);
     }
 }
 
@@ -93,7 +114,7 @@ public sealed class SecurityDbContextFactory : IDesignTimeDbContextFactory<Secur
 
     private sealed class DesignTimeTenantContext : ITenantContext
     {
-        public TenantId CurrentTenantId => new(Guid.Parse("43310732-92CD-4953-AFB7-17C34E30838E"));
+        public TenantId CurrentTenantId => new(Guid.Empty);
         public string CurrentTenantSlug => "__design__";
         public bool IsResolved => true;
     }

@@ -23,5 +23,8 @@
 		<PackageReference Include="OpenIddict.EntityFrameworkCore" Version="7.5.0" />
 		<PackageReference Include="OpenIddict.EntityFrameworkCore.Models" Version="7.5.0" />
 	</ItemGroup>
+	<ItemGroup>
+	  <Folder Include="Messaging\" />
+	</ItemGroup>
 
 </Project>

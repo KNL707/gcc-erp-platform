@@ -2,6 +2,7 @@ using FluentValidation;
 using IESEnterprise.Api.Endpoints;
 using IESEnterprise.CampaignManagement.Infrastructure.DependencyInjection;
 using IESEnterprise.CustomerRelationship.Infrastructure.DependencyInjection;
+using IESEnterprise.CustomerRelationship.Infrastructure.Messaging;
 using IESEnterprise.EnterpriseStructure.Infrastructure.Extensions;
 using IESEnterprise.FinancialLedger.Infrastructure.DependencyInjection;
 using IESEnterprise.Platform.Multitenancy;
@@ -42,6 +43,7 @@ builder.Services.AddMediatR(cfg =>
         typeof(IESEnterprise.FinancialLedger.Application.Commands.InitialiseLedgerCommand).Assembly,
         // Engagement
         typeof(IESEnterprise.CustomerRelationship.Application.Commands.CreateAccountCommand).Assembly,
+        typeof(IESEnterprise.CustomerRelationship.Infrastructure.Messaging.CampaignResponseRecordedConsumer).Assembly,
         typeof(IESEnterprise.SalesManagement.Application.Commands.CreateSalesMethodCommand).Assembly,
         typeof(IESEnterprise.CampaignManagement.Application.Commands.CreateCampaignSegmentCommand).Assembly
     );
@@ -66,6 +68,27 @@ builder.Services.AddCampaignManagement(builder.Configuration);
 // ── MassTransit ───────────────────────────────────────────────────────────────
 builder.Services.AddMassTransit(x =>
 {
+    // cfg.ConfigureEndpoints(ctx) auto-wires receive endpoints for every
+    // consumer registered here — no manual ReceiveEndpoint() calls needed.
+    x.AddConsumer<CampaignResponseRecordedConsumer>();
+
+    // Transactional Outbox (ADR-005) -- writes to platform.OutboxMessage
+    // within the same SQL transaction as aggregate SaveChanges.
+    // The outbox processor forwards to RabbitMQ asynchronously.
+    x.AddEntityFrameworkOutbox<IESEnterprise.Platform.Provisioning.Infrastructure.Persistence.PlatformDbContext>(o =>
+    {
+        o.UseSqlServer();
+        o.UseBusOutbox();
+    });
+
+    // MarketingDbContext — no outbox registration needed.
+    // CampaignOutboxDispatcher now uses IBus directly (bypasses per-DbContext outbox).
+    // The MarketingDbContext uses a tenant-resolved connection string unavailable at
+    // startup, so MassTransit cannot start a delivery hosted service for it.
+    // IBus.Publish() routes through RabbitMQ directly with Phase 1 at-least-once
+    // delivery semantics. Phase 2: replace with a reliable outbox via a dedicated
+    // background service that polls unprocessed CampaignResponse rows.
+
     x.UsingRabbitMq((ctx, cfg) =>
     {
         var connectionString = builder.Configuration.GetConnectionString("rabbitmq");

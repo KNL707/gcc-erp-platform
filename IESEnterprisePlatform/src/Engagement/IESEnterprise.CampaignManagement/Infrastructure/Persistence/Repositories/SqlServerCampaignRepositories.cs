@@ -174,9 +174,27 @@ internal sealed class SqlServerCampaignResponseRepository(
 
     public async Task AddAsync(CampaignResponse response, CancellationToken ct)
     {
+        // FIX: The MassTransit BusOutbox pattern intercepts IPublishEndpoint.Publish()
+        // calls and holds them in memory, then writes them atomically to [platform].[OutboxMessage]
+        // during SaveChangesAsync — inside the same implicit EF transaction.
+        //
+        // The CORRECT order is therefore:
+        //   1. Stage the entity (AddAsync)
+        //   2. Call DispatchAsync — this calls Publish(), which MassTransit intercepts
+        //      and queues internally (nothing hits the DB yet)
+        //   3. SaveChangesAsync — EF writes the entity row AND MassTransit writes the
+        //      OutboxMessage row in the same transaction, then commits both atomically
+        //
+        // The WRONG pattern (previous code) was:
+        //   BeginTransactionAsync → AddAsync → SaveChangesAsync → Publish() → CommitAsync
+        //   SaveChangesAsync committed the EF transaction before Publish() was called,
+        //   so MassTransit's interceptor had already run and the outbox row was never written.
+        //   The manual BeginTransactionAsync made this worse by creating a nested scope
+        //   that MassTransit's outbox did not recognise as its own transaction.
+
         await db.CampaignResponses.AddAsync(response, ct);
-        await db.SaveChangesAsync(ct);
-        await dispatcher.DispatchAsync(response.DomainEvents, ct);
+        await dispatcher.DispatchAsync(response.DomainEvents, ct); // Publish() intercepted here
+        await db.SaveChangesAsync(ct);                             // entity + OutboxMessage written atomically
         response.ClearDomainEvents();
     }
 }

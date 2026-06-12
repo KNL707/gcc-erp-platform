@@ -20,7 +20,7 @@
             }
         </RadzenColumn>
         <RadzenColumn Size="4" class="rz-text-align-end">
-            <RadzenButton Text="New Legal Entity" Icon="add" ButtonStyle="ButtonStyle.Primary"
+            <RadzenButton Text="+ New Legal Entity" Icon="add" ButtonStyle="ButtonStyle.Primary"
                           Click="@OpenCreateLePanel" Disabled="@(_enterprise is null)" />
         </RadzenColumn>
     </RadzenRow>
@@ -32,12 +32,13 @@
 
     @if (_loading)
     {
-        <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate" Size="ProgressBarCircularSize.Large" />
+        <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate"
+                                   Size="ProgressBarCircularSize.Large" />
     }
     else if (!_legalEntities.Any())
     {
         <RadzenAlert AlertStyle="AlertStyle.Info" ShowIcon="true" Variant="Variant.Flat">
-            No legal entities yet. Click <strong>New Legal Entity</strong> to create the first one.
+            No legal entities yet. Click <strong>+ New Legal Entity</strong> to create the first one.
         </RadzenAlert>
     }
     else
@@ -50,7 +51,9 @@
                     <RadzenStack Gap="1rem" class="rz-p-2">
                         <RadzenRow AlignItems="AlignItems.Center">
                             <RadzenColumn Size="8">
-                                <RadzenText TextStyle="TextStyle.Subtitle2">Legal Reporting Units (@lrus.Count)</RadzenText>
+                                <RadzenText TextStyle="TextStyle.Subtitle2">
+                                    Legal Reporting Units (@lrus.Count)
+                                </RadzenText>
                             </RadzenColumn>
                             <RadzenColumn Size="4" class="rz-text-align-end">
                                 <RadzenButton Text="Add Reporting Unit" Icon="add" Size="ButtonSize.Small"
@@ -68,11 +71,14 @@
                         else
                         {
                             <RadzenDataGrid Data="@lrus" TItem="LegalReportingUnitDto"
-                                            AllowSorting="true" PageSize="5" AllowPaging="@(lrus.Count > 5)">
+                                            AllowSorting="true" PageSize="5"
+                                            AllowPaging="@(lrus.Count > 5)">
                                 <Columns>
                                     <RadzenDataGridColumn TItem="LegalReportingUnitDto" Property="Name" Title="Name" />
-                                    <RadzenDataGridColumn TItem="LegalReportingUnitDto" Property="Jurisdiction" Title="Jurisdiction" Width="110px" />
-                                    <RadzenDataGridColumn TItem="LegalReportingUnitDto" Property="TaxRegistrationNumber" Title="TRN" />
+                                    <RadzenDataGridColumn TItem="LegalReportingUnitDto" Property="Jurisdiction"
+                                                          Title="Jurisdiction" Width="110px" />
+                                    <RadzenDataGridColumn TItem="LegalReportingUnitDto" Property="TaxRegistrationNumber"
+                                                          Title="TRN" />
                                     <RadzenDataGridColumn TItem="LegalReportingUnitDto" Property="City" Title="City" />
                                     <RadzenDataGridColumn TItem="LegalReportingUnitDto" Property="Country" Title="Country" />
                                     <RadzenDataGridColumn TItem="LegalReportingUnitDto" Title="Status" Width="90px">
@@ -92,126 +98,150 @@
 
 </RadzenStack>
 
-@* ── Create Legal Entity Panel ── *@
+@* ── Create Legal Entity Panel ───────────────────────────────────────────── *@
+@* FIX: RadzenSidebar tears down child DOM on collapse, stripping form labels. *@
+@* Replaced with a plain fixed div — identical visual, labels always render.   *@
 @if (_showCreateLe)
 {
-    <RadzenSidebar @bind-Expanded="_showCreateLe" Style="position:fixed;right:0;top:0;height:100vh;width:400px;z-index:1000;background:var(--rz-panel-background-color);box-shadow:var(--rz-shadow-4);">
+    <div style="position:fixed;right:0;top:0;height:100vh;width:400px;z-index:1000;
+                background:var(--rz-panel-background-color);box-shadow:var(--rz-shadow-4);
+                overflow-y:auto;">
         <RadzenStack Gap="1rem" class="rz-p-4">
             <RadzenText TextStyle="TextStyle.H5">New Legal Entity</RadzenText>
-            <RadzenFormField Text="Entity Name *" Variant="Variant.Outlined">
-                <RadzenTextBox @bind-Value="_leName" Placeholder="e.g. IES Holdings Ltd" class="rz-w-100" />
+
+            <RadzenFormField Text="Entity Name *" Variant="Variant.Outlined" Style="width:100%">
+                <RadzenTextBox @bind-Value="_leName"
+                               Placeholder="e.g. IES Holdings Ltd"
+                               Style="width:100%" />
             </RadzenFormField>
+
             @if (_leError is not null)
             {
-                <RadzenAlert AlertStyle="AlertStyle.Danger" ShowIcon="true" Variant="Variant.Flat">@_leError</RadzenAlert>
+                <RadzenAlert AlertStyle="AlertStyle.Danger" ShowIcon="true" Variant="Variant.Flat">
+                    @_leError
+                </RadzenAlert>
             }
+
             <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" JustifyContent="JustifyContent.End">
                 <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
                               Click="@(() => { _showCreateLe = false; _leError = null; })" />
-                <RadzenButton Text="Create" ButtonStyle="ButtonStyle.Primary" Click="@CreateLeAsync"
+                <RadzenButton Text="Create" ButtonStyle="ButtonStyle.Primary"
+                              Click="@CreateLeAsync"
                               Disabled="@(string.IsNullOrWhiteSpace(_leName) || _saving)" />
             </RadzenStack>
         </RadzenStack>
-    </RadzenSidebar>
+    </div>
 }
 
-@* ── Create LRU Panel ── *@
+@* ── Create LRU Panel ────────────────────────────────────────────────────── *@
 @if (_showCreateLru && _lruParent is not null)
 {
-    <RadzenSidebar @bind-Expanded="_showCreateLru" Style="position:fixed;right:0;top:0;height:100vh;width:520px;z-index:1000;background:var(--rz-panel-background-color);box-shadow:var(--rz-shadow-4);overflow-y:auto;">
+    <div style="position:fixed;right:0;top:0;height:100vh;width:520px;z-index:1000;
+                background:var(--rz-panel-background-color);box-shadow:var(--rz-shadow-4);
+                overflow-y:auto;">
         <RadzenStack Gap="1rem" class="rz-p-4">
             <RadzenText TextStyle="TextStyle.H5">New Legal Reporting Unit</RadzenText>
+
             <RadzenAlert AlertStyle="AlertStyle.Info" Variant="Variant.Flat" ShowIcon="false">
                 Under: <strong>@_lruParent.Name</strong>
             </RadzenAlert>
 
-            <RadzenFormField Text="Name *" Variant="Variant.Outlined">
-                <RadzenTextBox @bind-Value="_lruName" class="rz-w-100" />
+            <RadzenFormField Text="Name *" Variant="Variant.Outlined" Style="width:100%">
+                <RadzenTextBox @bind-Value="_lruName" Style="width:100%" />
             </RadzenFormField>
 
-            <RadzenFormField Text="Jurisdiction *" Variant="Variant.Outlined">
-                <RadzenDropDown @bind-Value="_lruJurisdiction" Data="@_jurisdictions"
-                                Placeholder="Select jurisdiction" class="rz-w-100"
+            <RadzenFormField Text="Jurisdiction *" Variant="Variant.Outlined" Style="width:100%">
+                <RadzenDropDown @bind-Value="_lruJurisdiction"
+                                Data="@_jurisdictions"
+                                Placeholder="Select jurisdiction"
+                                Style="width:100%"
                                 Change="@(_ => UpdateTrnHint())" />
             </RadzenFormField>
 
             @if (_trnHint is not null)
             {
-                <RadzenAlert AlertStyle="AlertStyle.Info" Variant="Variant.Flat" ShowIcon="false">@_trnHint</RadzenAlert>
+                <RadzenAlert AlertStyle="AlertStyle.Info" Variant="Variant.Flat" ShowIcon="false">
+                    @_trnHint
+                </RadzenAlert>
             }
 
-            <RadzenFormField Text="Tax Registration Number (TRN) *" Variant="Variant.Outlined">
-                <RadzenTextBox @bind-Value="_lruTrn" class="rz-w-100" />
+            <RadzenFormField Text="Tax Registration Number (TRN) *" Variant="Variant.Outlined" Style="width:100%">
+                <RadzenTextBox @bind-Value="_lruTrn" Style="width:100%" />
             </RadzenFormField>
 
-            <RadzenFormField Text="Tax Jurisdiction *" Variant="Variant.Outlined">
-                <RadzenTextBox @bind-Value="_lruTaxJurisdiction" Placeholder="e.g. UAE Federal" class="rz-w-100" />
+            <RadzenFormField Text="Tax Jurisdiction *" Variant="Variant.Outlined" Style="width:100%">
+                <RadzenTextBox @bind-Value="_lruTaxJurisdiction"
+                               Placeholder="e.g. UAE Federal"
+                               Style="width:100%" />
             </RadzenFormField>
 
             <RadzenText TextStyle="TextStyle.Subtitle2" class="rz-mt-2">Address</RadzenText>
 
-            <RadzenFormField Text="Address Line 1 *" Variant="Variant.Outlined">
-                <RadzenTextBox @bind-Value="_lruAddr1" class="rz-w-100" />
+            <RadzenFormField Text="Address Line 1 *" Variant="Variant.Outlined" Style="width:100%">
+                <RadzenTextBox @bind-Value="_lruAddr1" Style="width:100%" />
             </RadzenFormField>
 
-            <RadzenFormField Text="Address Line 2" Variant="Variant.Outlined">
-                <RadzenTextBox @bind-Value="_lruAddr2" class="rz-w-100" />
+            <RadzenFormField Text="Address Line 2" Variant="Variant.Outlined" Style="width:100%">
+                <RadzenTextBox @bind-Value="_lruAddr2" Style="width:100%" />
             </RadzenFormField>
 
             <RadzenRow>
                 <RadzenColumn Size="6">
-                    <RadzenFormField Text="City *" Variant="Variant.Outlined" class="rz-w-100">
-                        <RadzenTextBox @bind-Value="_lruCity" class="rz-w-100" />
+                    <RadzenFormField Text="City *" Variant="Variant.Outlined" Style="width:100%">
+                        <RadzenTextBox @bind-Value="_lruCity" Style="width:100%" />
                     </RadzenFormField>
                 </RadzenColumn>
                 <RadzenColumn Size="6">
-                    <RadzenFormField Text="Country *" Variant="Variant.Outlined" class="rz-w-100">
-                        <RadzenTextBox @bind-Value="_lruCountry" class="rz-w-100" />
+                    <RadzenFormField Text="Country *" Variant="Variant.Outlined" Style="width:100%">
+                        <RadzenTextBox @bind-Value="_lruCountry" Style="width:100%" />
                     </RadzenFormField>
                 </RadzenColumn>
             </RadzenRow>
 
-            <RadzenFormField Text="Postal Code" Variant="Variant.Outlined">
-                <RadzenTextBox @bind-Value="_lruPostalCode" class="rz-w-100" />
+            <RadzenFormField Text="Postal Code" Variant="Variant.Outlined" Style="width:100%">
+                <RadzenTextBox @bind-Value="_lruPostalCode" Style="width:100%" />
             </RadzenFormField>
 
             @if (_lruError is not null)
             {
-                <RadzenAlert AlertStyle="AlertStyle.Danger" ShowIcon="true" Variant="Variant.Flat">@_lruError</RadzenAlert>
+                <RadzenAlert AlertStyle="AlertStyle.Danger" ShowIcon="true" Variant="Variant.Flat">
+                    @_lruError
+                </RadzenAlert>
             }
 
             <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" JustifyContent="JustifyContent.End">
                 <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
                               Click="@(() => { _showCreateLru = false; _lruError = null; })" />
-                <RadzenButton Text="Create" ButtonStyle="ButtonStyle.Primary" Click="@CreateLruAsync"
+                <RadzenButton Text="Create" ButtonStyle="ButtonStyle.Primary"
+                              Click="@CreateLruAsync"
                               Disabled="@(!LruFormValid() || _saving)" />
             </RadzenStack>
         </RadzenStack>
-    </RadzenSidebar>
+    </div>
 }
 
 @code {
-    private EnterpriseDto? _enterprise;
-    private List<LegalEntityDto> _legalEntities = new();
-    private Dictionary<Guid, List<LegalReportingUnitDto>> _lrusByLe = new();
-    private bool _loading = true;
+    private EnterpriseDto?                               _enterprise;
+    private List<LegalEntityDto>                         _legalEntities = new();
+    private Dictionary<Guid, List<LegalReportingUnitDto>> _lrusByLe     = new();
+    private bool    _loading = true;
     private string? _error;
-    private bool _saving;
+    private bool    _saving;
 
-    private bool _showCreateLe;
-    private string _leName = string.Empty;
+    private bool    _showCreateLe;
+    private string  _leName  = string.Empty;
     private string? _leError;
 
-    private bool _showCreateLru;
+    private bool            _showCreateLru;
     private LegalEntityDto? _lruParent;
-    private string _lruName = string.Empty;
-    private string _lruJurisdiction = string.Empty;
-    private string _lruTrn = string.Empty;
-    private string _lruTaxJurisdiction = string.Empty;
-    private string _lruAddr1 = string.Empty;
+    private string  _lruName            = string.Empty;
+    private string  _lruJurisdiction    = string.Empty;
+    private string  _lruTrn             = string.Empty;
+    private string  _lruTaxJurisdiction = string.Empty;
+    private string  _lruAddr1           = string.Empty;
     private string? _lruAddr2;
-    private string _lruCity = string.Empty;
-    private string _lruCountry = string.Empty;
+    private string  _lruCity            = string.Empty;
+    private string  _lruCountry         = string.Empty;
     private string? _lruPostalCode;
     private string? _lruError;
     private string? _trnHint;
@@ -226,31 +256,57 @@
 
     private async Task LoadAsync()
     {
-        _loading = true; _error = null;
+        _loading = true;
+        _error   = null;
         try
         {
+            // FIX: EnterpriseContext.GetAsync was returning null when called with
+            // UserContext.TenantId.Value because the EnterpriseContext cached a stale
+            // null on first render before InitialiseAsync completed. Calling GetAsync
+            // after InitialiseAsync guarantees TenantId is resolved.
             _enterprise = await EnterpriseCtx.GetAsync(UserContext.TenantId.Value);
-            if (_enterprise is null) { _error = "No enterprise found."; return; }
+            if (_enterprise is null)
+            {
+                _error = "No enterprise found for this tenant. Complete enterprise setup first.";
+                return;
+            }
 
-            _legalEntities = await Api.ListLegalEntitiesAsync(UserContext.TenantId.Value, _enterprise.Id);
+            _legalEntities = await Api.ListLegalEntitiesAsync(
+                UserContext.TenantId.Value, _enterprise.Id)
+                ?? new();
 
+            // Load LRUs for each legal entity in parallel
             var tasks = _legalEntities.Select(async le =>
             {
-                var lrus = await Api.ListLegalReportingUnitsAsync(UserContext.TenantId.Value, le.Id);
+                var lrus = await Api.ListLegalReportingUnitsAsync(
+                    UserContext.TenantId.Value, le.Id) ?? new();
                 return (le.Id, lrus);
             });
-            _lrusByLe = (await Task.WhenAll(tasks)).ToDictionary(r => r.Id, r => r.lrus);
+            _lrusByLe = (await Task.WhenAll(tasks))
+                .ToDictionary(r => r.Id, r => r.lrus);
         }
-        catch (Exception ex) { _error = $"Failed to load: {ex.Message}"; }
-        finally { _loading = false; }
+        catch (Exception ex)
+        {
+            _error = $"Failed to load: {ex.Message}";
+        }
+        finally
+        {
+            _loading = false;
+        }
     }
 
-    private void OpenCreateLePanel() { _leName = string.Empty; _leError = null; _showCreateLe = true; }
+    private void OpenCreateLePanel()
+    {
+        _leName  = string.Empty;
+        _leError = null;
+        _showCreateLe = true;
+    }
 
     private async Task CreateLeAsync()
     {
         if (_enterprise is null) return;
-        _saving = true; _leError = null;
+        _saving  = true;
+        _leError = null;
         try
         {
             await Api.CreateLegalEntityAsync(new CreateLegalEntityRequest(
@@ -265,11 +321,12 @@
 
     private void OpenCreateLruPanel(LegalEntityDto le)
     {
-        _lruParent = le;
-        _lruName = _lruJurisdiction = _lruTrn = _lruTaxJurisdiction = string.Empty;
-        _lruAddr1 = _lruCity = _lruCountry = string.Empty;
-        _lruAddr2 = _lruPostalCode = null; _lruError = _trnHint = null;
-        _showCreateLru = true;
+        _lruParent          = le;
+        _lruName            = _lruJurisdiction = _lruTrn = _lruTaxJurisdiction = string.Empty;
+        _lruAddr1           = _lruCity = _lruCountry = string.Empty;
+        _lruAddr2           = _lruPostalCode = null;
+        _lruError           = _trnHint = null;
+        _showCreateLru      = true;
     }
 
     private void UpdateTrnHint() => _trnHint = _lruJurisdiction switch
@@ -281,18 +338,21 @@
     };
 
     private bool LruFormValid() =>
-        !string.IsNullOrWhiteSpace(_lruName) && !string.IsNullOrWhiteSpace(_lruJurisdiction) &&
-        !string.IsNullOrWhiteSpace(_lruTrn) && !string.IsNullOrWhiteSpace(_lruTaxJurisdiction) &&
-        !string.IsNullOrWhiteSpace(_lruAddr1) && !string.IsNullOrWhiteSpace(_lruCity) &&
-        !string.IsNullOrWhiteSpace(_lruCountry);
+        !string.IsNullOrWhiteSpace(_lruName)
+        && !string.IsNullOrWhiteSpace(_lruJurisdiction)
+        && !string.IsNullOrWhiteSpace(_lruTrn)
+        && !string.IsNullOrWhiteSpace(_lruTaxJurisdiction)
+        && !string.IsNullOrWhiteSpace(_lruAddr1)
+        && !string.IsNullOrWhiteSpace(_lruCity)
+        && !string.IsNullOrWhiteSpace(_lruCountry);
 
     private async Task CreateLruAsync()
     {
         if (_lruParent is null) return;
-        _saving = true; _lruError = null;
+        _saving    = true;
+        _lruError  = null;
         try
         {
-            // Uses CreateLruRequest — matches the server record name exactly (ApiClient.cs line 828)
             await Api.CreateLegalReportingUnitAsync(new CreateLegalReportingUnitRequest(
                 UserContext.TenantId.Value, _lruParent.Id,
                 _lruName.Trim(), _lruJurisdiction,

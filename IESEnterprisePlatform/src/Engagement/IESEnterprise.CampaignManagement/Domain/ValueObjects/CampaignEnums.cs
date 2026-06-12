@@ -9,8 +9,8 @@ public enum SegmentSourceType
 public enum StepActionType
 {
     SendEmail = 1,
-    SendSms = 2,
-    AddTag = 3,
+    AlertSDR = 2,
+    TagContact = 3,
     Wait = 4   // first-class step — not an attribute
 }
 

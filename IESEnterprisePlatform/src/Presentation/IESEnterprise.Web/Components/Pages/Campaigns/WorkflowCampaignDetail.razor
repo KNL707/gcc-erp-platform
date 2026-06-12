@@ -1,0 +1,497 @@
+@page "/campaigns/workflow/{CampaignId:guid}"
+@attribute [Authorize]
+@inject IESEnterprise.Web.Services.ApiClient Api
+@inject IESEnterprise.Web.Auth.ICurrentUserContext UserContext
+@inject NavigationManager Nav
+@inject NotificationService Notifications
+
+<PageTitle>@(_campaign?.Name ?? "Workflow Detail")</PageTitle>
+
+@if (_loading)
+{
+    <RadzenStack Orientation="Orientation.Horizontal" Gap="0.75rem"
+                 AlignItems="AlignItems.Center" Class="rz-p-6">
+        <RadzenProgressBarCircular ShowValue="false"
+                                   Mode="ProgressBarMode.Indeterminate"
+                                   Size="ProgressBarCircularSize.Medium" />
+        <RadzenText TextStyle="TextStyle.H6">Loading workflow...</RadzenText>
+    </RadzenStack>
+}
+else if (_campaign is null)
+{
+    <RadzenAlert AlertStyle="AlertStyle.Danger" ShowIcon="true" Variant="Variant.Flat">
+        Workflow campaign not found.
+    </RadzenAlert>
+}
+else
+{
+    <RadzenStack Gap="1.5rem">
+
+        @* ── Header ─────────────────────────────────────────────────────────── *@
+        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center"
+                     JustifyContent="JustifyContent.SpaceBetween">
+            <RadzenStack Orientation="Orientation.Horizontal"
+                         AlignItems="AlignItems.Center" Gap="0.75rem">
+                <RadzenButton Icon="arrow_back" ButtonStyle="ButtonStyle.Light"
+                              Size="ButtonSize.Small"
+                              Click="@(() => Nav.NavigateTo("/campaigns"))" />
+                <RadzenStack Gap="0.1rem">
+                    <RadzenText TextStyle="TextStyle.H4">@_campaign.Name</RadzenText>
+                    @if (!string.IsNullOrWhiteSpace(_campaign.Description))
+                    {
+                        <RadzenText TextStyle="TextStyle.Caption"
+                                    style="color:var(--rz-text-secondary-color);">
+                            @_campaign.Description
+                        </RadzenText>
+                    }
+                </RadzenStack>
+            </RadzenStack>
+
+            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem"
+                         AlignItems="AlignItems.Center">
+                <RadzenBadge BadgeStyle="@StatusBadge(_campaign.Status)"
+                             Text="@_campaign.Status" />
+                @if (_campaign.Status == "Active")
+                {
+                    <RadzenButton Text="Enrollments" Icon="group"
+                                  ButtonStyle="ButtonStyle.Primary" Size="ButtonSize.Small"
+                                  Click="@(() => Nav.NavigateTo($"/campaigns/{CampaignId}/enrollments"))" />
+                }
+                @if (_campaign.Status == "Draft")
+                {
+                    <RadzenButton Text="Activate" Icon="play_arrow"
+                                  ButtonStyle="ButtonStyle.Success" Size="ButtonSize.Small"
+                                  IsBusy="_activating" Click="@ActivateAsync" />
+                }
+            </RadzenStack>
+        </RadzenStack>
+
+        @* ── Summary strip ───────────────────────────────────────────────────── *@
+        <RadzenRow Gap="1rem">
+            <RadzenColumn Size="3">
+                <RadzenCard style="text-align:center; padding:1rem;">
+                    <RadzenText TextStyle="TextStyle.H3" style="margin:0;">
+                        @_campaign.Steps.Count
+                    </RadzenText>
+                    <RadzenText TextStyle="TextStyle.Caption">Steps</RadzenText>
+                </RadzenCard>
+            </RadzenColumn>
+            <RadzenColumn Size="3">
+                <RadzenCard style="text-align:center; padding:1rem;">
+                    <RadzenText TextStyle="TextStyle.H3" style="margin:0;">
+                        @_campaign.Transitions.Count
+                    </RadzenText>
+                    <RadzenText TextStyle="TextStyle.Caption">Transitions</RadzenText>
+                </RadzenCard>
+            </RadzenColumn>
+            <RadzenColumn Size="3">
+                <RadzenCard style="text-align:center; padding:1rem;">
+                    <RadzenText TextStyle="TextStyle.H3" style="margin:0;">
+                        @_campaign.Status
+                    </RadzenText>
+                    <RadzenText TextStyle="TextStyle.Caption">Status</RadzenText>
+                </RadzenCard>
+            </RadzenColumn>
+            <RadzenColumn Size="3">
+                <RadzenCard style="text-align:center; padding:1rem;">
+                    <RadzenText TextStyle="TextStyle.H3" style="margin:0;">
+                        @_campaign.CreatedAt.ToString("dd MMM")
+                    </RadzenText>
+                    <RadzenText TextStyle="TextStyle.Caption">Created</RadzenText>
+                </RadzenCard>
+            </RadzenColumn>
+        </RadzenRow>
+
+        @* ── Workflow visualizer ─────────────────────────────────────────────── *@
+        @if (_campaign.Steps.Count == 0)
+        {
+            <RadzenCard>
+                <RadzenStack AlignItems="AlignItems.Center" Gap="0.75rem" Class="rz-p-6">
+                    <RadzenIcon Icon="account_tree"
+                                style="font-size:3rem; color:var(--rz-text-disabled-color);" />
+                    <RadzenText TextStyle="TextStyle.H6"
+                                style="color:var(--rz-text-disabled-color);">
+                        No steps added yet
+                    </RadzenText>
+                    <RadzenText style="color:var(--rz-text-disabled-color); text-align:center;">
+                        This campaign has no workflow steps defined.
+                        Edit the campaign to add steps and transitions.
+                    </RadzenText>
+                </RadzenStack>
+            </RadzenCard>
+        }
+        else
+        {
+            <RadzenCard>
+                <RadzenStack Gap="1.5rem">
+                    <RadzenText TextStyle="TextStyle.H6">Workflow Flow</RadzenText>
+
+                    @* ── Step flow diagram ──────────────────────────────────── *@
+                    <div style="overflow-x:auto; padding-bottom:0.5rem;">
+                        <div style="display:flex; flex-direction:row; align-items:flex-start;
+                                    gap:0; min-width:max-content;">
+                            @foreach (var step in _orderedSteps)
+                            {
+                                @* Step node *@
+                                <div style="display:flex; flex-direction:column;
+                                            align-items:center; min-width:160px;">
+
+                                    @* Step card *@
+                                    <div style="@StepCardStyle(step)"
+                                         @onclick="@(() => SelectStep(step))">
+                                        <div style="display:flex; align-items:center;
+                                                    gap:0.4rem; margin-bottom:0.4rem;">
+                                            <span style="@StepNumberStyle(step)">
+                                                @step.Order
+                                            </span>
+                                            <span style="font-size:0.65rem; font-weight:600;
+                                                         text-transform:uppercase; letter-spacing:0.05em;
+                                                         color:var(--rz-text-secondary-color);">
+                                                @ActionTypeIcon(step.ActionType)
+                                            </span>
+                                        </div>
+                                        <div style="font-weight:600; font-size:0.85rem;
+                                                    color:var(--rz-text-color); word-break:break-word;
+                                                    text-align:center; line-height:1.3;">
+                                            @step.Label
+                                        </div>
+                                        <div style="margin-top:0.35rem;">
+                                            <span style="@ActionBadgeStyle(step.ActionType)">
+                                                @step.ActionType
+                                            </span>
+                                        </div>
+                                    </div>
+
+                                    @* Transitions leaving this step *@
+                                    @{ var outgoing = GetOutgoing(step.StepId); }
+                                    @if (outgoing.Count > 0)
+                                    {
+                                        <div style="margin-top:0.35rem; display:flex;
+                                                    flex-direction:column; align-items:center; gap:0.2rem;">
+                                            @foreach (var t in outgoing)
+                                            {
+                                                var toStep = _campaign.Steps
+                                                    .FirstOrDefault(s => s.StepId == t.ToStepId);
+                                                <div style="font-size:0.68rem;
+                                                            color:var(--rz-text-secondary-color);
+                                                            background:var(--rz-base-200);
+                                                            border-radius:4px; padding:2px 6px;
+                                                            white-space:nowrap;">
+                                                    → @(toStep?.Label ?? "?")
+                                                    <span style="color:var(--rz-info);
+                                                                 font-style:italic;">
+                                                        (@t.ConditionType)
+                                                    </span>
+                                                </div>
+                                            }
+                                        </div>
+                                    }
+                                </div>
+
+                                @* Arrow connector between steps *@
+                                @if (step != _orderedSteps.Last())
+                                {
+                                    <div style="display:flex; align-items:center;
+                                                padding-top:2rem; color:var(--rz-text-disabled-color);
+                                                font-size:1.5rem; padding-left:0.25rem;
+                                                padding-right:0.25rem;">
+                                        →
+                                    </div>
+                                }
+                            }
+                        </div>
+                    </div>
+
+                    @* ── Selected step detail panel ─────────────────────────── *@
+                    @if (_selectedStep is not null)
+                    {
+                        <hr style="border:none; border-top:1px solid var(--rz-base-300); margin:0;" />
+                        <RadzenStack Gap="0.75rem">
+                            <RadzenStack Orientation="Orientation.Horizontal"
+                                         AlignItems="AlignItems.Center"
+                                         JustifyContent="JustifyContent.SpaceBetween">
+                                <RadzenText TextStyle="TextStyle.H6">
+                                    Step @_selectedStep.Order — @_selectedStep.Label
+                                </RadzenText>
+                                <RadzenButton Icon="close" ButtonStyle="ButtonStyle.Light"
+                                              Size="ButtonSize.ExtraSmall"
+                                              Click="@(() => _selectedStep = null)" />
+                            </RadzenStack>
+
+                            <RadzenRow Gap="1rem">
+                                <RadzenColumn Size="4">
+                                    <RadzenText TextStyle="TextStyle.Caption">Action Type</RadzenText>
+                                    <RadzenText>@_selectedStep.ActionType</RadzenText>
+                                </RadzenColumn>
+                                <RadzenColumn Size="4">
+                                    <RadzenText TextStyle="TextStyle.Caption">Step ID</RadzenText>
+                                    <RadzenText style="font-family:monospace; font-size:0.75rem;">
+                                        @_selectedStep.StepId.ToString("N")[..16]…
+                                    </RadzenText>
+                                </RadzenColumn>
+                                <RadzenColumn Size="4">
+                                    <RadzenText TextStyle="TextStyle.Caption">Order</RadzenText>
+                                    <RadzenText>@_selectedStep.Order</RadzenText>
+                                </RadzenColumn>
+                            </RadzenRow>
+
+                            @{ var outTrans = GetOutgoing(_selectedStep.StepId);
+                               var inTrans  = GetIncoming(_selectedStep.StepId); }
+
+                            @if (outTrans.Count > 0)
+                            {
+                                <RadzenText TextStyle="TextStyle.Caption">Outgoing Transitions</RadzenText>
+                                @foreach (var t in outTrans)
+                                {
+                                    var toStep = _campaign.Steps
+                                        .FirstOrDefault(s => s.StepId == t.ToStepId);
+                                    <div style="display:flex; align-items:center; gap:0.5rem;
+                                                background:var(--rz-base-100); border-radius:6px;
+                                                padding:0.5rem 0.75rem;">
+                                        <RadzenIcon Icon="arrow_forward"
+                                                    style="color:var(--rz-success); font-size:1rem;" />
+                                        <RadzenText style="flex:1;">
+                                            To <strong>@(toStep?.Label ?? "Unknown")</strong>
+                                        </RadzenText>
+                                        <span style="font-size:0.72rem; font-style:italic;
+                                                     color:var(--rz-info);">
+                                            when @t.ConditionType
+                                        </span>
+                                    </div>
+                                }
+                            }
+
+                            @if (inTrans.Count > 0)
+                            {
+                                <RadzenText TextStyle="TextStyle.Caption">Incoming Transitions</RadzenText>
+                                @foreach (var t in inTrans)
+                                {
+                                    var fromStep = _campaign.Steps
+                                        .FirstOrDefault(s => s.StepId == t.FromStepId);
+                                    <div style="display:flex; align-items:center; gap:0.5rem;
+                                                background:var(--rz-base-100); border-radius:6px;
+                                                padding:0.5rem 0.75rem;">
+                                        <RadzenIcon Icon="arrow_back"
+                                                    style="color:var(--rz-warning); font-size:1rem;" />
+                                        <RadzenText style="flex:1;">
+                                            From <strong>@(fromStep?.Label ?? "Unknown")</strong>
+                                        </RadzenText>
+                                        <span style="font-size:0.72rem; font-style:italic;
+                                                     color:var(--rz-info);">
+                                            when @t.ConditionType
+                                        </span>
+                                    </div>
+                                }
+                            }
+
+                            @if (outTrans.Count == 0 && inTrans.Count == 0)
+                            {
+                                <RadzenText style="color:var(--rz-text-disabled-color);">
+                                    No transitions connected to this step.
+                                </RadzenText>
+                            }
+                        </RadzenStack>
+                    }
+                </RadzenStack>
+            </RadzenCard>
+
+            @* ── Transitions table ──────────────────────────────────────────── *@
+            @if (_campaign.Transitions.Count > 0)
+            {
+                <RadzenCard>
+                    <RadzenStack Gap="1rem">
+                        <RadzenText TextStyle="TextStyle.H6">
+                            All Transitions (@_campaign.Transitions.Count)
+                        </RadzenText>
+                        <RadzenDataGrid Data="_campaign.Transitions"
+                                        TItem="IESEnterprise.Web.Services.StepTransitionDto"
+                                        AllowPaging="false" AllowSorting="false">
+                            <Columns>
+                                <RadzenDataGridColumn
+                                    TItem="IESEnterprise.Web.Services.StepTransitionDto"
+                                    Title="From Step" Width="220px">
+                                    <Template Context="row">
+                                        <RadzenStack Orientation="Orientation.Horizontal"
+                                                     Gap="0.35rem" AlignItems="AlignItems.Center">
+                                            <RadzenBadge BadgeStyle="BadgeStyle.Light"
+                                                         Text="@ResolveStepOrder(row.FromStepId).ToString()" />
+                                            <RadzenText>@ResolveStepLabel(row.FromStepId)</RadzenText>
+                                        </RadzenStack>
+                                    </Template>
+                                </RadzenDataGridColumn>
+                                <RadzenDataGridColumn
+                                    TItem="IESEnterprise.Web.Services.StepTransitionDto"
+                                    Title="" Width="40px">
+                                    <Template Context="row">
+                                        <RadzenIcon Icon="arrow_forward"
+                                                    style="color:var(--rz-success);" />
+                                    </Template>
+                                </RadzenDataGridColumn>
+                                <RadzenDataGridColumn
+                                    TItem="IESEnterprise.Web.Services.StepTransitionDto"
+                                    Title="To Step" Width="220px">
+                                    <Template Context="row">
+                                        <RadzenStack Orientation="Orientation.Horizontal"
+                                                     Gap="0.35rem" AlignItems="AlignItems.Center">
+                                            <RadzenBadge BadgeStyle="BadgeStyle.Info"
+                                                         Text="@ResolveStepOrder(row.ToStepId).ToString()" />
+                                            <RadzenText>@ResolveStepLabel(row.ToStepId)</RadzenText>
+                                        </RadzenStack>
+                                    </Template>
+                                </RadzenDataGridColumn>
+                                <RadzenDataGridColumn
+                                    TItem="IESEnterprise.Web.Services.StepTransitionDto"
+                                    Title="Condition" Property="ConditionType">
+                                    <Template Context="row">
+                                        <RadzenBadge BadgeStyle="@ConditionBadge(row.ConditionType)"
+                                                     Text="@row.ConditionType" />
+                                    </Template>
+                                </RadzenDataGridColumn>
+                            </Columns>
+                        </RadzenDataGrid>
+                    </RadzenStack>
+                </RadzenCard>
+            }
+        }
+
+    </RadzenStack>
+}
+
+@code {
+    [Parameter] public Guid CampaignId { get; set; }
+
+    private IESEnterprise.Web.Services.WorkflowCampaignDetailDto? _campaign;
+    private IESEnterprise.Web.Services.WorkflowStepDto?           _selectedStep;
+    private List<IESEnterprise.Web.Services.WorkflowStepDto>      _orderedSteps = [];
+    private bool _loading;
+    private bool _activating;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await ((IESEnterprise.Web.Auth.BlazorCurrentUserContext)UserContext)
+            .InitialiseAsync();                                   // rule 5.20
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            _campaign = await Api.GetWorkflowCampaignAsync(
+                UserContext.TenantId.Value, CampaignId);
+
+            _orderedSteps = _campaign?.Steps
+                .OrderBy(s => s.Order)
+                .ToList() ?? [];
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message);
+        }
+        finally { _loading = false; }
+    }
+
+    private async Task ActivateAsync()
+    {
+        _activating = true;
+        try
+        {
+            await Api.ActivateWorkflowCampaignAsync(
+                new IESEnterprise.Web.Services.ActivateWorkflowCampaignRequest(
+                    UserContext.TenantId.Value,
+                    UserContext.BusinessUnitId,
+                    CampaignId));
+
+            Notifications.Notify(NotificationSeverity.Success, "Activated",
+                "Campaign is now active and accepting enrollments.");
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Activation failed", ex.Message);
+        }
+        finally { _activating = false; }
+    }
+
+    // ── Step selection ────────────────────────────────────────────────────────
+    private void SelectStep(IESEnterprise.Web.Services.WorkflowStepDto step)
+        => _selectedStep = _selectedStep?.StepId == step.StepId ? null : step;
+
+    // ── Transition helpers ────────────────────────────────────────────────────
+    private List<IESEnterprise.Web.Services.StepTransitionDto> GetOutgoing(Guid stepId)
+        => _campaign?.Transitions.Where(t => t.FromStepId == stepId).ToList() ?? [];
+
+    private List<IESEnterprise.Web.Services.StepTransitionDto> GetIncoming(Guid stepId)
+        => _campaign?.Transitions.Where(t => t.ToStepId == stepId).ToList() ?? [];
+
+    private string ResolveStepLabel(Guid stepId)
+        => _campaign?.Steps.FirstOrDefault(s => s.StepId == stepId)?.Label ?? "?";
+
+    private int ResolveStepOrder(Guid stepId)
+        => _campaign?.Steps.FirstOrDefault(s => s.StepId == stepId)?.Order ?? 0;
+
+    // ── Styling helpers ───────────────────────────────────────────────────────
+    private string StepCardStyle(IESEnterprise.Web.Services.WorkflowStepDto step)
+    {
+        var isSelected = _selectedStep?.StepId == step.StepId;
+        var border = isSelected
+            ? "2px solid var(--rz-primary)"
+            : "1px solid var(--rz-base-300)";
+        var bg = isSelected
+            ? "var(--rz-primary-lighter)"
+            : "var(--rz-base-background-color)";
+        return $"border:{border}; background:{bg}; border-radius:8px; padding:0.75rem 1rem;" +
+               "min-width:140px; max-width:160px; cursor:pointer; transition:all 0.15s;" +
+               "display:flex; flex-direction:column; align-items:center;";
+    }
+
+    private static string StepNumberStyle(IESEnterprise.Web.Services.WorkflowStepDto step)
+        => "display:inline-flex; align-items:center; justify-content:center;" +
+           "width:1.4rem; height:1.4rem; border-radius:50%; font-size:0.72rem; font-weight:700;" +
+           "background:var(--rz-primary); color:white;";
+
+    private static string ActionTypeIcon(string actionType) => actionType switch
+    {
+        "SendEmail"   => "✉",
+        "Wait"        => "⏳",
+        "AlertSDR"    => "🔔",
+        "TagContact"  => "🏷",
+        _             => "⚙"
+    };
+
+    private static string ActionBadgeStyle(string actionType)
+    {
+        var color = actionType switch
+        {
+            "SendEmail"  => "var(--rz-info)",
+            "Wait"       => "var(--rz-warning)",
+            "AlertSDR"   => "var(--rz-danger)",
+            "TagContact" => "var(--rz-success)",
+            _            => "var(--rz-secondary)"
+        };
+        return $"font-size:0.65rem; font-weight:600; text-transform:uppercase;" +
+               $"letter-spacing:0.05em; color:{color}; border:1px solid {color};" +
+               "border-radius:4px; padding:1px 5px;";
+    }
+
+    private static BadgeStyle StatusBadge(string s) => s switch
+    {
+        "Active"    => BadgeStyle.Success,
+        "Draft"     => BadgeStyle.Light,
+        "Paused"    => BadgeStyle.Warning,
+        "Completed" => BadgeStyle.Info,
+        _           => BadgeStyle.Light
+    };
+
+    private static BadgeStyle ConditionBadge(string s) => s switch
+    {
+        "Always"           => BadgeStyle.Secondary,
+        "ResponseReceived" => BadgeStyle.Success,
+        "LeadQualified"    => BadgeStyle.Info,
+        "LeadDisqualified" => BadgeStyle.Danger,
+        "DemoRequested"    => BadgeStyle.Warning,
+        "Unsubscribed"     => BadgeStyle.Danger,
+        _                  => BadgeStyle.Light
+    };
+}

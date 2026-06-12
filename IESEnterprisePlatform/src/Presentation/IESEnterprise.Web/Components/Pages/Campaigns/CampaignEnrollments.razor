@@ -5,108 +5,209 @@
 @inject NavigationManager Nav
 @inject NotificationService Notifications
 
-<PageTitle>Enrollments</PageTitle>
+<PageTitle>@(_campaignDetail?.Name is not null ? $"Enrollments — {_campaignDetail.Name}" : "Enrollments")</PageTitle>
 
 <RadzenStack Gap="1.5rem">
-    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.75rem">
-        <RadzenButton Icon="arrow_back" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
-                      Click="@(() => Nav.NavigateTo("/campaigns"))" />
-        <RadzenText TextStyle="TextStyle.H4">Enrollments — Workflow Campaign</RadzenText>
+
+    @* ── Header ───────────────────────────────────────────────────────────── *@
+    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center"
+                 JustifyContent="JustifyContent.SpaceBetween">
+        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.75rem">
+            <RadzenButton Icon="arrow_back" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                          Click="@(() => Nav.NavigateTo("/campaigns"))" />
+            <RadzenText TextStyle="TextStyle.H4">
+                @(_campaignDetail?.Name is not null
+                    ? $"Enrollments — {_campaignDetail.Name}"
+                    : "Enrollments")
+            </RadzenText>
+        </RadzenStack>
+        @if (_campaignDetail is not null)
+        {
+            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" AlignItems="AlignItems.Center">
+                <RadzenBadge BadgeStyle="@WorkflowBadge(_campaignDetail.Status)"
+                             Text="@_campaignDetail.Status" />
+                <RadzenText TextStyle="TextStyle.Caption">
+                    @_campaignDetail.StepCount step(s)
+                </RadzenText>
+            </RadzenStack>
+        }
     </RadzenStack>
 
+    @* ── Automation context banner (only if workflow has steps) ───────────── *@
+    @if (_campaignDetail?.StepCount > 0)
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Info" ShowIcon="true"
+                     Variant="Variant.Flat" AllowClose="false">
+            This workflow has <strong>@_campaignDetail.StepCount step(s)</strong>.
+            When a contact's CRM state satisfies a transition condition,
+            <code>AdvanceStep()</code> fires automatically — no manual intervention needed.
+            Use <strong>Exit</strong> to halt an enrollment (fires <code>LeadDisqualified</code>)
+            or <strong>Complete</strong> to graduate a contact
+            (fires <code>LeadConverted</code> if applicable).
+        </RadzenAlert>
+    }
+
+    @* ── Enroll panel ─────────────────────────────────────────────────────── *@
     <RadzenCard>
-        <RadzenStack Orientation="Orientation.Horizontal" Gap="1rem" AlignItems="AlignItems.End">
-            <RadzenFormField Text="Select Contact" Variant="Variant.Outlined">
-                <RadzenDropDown @bind-Value="_enrollContactId"
-                                Data="_contactDisplays"
-                                TextProperty="Name"
-                                ValueProperty="Id"
-                                Placeholder="Select a contact..."
-                                Style="width:280px;"
-                                Disabled="@(_loadingContacts || _contactDisplays.Count == 0)" />
-            </RadzenFormField>
-            <RadzenButton Text="Enroll" Icon="person_add" ButtonStyle="ButtonStyle.Primary"
-                          Size="ButtonSize.Small" IsBusy="_enrolling" Click="@EnrollAsync" />
+        <RadzenStack Gap="1rem">
+            <RadzenText TextStyle="TextStyle.H6">Enroll a Contact</RadzenText>
+            <RadzenStack Orientation="Orientation.Horizontal" Gap="1rem" AlignItems="AlignItems.End">
+                <RadzenFormField Text="Select Contact" Variant="Variant.Outlined">
+                    <RadzenDropDown TValue="Guid?"
+                                    Value="@_enrollContactId"
+                                    ValueChanged="@((Guid? val) => _enrollContactId = val)"
+                                    Data="_contactDisplays"
+                                    TextProperty="Name"
+                                    ValueProperty="Id"
+                                    Placeholder="Select a contact..."
+                                    Style="width:300px;"
+                                    Disabled="@(_loadingContacts || _contactDisplays.Count == 0)" />
+                </RadzenFormField>
+                <RadzenButton Text="Enroll" Icon="person_add" ButtonStyle="ButtonStyle.Primary"
+                              Size="ButtonSize.Small" IsBusy="_enrolling" Click="@EnrollAsync" />
+            </RadzenStack>
         </RadzenStack>
     </RadzenCard>
 
+    @* ── Enrollments grid ─────────────────────────────────────────────────── *@
     <RadzenCard>
         @if (_loading)
         {
-            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" AlignItems="AlignItems.Center">
-                <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate" Size="ProgressBarCircularSize.Small" />
+            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem"
+                         AlignItems="AlignItems.Center" Class="rz-p-4">
+                <RadzenProgressBarCircular ShowValue="false"
+                                          Mode="ProgressBarMode.Indeterminate"
+                                          Size="ProgressBarCircularSize.Small" />
                 <RadzenText>Loading enrollments...</RadzenText>
             </RadzenStack>
         }
         else
         {
-            <RadzenDataGrid Data="_enrollments" TItem="IESEnterprise.Web.Services.EnrollmentDto"
+            <RadzenDataGrid Data="_enrollments"
+                            TItem="IESEnterprise.Web.Services.EnrollmentDto"
                             AllowPaging="true" PageSize="15" AllowSorting="true"
                             EmptyText="No enrollments found.">
                 <Columns>
+
                     <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.EnrollmentDto"
-                                          Property="ContactId" Title="Contact ID" Width="280px" />
-                    <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.EnrollmentDto"
-                                          Property="Status" Title="Status" Width="130px">
+                                          Title="Contact" Width="220px">
                         <Template Context="row">
-                            <RadzenBadge BadgeStyle="@EnrollmentBadge(row.Status)" Text="@row.Status" />
+                            <RadzenText>@ResolveContactName(row.ContactId)</RadzenText>
                         </Template>
                     </RadzenDataGridColumn>
+
                     <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.EnrollmentDto"
-                                          Property="EnrolledAt" Title="Enrolled" Width="150px"
-                                          FormatString="{0:dd MMM yyyy HH:mm}" />
-                    <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.EnrollmentDto"
-                                          Property="CompletedAt" Title="Completed" Width="150px"
-                                          FormatString="{0:dd MMM yyyy HH:mm}" />
-                    <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.EnrollmentDto"
-                                          Title="" Width="100px" Sortable="false">
+                                          Property="Status" Title="Status" Width="120px">
                         <Template Context="row">
-                            @if (row.Status == "Enrolled" || row.Status == "InProgress")
+                            <RadzenBadge BadgeStyle="@EnrollmentBadge(row.Status)"
+                                         Text="@row.Status" />
+                        </Template>
+                    </RadzenDataGridColumn>
+
+                    @* Current step column — shows where in the workflow the contact is *@
+                    <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.EnrollmentDto"
+                                          Title="Current Step" Width="180px">
+                        <Template Context="row">
+                            @if (row.CurrentStepId is not null)
                             {
-                                <RadzenButton Text="Exit" Size="ButtonSize.ExtraSmall"
-                                              ButtonStyle="ButtonStyle.Danger"
-                                              Click="@(() => ExitAsync(row.Id))" />
+                                var stepLabel = ResolveStepLabel(row.CurrentStepId);
+                                <RadzenStack Orientation="Orientation.Horizontal"
+                                             Gap="0.35rem" AlignItems="AlignItems.Center">
+                                    <RadzenBadge BadgeStyle="BadgeStyle.Info"
+                                                 Text="@($"#{row.CurrentStepId}")" />
+                                    <RadzenText TextStyle="TextStyle.Caption">
+                                        @stepLabel
+                                    </RadzenText>
+                                </RadzenStack>
+                            }
+                            else
+                            {
+                                <RadzenText TextStyle="TextStyle.Caption"
+                                            style="color:var(--rz-text-disabled-color);">
+                                    Not started
+                                </RadzenText>
                             }
                         </Template>
                     </RadzenDataGridColumn>
+
+                    <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.EnrollmentDto"
+                                          Property="EnrolledAt" Title="Enrolled" Width="140px"
+                                          FormatString="{0:dd MMM yyyy HH:mm}" />
+
+                    <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.EnrollmentDto"
+                                          Property="CompletedAt" Title="Completed" Width="140px"
+                                          FormatString="{0:dd MMM yyyy HH:mm}" />
+
+                    <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.EnrollmentDto"
+                                          Title="" Width="160px" Sortable="false">
+                        <Template Context="row">
+                            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.35rem">
+                                @if (row.Status is "Enrolled" or "InProgress")
+                                {
+                                    <RadzenButton Text="Exit" Size="ButtonSize.ExtraSmall"
+                                                  ButtonStyle="ButtonStyle.Danger"
+                                                  Click="@(() => ExitAsync(row.Id))" />
+                                    <RadzenButton Text="Complete" Size="ButtonSize.ExtraSmall"
+                                                  ButtonStyle="ButtonStyle.Success"
+                                                  Click="@(() => CompleteAsync(row.Id))" />
+                                }
+                            </RadzenStack>
+                        </Template>
+                    </RadzenDataGridColumn>
+
                 </Columns>
             </RadzenDataGrid>
         }
     </RadzenCard>
+
 </RadzenStack>
 
 @code {
     [Parameter] public Guid CampaignId { get; set; }
 
+    // ── Local picker class ───────────────────────────────────────────────────
     private sealed class ContactDisplay
     {
-        public Guid Id { get; set; }
+        public Guid   Id   { get; set; }
         public string Name { get; set; } = string.Empty;
     }
 
+    // ── State ────────────────────────────────────────────────────────────────
     private IReadOnlyList<IESEnterprise.Web.Services.EnrollmentDto> _enrollments = [];
-    private List<IESEnterprise.Web.Services.ContactSummaryDto> _contacts = [];
     private List<ContactDisplay> _contactDisplays = [];
-    private bool   _loading;
-    private bool   _enrolling;
-    private bool   _loadingContacts;
-    private Guid   _enrollContactId = Guid.Empty;
+    private IESEnterprise.Web.Services.WorkflowCampaignDetailDto?   _campaignDetail;
 
+    private bool _loading;
+    private bool _enrolling;
+    private bool _loadingContacts;
+    private Guid? _enrollContactId;
+
+    // ── Lifecycle ────────────────────────────────────────────────────────────
     protected override async Task OnInitializedAsync()
     {
-        await ((IESEnterprise.Web.Auth.BlazorCurrentUserContext)UserContext).InitialiseAsync();
-        try { await Task.WhenAll(LoadAsync(), LoadContactsAsync()); } catch (HttpRequestException) { }
+        await ((IESEnterprise.Web.Auth.BlazorCurrentUserContext)UserContext)
+            .InitialiseAsync();                          // rule 5.20
+
+        await Task.WhenAll(
+            LoadEnrollmentsAsync(),
+            LoadContactsAsync(),
+            LoadCampaignDetailAsync());
     }
 
-    private async Task LoadAsync()
+    // ── Data loaders ─────────────────────────────────────────────────────────
+    private async Task LoadEnrollmentsAsync()
     {
         _loading = true;
         try
         {
-            var result = await Api.ListEnrollmentsAsync(UserContext.TenantId.Value, UserContext.BusinessUnitId, CampaignId);
+            var result = await Api.ListEnrollmentsAsync(
+                UserContext.TenantId.Value, UserContext.BusinessUnitId, CampaignId);
             _enrollments = result ?? [];
         }
-        catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message); }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message);
+        }
         finally { _loading = false; }
     }
 
@@ -115,47 +216,121 @@
         _loadingContacts = true;
         try
         {
-            var result = await Api.ListContactsAsync(UserContext.TenantId.Value, UserContext.BusinessUnitId);
-            _contacts = result?.ToList() ?? [];
-            _contactDisplays = _contacts
-                .Select(c => new ContactDisplay 
-                { 
-                    Id = c.Id, 
-                    Name = $"{c.FirstName} {c.LastName}".Trim() 
+            var result = await Api.ListContactsAsync(
+                UserContext.TenantId.Value, UserContext.BusinessUnitId);
+            _contactDisplays = result?
+                .Select(c => new ContactDisplay
+                {
+                    Id   = c.ContactId,
+                    Name = $"{c.FirstName} {c.LastName}".Trim()
                 })
-                .ToList();
+                .ToList() ?? [];
         }
         catch (HttpRequestException) { }
         finally { _loadingContacts = false; }
     }
 
+    private async Task LoadCampaignDetailAsync()
+    {
+        try
+        {
+            _campaignDetail = await Api.GetWorkflowCampaignAsync(
+                UserContext.TenantId.Value, CampaignId);
+        }
+        catch (HttpRequestException) { }
+    }
+
+    // ── Enroll ────────────────────────────────────────────────────────────────
     private async Task EnrollAsync()
     {
-        if (_enrollContactId == Guid.Empty)
-        { Notifications.Notify(NotificationSeverity.Warning, "Validation", "Please select a contact."); return; }
+        if (_enrollContactId is null || _enrollContactId.Value == Guid.Empty)
+        {
+            Notifications.Notify(NotificationSeverity.Warning, "Validation",
+                "Please select a contact.");
+            return;
+        }
 
         _enrolling = true;
         try
         {
-            await Api.EnrollContactAsync(new IESEnterprise.Web.Services.EnrollContactRequest(
-                UserContext.TenantId.Value, UserContext.BusinessUnitId, CampaignId, _enrollContactId));
-            Notifications.Notify(NotificationSeverity.Success, "Enrolled", "Contact enrolled successfully.");
-            _enrollContactId = Guid.Empty;
-            await LoadAsync();
+            await Api.EnrollContactAsync(
+                new IESEnterprise.Web.Services.EnrollContactRequest(
+                    UserContext.TenantId.Value,
+                    UserContext.BusinessUnitId,
+                    CampaignId,
+                    _enrollContactId.Value));
+
+            Notifications.Notify(NotificationSeverity.Success, "Enrolled",
+                $"{ResolveContactName(_enrollContactId.Value)} enrolled successfully.");
+            // _enrollContactId = Guid.Empty;
+            _enrollContactId = null;
+            await LoadEnrollmentsAsync();
         }
-        catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message); }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message);
+        }
         finally { _enrolling = false; }
     }
 
+    // ── Exit enrollment ───────────────────────────────────────────────────────
     private async Task ExitAsync(Guid enrollmentId)
     {
         try
         {
-            await Api.ExitEnrollmentAsync(new IESEnterprise.Web.Services.ExitEnrollmentRequest(UserContext.TenantId.Value, UserContext.BusinessUnitId, enrollmentId, "Manually exited by operator"));
-            Notifications.Notify(NotificationSeverity.Info, "Exited", "Enrollment exited.");
-            await LoadAsync();
+            await Api.ExitEnrollmentAsync(
+                new IESEnterprise.Web.Services.ExitEnrollmentRequest(
+                    UserContext.TenantId.Value,
+                    UserContext.BusinessUnitId,
+                    enrollmentId,
+                    "Manually exited by operator"));
+
+            Notifications.Notify(NotificationSeverity.Info, "Exited",
+                "Enrollment exited. If a LeadDisqualified event is wired, it will fire via outbox.");
+            await LoadEnrollmentsAsync();
         }
-        catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message); }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message);
+        }
+    }
+
+    // ── Complete enrollment ───────────────────────────────────────────────────
+    // Calls AdvanceEnrollmentStepCommand with a terminal step, which the domain
+    // handler maps to CampaignEnrollment.Complete(). This in turn fires the
+    // CampaignResponseRecorded event that the CRM consumes to close the loop.
+    private async Task CompleteAsync(Guid enrollmentId)
+    {
+        try
+        {
+            await Api.AdvanceEnrollmentStepAsync(
+                new IESEnterprise.Web.Services.AdvanceEnrollmentStepRequest(
+                    UserContext.TenantId.Value,
+                    UserContext.BusinessUnitId,
+                    enrollmentId));
+
+            Notifications.Notify(NotificationSeverity.Success, "Completed",
+                "Enrollment completed. The contact has graduated from the nurture funnel.");
+            await LoadEnrollmentsAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message);
+        }
+    }
+
+    // ── Helpers ───────────────────────────────────────────────────────────────
+    private string ResolveContactName(Guid contactId)
+    {
+        var match = _contactDisplays.FirstOrDefault(c => c.Id == contactId);
+        return match?.Name ?? contactId.ToString("N")[..8] + "…";
+    }
+
+    private string ResolveStepLabel(Guid? stepId)
+    {
+        if (stepId is null || _campaignDetail?.Steps is null) return "—";
+        var match = _campaignDetail.Steps.FirstOrDefault(s => s.StepId == stepId.Value);
+        return match?.Label ?? stepId.Value.ToString("N")[..8] + "…";
     }
 
     private static BadgeStyle EnrollmentBadge(string s) => s switch
@@ -165,5 +340,14 @@
         "Enrolled"   => BadgeStyle.Warning,
         "Exited"     => BadgeStyle.Danger,
         _            => BadgeStyle.Light
+    };
+
+    private static BadgeStyle WorkflowBadge(string s) => s switch
+    {
+        "Active"    => BadgeStyle.Success,
+        "Completed" => BadgeStyle.Info,
+        "Paused"    => BadgeStyle.Warning,
+        "Draft"     => BadgeStyle.Light,
+        _           => BadgeStyle.Light
     };
 }

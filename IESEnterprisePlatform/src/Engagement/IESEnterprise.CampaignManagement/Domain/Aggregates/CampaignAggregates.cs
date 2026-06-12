@@ -367,7 +367,6 @@ public sealed class CampaignEnrollment : AggregateRoot<CampaignEnrollmentId>
 
         Status = EnrollmentStatus.InProgress;
         CurrentStepId = nextStepId;
-
         RaiseDomainEvent(new EnrollmentStepAdvanced(
             Id.Value, TenantId.Value, nextStepId.Value, DateTimeOffset.UtcNow));
     }

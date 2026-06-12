@@ -164,7 +164,7 @@ internal sealed class AddWorkflowStepHandler(IWorkflowCampaignRepository repo)
         var campaign = await repo.FindByIdAsync(new WorkflowCampaignId(cmd.WorkflowCampaignId), tenantId, ct)
                        ?? throw new CampaignDomainException($"WorkflowCampaign '{cmd.WorkflowCampaignId}' not found.");
 
-        var stepId = campaign.AddStep(cmd.StepName, (StepActionType)cmd.ActionType, cmd.StepOrder, cmd.ActionData);
+        var stepId = campaign.AddStep(cmd.Label, (StepActionType)cmd.ActionType, cmd.Order, cmd.ActionData);
         await repo.UpdateAsync(campaign, ct);
         return stepId.Value;
     }

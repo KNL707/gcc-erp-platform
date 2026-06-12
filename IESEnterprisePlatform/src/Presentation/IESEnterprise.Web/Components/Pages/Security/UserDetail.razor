@@ -1,560 +1,666 @@
 @page "/security/users/{UserId:guid}"
-@using IESEnterprise.Web.Services
 @using IESEnterprise.Web.Auth
+@using IESEnterprise.Web.Services
 @inject ApiClient Api
 @inject ICurrentUserContext UserContext
 @inject NavigationManager Nav
+@inject NotificationService Notifications
+@inject DialogService Dialogs
 
-<PageTitle>User Detail — IES Enterprise</PageTitle>
+<PageTitle>User Detail</PageTitle>
 
-@if (_loading)
+@if (_user is null && _loading)
 {
-    <RadzenStack AlignItems="AlignItems.Center" Style="padding:4rem;">
-        <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate" Size="ProgressBarCircularSize.Large" />
-        <RadzenText TextStyle="TextStyle.Body1">Loading user…</RadzenText>
-    </RadzenStack>
+    <RadzenText>Loading…</RadzenText>
 }
 else if (_user is null)
 {
-    <RadzenAlert AlertStyle="AlertStyle.Warning" ShowIcon="true" Variant="Variant.Flat">
-        User not found or you do not have access.
-        <RadzenLink Text="Back to Users" Path="/security/users" Style="margin-left:0.5rem;" />
-    </RadzenAlert>
+    <RadzenAlert AlertStyle="AlertStyle.Danger" ShowIcon="true">User not found.</RadzenAlert>
 }
 else
 {
-    <RadzenStack Gap="1.5rem">
-
-        @* ── Breadcrumb ──────────────────────────────────────────────── *@
-        <RadzenBreadCrumb>
-            <RadzenBreadCrumbItem Path="/security/users" Text="Users" />
-            <RadzenBreadCrumbItem Text="@_user.FullName" />
-        </RadzenBreadCrumb>
-
-        @* ── Header card ─────────────────────────────────────────────── *@
-        <RadzenCard>
-            <RadzenStack Orientation="Orientation.Horizontal"
-                         JustifyContent="JustifyContent.SpaceBetween"
-                         AlignItems="AlignItems.Start"
-                         Wrap="FlexWrap.Wrap"
-                         Gap="1rem">
-
-                <RadzenStack Orientation="Orientation.Horizontal" Gap="1rem" AlignItems="AlignItems.Center">
-                    <RadzenIcon Icon="account_circle"
-                                Style="font-size:3rem;color:var(--rz-primary);" />
-                    <RadzenStack Gap="0.25rem">
-                        <RadzenText TextStyle="TextStyle.H5" TagName="TagName.H1"
-                                    Style="margin:0;font-weight:600;">@_user.FullName</RadzenText>
-                        <RadzenText TextStyle="TextStyle.Body2"
-                                    Style="color:var(--rz-text-secondary-color);margin:0;">
-                            @_user.Email
-                        </RadzenText>
-                        <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" AlignItems="AlignItems.Center">
-                            @if (_user.IsActive)
-                            {
-                                <RadzenBadge BadgeStyle="BadgeStyle.Success" Text="Active" />
-                            }
-                            else
-                            {
-                                <RadzenBadge BadgeStyle="BadgeStyle.Danger" Text="Inactive" />
-                            }
-                            <RadzenText TextStyle="TextStyle.Caption"
-                                        Style="color:var(--rz-text-secondary-color);">
-                                Created @_user.CreatedAt.ToString("dd MMM yyyy")
-                            </RadzenText>
-                        </RadzenStack>
-                    </RadzenStack>
-                </RadzenStack>
-
-                @* ── Action buttons ───────────────────────────────────── *@
-                <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" Wrap="FlexWrap.Wrap">
-                    <RadzenButton Text="Reset Password"
-                                  Icon="lock_reset"
-                                  ButtonStyle="ButtonStyle.Warning"
-                                  Size="ButtonSize.Small"
-                                  Click="@OpenResetPasswordDialog" />
-                    @if (_user.IsActive)
-                    {
-                        <RadzenButton Text="Deactivate"
-                                      Icon="person_off"
-                                      ButtonStyle="ButtonStyle.Danger"
-                                      Size="ButtonSize.Small"
-                                      Click="@DeactivateUser" />
-                    }
-                    else
-                    {
-                        <RadzenButton Text="Reactivate"
-                                      Icon="person"
-                                      ButtonStyle="ButtonStyle.Success"
-                                      Size="ButtonSize.Small"
-                                      Click="@ReactivateUser" />
-                    }
-                </RadzenStack>
-            </RadzenStack>
-        </RadzenCard>
-
-        @* ── Error / success banners ──────────────────────────────────── *@
-        @if (_errorMessage is not null)
-        {
-            <RadzenAlert AlertStyle="AlertStyle.Danger" ShowIcon="true" Variant="Variant.Flat"
-                         Close="@(() => _errorMessage = null)">
-                @_errorMessage
-            </RadzenAlert>
-        }
-        @if (_successMessage is not null)
-        {
-            <RadzenAlert AlertStyle="AlertStyle.Success" ShowIcon="true" Variant="Variant.Flat"
-                         Close="@(() => _successMessage = null)">
-                @_successMessage
-            </RadzenAlert>
-        }
-
-        @* ── Tabs ────────────────────────────────────────────────────── *@
-        <RadzenTabs>
-
-            @* ── Tab 1: Profile ──────────────────────────────────────── *@
-            <Tabs>
-                <RadzenTabsItem Text="Profile" Icon="person">
-                    <RadzenCard Style="margin-top:1rem;">
-                        <RadzenStack Gap="1.25rem">
-                            <RadzenText TextStyle="TextStyle.Subtitle1"
-                                        Style="font-weight:600;margin:0;">
-                                Edit Profile
-                            </RadzenText>
-
-                            <RadzenStack Gap="0.25rem">
-                                <RadzenLabel Text="Full Name" />
-                                <RadzenTextBox @bind-Value="_editFullName"
-                                               Style="width:100%;max-width:420px;" />
-                            </RadzenStack>
-
-                            <RadzenStack Gap="0.25rem">
-                                <RadzenLabel Text="Email" />
-                                <RadzenTextBox Value="@_user.Email"
-                                               Disabled="true"
-                                               Style="width:100%;max-width:420px;" />
-                                <RadzenText TextStyle="TextStyle.Caption"
-                                            Style="color:var(--rz-text-secondary-color);">
-                                    Email address cannot be changed.
-                                </RadzenText>
-                            </RadzenStack>
-
-                            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem">
-                                <RadzenButton Text="Save Changes"
-                                              Icon="save"
-                                              ButtonStyle="ButtonStyle.Primary"
-                                              IsBusy="_savingProfile"
-                                              Click="@SaveFullName" />
-                                <RadzenButton Text="Cancel"
-                                              ButtonStyle="ButtonStyle.Light"
-                                              Click="@ResetProfileEdit" />
-                            </RadzenStack>
-                        </RadzenStack>
-                    </RadzenCard>
-                </RadzenTabsItem>
-
-                @* ── Tab 2: Role Assignments ─────────────────────────── *@
-                <RadzenTabsItem Text="@($"Roles ({_user.RoleAssignments.Count})")" Icon="manage_accounts">
-                    <RadzenStack Gap="1rem" Style="margin-top:1rem;">
-
-                        @* Assign role form *@
-                        <RadzenCard>
-                            <RadzenStack Gap="1rem">
-                                <RadzenText TextStyle="TextStyle.Subtitle1" Style="font-weight:600;margin:0;">
-                                    Assign Role
-                                </RadzenText>
-
-                                <RadzenStack Orientation="Orientation.Horizontal"
-                                             Gap="0.75rem"
-                                             AlignItems="AlignItems.End"
-                                             Wrap="FlexWrap.Wrap">
-                                    <RadzenStack Gap="0.25rem" Style="min-width:220px;">
-                                        <RadzenLabel Text="Role" />
-                                        <RadzenDropDown @bind-Value="_assignRoleId"
-                                                        Data="_availableRoles"
-                                                        TextProperty="Name"
-                                                        ValueProperty="RoleId"
-                                                        Placeholder="Select role…"
-                                                        Style="width:100%;" />
-                                    </RadzenStack>
-
-                                    <RadzenStack Gap="0.25rem" Style="min-width:220px;">
-                                        <RadzenLabel Text="Business Unit" />
-                                        <RadzenDropDown @bind-Value="_assignBusinessUnitId"
-                                                        Data="_availableBusinessUnits"
-                                                        TextProperty="Name"
-                                                        ValueProperty="Id"
-                                                        Placeholder="Select business unit…"
-                                                        Style="width:100%;" />
-                                    </RadzenStack>
-
-                                    <RadzenButton Text="Assign"
-                                                  Icon="add"
-                                                  ButtonStyle="ButtonStyle.Primary"
-                                                  IsBusy="_assigningRole"
-                                                  Disabled="@(_assignRoleId == Guid.Empty || _assignBusinessUnitId == Guid.Empty)"
-                                                  Click="@AssignRole" />
-                                </RadzenStack>
-                            </RadzenStack>
-                        </RadzenCard>
-
-                        @* Current assignments grid *@
-                        <RadzenCard Style="padding:0;overflow:hidden;">
-                            <RadzenDataGrid Data="_user.RoleAssignments"
-                                            TItem="UserRoleAssignmentDto"
-                                            EmptyText="No roles assigned."
-                                            Style="border:none;">
-                                <Columns>
-                                    <RadzenDataGridColumn TItem="UserRoleAssignmentDto"
-                                                          Property="RoleName"
-                                                          Title="Role"
-                                                          Width="200px" />
-                                    <RadzenDataGridColumn TItem="UserRoleAssignmentDto"
-                                                          Property="ContextName"
-                                                          Title="Module"
-                                                          Width="150px" />
-                                    <RadzenDataGridColumn TItem="UserRoleAssignmentDto"
-                                                          Property="BusinessUnitId"
-                                                          Title="Business Unit"
-                                                          Width="240px">
-                                        <Template Context="ra">
-                                            @(BuName(ra.BusinessUnitId))
-                                        </Template>
-                                    </RadzenDataGridColumn>
-                                    <RadzenDataGridColumn TItem="UserRoleAssignmentDto"
-                                                          Property="AssignedAt"
-                                                          Title="Assigned"
-                                                          Width="160px"
-                                                          FormatString="{0:dd MMM yyyy}" />
-                                    <RadzenDataGridColumn TItem="UserRoleAssignmentDto"
-                                                          Title=""
-                                                          Width="80px"
-                                                          Sortable="false">
-                                        <Template Context="ra">
-                                            <RadzenButton Icon="remove_circle_outline"
-                                                          ButtonStyle="ButtonStyle.Danger"
-                                                          Variant="Variant.Text"
-                                                          Size="ButtonSize.Small"
-                                                          Click="@(() => RevokeRole(ra))"
-                                                          title="Revoke role" />
-                                        </Template>
-                                    </RadzenDataGridColumn>
-                                </Columns>
-                            </RadzenDataGrid>
-                        </RadzenCard>
-
-                    </RadzenStack>
-                </RadzenTabsItem>
-
-            </Tabs>
-        </RadzenTabs>
-
-    </RadzenStack>
-}
-
-@* ── Reset Password Dialog ────────────────────────────────────────────────── *@
-@if (_showResetPasswordDialog)
-{
-    <RadzenDialog>
-        <RadzenCard Style="min-width:360px;max-width:440px;padding:1.5rem;">
-            <RadzenStack Gap="1.25rem">
-                <RadzenText TextStyle="TextStyle.H6" Style="font-weight:600;margin:0;">
-                    Reset Password
-                </RadzenText>
-                <RadzenText TextStyle="TextStyle.Body2" Style="color:var(--rz-text-secondary-color);">
-                    Set a new password for <strong>@_user?.FullName</strong>.
-                    The user will need to change it on next login.
-                </RadzenText>
-
-                <RadzenStack Gap="0.25rem">
-                    <RadzenLabel Text="New Password" />
-                    <RadzenPassword @bind-Value="_newPassword"
-                                    Style="width:100%;"
-                                    Placeholder="Min 8 chars, 1 uppercase, 1 digit" />
-                </RadzenStack>
-
-                <RadzenStack Gap="0.25rem">
-                    <RadzenLabel Text="Confirm Password" />
-                    <RadzenPassword @bind-Value="_confirmPassword"
-                                    Style="width:100%;" />
-                </RadzenStack>
-
-                @if (_resetPasswordError is not null)
+    <!-- ── Header ──────────────────────────────────────────────────────── -->
+    <RadzenRow class="rz-mb-4" AlignItems="AlignItems.Center">
+        <RadzenColumn Size="12" SizeMD="8">
+            <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.75rem">
+                <RadzenButton Icon="arrow_back" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                              Click="@(() => Nav.NavigateTo("/security/users"))" />
+                <div>
+                    <RadzenText TextStyle="TextStyle.H5" class="rz-mb-0">@_user.FullName</RadzenText>
+                    <RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-text-secondary-color)">
+                        @_user.Email
+                    </RadzenText>
+                </div>
+                @if (_user.IsActive)
                 {
-                    <RadzenAlert AlertStyle="AlertStyle.Danger" Variant="Variant.Flat" ShowIcon="true">
-                        @_resetPasswordError
-                    </RadzenAlert>
+                    <RadzenBadge BadgeStyle="BadgeStyle.Success" Text="Active" />
+                }
+                else
+                {
+                    <RadzenBadge BadgeStyle="BadgeStyle.Danger" Text="Inactive" />
+                }
+            </RadzenStack>
+        </RadzenColumn>
+        <RadzenColumn Size="12" SizeMD="4" Style="text-align:right">
+            <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
+                @if (_user.IsActive)
+                {
+                    <RadzenButton Text="Deactivate" Icon="person_off"
+                                  ButtonStyle="ButtonStyle.Danger" Size="ButtonSize.Small"
+                                  Click="@DeactivateAsync" IsBusy="_actioning" />
+                }
+                else
+                {
+                    <RadzenButton Text="Reactivate" Icon="person"
+                                  ButtonStyle="ButtonStyle.Success" Size="ButtonSize.Small"
+                                  Click="@ReactivateAsync" IsBusy="_actioning" />
+                }
+                <RadzenButton Text="Reset Password" Icon="lock_reset"
+                              ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                              Click="@OpenResetPasswordDialog" />
+            </RadzenStack>
+        </RadzenColumn>
+    </RadzenRow>
+
+    <!-- ── Profile card ───────────────────────────────────────────────── -->
+    <RadzenRow class="rz-mb-4">
+        <RadzenColumn Size="12" SizeMD="6">
+            <RadzenCard>
+                <RadzenText TextStyle="TextStyle.Subtitle2" class="rz-mb-3">Profile</RadzenText>
+                @if (_editingName)
+                {
+                    <RadzenRow class="rz-mb-2">
+                        <RadzenColumn Size="12">
+                            <RadzenTextBox @bind-Value="_newFullName" Style="width:100%" />
+                        </RadzenColumn>
+                    </RadzenRow>
+                    <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem">
+                        <RadzenButton Text="Save" ButtonStyle="ButtonStyle.Primary" Size="ButtonSize.Small"
+                                      Click="@SaveNameAsync" IsBusy="_actioning" />
+                        <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                                      Click="@(() => { _editingName = false; })" />
+                    </RadzenStack>
+                }
+                else
+                {
+                    <RadzenRow>
+                        <RadzenColumn Size="4"><RadzenText TextStyle="TextStyle.Caption">Full Name</RadzenText></RadzenColumn>
+                        <RadzenColumn Size="8">
+                            <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
+                                <RadzenText>@_user.FullName</RadzenText>
+                                <RadzenButton Icon="edit" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.ExtraSmall"
+                                              Click="@(() => { _newFullName = _user.FullName; _editingName = true; })" />
+                            </RadzenStack>
+                        </RadzenColumn>
+                    </RadzenRow>
+                    <hr />
+                    <RadzenRow>
+                        <RadzenColumn Size="4"><RadzenText TextStyle="TextStyle.Caption">Email</RadzenText></RadzenColumn>
+                        <RadzenColumn Size="8"><RadzenText>@_user.Email</RadzenText></RadzenColumn>
+                    </RadzenRow>
+                    <hr />
+                    <RadzenRow>
+                        <RadzenColumn Size="4"><RadzenText TextStyle="TextStyle.Caption">Created</RadzenText></RadzenColumn>
+                        <RadzenColumn Size="8"><RadzenText>@_user.CreatedAt.ToString("dd MMM yyyy")</RadzenText></RadzenColumn>
+                    </RadzenRow>
+                }
+            </RadzenCard>
+        </RadzenColumn>
+    </RadzenRow>
+
+    <!-- ── Role Assignments ───────────────────────────────────────────── -->
+    <RadzenRow class="rz-mb-4">
+        <RadzenColumn Size="12">
+            <RadzenCard>
+                <RadzenRow AlignItems="AlignItems.Center" class="rz-mb-3">
+                    <RadzenColumn Size="8">
+                        <RadzenText TextStyle="TextStyle.Subtitle2">Role Assignments</RadzenText>
+                        <RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-text-secondary-color)">
+                            Each role is scoped to a specific business unit (ADR-007).
+                        </RadzenText>
+                    </RadzenColumn>
+                    <RadzenColumn Size="4" Style="text-align:right">
+                        <RadzenButton Text="Assign Role" Icon="add" Size="ButtonSize.Small"
+                                      ButtonStyle="ButtonStyle.Primary"
+                                      Click="@OpenAssignRolePanel" />
+                    </RadzenColumn>
+                </RadzenRow>
+
+                @if (!_user.RoleAssignments.Any())
+                {
+                    <RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-text-secondary-color)">
+                        No roles assigned. Use the button above to assign a role scoped to a business unit.
+                    </RadzenText>
+                }
+                else
+                {
+                    <RadzenDataGrid Data="@_user.RoleAssignments" TItem="UserRoleAssignmentDto"
+                                    AllowSorting="true" PageSize="10" AllowPaging="@(_user.RoleAssignments.Count > 10)">
+                        <Columns>
+                            <RadzenDataGridColumn TItem="UserRoleAssignmentDto" Property="RoleName" Title="Role" />
+                            <RadzenDataGridColumn TItem="UserRoleAssignmentDto" Property="ContextName" Title="Context" />
+                            <RadzenDataGridColumn TItem="UserRoleAssignmentDto" Title="Business Unit">
+                                <Template Context="ra">
+                                    @(_buNames.TryGetValue(ra.BusinessUnitId, out var name) ? name : ra.BusinessUnitId.ToString()[..8] + "…")
+                                </Template>
+                            </RadzenDataGridColumn>
+                            <RadzenDataGridColumn TItem="UserRoleAssignmentDto" Property="AssignedAt" Title="Assigned" FormatString="{0:dd MMM yyyy}" />
+                            <RadzenDataGridColumn TItem="UserRoleAssignmentDto" Title="" Width="80px" TextAlign="TextAlign.Right">
+                                <Template Context="ra">
+                                    <RadzenButton Icon="delete" ButtonStyle="ButtonStyle.Danger" Size="ButtonSize.ExtraSmall"
+                                                  Variant="Variant.Text"
+                                                  Click="@(() => RevokeRoleAsync(ra))" />
+                                </Template>
+                            </RadzenDataGridColumn>
+                        </Columns>
+                    </RadzenDataGrid>
                 }
 
-                <RadzenStack Orientation="Orientation.Horizontal"
-                             JustifyContent="JustifyContent.End"
-                             Gap="0.5rem">
-                    <RadzenButton Text="Cancel"
-                                  ButtonStyle="ButtonStyle.Light"
-                                  Click="@CloseResetPasswordDialog" />
-                    <RadzenButton Text="Reset Password"
-                                  Icon="lock_reset"
-                                  ButtonStyle="ButtonStyle.Warning"
-                                  IsBusy="_resettingPassword"
-                                  Click="@ResetPassword" />
-                </RadzenStack>
+                <!-- Assign Role inline panel -->
+                @if (_showAssignRolePanel)
+                {
+                    <hr />
+                    <RadzenText TextStyle="TextStyle.Subtitle2" class="rz-mb-3">Assign New Role</RadzenText>
+                    <RadzenRow class="rz-mb-3">
+                        <RadzenColumn Size="12" SizeMD="5">
+                            <RadzenLabel Text="Role" />
+                            <RadzenDropDown @bind-Value="_assignRoleId"
+                                            Data="@_availableRoles"
+                                            TextProperty="Name"
+                                            ValueProperty="RoleId"
+                                            Placeholder="— select role —"
+                                            Style="width:100%"
+                                            class="rz-mt-1" />
+                        </RadzenColumn>
+                        <RadzenColumn Size="12" SizeMD="5">
+                            <RadzenLabel Text="Business Unit" />
+                            <RadzenDropDown @bind-Value="_assignBuId"
+                                            Data="@_availableBus"
+                                            TextProperty="Name"
+                                            ValueProperty="Id"
+                                            Placeholder="— select business unit —"
+                                            Style="width:100%"
+                                            class="rz-mt-1" />
+                        </RadzenColumn>
+                        <RadzenColumn Size="12" SizeMD="2" Style="display:flex;align-items:flex-end;padding-bottom:0">
+                            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.4rem">
+                                <RadzenButton Text="Assign" ButtonStyle="ButtonStyle.Primary" Size="ButtonSize.Small"
+                                              Disabled="@(_assignRoleId == Guid.Empty || _assignBuId == Guid.Empty)"
+                                              Click="@ConfirmAssignRoleAsync" IsBusy="_actioning" />
+                                <RadzenButton Icon="close" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                                              Click="@(() => _showAssignRolePanel = false)" />
+                            </RadzenStack>
+                        </RadzenColumn>
+                    </RadzenRow>
+                    @if (_assignRoleId != Guid.Empty)
+                    {
+                        var selected = _availableRoles.FirstOrDefault(r => r.RoleId == _assignRoleId);
+                        @if (selected is not null && selected.Permissions.Any())
+                        {
+                            <RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-text-secondary-color)">
+                                Permissions: @string.Join(", ", selected.Permissions)
+                            </RadzenText>
+                        }
+                    }
+                }
+            </RadzenCard>
+        </RadzenColumn>
+    </RadzenRow>
+
+    <!-- ── Data Access Policies ───────────────────────────────────────── -->
+    <RadzenRow class="rz-mb-4">
+        <RadzenColumn Size="12">
+            <RadzenCard>
+                <RadzenRow AlignItems="AlignItems.Center" class="rz-mb-3">
+                    <RadzenColumn Size="8">
+                        <RadzenText TextStyle="TextStyle.Subtitle2">Data Access Policies</RadzenText>
+                        <RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-text-secondary-color)">
+                            Policies control which business units and legal entities this user can access data for.
+                        </RadzenText>
+                    </RadzenColumn>
+                    <RadzenColumn Size="4" Style="text-align:right">
+                        <RadzenButton Text="Assign Policy" Icon="add" Size="ButtonSize.Small"
+                                      ButtonStyle="ButtonStyle.Primary"
+                                      Click="@OpenAssignPolicyPanel" />
+                    </RadzenColumn>
+                </RadzenRow>
+
+                @if (!_user.DataAccessPolicies.Any())
+                {
+                    <RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-text-secondary-color)">
+                        No data access policies assigned.
+                    </RadzenText>
+                }
+                else
+                {
+                    <RadzenDataGrid Data="@_user.DataAccessPolicies" TItem="UserDataAccessPolicyDto"
+                                    AllowSorting="true" PageSize="10" AllowPaging="@(_user.DataAccessPolicies.Count > 10)">
+                        <Columns>
+                            <RadzenDataGridColumn TItem="UserDataAccessPolicyDto" Property="PolicyName" Title="Policy" />
+                            <RadzenDataGridColumn TItem="UserDataAccessPolicyDto" Title="Assigned">
+                                <Template Context="p">
+                                    @p.AssignedAt.ToString("dd MMM yyyy")
+                                </Template>
+                            </RadzenDataGridColumn>
+                            <RadzenDataGridColumn TItem="UserDataAccessPolicyDto" Title="" Width="80px" TextAlign="TextAlign.Right">
+                                <Template Context="p">
+                                    <RadzenButton Icon="delete" ButtonStyle="ButtonStyle.Danger" Size="ButtonSize.ExtraSmall"
+                                                  Variant="Variant.Text"
+                                                  Click="@(() => RevokePolicyAsync(p))" />
+                                </Template>
+                            </RadzenDataGridColumn>
+                        </Columns>
+                    </RadzenDataGrid>
+                }
+
+                <!-- Assign Policy inline panel -->
+                @if (_showAssignPolicyPanel)
+                {
+                    <hr />
+                    <RadzenText TextStyle="TextStyle.Subtitle2" class="rz-mb-3">Assign Data Access Policy</RadzenText>
+                    <RadzenRow class="rz-mb-3">
+                        <RadzenColumn Size="12" SizeMD="8">
+                            <RadzenLabel Text="Policy" />
+                            <RadzenDropDown @bind-Value="_assignPolicyId"
+                                            Data="@_availablePolicies"
+                                            TextProperty="Name"
+                                            ValueProperty="Id"
+                                            Placeholder="— select policy —"
+                                            Style="width:100%"
+                                            class="rz-mt-1" />
+                            @if (_assignPolicyId != Guid.Empty)
+                            {
+                                var pol = _availablePolicies.FirstOrDefault(p => p.PolicyId == _assignPolicyId);
+                                @if (pol is not null)
+                                {
+                                    <RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-text-secondary-color)" class="rz-mt-1">
+                                        @pol.AllowedBusinessUnitIds.Count BU(s) · @pol.AllowedLegalEntityIds.Count LE(s) in scope
+                                    </RadzenText>
+                                }
+                            }
+                        </RadzenColumn>
+                        <RadzenColumn Size="12" SizeMD="4" Style="display:flex;align-items:flex-end;padding-bottom:0">
+                            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.4rem">
+                                <RadzenButton Text="Assign" ButtonStyle="ButtonStyle.Primary" Size="ButtonSize.Small"
+                                              Disabled="@(_assignPolicyId == Guid.Empty)"
+                                              Click="@ConfirmAssignPolicyAsync" IsBusy="_actioning" />
+                                <RadzenButton Icon="close" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                                              Click="@(() => _showAssignPolicyPanel = false)" />
+                            </RadzenStack>
+                        </RadzenColumn>
+                    </RadzenRow>
+                }
+            </RadzenCard>
+        </RadzenColumn>
+    </RadzenRow>
+
+    <!-- ── Reset Password dialog ──────────────────────────────────────── -->
+    @if (_showResetPasswordDialog)
+    {
+        <RadzenCard Style="position:fixed;top:20%;left:50%;transform:translateX(-50%);z-index:1000;width:380px;box-shadow:0 8px 32px rgba(0,0,0,0.2)">
+            <RadzenText TextStyle="TextStyle.Subtitle2" class="rz-mb-3">Reset Password</RadzenText>
+            <RadzenRow class="rz-mb-3">
+                <RadzenColumn Size="12">
+                    <RadzenLabel Text="New Password" />
+                    <RadzenPassword @bind-Value="_newPassword" Style="width:100%" class="rz-mt-1"
+                                    Placeholder="Min 8 chars, 1 uppercase, 1 digit" />
+                </RadzenColumn>
+            </RadzenRow>
+            <RadzenRow class="rz-mb-3">
+                <RadzenColumn Size="12">
+                    <RadzenLabel Text="Confirm Password" />
+                    <RadzenPassword @bind-Value="_confirmNewPassword" Style="width:100%" class="rz-mt-1" />
+                </RadzenColumn>
+            </RadzenRow>
+            <hr />
+            <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
+                <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
+                              Click="@CloseResetPasswordDialog" />
+                <RadzenButton Text="Reset Password" ButtonStyle="ButtonStyle.Primary"
+                              Disabled="@(!PasswordsValid())"
+                              Click="@ConfirmResetPasswordAsync" IsBusy="_actioning" />
             </RadzenStack>
         </RadzenCard>
-    </RadzenDialog>
+    }
 }
 
 @code {
+
     [Parameter] public Guid UserId { get; set; }
 
     // ── State ─────────────────────────────────────────────────────────────────
-    private UserDetailDto? _user;
-    private bool _loading = true;
-    private string? _errorMessage;
-    private string? _successMessage;
 
-    // Profile edit
-    private string _editFullName = string.Empty;
-    private bool _savingProfile;
+    private UserDetailDto?                  _user;
+    private bool                            _loading = true;
+    private bool                            _actioning;
 
-    // Role assignment
-    private IReadOnlyList<ApplicationRoleDto> _availableRoles         = [];
-    private IReadOnlyList<BusinessUnitDto>    _availableBusinessUnits = [];
-    private Guid _assignRoleId;
-    private Guid _assignBusinessUnitId;
-    private bool _assigningRole;
+    // Role assignment panel
+    private bool                            _showAssignRolePanel;
+    private Guid                            _assignRoleId;
+    private Guid                            _assignBuId;
+    private List<ApplicationRoleDto>        _availableRoles  = [];
+    private List<BusinessUnitDto>           _availableBus    = [];
+    private Dictionary<Guid, string>        _buNames         = [];
+
+    // Policy assignment panel
+    private bool                            _showAssignPolicyPanel;
+    private Guid                            _assignPolicyId;
+    private List<DataAccessPolicyDto>       _availablePolicies = [];
+
+    // Name editing
+    private bool                            _editingName;
+    private string                          _newFullName = string.Empty;
 
     // Reset password dialog
-    private bool _showResetPasswordDialog;
-    private string _newPassword = string.Empty;
-    private string _confirmPassword = string.Empty;
-    private string? _resetPasswordError;
-    private bool _resettingPassword;
+    private bool                            _showResetPasswordDialog;
+    private string                          _newPassword        = string.Empty;
+    private string                          _confirmNewPassword = string.Empty;
 
     // ── Lifecycle ─────────────────────────────────────────────────────────────
 
     protected override async Task OnInitializedAsync()
     {
-        // Rule 5.20 — initialise auth context before any API call
         await ((BlazorCurrentUserContext)UserContext).InitialiseAsync();
         await LoadAsync();
     }
 
-    // ── Data loading ──────────────────────────────────────────────────────────
-
     private async Task LoadAsync()
     {
         _loading = true;
-        _errorMessage = null;
+        StateHasChanged();
         try
         {
-            var tenantId = UserContext.TenantId.Value;
-
-            var userTask  = Api.GetUserDetailAsync(UserId, tenantId);
-            var rolesTask = Api.ListApplicationRolesAsync(tenantId);
-            var busTask   = Api.ListBusinessUnitsForTenantAsync(tenantId);
-
-            await Task.WhenAll(userTask, rolesTask, busTask);
-
-            _user                  = await userTask;
-            _availableRoles        = await rolesTask ?? [];
-            _availableBusinessUnits = await busTask  ?? [];
+            _user = await Api.GetUserDetailAsync(UserId, UserContext.TenantId.Value);
 
             if (_user is not null)
-                _editFullName = _user.FullName;
-        }
-        catch (Exception ex)
-        {
-            _errorMessage = $"Failed to load user: {ex.Message}";
+            {
+                // Load reference data for dropdowns in parallel
+                var rolesTask    = Api.ListApplicationRolesAsync(UserContext.TenantId.Value);
+                var busTask      = Api.ListBusinessUnitsForTenantAsync(UserContext.TenantId.Value);
+                var policiesTask = Api.ListDataAccessPoliciesAsync(UserContext.TenantId.Value);
+                await Task.WhenAll(rolesTask, busTask, policiesTask);
+
+                _availableRoles    = (await rolesTask)?.ToList()    ?? [];
+                _availableBus      = (await busTask)?.ToList()      ?? [];
+                _availablePolicies = (await policiesTask)?.ToList() ?? [];
+                _buNames           = _availableBus.ToDictionary(b => b.Id, b => b.Name);
+            }
         }
         finally
         {
             _loading = false;
-        }
-    }
-
-    // ── Profile edit ──────────────────────────────────────────────────────────
-
-    private async Task SaveFullName()
-    {
-        if (_user is null) return;
-        if (string.IsNullOrWhiteSpace(_editFullName))
-        {
-            _errorMessage = "Full name cannot be empty.";
-            return;
-        }
-
-        _savingProfile = true;
-        _errorMessage  = null;
-        try
-        {
-            await Api.UpdateUserFullNameAsync(UserId, UserContext.TenantId.Value, _editFullName.Trim());
-            _successMessage = "Full name updated.";
-            await LoadAsync();
-        }
-        catch (Exception ex)
-        {
-            _errorMessage = $"Failed to update name: {ex.Message}";
-        }
-        finally
-        {
-            _savingProfile = false;
-        }
-    }
-
-    private void ResetProfileEdit()
-    {
-        _editFullName  = _user?.FullName ?? string.Empty;
-        _errorMessage  = null;
-    }
-
-    // ── Activate / Deactivate ─────────────────────────────────────────────────
-
-    private async Task DeactivateUser()
-    {
-        if (_user is null) return;
-        _errorMessage = null;
-        try
-        {
-            // RequestingUserId = currently authenticated user (from UserContext)
-            await Api.DeactivateUserAsync(UserId, UserContext.TenantId.Value, UserContext.UserId);
-            _successMessage = $"{_user.FullName} has been deactivated.";
-            await LoadAsync();
-        }
-        catch (Exception ex)
-        {
-            _errorMessage = $"Failed to deactivate user: {ex.Message}";
-        }
-    }
-
-    private async Task ReactivateUser()
-    {
-        if (_user is null) return;
-        _errorMessage = null;
-        try
-        {
-            await Api.ReactivateUserAsync(UserId, UserContext.TenantId.Value);
-            _successMessage = $"{_user.FullName} has been reactivated.";
-            await LoadAsync();
-        }
-        catch (Exception ex)
-        {
-            _errorMessage = $"Failed to reactivate user: {ex.Message}";
+            StateHasChanged();
         }
     }
 
     // ── Role assignment ───────────────────────────────────────────────────────
 
-    private async Task AssignRole()
+    private void OpenAssignRolePanel()
     {
-        _assigningRole = true;
-        _errorMessage  = null;
+        _assignRoleId         = Guid.Empty;
+        _assignBuId           = Guid.Empty;
+        _showAssignPolicyPanel = false;
+        _showAssignRolePanel   = true;
+    }
+
+    private async Task ConfirmAssignRoleAsync()
+    {
+        if (_assignRoleId == Guid.Empty || _assignBuId == Guid.Empty) return;
+
+        _actioning = true;
+        StateHasChanged();
         try
         {
             await Api.AssignRoleToUserAsync(
-                userId:         UserId,
-                roleId:         _assignRoleId,
-                businessUnitId: _assignBusinessUnitId,
-                tenantId:       UserContext.TenantId.Value);
+                UserId,
+                _assignRoleId,
+                _assignBuId,
+                UserContext.TenantId.Value);
 
-            _successMessage       = "Role assigned.";
-            _assignRoleId         = Guid.Empty;
-            _assignBusinessUnitId = Guid.Empty;
+            Notifications.Notify(NotificationSeverity.Success, "Role assigned");
+            _showAssignRolePanel = false;
             await LoadAsync();
         }
         catch (Exception ex)
         {
-            _errorMessage = $"Failed to assign role: {ex.Message}";
+            Notifications.Notify(NotificationSeverity.Error, "Failed", ex.Message);
         }
         finally
         {
-            _assigningRole = false;
+            _actioning = false;
+            StateHasChanged();
         }
     }
 
-    private async Task RevokeRole(UserRoleAssignmentDto assignment)
+    private async Task RevokeRoleAsync(UserRoleAssignmentDto ra)
     {
-        _errorMessage = null;
+        var confirmed = await Dialogs.Confirm(
+            $"Remove role '{ra.RoleName}' from this user?", "Revoke Role",
+            new ConfirmOptions { OkButtonText = "Revoke", CancelButtonText = "Cancel" });
+        if (confirmed != true) return;
+
+        _actioning = true;
+        StateHasChanged();
         try
         {
-            // Uses natural key (RoleId, BusinessUnitId) — AssignmentId is ephemeral (rule A3)
             await Api.RevokeRoleFromUserAsync(
-                userId:         UserId,
-                roleId:         assignment.RoleId,
-                businessUnitId: assignment.BusinessUnitId,
-                tenantId:       UserContext.TenantId.Value);
+                UserId,
+                ra.RoleId,
+                ra.BusinessUnitId,
+                UserContext.TenantId.Value);
 
-            _successMessage = "Role revoked.";
+            Notifications.Notify(NotificationSeverity.Success, "Role revoked");
             await LoadAsync();
         }
         catch (Exception ex)
         {
-            _errorMessage = $"Failed to revoke role: {ex.Message}";
+            Notifications.Notify(NotificationSeverity.Error, "Failed", ex.Message);
+        }
+        finally
+        {
+            _actioning = false;
+            StateHasChanged();
         }
     }
 
-    // ── Reset password dialog ─────────────────────────────────────────────────
+    // ── Policy assignment ─────────────────────────────────────────────────────
+
+    private void OpenAssignPolicyPanel()
+    {
+        _assignPolicyId       = Guid.Empty;
+        _showAssignRolePanel   = false;
+        _showAssignPolicyPanel = true;
+    }
+
+    private async Task ConfirmAssignPolicyAsync()
+    {
+        if (_assignPolicyId == Guid.Empty) return;
+
+        _actioning = true;
+        StateHasChanged();
+        try
+        {
+            await Api.AssignDataAccessPolicyToUserAsync(
+                UserId,
+                _assignPolicyId,
+                UserContext.TenantId.Value);
+
+            Notifications.Notify(NotificationSeverity.Success, "Policy assigned");
+            _showAssignPolicyPanel = false;
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Failed", ex.Message);
+        }
+        finally
+        {
+            _actioning = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task RevokePolicyAsync(UserDataAccessPolicyDto p)
+    {
+        var confirmed = await Dialogs.Confirm(
+            $"Remove policy '{p.PolicyName}' from this user?", "Revoke Policy",
+            new ConfirmOptions { OkButtonText = "Revoke", CancelButtonText = "Cancel" });
+        if (confirmed != true) return;
+
+        _actioning = true;
+        StateHasChanged();
+        try
+        {
+            await Api.RevokeDataAccessPolicyFromUserAsync(
+                UserId,
+                p.PolicyId,
+                UserContext.TenantId.Value);
+
+            Notifications.Notify(NotificationSeverity.Success, "Policy revoked");
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Failed", ex.Message);
+        }
+        finally
+        {
+            _actioning = false;
+            StateHasChanged();
+        }
+    }
+
+    // ── Name edit ─────────────────────────────────────────────────────────────
+
+    private async Task SaveNameAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_newFullName)) return;
+
+        _actioning = true;
+        StateHasChanged();
+        try
+        {
+            await Api.UpdateUserFullNameAsync(
+                UserId,
+                UserContext.TenantId.Value,
+                _newFullName.Trim());
+
+            Notifications.Notify(NotificationSeverity.Success, "Name updated");
+            _editingName = false;
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Failed", ex.Message);
+        }
+        finally
+        {
+            _actioning = false;
+            StateHasChanged();
+        }
+    }
+
+    // ── Activate / Deactivate ─────────────────────────────────────────────────
+
+    private async Task DeactivateAsync()
+    {
+        var confirmed = await Dialogs.Confirm(
+            "Deactivate this user? They will no longer be able to log in.", "Deactivate User",
+            new ConfirmOptions { OkButtonText = "Deactivate", CancelButtonText = "Cancel" });
+        if (confirmed != true) return;
+
+        _actioning = true;
+        StateHasChanged();
+        try
+        {
+            await Api.DeactivateUserAsync(
+                UserId,
+                UserContext.TenantId.Value,
+                UserContext.UserId);
+
+            Notifications.Notify(NotificationSeverity.Warning, "User deactivated");
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Failed", ex.Message);
+        }
+        finally
+        {
+            _actioning = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task ReactivateAsync()
+    {
+        _actioning = true;
+        StateHasChanged();
+        try
+        {
+            await Api.ReactivateUserAsync(
+                UserId,
+                UserContext.TenantId.Value);
+
+            Notifications.Notify(NotificationSeverity.Success, "User reactivated");
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Failed", ex.Message);
+        }
+        finally
+        {
+            _actioning = false;
+            StateHasChanged();
+        }
+    }
+
+    // ── Reset Password ────────────────────────────────────────────────────────
 
     private void OpenResetPasswordDialog()
     {
-        _newPassword         = string.Empty;
-        _confirmPassword     = string.Empty;
-        _resetPasswordError  = null;
+        _newPassword        = string.Empty;
+        _confirmNewPassword = string.Empty;
         _showResetPasswordDialog = true;
     }
 
     private void CloseResetPasswordDialog()
     {
         _showResetPasswordDialog = false;
-        _resetPasswordError      = null;
     }
 
-    private async Task ResetPassword()
+    private bool PasswordsValid() =>
+        !string.IsNullOrWhiteSpace(_newPassword)
+        && _newPassword.Length >= 8
+        && _newPassword.Any(char.IsUpper)
+        && _newPassword.Any(char.IsDigit)
+        && _newPassword == _confirmNewPassword;
+
+    private async Task ConfirmResetPasswordAsync()
     {
-        _resetPasswordError = null;
+        if (!PasswordsValid()) return;
 
-        if (string.IsNullOrWhiteSpace(_newPassword) || _newPassword.Length < 8)
-        {
-            _resetPasswordError = "Password must be at least 8 characters.";
-            return;
-        }
-        if (!_newPassword.Any(char.IsUpper))
-        {
-            _resetPasswordError = "Password must contain at least one uppercase letter.";
-            return;
-        }
-        if (!_newPassword.Any(char.IsDigit))
-        {
-            _resetPasswordError = "Password must contain at least one digit.";
-            return;
-        }
-        if (_newPassword != _confirmPassword)
-        {
-            _resetPasswordError = "Passwords do not match.";
-            return;
-        }
-
-        _resettingPassword = true;
+        _actioning = true;
+        StateHasChanged();
         try
         {
-            await Api.ResetUserPasswordAsync(UserId, UserContext.TenantId.Value, _newPassword);
-            _showResetPasswordDialog = false;
-            _successMessage          = "Password reset successfully.";
+            await Api.ResetUserPasswordAsync(
+                UserId,
+                UserContext.TenantId.Value,
+                _newPassword);
+
+            Notifications.Notify(NotificationSeverity.Success, "Password reset");
+            CloseResetPasswordDialog();
         }
         catch (Exception ex)
         {
-            _resetPasswordError = $"Reset failed: {ex.Message}";
+            Notifications.Notify(NotificationSeverity.Error, "Failed", ex.Message);
         }
         finally
         {
-            _resettingPassword = false;
+            _actioning = false;
+            StateHasChanged();
         }
-    }
-
-    // ── Helpers ───────────────────────────────────────────────────────────────
-
-    private string BuName(Guid buId)
-    {
-        var bu = _availableBusinessUnits.FirstOrDefault(b => b.Id == buId);
-        return bu?.Name ?? buId.ToString()[..8];
     }
 }

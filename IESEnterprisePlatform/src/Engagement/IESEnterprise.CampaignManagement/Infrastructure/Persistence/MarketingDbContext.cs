@@ -2,6 +2,7 @@ using IESEnterprise.CampaignManagement.Domain.Aggregates;
 using IESEnterprise.CampaignManagement.Infrastructure.Persistence.Configurations;
 using IESEnterprise.Platform.Multitenancy;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
+using MassTransit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 using Microsoft.Extensions.Configuration;
@@ -41,6 +42,14 @@ public sealed class MarketingDbContext : DbContext
         modelBuilder.ApplyConfiguration(new WorkflowCampaignConfiguration());
         modelBuilder.ApplyConfiguration(new CampaignEnrollmentConfiguration());
         modelBuilder.ApplyConfiguration(new CampaignResponseConfiguration());
+
+        // MassTransit Transactional Outbox (ADR-005)
+        // Enrols this DbContext in the shared outbox tables (platform schema).
+        // IPublishEndpoint.Publish() in this scope writes to platform.OutboxMessage
+        // within the same transaction as SaveChangesAsync -- no dual-write risk.
+        modelBuilder.AddOutboxMessageEntity();
+        modelBuilder.AddOutboxStateEntity();
+        modelBuilder.AddInboxStateEntity();
 
         // Global query filters — TenantId defence-in-depth (ADR-001)
         modelBuilder.Entity<CampaignSegment>()

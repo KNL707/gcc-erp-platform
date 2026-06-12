@@ -12,20 +12,40 @@ internal sealed class AccountConfiguration : IEntityTypeConfiguration<Account>
     {
         builder.ToTable("Accounts");
         builder.HasKey(a => a.Id);
-        builder.Property(a => a.Id).HasConversion(id => id.Value, v => new AccountId(v)).HasColumnName("AccountId");
-        builder.Property(a => a.TenantId).HasConversion(id => id.Value, v => new TenantId(v)).HasColumnName("TenantId").IsRequired();
-        builder.Property(a => a.BusinessUnitId).IsRequired();
-        builder.Property(a => a.Name).HasMaxLength(200).IsRequired();
-        builder.Property(a => a.AccountType).HasConversion<string>().HasMaxLength(20).IsRequired();
-        builder.Property(a => a.Industry).HasConversion<string>().HasMaxLength(50).IsRequired();
-        builder.Property(a => a.Website).HasMaxLength(200);
-        builder.Property(a => a.IsActive).IsRequired();
-        builder.Property(a => a.CreatedAt).IsRequired();
-        builder.Property(a => a.LastModifiedAt).IsRequired();
+        builder.Property(a => a.Id)
+            .HasConversion(id => id.Value, v => new AccountId(v))
+            .HasColumnName("AccountId");
+        builder.Property(a => a.TenantId)
+            .HasConversion(id => id.Value, v => new TenantId(v))
+            .HasColumnName("TenantId")
+            .IsRequired();
+        builder.Property(a => a.BusinessUnitId)
+            .IsRequired();
+        builder.Property(a => a.Name)
+            .HasMaxLength(200)
+            .IsRequired();
+        builder.Property(a => a.AccountType)
+            .HasConversion<string>()
+            .HasMaxLength(20)
+            .IsRequired();
+        builder.Property(a => a.Industry)
+            .HasConversion<string>()
+            .HasMaxLength(50)
+            .IsRequired();
+        builder.Property(a => a.Website)
+            .HasMaxLength(200);
+        builder.Property(a => a.IsActive)
+            .IsRequired();
+        builder.Property(a => a.CreatedAt)
+            .IsRequired();
+        builder.Property(a => a.LastModifiedAt)
+            .IsRequired();
         builder.OwnsOne(a => a.Email, e => e.Property(x => x.Value).HasColumnName("Email").HasMaxLength(256));
         builder.OwnsOne(a => a.Phone, p => { p.Property(x => x.Value).HasColumnName("Phone").HasMaxLength(50); p.Property(x => x.CountryCode).HasColumnName("PhoneCountryCode").HasMaxLength(5); });
-        builder.Property(a => a.BillingCity).HasMaxLength(100);
-        builder.Property(a => a.BillingCountry).HasMaxLength(100);
+        builder.Property(a => a.BillingCity)
+            .HasMaxLength(100);
+        builder.Property(a => a.BillingCountry)
+            .HasMaxLength(100);
         builder.HasIndex(a => new { a.TenantId, a.BusinessUnitId }).HasDatabaseName("IX_Accounts_Tenant_BU");
         builder.HasIndex(a => a.Name).HasDatabaseName("IX_Accounts_Name");
     }
@@ -37,16 +57,33 @@ internal sealed class ContactConfiguration : IEntityTypeConfiguration<Contact>
     {
         builder.ToTable("Contacts");
         builder.HasKey(c => c.Id);
-        builder.Property(c => c.Id).HasConversion(id => id.Value, v => new ContactId(v)).HasColumnName("ContactId");
-        builder.Property(c => c.TenantId).HasConversion(id => id.Value, v => new TenantId(v)).HasColumnName("TenantId").IsRequired();
-        builder.Property(c => c.AccountId).HasConversion(id => id.Value, v => new AccountId(v)).HasColumnName("AccountId").IsRequired();
-        builder.Property(c => c.BusinessUnitId).IsRequired();
-        builder.Property(c => c.FirstName).HasMaxLength(100).IsRequired();
-        builder.Property(c => c.LastName).HasMaxLength(100).IsRequired();
-        builder.Property(c => c.JobTitle).HasMaxLength(200);
-        builder.Property(c => c.IsPrimary).IsRequired();
-        builder.Property(c => c.IsActive).IsRequired();
-        builder.Property(c => c.CreatedAt).IsRequired();
+        builder.Property(c => c.Id)
+            .HasConversion(id => id.Value, v => new ContactId(v))
+            .HasColumnName("ContactId");
+        builder.Property(c => c.TenantId)
+            .HasConversion(id => id.Value, v => new TenantId(v))
+            .HasColumnName("TenantId")
+            .IsRequired();
+        builder.Property(c => c.AccountId)
+            .HasConversion(id => id.Value, v => new AccountId(v))
+            .HasColumnName("AccountId")
+            .IsRequired();
+        builder.Property(c => c.BusinessUnitId)
+            .IsRequired();
+        builder.Property(c => c.FirstName)
+            .HasMaxLength(100)
+            .IsRequired();
+        builder.Property(c => c.LastName)
+            .HasMaxLength(100)
+            .IsRequired();
+        builder.Property(c => c.JobTitle)
+            .HasMaxLength(200);
+        builder.Property(c => c.IsPrimary)
+            .IsRequired();
+        builder.Property(c => c.IsActive)
+            .IsRequired();
+        builder.Property(c => c.CreatedAt)
+            .IsRequired();
         builder.Ignore(c => c.FullName);
         builder.OwnsOne(c => c.Email, e => e.Property(x => x.Value).HasColumnName("Email").HasMaxLength(256));
         builder.OwnsOne(c => c.Phone, p => { p.Property(x => x.Value).HasColumnName("Phone").HasMaxLength(50); p.Property(x => x.CountryCode).HasColumnName("PhoneCountryCode").HasMaxLength(5); });
@@ -61,17 +98,39 @@ internal sealed class LeadConfiguration : IEntityTypeConfiguration<Lead>
     {
         builder.ToTable("Leads");
         builder.HasKey(l => l.Id);
-        builder.Property(l => l.Id).HasConversion(id => id.Value, v => new LeadId(v)).HasColumnName("LeadId");
-        builder.Property(l => l.TenantId).HasConversion(id => id.Value, v => new TenantId(v)).HasColumnName("TenantId").IsRequired();
-        builder.Property(l => l.BusinessUnitId).IsRequired();
-        builder.Property(l => l.AccountId).HasConversion(id => id == null ? Guid.Empty : id.Value, v => v == Guid.Empty ? null : new AccountId(v)).HasColumnName("AccountId");
-        builder.Property(l => l.ContactId).HasConversion(id => id == null ? Guid.Empty : id.Value, v => v == Guid.Empty ? null : new ContactId(v)).HasColumnName("ContactId");
-        builder.Property(l => l.Description).HasMaxLength(2000).IsRequired();
-        builder.Property(l => l.Source).HasConversion<string>().HasMaxLength(50).IsRequired();
-        builder.Property(l => l.Status).HasConversion<string>().HasMaxLength(20).IsRequired();
-        builder.Property(l => l.DisqualificationReason).HasMaxLength(500);
-        builder.Property(l => l.QualifiedByUserId);
-        builder.Property(l => l.CreatedAt).IsRequired();
+        builder.Property(l => l.Id)
+            .HasConversion(id => id.Value, v => new LeadId(v))
+            .HasColumnName("LeadId");
+        builder.Property(l => l.TenantId)
+            .HasConversion(id => id.Value, v => new TenantId(v))
+            .HasColumnName("TenantId")
+            .IsRequired();
+        builder.Property(l => l.BusinessUnitId)
+            .IsRequired();
+        builder.Property(l => l.AccountId)
+            .HasConversion(id => id == null ? Guid.Empty : id.Value, v => v == Guid.Empty ? null : new AccountId(v))
+            .HasColumnName("AccountId");
+        builder.Property(l => l.ContactId)
+            .HasConversion(id => id == null ? Guid.Empty : id.Value, v => v == Guid.Empty ? null : new ContactId(v))
+            .HasColumnName("ContactId");
+        builder.Property(l => l.Description)
+            .HasMaxLength(2000)
+            .IsRequired();
+        builder.Property(l => l.Source)
+            .HasConversion<string>()
+            .HasMaxLength(50)
+            .IsRequired();
+        builder.Property(l => l.Status)
+            .HasConversion<string>()
+            .HasMaxLength(20)
+            .IsRequired();
+        builder.Property(l => l.DisqualificationReason)
+            .HasMaxLength(500);
+        builder.Property(l => l.QualifiedByUserId)
+            .HasConversion(id => id == null ? Guid.Empty : id.Value, v => v == Guid.Empty ? null : new Guid?(v))
+            .HasColumnName("QualifiedByUserId");
+        builder.Property(l => l.CreatedAt)
+            .IsRequired();
         builder.Property(l => l.QualifiedAt);
         builder.Property(l => l.DisqualifiedAt);
         builder.HasIndex(l => new { l.TenantId, l.Status }).HasDatabaseName("IX_Leads_Tenant_Status");
@@ -85,19 +144,46 @@ internal sealed class OpportunityConfiguration : IEntityTypeConfiguration<Opport
     {
         builder.ToTable("Opportunities");
         builder.HasKey(o => o.Id);
-        builder.Property(o => o.Id).HasConversion(id => id.Value, v => new OpportunityId(v)).HasColumnName("OpportunityId");
-        builder.Property(o => o.TenantId).HasConversion(id => id.Value, v => new TenantId(v)).HasColumnName("TenantId").IsRequired();
-        builder.Property(o => o.BusinessUnitId).IsRequired();
-        builder.Property(o => o.LeadId).HasConversion(id => id.Value, v => new LeadId(v)).HasColumnName("LeadId").IsRequired();
-        builder.Property(o => o.AccountId).HasConversion(id => id.Value, v => new AccountId(v)).HasColumnName("AccountId").IsRequired();
-        builder.Property(o => o.ContactId).HasConversion(id => id == null ? Guid.Empty : id.Value, v => v == Guid.Empty ? null : new ContactId(v)).HasColumnName("ContactId");
-        builder.Property(o => o.Title).HasMaxLength(500).IsRequired();
-        builder.Property(o => o.Description).HasMaxLength(2000).IsRequired();
-        builder.Property(o => o.Status).HasConversion<string>().HasMaxLength(20).IsRequired();
-        builder.Property(o => o.CloseReason).HasConversion<string>().HasMaxLength(50);
-        builder.Property(o => o.CloseNotes).HasMaxLength(1000);
-        builder.Property(o => o.ClosedByUserId);
-        builder.Property(o => o.CreatedAt).IsRequired();
+        builder.Property(o => o.Id)
+            .HasConversion(id => id.Value, v => new OpportunityId(v))
+            .HasColumnName("OpportunityId");
+        builder.Property(o => o.TenantId)
+            .HasConversion(id => id.Value, v => new TenantId(v))
+            .HasColumnName("TenantId")
+            .IsRequired();
+        builder.Property(o => o.BusinessUnitId)
+            .IsRequired();
+        builder.Property(o => o.LeadId)
+            .HasConversion(id => id.Value, v => new LeadId(v))
+            .HasColumnName("LeadId")
+            .IsRequired();
+        builder.Property(o => o.AccountId)
+            .HasConversion(id => id.Value, v => new AccountId(v))
+            .HasColumnName("AccountId")
+            .IsRequired();
+        builder.Property(o => o.ContactId)
+            .HasConversion(id => id == null ? Guid.Empty : id.Value, v => v == Guid.Empty ? null : new ContactId(v))
+            .HasColumnName("ContactId");
+        builder.Property(o => o.Title)
+            .HasMaxLength(500)
+            .IsRequired();
+        builder.Property(o => o.Description)
+            .HasMaxLength(2000)
+            .IsRequired();
+        builder.Property(o => o.Status)
+            .HasConversion<string>()
+            .HasMaxLength(20)
+            .IsRequired();
+        builder.Property(o => o.CloseReason)
+            .HasConversion<string>()
+            .HasMaxLength(50);
+        builder.Property(o => o.CloseNotes)
+            .HasMaxLength(1000);
+        builder.Property(o => o.ClosedByUserId)
+            .HasConversion(id => id == null ? Guid.Empty : id.Value, v => v == Guid.Empty ? null : new Guid?(v))
+            .HasColumnName("ClosedByUserId");
+        builder.Property(o => o.CreatedAt)
+            .IsRequired();
         builder.Property(o => o.ClosedAt);
         builder.HasIndex(o => new { o.TenantId, o.Status }).HasDatabaseName("IX_Opportunities_Tenant_Status");
         builder.HasIndex(o => o.AccountId).HasDatabaseName("IX_Opportunities_AccountId");

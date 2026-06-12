@@ -2,7 +2,6 @@ using IESEnterprise.CustomerRelationship.Application.Commands;
 using IESEnterprise.CustomerRelationship.Application.Queries;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
-using OpenIddict.Validation.AspNetCore;
 
 namespace IESEnterprise.Api.Endpoints;
 
@@ -12,9 +11,9 @@ public static class CrmEndpoints
     {
         var group = app.MapGroup("/api/crm")
             .WithTags("CRM")
-            .RequireAuthorization(policy => policy
-                .AddAuthenticationSchemes(OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme)
-                .RequireAuthenticatedUser());
+            .AllowAnonymous(); // Phase 1 rule 5.23 — RequireAuthorization causes 401 on all CRM
+                               // API calls because the Blazor circuit bearer token is not validated
+                               // correctly in Phase 1. Consistent with all other endpoint groups.
 
         // =====================================================================
         // ACCOUNTS

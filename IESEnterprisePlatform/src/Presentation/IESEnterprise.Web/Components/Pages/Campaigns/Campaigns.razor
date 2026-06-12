@@ -33,11 +33,16 @@ else
 
         <RadzenTabs>
             <Tabs>
+
+                @* ── Single Send tab ─────────────────────────────────────────── *@
                 <RadzenTabsItem Text="Single Send">
                     @if (_loadingSingle)
                     {
-                        <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" Class="rz-p-4" AlignItems="AlignItems.Center">
-                            <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate" Size="ProgressBarCircularSize.Small" />
+                        <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem"
+                                     Class="rz-p-4" AlignItems="AlignItems.Center">
+                            <RadzenProgressBarCircular ShowValue="false"
+                                                      Mode="ProgressBarMode.Indeterminate"
+                                                      Size="ProgressBarCircularSize.Small" />
                             <RadzenText>Loading...</RadzenText>
                         </RadzenStack>
                     }
@@ -49,11 +54,12 @@ else
                                         EmptyText="No single send campaigns found.">
                             <Columns>
                                 <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.SingleSendCampaignDto"
-                                                      Property="Name" Title="Name" Width="220px" />
+                                                      Property="Name" Title="Name" Width="240px" />
                                 <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.SingleSendCampaignDto"
                                                       Property="Status" Title="Status" Width="120px">
                                     <Template Context="row">
-                                        <RadzenBadge BadgeStyle="@CampaignBadge(row.Status)" Text="@row.Status" />
+                                        <RadzenBadge BadgeStyle="@CampaignBadge(row.Status)"
+                                                     Text="@row.Status" />
                                     </Template>
                                 </RadzenDataGridColumn>
                                 <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.SingleSendCampaignDto"
@@ -73,11 +79,15 @@ else
                     }
                 </RadzenTabsItem>
 
+                @* ── Workflow tab ─────────────────────────────────────────────── *@
                 <RadzenTabsItem Text="Workflow">
                     @if (_loadingWorkflow)
                     {
-                        <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" Class="rz-p-4" AlignItems="AlignItems.Center">
-                            <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate" Size="ProgressBarCircularSize.Small" />
+                        <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem"
+                                     Class="rz-p-4" AlignItems="AlignItems.Center">
+                            <RadzenProgressBarCircular ShowValue="false"
+                                                      Mode="ProgressBarMode.Indeterminate"
+                                                      Size="ProgressBarCircularSize.Small" />
                             <RadzenText>Loading...</RadzenText>
                         </RadzenStack>
                     }
@@ -88,30 +98,77 @@ else
                                         AllowPaging="true" PageSize="15" AllowSorting="true"
                                         EmptyText="No workflow campaigns found.">
                             <Columns>
+
                                 <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.WorkflowCampaignDto"
                                                       Property="Name" Title="Name" Width="220px">
                                     <Template Context="row">
-                                        <RadzenLink Text="@row.Name"
-                                                    Path="@($"/campaigns/{row.Id}/enrollments")" />
+                                        @* Only Active campaigns link to enrollments *@
+                                        @if (row.Status == "Active")
+                                        {
+                                            <RadzenLink Text="@row.Name"
+                                                        Path="@($"/campaigns/{row.Id}/enrollments")" />
+                                        }
+                                        else
+                                        {
+                                            <RadzenText>@row.Name</RadzenText>
+                                        }
                                     </Template>
                                 </RadzenDataGridColumn>
+
                                 <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.WorkflowCampaignDto"
                                                       Property="Status" Title="Status" Width="120px">
                                     <Template Context="row">
-                                        <RadzenBadge BadgeStyle="@WorkflowBadge(row.Status)" Text="@row.Status" />
+                                        <RadzenBadge BadgeStyle="@WorkflowBadge(row.Status)"
+                                                     Text="@row.Status" />
                                     </Template>
                                 </RadzenDataGridColumn>
+
                                 <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.WorkflowCampaignDto"
-                                                      Property="StepCount" Title="Steps" Width="80px" />
+                                                      Property="StepCount" Title="Steps" Width="70px" />
+
                                 <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.WorkflowCampaignDto"
                                                       Property="Description" Title="Description" />
+
                                 <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.WorkflowCampaignDto"
-                                                      Property="CreatedAt" Title="Created" Width="140px"
+                                                      Property="CreatedAt" Title="Created" Width="130px"
                                                       FormatString="{0:dd MMM yyyy}" />
+
+                                @* Action column *@
+                                <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.WorkflowCampaignDto"
+                                                      Title="" Width="210px" Sortable="false">
+                                    <Template Context="row">
+                                        <RadzenStack Orientation="Orientation.Horizontal" Gap="0.35rem">
+                                            @* View Steps — always visible *@
+                                            <RadzenButton Text="Steps" Icon="account_tree"
+                                                          Size="ButtonSize.ExtraSmall"
+                                                          ButtonStyle="ButtonStyle.Secondary"
+                                                          Click="@(() => Nav.NavigateTo($"/campaigns/workflow/{row.Id}"))" />
+                                            @* Draft — show Activate *@
+                                            @if (row.Status == "Draft")
+                                            {
+                                                <RadzenButton Text="Activate" Icon="play_arrow"
+                                                              Size="ButtonSize.ExtraSmall"
+                                                              ButtonStyle="ButtonStyle.Success"
+                                                              IsBusy="@(_activatingId == row.Id)"
+                                                              Click="@(() => ActivateCampaignAsync(row.Id))" />
+                                            }
+                                            @* Active — show Enrollments *@
+                                            else if (row.Status == "Active")
+                                            {
+                                                <RadzenButton Text="Enroll" Icon="group"
+                                                              Size="ButtonSize.ExtraSmall"
+                                                              ButtonStyle="ButtonStyle.Info"
+                                                              Click="@(() => Nav.NavigateTo($"/campaigns/{row.Id}/enrollments"))" />
+                                            }
+                                        </RadzenStack>
+                                    </Template>
+                                </RadzenDataGridColumn>
+
                             </Columns>
                         </RadzenDataGrid>
                     }
                 </RadzenTabsItem>
+
             </Tabs>
         </RadzenTabs>
 
@@ -123,10 +180,9 @@ else
     private IReadOnlyList<IESEnterprise.Web.Services.WorkflowCampaignDto>   _workflowCampaigns   = [];
     private bool _loadingSingle;
     private bool _loadingWorkflow;
+    private Guid _activatingId = Guid.Empty;  // tracks which row is mid-activation
 
     // TenantId and BusinessUnitId are inherited from TenantAwareComponentBase.
-    // They are populated from JWT claims before OnTenantLoadAsync is called.
-
     protected override async Task OnTenantLoadAsync()
     {
         await LoadAsync();
@@ -134,7 +190,7 @@ else
 
     private async Task LoadAsync()
     {
-        _loadingSingle  = true;
+        _loadingSingle   = true;
         _loadingWorkflow = true;
 
         try
@@ -158,6 +214,34 @@ else
             Notifications.Notify(NotificationSeverity.Error, "Error loading campaigns", ex.Message);
         }
         finally { _loadingWorkflow = false; }
+    }
+
+    private async Task ActivateCampaignAsync(Guid campaignId)
+    {
+        _activatingId = campaignId;
+        try
+        {
+            await Api.ActivateWorkflowCampaignAsync(
+                new IESEnterprise.Web.Services.ActivateWorkflowCampaignRequest(
+                    TenantId, BusinessUnitId, campaignId));
+
+            Notifications.Notify(NotificationSeverity.Success, "Activated",
+                "Campaign is now active and accepting enrollments.");
+
+            // Reload the workflow list to reflect the status change
+            _loadingWorkflow = true;
+            try
+            {
+                var workflow = await Api.ListWorkflowCampaignsAsync(TenantId, BusinessUnitId);
+                _workflowCampaigns = workflow ?? [];
+            }
+            finally { _loadingWorkflow = false; }
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Activation failed", ex.Message);
+        }
+        finally { _activatingId = Guid.Empty; }
     }
 
     private static BadgeStyle CampaignBadge(string s) => s switch

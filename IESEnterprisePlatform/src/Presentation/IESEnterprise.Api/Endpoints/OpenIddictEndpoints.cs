@@ -73,10 +73,15 @@ public static class OpenIddictEndpoints
             var email = request.Username?.Trim().ToLowerInvariant() ?? string.Empty;
 
             // Include RoleAssignments — lazy loading is not configured (see doc #3)
+            //var user = await db.Users
+            //    .Include(u => u.RoleAssignments)
+            //    .FirstOrDefaultAsync(
+            //        u => u.Email == email, ct); // ← Remove  && u.TenantId == tenantIdVo coz tenant resolution is bypassed for this endpoint (see doc #1)
             var user = await db.Users
+                .AsNoTracking()
+                .IgnoreQueryFilters() // ← Bypass global tenant filter for token endpoint
                 .Include(u => u.RoleAssignments)
-                .FirstOrDefaultAsync(
-                    u => u.Email == email, ct); // ← Remove  && u.TenantId == tenantIdVo coz tenant resolution is bypassed for this endpoint (see doc #1)
+                .FirstOrDefaultAsync(u => u.Email == email, ct);
 
             if (user is null || !VerifyPassword(request.Password ?? string.Empty, user.PasswordCredential.Hash))
             {

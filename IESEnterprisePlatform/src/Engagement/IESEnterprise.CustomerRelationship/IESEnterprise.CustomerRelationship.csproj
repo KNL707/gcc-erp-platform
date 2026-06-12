@@ -1,44 +1,46 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
-    <Nullable>enable</Nullable>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <OutputType>Library</OutputType>
-    <RootNamespace>IESEnterprise.CustomerRelationship</RootNamespace>
-    <AssemblyName>IESEnterprise.CustomerRelationship</AssemblyName>
-    <GenerateDocumentationFile>false</GenerateDocumentationFile>
-    <NoWarn>NU1903;NU1510</NoWarn>
-  </PropertyGroup>
-  <ItemGroup>
-    <ProjectReference Include="..\..\Platform\IESEnterprise.Platform.SharedKernel\IESEnterprise.Platform.SharedKernel.csproj" />
-    <ProjectReference Include="..\..\Platform\IESEnterprise.Platform.Multitenancy\IESEnterprise.Platform.Multitenancy.csproj" />
-  </ItemGroup>
-  <ItemGroup>
-    <PackageReference Include="MediatR" Version="14.1.0" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.7" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.7">
-      <PrivateAssets>all</PrivateAssets>
-      <IncludeAssets>runtime; build; native; contentfiles; analyzers</IncludeAssets>
-    </PackageReference>
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Tools" Version="10.0.7">
-      <PrivateAssets>all</PrivateAssets>
-      <IncludeAssets>runtime; build; native; contentfiles; analyzers</IncludeAssets>
-    </PackageReference>
-    <PackageReference Include="OpenIddict.AspNetCore" Version="7.5.0" />
-    <PackageReference Include="OpenIddict.EntityFrameworkCore" Version="7.5.0" />
-    <PackageReference Include="OpenIddict.EntityFrameworkCore.Models" Version="7.5.0" />
-  </ItemGroup>
- <ItemGroup>
-    <Folder Include="Application\Behaviours\" />
-    <Folder Include="Application\DTOs\Requests\" />
-    <Folder Include="Application\DTOs\Responses\" />
-    <Folder Include="Application\Ports\" />
-    <Folder Include="Domain\Entities\" />
-    <Folder Include="Domain\Ports\Services\" />
-    <Folder Include="Infrastructure\ExternalServices\" />
-    <Folder Include="Infrastructure\Messaging\" />
-    <Folder Include="Presentation\Endpoints\" />
-  </ItemGroup>
-
+	<PropertyGroup>
+		<TargetFramework>net10.0</TargetFramework>
+		<Nullable>enable</Nullable>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+		<OutputType>Library</OutputType>
+		<RootNamespace>IESEnterprise.CustomerRelationship</RootNamespace>
+		<AssemblyName>IESEnterprise.CustomerRelationship</AssemblyName>
+		<GenerateDocumentationFile>false</GenerateDocumentationFile>
+		<NoWarn>NU1903;NU1510</NoWarn>
+	</PropertyGroup>
+	<ItemGroup>
+		<ProjectReference Include="..\..\Platform\IESEnterprise.Platform.SharedKernel\IESEnterprise.Platform.SharedKernel.csproj" />
+		<ProjectReference Include="..\..\Platform\IESEnterprise.Platform.Multitenancy\IESEnterprise.Platform.Multitenancy.csproj" />
+		<ProjectReference Include="..\IESEnterprise.CampaignManagement\IESEnterprise.CampaignManagement.csproj" />
+	</ItemGroup>
+	<ItemGroup>
+		<PackageReference Include="FluentValidation" Version="11.11.0" />
+		<PackageReference Include="FluentValidation.DependencyInjectionExtensions" Version="11.11.0" />
+		<PackageReference Include="MassTransit" Version="8.4.1" />
+		<PackageReference Include="MediatR" Version="14.1.0" />
+		<PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.7" />
+		<PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.7">
+			<PrivateAssets>all</PrivateAssets>
+			<IncludeAssets>runtime; build; native; contentfiles; analyzers</IncludeAssets>
+		</PackageReference>
+		<PackageReference Include="Microsoft.EntityFrameworkCore.Tools" Version="10.0.7">
+			<PrivateAssets>all</PrivateAssets>
+			<IncludeAssets>runtime; build; native; contentfiles; analyzers</IncludeAssets>
+		</PackageReference>
+		<PackageReference Include="OpenIddict.AspNetCore" Version="7.5.0" />
+		<PackageReference Include="OpenIddict.EntityFrameworkCore" Version="7.5.0" />
+		<PackageReference Include="OpenIddict.EntityFrameworkCore.Models" Version="7.5.0" />
+	</ItemGroup>
+	<ItemGroup>
+		<Folder Include="Application\Behaviours\" />
+		<Folder Include="Application\DTOs\Requests\" />
+		<Folder Include="Application\DTOs\Responses\" />
+		<Folder Include="Application\Ports\" />
+		<Folder Include="Domain\Entities\" />
+		<Folder Include="Domain\Ports\Services\" />
+		<Folder Include="Infrastructure\ExternalServices\" />
+		<Folder Include="Presentation\Endpoints\" />
+	</ItemGroup>
 </Project>

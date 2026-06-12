@@ -4,6 +4,7 @@ using IESEnterprise.CampaignManagement.Domain.ValueObjects;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace IESEnterprise.CampaignManagement.Infrastructure.Persistence.Configurations;
 
@@ -17,11 +18,17 @@ internal sealed class CampaignSegmentConfiguration : IEntityTypeConfiguration<Ca
 
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Id)
-            .HasConversion(id => id.Value, v => new CampaignSegmentId(v));
+            .HasConversion(
+                new ValueConverter<CampaignSegmentId, Guid>(
+                    id => id.Value,
+                    v => new CampaignSegmentId(v)));
 
         builder.Property(x => x.TenantId)
             .IsRequired()
-            .HasConversion(id => id.Value, v => new TenantId(v));
+            .HasConversion(
+                new ValueConverter<TenantId, Guid>(
+                    id => id.Value,
+                    v => new TenantId(v)));
         builder.HasIndex(x => x.TenantId);
 
         builder.Property(x => x.BusinessUnitId).IsRequired();
@@ -58,11 +65,17 @@ internal sealed class SingleSendCampaignConfiguration : IEntityTypeConfiguration
 
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Id)
-            .HasConversion(id => id.Value, v => new SingleSendCampaignId(v));
+            .HasConversion(
+                new ValueConverter<SingleSendCampaignId, Guid>(
+                    id => id.Value,
+                    v => new SingleSendCampaignId(v)));
 
         builder.Property(x => x.TenantId)
             .IsRequired()
-            .HasConversion(id => id.Value, v => new TenantId(v));
+            .HasConversion(
+                new ValueConverter<TenantId, Guid>(
+                    id => id.Value,
+                    v => new TenantId(v)));
         builder.HasIndex(x => x.TenantId);
 
         builder.Property(x => x.BusinessUnitId).IsRequired();
@@ -105,12 +118,20 @@ internal sealed class WorkflowCampaignConfiguration : IEntityTypeConfiguration<W
         builder.ToTable("WorkflowCampaigns");
 
         builder.HasKey(x => x.Id);
+        // Rule 5.14: explicit ValueConverter — shorthand HasConversion infers (object,object)
+        // and triggers Convert.ChangeType on non-IConvertible VO → InvalidCastException
         builder.Property(x => x.Id)
-            .HasConversion(id => id.Value, v => new WorkflowCampaignId(v));
+            .HasConversion(
+                new ValueConverter<WorkflowCampaignId, Guid>(
+                    id => id.Value,
+                    v => new WorkflowCampaignId(v)));
 
         builder.Property(x => x.TenantId)
             .IsRequired()
-            .HasConversion(id => id.Value, v => new TenantId(v));
+            .HasConversion(
+                new ValueConverter<TenantId, Guid>(
+                    id => id.Value,
+                    v => new TenantId(v)));
         builder.HasIndex(x => x.TenantId);
 
         builder.Property(x => x.BusinessUnitId).IsRequired();
@@ -140,7 +161,10 @@ internal sealed class WorkflowCampaignConfiguration : IEntityTypeConfiguration<W
 
             step.HasKey(s => s.Id);
             step.Property(s => s.Id)
-                .HasConversion(id => id.Value, v => new StepId(v));
+                .HasConversion(
+                    new ValueConverter<StepId, Guid>(
+                        id => id.Value,
+                        v => new StepId(v)));
 
             step.Property(s => s.Name).IsRequired().HasMaxLength(200);
             step.Property(s => s.ActionType)
@@ -162,14 +186,23 @@ internal sealed class WorkflowCampaignConfiguration : IEntityTypeConfiguration<W
 
             trans.HasKey(t => t.Id);
             trans.Property(t => t.Id)
-                .HasConversion(id => id.Value, v => new TransitionId(v));
+                .HasConversion(
+                    new ValueConverter<TransitionId, Guid>(
+                        id => id.Value,
+                        v => new TransitionId(v)));
 
             trans.Property(t => t.FromStepId)
                 .IsRequired()
-                .HasConversion(id => id.Value, v => new StepId(v));
+                .HasConversion(
+                    new ValueConverter<StepId, Guid>(
+                        id => id.Value,
+                        v => new StepId(v)));
             trans.Property(t => t.ToStepId)
                 .IsRequired()
-                .HasConversion(id => id.Value, v => new StepId(v));
+                .HasConversion(
+                    new ValueConverter<StepId, Guid>(
+                        id => id.Value,
+                        v => new StepId(v)));
             trans.Property(t => t.Condition)
                 .IsRequired()
                 .HasConversion<string>()
@@ -191,11 +224,17 @@ internal sealed class CampaignEnrollmentConfiguration : IEntityTypeConfiguration
 
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Id)
-            .HasConversion(id => id.Value, v => new CampaignEnrollmentId(v));
+            .HasConversion(
+                new ValueConverter<CampaignEnrollmentId, Guid>(
+                    id => id.Value,
+                    v => new CampaignEnrollmentId(v)));
 
         builder.Property(x => x.TenantId)
             .IsRequired()
-            .HasConversion(id => id.Value, v => new TenantId(v));
+            .HasConversion(
+                new ValueConverter<TenantId, Guid>(
+                    id => id.Value,
+                    v => new TenantId(v)));
         builder.HasIndex(x => x.TenantId);
 
         builder.Property(x => x.BusinessUnitId).IsRequired();
@@ -228,11 +267,17 @@ internal sealed class CampaignResponseConfiguration : IEntityTypeConfiguration<C
 
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Id)
-            .HasConversion(id => id.Value, v => new CampaignResponseId(v));
+            .HasConversion(
+                new ValueConverter<CampaignResponseId, Guid>(
+                    id => id.Value,
+                    v => new CampaignResponseId(v)));
 
         builder.Property(x => x.TenantId)
             .IsRequired()
-            .HasConversion(id => id.Value, v => new TenantId(v));
+            .HasConversion(
+                new ValueConverter<TenantId, Guid>(
+                    id => id.Value,
+                    v => new TenantId(v)));
         builder.HasIndex(x => x.TenantId);
 
         builder.Property(x => x.BusinessUnitId).IsRequired();

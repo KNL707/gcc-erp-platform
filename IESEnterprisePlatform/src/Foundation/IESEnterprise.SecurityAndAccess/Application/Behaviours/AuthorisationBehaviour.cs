@@ -39,6 +39,11 @@ public sealed class AuthorisationBehaviour<TRequest, TResponse>(
         if (requiredPermission is null)
             return await next();
 
+        // System-initiated requests (MassTransit consumers, background services) bypass
+        // the user permission check entirely — they have no authenticated HTTP principal.
+        if (request is ISystemCommand || request is ISystemCommand<TResponse>)
+            return await next();
+
         // Must be authenticated
         if (!currentUser.IsAuthenticated)
             throw new InsufficientPermissionException(

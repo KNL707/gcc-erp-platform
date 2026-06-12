@@ -201,6 +201,7 @@ public static class CampaignEndpoints
         // WORKFLOW CAMPAIGNS
         // =========================================================================
 
+
         // GET /api/campaigns/workflows?tenantId=...&businessUnitId=...
         // Lists all workflow campaigns.
         //group.MapGet("/workflows", async (
@@ -221,6 +222,7 @@ public static class CampaignEndpoints
             var result = await mediator.Send(new ListWorkflowCampaignsQuery(tenantId, businessUnitId), ct);
             return Results.Ok(result);
         }).WithName("ListWorkflowCampaigns");
+
 
         // POST /api/campaigns/workflows
         // Creates a new workflow campaign.
@@ -252,9 +254,9 @@ public static class CampaignEndpoints
                 request.TenantId,
                 request.BusinessUnitId,
                 id,
-                request.StepName,
+                request.Label,
                 request.ActionType,
-                request.StepOrder,
+                request.Order,
                 request.ActionData), ct);
             return Results.Ok(stepId);
         }).WithName("AddWorkflowStep");
@@ -322,22 +324,132 @@ public static class CampaignEndpoints
             return Results.NoContent();
         }).WithName("CompleteWorkflowCampaign");
 
+        group.MapGet("/workflow/{campaignId:guid}", async (
+            Guid campaignId,
+            [FromQuery] Guid tenantId,
+            IMediator mediator,
+            CancellationToken ct) =>
+            {
+                    if (tenantId == Guid.Empty)
+                        return Results.BadRequest("tenantId is required.");
+
+                    var result = await mediator.Send(
+                        new GetWorkflowCampaignQuery(tenantId, campaignId), ct);
+                    //var result = await mediator.Send(
+                    //    new GetWorkflowCampaignQuery(tenantId, Guid.Empty, campaignId), ct);
+
+                return result is null ? Results.NotFound() : Results.Ok(result);
+             })
+        .WithName("GetWorkflowCampaign");
+
+
+        // ── 2. POST add a step to a workflow campaign ───────────────────────────────
+        // Fixes: POST /api/campaigns/workflow/steps returning 405
+        // Used by: CreateWorkflowCampaign.razor Phase 2 AddStepAsync()
+
+        group.MapPost("/workflow/steps", async (
+            AddWorkflowStepRequest req,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            if (req.TenantId == Guid.Empty || req.CampaignId == Guid.Empty)
+                return Results.BadRequest("TenantId and CampaignId are required.");
+
+            await mediator.Send(
+                new AddWorkflowStepCommand(
+                    req.TenantId,
+                    req.BusinessUnitId,
+                    req.CampaignId,
+                    req.Label,
+                    req.ActionType,
+                    req.Order,
+                    req.ActionType.ToString()
+                    ),
+                ct);
+
+            return Results.Ok();
+        });
+
+
+        // ── 3. POST add a transition to a workflow campaign ─────────────────────────
+        // Fixes: POST /api/campaigns/workflow/transitions returning 405
+        // Used by: CreateWorkflowCampaign.razor Phase 3 AddTransitionAsync()
+
+        group.MapPost("/workflow/transitions", async (
+            AddWorkflowTransitionRequest req,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            if (req.TenantId == Guid.Empty || req.CampaignId == Guid.Empty)
+                return Results.BadRequest("TenantId and CampaignId are required.");
+
+            await mediator.Send(
+                new AddWorkflowTransitionCommand(
+                    req.TenantId,
+                    req.BusinessUnitId,
+                    req.CampaignId,
+                    req.FromStepId,
+                    req.ToStepId,
+                    req.ConditionType),
+                ct);
+
+            return Results.Ok();
+        });
+
+
+        // ── 4. POST activate a workflow campaign ────────────────────────────────────
+        // Fixes: POST /api/campaigns/workflow/activate returning 405
+        // Used by: CreateWorkflowCampaign.razor Phase 4 ActivateAsync()
+        //          Campaigns.razor list Activate button
+
+        group.MapPost("/workflow/activate", async (
+            ActivateWorkflowCampaignRequest req,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            if (req.TenantId == Guid.Empty || req.CampaignId == Guid.Empty)
+                return Results.BadRequest("TenantId and CampaignId are required.");
+
+            await mediator.Send(
+                new ActivateWorkflowCampaignCommand(
+                    req.TenantId,
+                    req.BusinessUnitId,
+                    req.CampaignId),
+                ct);
+
+            return Results.Ok();
+        });
+
+
+        // ── 5. POST advance an enrollment step ─────────────────────────────────────
+        // Used by: CampaignEnrollments.razor CompleteAsync()
+        // Check if this already exists before adding — it may be at a different route.
+
+        group.MapPost("/enrollments/{enrollmentId:guid}/advance", async (
+            Guid enrollmentId,
+            AdvanceEnrollmentStepRequest req,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            if (req.TenantId == Guid.Empty)
+                return Results.BadRequest("TenantId is required.");
+
+            await mediator.Send(
+                new AdvanceEnrollmentStepCommand(
+                    req.TenantId,
+                    req.BusinessUnitId,
+                    enrollmentId,
+                    req.NextStepId),
+                ct);
+
+            return Results.Ok();
+        });
+
+
         // =========================================================================
         // ENROLLMENTS
         // =========================================================================
-
-        // GET /api/campaigns/enrollments?tenantId=...&businessUnitId=...&campaignId=...
-        // Lists enrollments for a specific campaign.
-        //group.MapGet("/enrollments", async (
-        //    [FromQuery] Guid tenantId,
-        //    [FromQuery] Guid businessUnitId,
-        //    [FromQuery] Guid campaignId,
-        //    IMediator mediator,
-        //    CancellationToken ct) =>
-        //{
-        //    var result = await mediator.Send(new ListEnrollmentsQuery(tenantId, businessUnitId, campaignId), ct);
-        //    return Results.Ok(result);
-        //}).WithName("ListEnrollments");
+        
         group.MapGet("/enrollments", async (
             Guid tenantId,
             Guid businessUnitId,
@@ -514,9 +626,9 @@ public sealed record CreateWorkflowApiRequest(
 public sealed record AddWorkflowStepApiRequest(
     Guid TenantId,
     Guid BusinessUnitId,
-    string StepName,
+    string Label,
     int ActionType,
-    int StepOrder,
+    int Order,
     string? ActionData);
 
 public sealed record AddWorkflowTransitionApiRequest(
@@ -550,6 +662,11 @@ public sealed record AdvanceEnrollmentApiRequest(
     Guid BusinessUnitId,
     Guid NextStepId);
 
+public record AdvanceEnrollmentStepRequest(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid NextStepId);
+
 public sealed record ExitEnrollmentApiRequest(
     Guid TenantId,
     Guid BusinessUnitId,
@@ -563,3 +680,31 @@ public sealed record RecordResponseApiRequest(
     Guid ContactId,
     int ResponseType,
     string? Notes);
+
+// AddWorkflowStepRequest — body for POST /workflow/steps
+// (may already exist — check before adding)
+public sealed record AddWorkflowStepRequest(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid CampaignId,
+    int Order,
+    string Label,
+    int ActionType);   // int maps to StepActionType enum
+
+// AddWorkflowTransitionRequest — body for POST /workflow/transitions
+// (may already exist — check before adding)
+public sealed record AddWorkflowTransitionRequest(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid CampaignId,
+    Guid FromStepId,
+    Guid ToStepId,
+    int ConditionType);  // int maps to ConditionType enum
+
+// ActivateWorkflowCampaignRequest — body for POST /workflow/activate
+// (may already exist — check before adding)
+public sealed record ActivateWorkflowCampaignRequest(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid CampaignId);
+

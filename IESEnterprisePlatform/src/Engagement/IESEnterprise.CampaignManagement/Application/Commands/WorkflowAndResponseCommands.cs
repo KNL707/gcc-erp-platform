@@ -36,9 +36,9 @@ public sealed record AddWorkflowStepCommand(
     Guid TenantId,
     Guid BusinessUnitId,
     Guid WorkflowCampaignId,
-    string StepName,
+    string Label,
     int ActionType,      // maps to StepActionType enum
-    int StepOrder,
+    int Order,
     string? ActionData = null)
     : ICommand<Guid>, IBusinessUnitScoped;   // returns StepId.Value
 

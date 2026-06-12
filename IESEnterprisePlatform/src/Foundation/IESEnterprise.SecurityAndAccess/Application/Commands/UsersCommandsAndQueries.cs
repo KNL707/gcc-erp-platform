@@ -66,15 +66,16 @@ public sealed record AssignRoleToUserCommand(
     Guid BusinessUnitId) : ICommand<Guid>;
 
 /// <summary>
-/// Revokes a role assignment identified by (UserId, RoleId, BusinessUnitId).
-/// Uses the natural key — UserRoleAssignmentId is ephemeral (not persisted to DB).
-/// Uniqueness index: security.UserRoleAssignments (UserId, RoleId, BusinessUnitId) UNIQUE.
+/// Revokes a role assignment identified by the natural key (UserId, RoleId, BusinessUnitId).
+/// UserRoleAssignmentId is ephemeral — the shadow __EFId int is the actual DB PK and is
+/// not exposed. The unique index on (UserId, RoleId, BusinessUnitId) is the correct identity.
 /// </summary>
 [Permission("ApplicationRole:Assign")]
 public sealed record RevokeRoleFromUserCommand(
     Guid TenantId,
     Guid UserId,
-    Guid RoleId) : ICommand;
+    Guid RoleId,
+    Guid BusinessUnitId) : ICommand;
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // DATA ACCESS POLICY COMMANDS

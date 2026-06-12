@@ -116,7 +116,7 @@ public static class SecurityEndpoints
         {
             if (tenantId == Guid.Empty) return Results.BadRequest("tenantId is required.");
             if (businessUnitId == Guid.Empty) return Results.BadRequest("businessUnitId is required.");
-            await m.Send(new RevokeRoleFromUserCommand(tenantId, userId, roleId), ct);
+            await m.Send(new RevokeRoleFromUserCommand(tenantId, userId, roleId, businessUnitId), ct);
             return Results.NoContent();
         });
 

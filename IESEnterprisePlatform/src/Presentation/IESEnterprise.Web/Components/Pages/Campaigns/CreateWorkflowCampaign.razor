@@ -7,57 +7,437 @@
 
 <PageTitle>Create Workflow Campaign</PageTitle>
 
-<RadzenStack Gap="1.5rem" Style="max-width:720px;">
+<RadzenStack Gap="1.5rem" Style="max-width:800px;">
+
+    @* ── Page header ──────────────────────────────────────────────────────── *@
     <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.75rem">
         <RadzenButton Icon="arrow_back" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
-                      Click="@(() => Nav.NavigateTo("/campaigns"))" />
+                      Click="@HandleBack" />
         <RadzenText TextStyle="TextStyle.H4">New Workflow Campaign</RadzenText>
+        @if (_phase > Phase.Shell)
+        {
+            <RadzenBadge BadgeStyle="BadgeStyle.Info" Text="@($"Campaign: {_campaignName}")" />
+        }
     </RadzenStack>
-    <RadzenCard>
-        <RadzenStack Gap="1.25rem">
-            <RadzenFormField Text="Campaign Name" Variant="Variant.Outlined">
-                <RadzenTextBox @bind-Value="_name" Placeholder="e.g. Onboarding Sequence" Style="width:100%;" />
-            </RadzenFormField>
-            <RadzenFormField Text="Description" Variant="Variant.Outlined">
-                <RadzenTextArea @bind-Value="_description" Rows="3" Style="width:100%;" />
-            </RadzenFormField>
-            <RadzenFormField Text="Audience Segment" Variant="Variant.Outlined">
-                <RadzenDropDown @bind-Value="_segmentId"
-                                Data="_segments"
-                                TextProperty="Name"
-                                ValueProperty="Id"
-                                Placeholder="Select a segment..."
-                                Style="width:100%;"
-                                Disabled="@(_segments.Count == 0)" />
-            </RadzenFormField>
-            @if (_segments.Count == 0 && !_loadingSegments)
-            {
-                <RadzenText TextStyle="TextStyle.Caption" style="color:var(--rz-warning);">
-                    No active segments found. Create a segment first.
-                </RadzenText>
-            }
-            <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
-                <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
-                              Click="@(() => Nav.NavigateTo("/campaigns"))" />
-                <RadzenButton Text="Create Campaign" ButtonStyle="ButtonStyle.Primary"
-                              IsBusy="_saving" Click="@SaveAsync" />
+
+    @* ── Phase indicator ──────────────────────────────────────────────────── *@
+    <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem">
+        <RadzenBadge BadgeStyle="@PhaseBadge(Phase.Shell)"       Text="1. Create"           />
+        <RadzenText Style="align-self:center;">›</RadzenText>
+        <RadzenBadge BadgeStyle="@PhaseBadge(Phase.Steps)"       Text="2. Add Steps"        />
+        <RadzenText Style="align-self:center;">›</RadzenText>
+        <RadzenBadge BadgeStyle="@PhaseBadge(Phase.Transitions)" Text="3. Wire Transitions" />
+        <RadzenText Style="align-self:center;">›</RadzenText>
+        <RadzenBadge BadgeStyle="@PhaseBadge(Phase.Review)"      Text="4. Activate"         />
+    </RadzenStack>
+
+    @* ══════════════════════════════════════════════════════════════════════ *@
+    @* PHASE 1 — Campaign shell                                               *@
+    @* ══════════════════════════════════════════════════════════════════════ *@
+    @if (_phase == Phase.Shell)
+    {
+        <RadzenCard>
+            <RadzenStack Gap="1.25rem">
+                <RadzenText TextStyle="TextStyle.H6">Campaign Details</RadzenText>
+
+                <RadzenFormField Text="Campaign Name" Variant="Variant.Outlined">
+                    <RadzenTextBox @bind-Value="_campaignName"
+                                   Placeholder="e.g. HoReCa Onboarding Sequence"
+                                   Style="width:100%;" />
+                </RadzenFormField>
+
+                <RadzenFormField Text="Description" Variant="Variant.Outlined">
+                    <RadzenTextArea @bind-Value="_description" Rows="3" Style="width:100%;" />
+                </RadzenFormField>
+
+                <RadzenFormField Text="Audience Segment" Variant="Variant.Outlined">
+                    <RadzenDropDown @bind-Value="_segmentId"
+                                    Data="_segments"
+                                    TextProperty="Name"
+                                    ValueProperty="Id"
+                                    Placeholder="Select a segment..."
+                                    Style="width:100%;"
+                                    Disabled="@(_segments.Count == 0 || _loadingSegments)" />
+                </RadzenFormField>
+
+                @if (_segments.Count == 0 && !_loadingSegments)
+                {
+                    <RadzenAlert AlertStyle="AlertStyle.Warning" ShowIcon="true"
+                                 Variant="Variant.Flat" AllowClose="false">
+                        No active segments found. Create a segment first.
+                    </RadzenAlert>
+                }
+
+                <RadzenStack Orientation="Orientation.Horizontal"
+                             JustifyContent="JustifyContent.End" Gap="0.5rem">
+                    <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
+                                  Click="@(() => Nav.NavigateTo("/campaigns"))" />
+                    <RadzenButton Text="Create &amp; Add Steps →" ButtonStyle="ButtonStyle.Primary"
+                                  IsBusy="_saving" Click="@CreateShellAsync" />
+                </RadzenStack>
             </RadzenStack>
+        </RadzenCard>
+    }
+
+    @* ══════════════════════════════════════════════════════════════════════ *@
+    @* PHASE 2 — Add workflow steps                                           *@
+    @* ══════════════════════════════════════════════════════════════════════ *@
+    @if (_phase == Phase.Steps)
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Info" ShowIcon="true"
+                     Variant="Variant.Flat" AllowClose="false">
+            Add the steps in order. Each step represents one action taken against a
+            prospect — e.g. send an email, wait, or alert an SDR.
+            Steps are the nodes; you'll wire transitions between them in the next phase.
+        </RadzenAlert>
+
+        @* Add step form *@
+        <RadzenCard>
+            <RadzenStack Gap="1.25rem">
+                <RadzenText TextStyle="TextStyle.H6">Add Step</RadzenText>
+
+                <RadzenRow Gap="1rem">
+                    <RadzenColumn Size="2">
+                        <RadzenFormField Text="Order" Variant="Variant.Outlined" Style="width:100%;">
+                            <RadzenNumeric @bind-Value="_newStepOrder" Min="1" Max="99"
+                                           Style="width:100%;" />
+                        </RadzenFormField>
+                    </RadzenColumn>
+                    <RadzenColumn Size="5">
+                        <RadzenFormField Text="Label" Variant="Variant.Outlined" Style="width:100%;">
+                            <RadzenTextBox @bind-Value="_newStepLabel"
+                                           Placeholder="e.g. Send Welcome Email"
+                                           Style="width:100%;" />
+                        </RadzenFormField>
+                    </RadzenColumn>
+                    <RadzenColumn Size="5">
+                        <RadzenFormField Text="Action Type" Variant="Variant.Outlined" Style="width:100%;">
+                            <RadzenDropDown @bind-Value="_newStepActionType"
+                                            Data="_actionTypes"
+                                            TextProperty="Label"
+                                            ValueProperty="Value"
+                                            Change="@(_ => _newStepActionData = string.Empty)"
+                                            Style="width:100%;" />
+                        </RadzenFormField>
+                    </RadzenColumn>
+                </RadzenRow>
+
+                @* ── ActionData input — shown and labelled per action type ── *@
+                @if (_newStepActionType == 1)
+                {
+                    @* SendEmail — template ID or subject line *@
+                    <RadzenFormField Text="Email Template ID or Subject Line"
+                                     Variant="Variant.Outlined">
+                        <RadzenTextBox @bind-Value="_newStepActionData"
+                                       Placeholder="e.g. welcome-email-v2 or 'Welcome to IES'"
+                                       Style="width:100%;" />
+                    </RadzenFormField>
+                }
+                else if (_newStepActionType == 2)
+                {
+                    @* Wait — duration in hours *@
+                    <RadzenFormField Text="Wait Duration (hours)" Variant="Variant.Outlined">
+                        <RadzenTextBox @bind-Value="_newStepActionData"
+                                       Placeholder="e.g. 24"
+                                       Style="width:100%;" />
+                    </RadzenFormField>
+                }
+                else if (_newStepActionType == 3)
+                {
+                    @* AlertSDR — alert message *@
+                    <RadzenFormField Text="Alert Message" Variant="Variant.Outlined">
+                        <RadzenTextBox @bind-Value="_newStepActionData"
+                                       Placeholder="e.g. High-value prospect needs follow-up call"
+                                       Style="width:100%;" />
+                    </RadzenFormField>
+                }
+                else if (_newStepActionType == 4)
+                {
+                    @* TagContact — tag name *@
+                    <RadzenFormField Text="Tag Name" Variant="Variant.Outlined">
+                        <RadzenTextBox @bind-Value="_newStepActionData"
+                                       Placeholder="e.g. nurture-sequence-started"
+                                       Style="width:100%;" />
+                    </RadzenFormField>
+                }
+
+                <RadzenStack Orientation="Orientation.Horizontal"
+                             JustifyContent="JustifyContent.End" Gap="0.5rem">
+                    <RadzenButton Text="Add Step" Icon="add" ButtonStyle="ButtonStyle.Secondary"
+                                  IsBusy="_addingStep" Click="@AddStepAsync" />
+                </RadzenStack>
+            </RadzenStack>
+        </RadzenCard>
+
+        @* Steps built so far *@
+        @if (_builtSteps.Count > 0)
+        {
+            <RadzenCard>
+                <RadzenText TextStyle="TextStyle.H6" Class="rz-mb-3">
+                    Steps (@_builtSteps.Count)
+                </RadzenText>
+                <RadzenDataGrid Data="_builtSteps" TItem="BuiltStep"
+                                AllowPaging="false" AllowSorting="false"
+                                EmptyText="No steps added yet.">
+                    <Columns>
+                        <RadzenDataGridColumn TItem="BuiltStep" Property="Order"
+                                              Title="Order" Width="70px" />
+                        <RadzenDataGridColumn TItem="BuiltStep" Property="Label"
+                                              Title="Label" />
+                        <RadzenDataGridColumn TItem="BuiltStep" Property="ActionTypeLabel"
+                                              Title="Action" Width="140px" />
+                        <RadzenDataGridColumn TItem="BuiltStep" Property="ActionData"
+                                              Title="Action Data" />
+                    </Columns>
+                </RadzenDataGrid>
+            </RadzenCard>
+        }
+
+        <RadzenStack Orientation="Orientation.Horizontal"
+                     JustifyContent="JustifyContent.SpaceBetween" Gap="0.5rem">
+            <RadzenButton Text="Skip Transitions → Review" ButtonStyle="ButtonStyle.Light"
+                          Click="@(() => _phase = Phase.Review)" />
+            <RadzenButton Text="Wire Transitions →" ButtonStyle="ButtonStyle.Primary"
+                          Disabled="@(_builtSteps.Count < 2)"
+                          Click="@(() => _phase = Phase.Transitions)" />
         </RadzenStack>
-    </RadzenCard>
+    }
+
+    @* ══════════════════════════════════════════════════════════════════════ *@
+    @* PHASE 3 — Wire step transitions                                        *@
+    @* ══════════════════════════════════════════════════════════════════════ *@
+    @if (_phase == Phase.Transitions)
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Info" ShowIcon="true"
+                     Variant="Variant.Flat" AllowClose="false">
+            Transitions define <em>when</em> a prospect moves between steps.
+            The <strong>ConditionType</strong> is evaluated by the workflow engine
+            against real-time CRM state. When the condition is met,
+            <code>CampaignEnrollment.AdvanceStep()</code> fires automatically.
+        </RadzenAlert>
+
+        @* Add transition form *@
+        <RadzenCard>
+            <RadzenStack Gap="1.25rem">
+                <RadzenText TextStyle="TextStyle.H6">Add Transition</RadzenText>
+
+                <RadzenRow Gap="1rem">
+                    <RadzenColumn Size="4">
+                        <RadzenFormField Text="From Step" Variant="Variant.Outlined" Style="width:100%;">
+                            <RadzenDropDown @bind-Value="_newTransFromStepId"
+                                            Data="_builtSteps"
+                                            TextProperty="Label"
+                                            ValueProperty="StepId"
+                                            Placeholder="From..."
+                                            Style="width:100%;" />
+                        </RadzenFormField>
+                    </RadzenColumn>
+                    <RadzenColumn Size="4">
+                        <RadzenFormField Text="To Step" Variant="Variant.Outlined" Style="width:100%;">
+                            <RadzenDropDown @bind-Value="_newTransToStepId"
+                                            Data="_builtSteps"
+                                            TextProperty="Label"
+                                            ValueProperty="StepId"
+                                            Placeholder="To..."
+                                            Style="width:100%" />
+                        </RadzenFormField>
+                    </RadzenColumn>
+                    <RadzenColumn Size="4">
+                        <RadzenFormField Text="Condition" Variant="Variant.Outlined" Style="width:100%;">
+                            <RadzenDropDown @bind-Value="_newTransConditionType"
+                                            Data="_conditionTypes"
+                                            TextProperty="Label"
+                                            ValueProperty="Value"
+                                            Style="width:100%;" />
+                        </RadzenFormField>
+                    </RadzenColumn>
+                </RadzenRow>
+
+                <RadzenStack Orientation="Orientation.Horizontal"
+                             JustifyContent="JustifyContent.End">
+                    <RadzenButton Text="Add Transition" Icon="add"
+                                  ButtonStyle="ButtonStyle.Secondary"
+                                  IsBusy="_addingTransition" Click="@AddTransitionAsync" />
+                </RadzenStack>
+            </RadzenStack>
+        </RadzenCard>
+
+        @* Transitions built so far *@
+        @if (_builtTransitions.Count > 0)
+        {
+            <RadzenCard>
+                <RadzenText TextStyle="TextStyle.H6" Class="rz-mb-3">
+                    Transitions (@_builtTransitions.Count)
+                </RadzenText>
+                <RadzenDataGrid Data="_builtTransitions" TItem="BuiltTransition"
+                                AllowPaging="false" AllowSorting="false">
+                    <Columns>
+                        <RadzenDataGridColumn TItem="BuiltTransition"
+                                              Property="FromLabel" Title="From Step" />
+                        <RadzenDataGridColumn TItem="BuiltTransition"
+                                              Property="ToLabel" Title="To Step" />
+                        <RadzenDataGridColumn TItem="BuiltTransition"
+                                              Property="ConditionLabel" Title="Condition" Width="200px" />
+                    </Columns>
+                </RadzenDataGrid>
+            </RadzenCard>
+        }
+
+        <RadzenStack Orientation="Orientation.Horizontal"
+                     JustifyContent="JustifyContent.SpaceBetween" Gap="0.5rem">
+            <RadzenButton Text="← Back to Steps" ButtonStyle="ButtonStyle.Light"
+                          Click="@(() => _phase = Phase.Steps)" />
+            <RadzenButton Text="Review &amp; Activate →" ButtonStyle="ButtonStyle.Primary"
+                          Click="@(() => _phase = Phase.Review)" />
+        </RadzenStack>
+    }
+
+    @* ══════════════════════════════════════════════════════════════════════ *@
+    @* PHASE 4 — Review and activate                                          *@
+    @* ══════════════════════════════════════════════════════════════════════ *@
+    @if (_phase == Phase.Review)
+    {
+        <RadzenCard>
+            <RadzenStack Gap="1.25rem">
+                <RadzenText TextStyle="TextStyle.H6">Review Campaign</RadzenText>
+
+                <RadzenRow Gap="1rem">
+                    <RadzenColumn Size="6">
+                        <RadzenText TextStyle="TextStyle.Subtitle2">Campaign</RadzenText>
+                        <RadzenText>@_campaignName</RadzenText>
+                    </RadzenColumn>
+                    <RadzenColumn Size="6">
+                        <RadzenText TextStyle="TextStyle.Subtitle2">Segment</RadzenText>
+                        <RadzenText>@(_segments.FirstOrDefault(s => s.Id == _segmentId)?.Name ?? "—")</RadzenText>
+                    </RadzenColumn>
+                </RadzenRow>
+
+                <RadzenRow Gap="1rem">
+                    <RadzenColumn Size="6">
+                        <RadzenText TextStyle="TextStyle.Subtitle2">Steps</RadzenText>
+                        <RadzenText>@_builtSteps.Count step(s)</RadzenText>
+                    </RadzenColumn>
+                    <RadzenColumn Size="6">
+                        <RadzenText TextStyle="TextStyle.Subtitle2">Transitions</RadzenText>
+                        <RadzenText>@_builtTransitions.Count transition(s)</RadzenText>
+                    </RadzenColumn>
+                </RadzenRow>
+
+                @if (_builtSteps.Count == 0)
+                {
+                    <RadzenAlert AlertStyle="AlertStyle.Warning" ShowIcon="true"
+                                 Variant="Variant.Flat" AllowClose="false">
+                        No steps added. The campaign can be activated but enrollments will not
+                        advance automatically. Go back to add steps first.
+                    </RadzenAlert>
+                }
+
+                <RadzenAlert AlertStyle="AlertStyle.Info" ShowIcon="true"
+                             Variant="Variant.Flat" AllowClose="false">
+                    Activating this campaign makes it available for enrollments.
+                    Once active, the workflow engine will evaluate transitions against
+                    CRM state to automatically advance enrolled contacts.
+                </RadzenAlert>
+
+                <RadzenStack Orientation="Orientation.Horizontal"
+                             JustifyContent="JustifyContent.SpaceBetween" Gap="0.5rem">
+                    <RadzenButton Text="← Back to Transitions" ButtonStyle="ButtonStyle.Light"
+                                  Click="@(() => _phase = Phase.Transitions)" />
+                    <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem">
+                        <RadzenButton Text="Save as Draft" ButtonStyle="ButtonStyle.Secondary"
+                                      Click="@(() => Nav.NavigateTo("/campaigns"))" />
+                        <RadzenButton Text="Activate Campaign" Icon="play_arrow"
+                                      ButtonStyle="ButtonStyle.Success"
+                                      IsBusy="_activating" Click="@ActivateAsync" />
+                    </RadzenStack>
+                </RadzenStack>
+            </RadzenStack>
+        </RadzenCard>
+    }
+
 </RadzenStack>
 
 @code {
-    private string _name        = string.Empty;
-    private string _description = string.Empty;
-    private Guid _segmentId   = Guid.Empty;
+    // ── Phase enum ───────────────────────────────────────────────────────────
+    private enum Phase { Shell, Steps, Transitions, Review }
+    private Phase _phase = Phase.Shell;
+
+    // ── Phase 1 fields ───────────────────────────────────────────────────────
+    private string _campaignName    = string.Empty;
+    private string _description     = string.Empty;
+    private Guid   _segmentId       = Guid.Empty;
     private bool   _saving;
-    private bool _loadingSegments;
+    private bool   _loadingSegments;
+    private Guid   _createdCampaignId = Guid.Empty;  // set after Phase 1 POST
 
     private List<IESEnterprise.Web.Services.CampaignSegmentDto> _segments = [];
 
+    // ── Phase 2 fields ───────────────────────────────────────────────────────
+    private int    _newStepOrder      = 1;
+    private string _newStepLabel      = string.Empty;
+    private int    _newStepActionType = 1;
+    private string _newStepActionData = string.Empty;   // ← NEW: action-specific payload
+    private bool   _addingStep;
+
+    private readonly List<object> _actionTypes =
+    [
+        new { Label = "Send Email",  Value = 1 },
+        new { Label = "Wait",        Value = 2 },
+        new { Label = "Alert SDR",   Value = 3 },
+        new { Label = "Tag Contact", Value = 4 }
+    ];
+
+    // ── Phase 3 fields ───────────────────────────────────────────────────────
+    private Guid _newTransFromStepId    = Guid.Empty;
+    private Guid _newTransToStepId      = Guid.Empty;
+    private int  _newTransConditionType = 1;
+    private bool _addingTransition;
+
+    private readonly List<object> _conditionTypes =
+    [
+        new { Label = "Always (unconditional)",  Value = 1 },
+        new { Label = "Response Received",       Value = 2 },
+        new { Label = "Lead Qualified (CRM)",    Value = 3 },
+        new { Label = "Lead Disqualified (CRM)", Value = 4 },
+        new { Label = "Demo Requested",          Value = 5 },
+        new { Label = "Unsubscribed",            Value = 6 }
+    ];
+
+    // ── Phase 4 fields ───────────────────────────────────────────────────────
+    private bool _activating;
+
+    // ── In-memory step / transition tracking ─────────────────────────────────
+    // StepId is returned by the API after AddWorkflowStep succeeds.
+    // We never use Guid.Empty as a step identifier — IDs come from the server.
+    private sealed class BuiltStep
+    {
+        public Guid   StepId          { get; set; }
+        public int    Order           { get; set; }
+        public string Label           { get; set; } = string.Empty;
+        public int    ActionTypeValue { get; set; }
+        public string ActionTypeLabel { get; set; } = string.Empty;
+        public string ActionData      { get; set; } = string.Empty;  // ← NEW
+    }
+
+    private sealed class BuiltTransition
+    {
+        public Guid   TransitionId   { get; set; }
+        public Guid   FromStepId     { get; set; }
+        public Guid   ToStepId       { get; set; }
+        public string FromLabel      { get; set; } = string.Empty;
+        public string ToLabel        { get; set; } = string.Empty;
+        public string ConditionLabel { get; set; } = string.Empty;
+        public int    ConditionValue { get; set; }
+    }
+
+    private List<BuiltStep>       _builtSteps       = [];
+    private List<BuiltTransition> _builtTransitions = [];
+
+    // ── Lifecycle ────────────────────────────────────────────────────────────
     protected override async Task OnInitializedAsync()
     {
-        await ((IESEnterprise.Web.Auth.BlazorCurrentUserContext)UserContext).InitialiseAsync();
+        await ((IESEnterprise.Web.Auth.BlazorCurrentUserContext)UserContext)
+            .InitialiseAsync();                                   // rule 5.20
         await LoadSegmentsAsync();
     }
 
@@ -67,37 +447,231 @@
         try
         {
             var result = await Api.ListCampaignSegmentsAsync(
-                UserContext.TenantId.Value,
-                UserContext.BusinessUnitId);
+                UserContext.TenantId.Value, UserContext.BusinessUnitId);
             _segments = result?.Where(s => !s.IsArchived).ToList() ?? [];
         }
         catch (HttpRequestException) { }
         finally { _loadingSegments = false; }
     }
 
-    private async Task SaveAsync()
+    // ── Phase 1: Create campaign shell ────────────────────────────────────────
+    private async Task CreateShellAsync()
     {
-        if (UserContext.TenantId?.Value == Guid.Empty || UserContext.TenantId == null)
+        if (UserContext.TenantId?.Value == Guid.Empty || UserContext.TenantId is null)
         {
-            Notifications.Notify(NotificationSeverity.Warning, "Validation", "Tenant context is not properly initialized.");
+            Notifications.Notify(NotificationSeverity.Warning, "Not ready",
+                "User context not initialised. Please refresh.");
             return;
         }
-
-        if (string.IsNullOrWhiteSpace(_name))
-        { Notifications.Notify(NotificationSeverity.Warning, "Validation", "Name is required."); return; }
-
+        if (string.IsNullOrWhiteSpace(_campaignName))
+        {
+            Notifications.Notify(NotificationSeverity.Warning, "Validation",
+                "Campaign name is required.");
+            return;
+        }
         if (_segmentId == Guid.Empty)
-        { Notifications.Notify(NotificationSeverity.Warning, "Validation", "Please select a segment."); return; }
+        {
+            Notifications.Notify(NotificationSeverity.Warning, "Validation",
+                "Please select a segment.");
+            return;
+        }
 
         _saving = true;
         try
         {
-            await Api.CreateWorkflowCampaignAsync(new IESEnterprise.Web.Services.CreateWorkflowCampaignRequest(
-                UserContext.TenantId.Value, UserContext.BusinessUnitId, _name, _description, _segmentId, null, null));
-            Notifications.Notify(NotificationSeverity.Success, "Created", "Workflow campaign created.");
-            Nav.NavigateTo("/campaigns");
+            var id = await Api.CreateWorkflowCampaignAsync(
+                new IESEnterprise.Web.Services.CreateWorkflowCampaignRequest(
+                    UserContext.TenantId.Value,
+                    UserContext.BusinessUnitId,
+                    _campaignName,
+                    _description,
+                    _segmentId,
+                    null,
+                    null));
+
+            // id is a Guid returned by PostStructAsync — never Guid.Empty if API succeeded
+            _createdCampaignId = id;
+            _phase             = Phase.Steps;
+            _newStepOrder      = 1;
+
+            Notifications.Notify(NotificationSeverity.Success, "Created",
+                "Campaign shell created. Now add your workflow steps.");
         }
-        catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message); }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message);
+        }
         finally { _saving = false; }
     }
+
+    // ── Phase 2: Add step ─────────────────────────────────────────────────────
+    private async Task AddStepAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_newStepLabel))
+        {
+            Notifications.Notify(NotificationSeverity.Warning, "Validation",
+                "Step label is required.");
+            return;
+        }
+        if (_builtSteps.Any(s => s.Order == _newStepOrder))
+        {
+            Notifications.Notify(NotificationSeverity.Warning, "Duplicate order",
+                $"A step with order {_newStepOrder} already exists.");
+            return;
+        }
+
+        _addingStep = true;
+        try
+        {
+            // Pass ActionData — null when empty (domain stores null for optional field)
+            var actionData = string.IsNullOrWhiteSpace(_newStepActionData)
+                ? null
+                : _newStepActionData.Trim();
+
+            await Api.AddWorkflowStepAsync(
+                new IESEnterprise.Web.Services.AddWorkflowStepRequest(
+                    UserContext.TenantId.Value,
+                    UserContext.BusinessUnitId,
+                    _createdCampaignId,
+                    _newStepOrder,
+                    _newStepLabel,
+                    _newStepActionType));   // ,            actionData← NEW: ActionData threaded through
+
+            // Reload the campaign to get the server-assigned StepId
+            var detail = await Api.GetWorkflowCampaignAsync(
+                UserContext.TenantId.Value, _createdCampaignId);
+
+            // Sync _builtSteps from server response — IDs are authoritative.
+            // ActionData is not returned by WorkflowStepDto (read from local state instead).
+            if (detail?.Steps is not null)
+            {
+                // Preserve ActionData from local tracking — the summary DTO doesn't include it.
+                // Match by Order which is stable and unique within a campaign.
+                var existingByOrder = _builtSteps.ToDictionary(s => s.Order, s => s.ActionData);
+
+                _builtSteps = detail.Steps
+                    .Select(s => new BuiltStep
+                    {
+                        StepId          = s.StepId,
+                        Order           = s.Order,
+                        Label           = s.Label,
+                        ActionTypeValue = 0,
+                        ActionTypeLabel = s.ActionType,
+                        ActionData      = existingByOrder.TryGetValue(s.Order, out var ad)
+                                              ? ad
+                                              : (s.Order == _newStepOrder ? actionData ?? string.Empty : string.Empty)
+                    })
+                    .ToList();
+            }
+
+            // Advance order suggestion; reset inputs for next step
+            _newStepOrder      = _builtSteps.Count + 1;
+            _newStepLabel      = string.Empty;
+            _newStepActionData = string.Empty;
+
+            Notifications.Notify(NotificationSeverity.Success, "Step added",
+                $"Step {_newStepOrder - 1} saved.");
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message);
+        }
+        finally { _addingStep = false; }
+    }
+
+    // ── Phase 3: Add transition ───────────────────────────────────────────────
+    private async Task AddTransitionAsync()
+    {
+        if (_newTransFromStepId == Guid.Empty || _newTransToStepId == Guid.Empty)
+        {
+            Notifications.Notify(NotificationSeverity.Warning, "Validation",
+                "Please select both From and To steps.");
+            return;
+        }
+        if (_newTransFromStepId == _newTransToStepId)
+        {
+            Notifications.Notify(NotificationSeverity.Warning, "Validation",
+                "From and To steps must be different.");
+            return;
+        }
+
+        _addingTransition = true;
+        try
+        {
+            await Api.AddWorkflowTransitionAsync(
+                new IESEnterprise.Web.Services.AddWorkflowTransitionRequest(
+                    UserContext.TenantId.Value,
+                    UserContext.BusinessUnitId,
+                    _createdCampaignId,
+                    _newTransFromStepId,
+                    _newTransToStepId,
+                    _newTransConditionType));
+
+            var fromLabel      = _builtSteps.FirstOrDefault(s => s.StepId == _newTransFromStepId)?.Label ?? "?";
+            var toLabel        = _builtSteps.FirstOrDefault(s => s.StepId == _newTransToStepId)?.Label ?? "?";
+            var conditionLabel = (_conditionTypes
+                .OfType<dynamic>()
+                .FirstOrDefault(c => c.Value == _newTransConditionType) as dynamic)
+                ?.Label ?? _newTransConditionType.ToString();
+
+            _builtTransitions.Add(new BuiltTransition
+            {
+                FromStepId     = _newTransFromStepId,
+                ToStepId       = _newTransToStepId,
+                FromLabel      = fromLabel,
+                ToLabel        = toLabel,
+                ConditionLabel = conditionLabel,
+                ConditionValue = _newTransConditionType
+            });
+
+            _newTransFromStepId    = Guid.Empty;
+            _newTransToStepId      = Guid.Empty;
+            _newTransConditionType = 1;
+
+            Notifications.Notify(NotificationSeverity.Success, "Transition added",
+                $"{fromLabel} → {toLabel}");
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message);
+        }
+        finally { _addingTransition = false; }
+    }
+
+    // ── Phase 4: Activate ─────────────────────────────────────────────────────
+    private async Task ActivateAsync()
+    {
+        _activating = true;
+        try
+        {
+            await Api.ActivateWorkflowCampaignAsync(
+                new IESEnterprise.Web.Services.ActivateWorkflowCampaignRequest(
+                    UserContext.TenantId.Value,
+                    UserContext.BusinessUnitId,
+                    _createdCampaignId));
+
+            Notifications.Notify(NotificationSeverity.Success, "Activated",
+                $"'{_campaignName}' is now active and accepting enrollments.");
+            Nav.NavigateTo("/campaigns");
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Activation failed", ex.Message);
+        }
+        finally { _activating = false; }
+    }
+
+    // ── Navigation guard ──────────────────────────────────────────────────────
+    private void HandleBack()
+    {
+        if (_phase == Phase.Shell)
+            Nav.NavigateTo("/campaigns");
+        else
+            _phase = _phase - 1;
+    }
+
+    // ── Visual helpers ────────────────────────────────────────────────────────
+    private BadgeStyle PhaseBadge(Phase p) => p == _phase
+        ? BadgeStyle.Primary
+        : p < _phase ? BadgeStyle.Success : BadgeStyle.Light;
 }
