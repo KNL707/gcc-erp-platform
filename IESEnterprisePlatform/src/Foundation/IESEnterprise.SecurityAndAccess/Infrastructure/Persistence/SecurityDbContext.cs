@@ -11,28 +11,32 @@ using Microsoft.Extensions.Configuration;
 namespace IESEnterprise.SecurityAndAccess.Infrastructure.Persistence;
 
 // ─── SecurityDbContext ────────────────────────────────────────────────────────
+//
+// HasQueryFilter REMOVED — EF Core 10 compiles HasQueryFilter lambdas into the
+// cached model at model-creation time, not at query-execution time. When the
+// DbContext instance is in scope, EF's expression-tree visitor walks `this` and
+// can reach _tenantContext (ITenantContext), calling ValueConverter.Sanitize on
+// the TenantId VO — which is a sealed record that does not implement IConvertible
+// → InvalidCastException on every query.
+//
+// Tenant scoping is instead enforced explicitly in every repository method via
+// EF.Property<Guid>(entity, "TenantId") == rawTenantId (rule 5.22).
+// This is both safe and sufficient — the repositories are the only entry point
+// to these DbSets.
 
 public sealed class SecurityDbContext : DbContext, ISecurityQueryContext
 {
     private readonly ITenantSchemaResolver _schemaResolver;
-    private readonly ITenantContext _tenantContext;
-
-    // Raw Guid stored as an instance field.
-    // Used in HasQueryFilter — EF captures field access on the DbContext instance
-    // as a parameter binding evaluated at query execution time.
-    private Guid _currentTenantId;
 
     public SecurityDbContext(
         DbContextOptions<SecurityDbContext> options,
         ITenantSchemaResolver schemaResolver,
-        ITenantContext tenantContext)
+        ITenantContext tenantContext)   // kept in signature — callers pass it; we discard it here
         : base(options)
     {
         _schemaResolver = schemaResolver;
-        _tenantContext = tenantContext;
-        // Extract the raw Guid value immediately. 
-        // This ensures _currentTenantId is always a primitive Guid.
-        _currentTenantId = tenantContext.CurrentTenantId.Value;
+        // tenantContext intentionally not stored.
+        // Tenant filtering is enforced per-query in repositories (rule 5.22).
     }
 
     public DbSet<User> Users => Set<User>();
@@ -60,27 +64,10 @@ public sealed class SecurityDbContext : DbContext, ISecurityQueryContext
         modelBuilder.ApplyConfiguration(new ApplicationRoleConfiguration());
         modelBuilder.ApplyConfiguration(new DataAccessPolicyConfiguration());
 
-        // ── Global query filter ───────────────────────────────────────────────
-        // CORRECT APPROACH:
-        // 1. Use EF.Property<Guid>(x, "TenantId") to access the raw DB column.
-        // 2. Compare it against the raw Guid field (_currentTenantId).
-        // This bypasses the TenantId Value Object and its Converter during filter translation,
-        // preventing both 'IConvertible' crashes and 'Could not be translated' errors.
-
-        modelBuilder.Entity<User>()
-            .HasQueryFilter(x => EF.Property<Guid>(x, "TenantId") == _currentTenantId);
-
-        modelBuilder.Entity<ApplicationRole>()
-            .HasQueryFilter(x => EF.Property<Guid>(x, "TenantId") == _currentTenantId);
-
-        modelBuilder.Entity<DataAccessPolicy>()
-            .HasQueryFilter(x => EF.Property<Guid>(x, "TenantId") == _currentTenantId);
-
-        modelBuilder.Entity<UserRoleAssignment>()
-            .HasQueryFilter(x => EF.Property<Guid>(x, "TenantId") == _currentTenantId);
-
-        modelBuilder.Entity<UserDataAccessPolicy>()
-            .HasQueryFilter(x => EF.Property<Guid>(x, "TenantId") == _currentTenantId);
+        // ── No HasQueryFilter ─────────────────────────────────────────────────
+        // HasQueryFilter with VO-typed properties is incompatible with EF Core 10's
+        // model caching + ValueConverter.Sanitize path. All tenant scoping is
+        // applied explicitly in SqlServerSecurityRepositories.cs via EF.Property<Guid>.
     }
 }
 

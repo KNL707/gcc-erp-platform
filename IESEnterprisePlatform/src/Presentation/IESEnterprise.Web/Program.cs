@@ -69,7 +69,8 @@ builder.Services.AddHttpClient("api", (sp, client) =>
     // Never follow 302 redirects — a redirect means the API returned a login
     // page instead of JSON, which should surface as an error to the caller.
     AllowAutoRedirect = false
-});
+})
+.AddStandardResilienceHandler();
 
 builder.Services.AddScoped<ApiClient>();
 

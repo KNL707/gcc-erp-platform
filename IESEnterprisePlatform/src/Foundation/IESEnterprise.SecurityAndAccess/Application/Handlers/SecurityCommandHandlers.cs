@@ -35,9 +35,12 @@ internal sealed class ListUsersQueryHandler(ISecurityQueryContext db)
     public async Task<PagedResult<UserSummaryDto>> Handle(
         ListUsersQuery query, CancellationToken ct)
     {
-        var rawTenantId = query.TenantId;
+        // 1. Keep the strongly-typed TenantId from the query object
+        //var tenantId = query.TenantId;
+        var tenantId = new TenantId(query.TenantId);
 
-        var q = db.Users.Where(u => EF.Property<Guid>(u, "TenantId") == rawTenantId);
+        // 2. Change <Guid> to <TenantId> to match the EF Core ValueConverter
+        var q = db.Users.Where(u => EF.Property<TenantId>(u, "TenantId") == tenantId);
 
         if (query.IsActiveFilter.HasValue)
             q = q.Where(u => u.IsActive == query.IsActiveFilter.Value);
@@ -55,7 +58,9 @@ internal sealed class ListUsersQueryHandler(ISecurityQueryContext db)
             .Skip((query.Page - 1) * query.PageSize)
             .Take(query.PageSize)
             .Select(u => new UserSummaryDto(
-                u.Id.Value,
+                // 3. Change <Guid> to your strongly-typed ID type (e.g., UserId).
+                //    If your DTO requires a raw Guid, append .Value (EF Core can translate this in projections).
+                EF.Property<UserId>(u, "Id").Value,
                 u.Email,
                 u.FullName,
                 u.IsActive,
@@ -67,6 +72,7 @@ internal sealed class ListUsersQueryHandler(ISecurityQueryContext db)
     }
 }
 
+
 // ─── GetUserDetailQueryHandler ────────────────────────────────────────────────
 
 internal sealed class GetUserDetailQueryHandler(
@@ -75,60 +81,144 @@ internal sealed class GetUserDetailQueryHandler(
     : IRequestHandler<GetUserDetailQuery, UserDetailDto?>
 {
     public async Task<UserDetailDto?> Handle(
+    //GetUserDetailQuery query, CancellationToken ct)
+    //{
+    //    var rawUserId = query.UserId;
+    //    var rawTenantId = query.TenantId;
+
+    //    // Project directly — never materialize User entity.
+    //    // EF identity resolution on FirstOrDefaultAsync triggers Sanitize on UserId VO.
+    //    // Projection bypasses that path entirely.
+    //    var userData = await db.Users
+    //        .Where(u => EF.Property<Guid>(u, "Id") == rawUserId
+    //                 && EF.Property<Guid>(u, "TenantId") == rawTenantId)
+    //        .Select(u => new
+    //        {
+    //            Id = EF.Property<Guid>(u, "Id"),       // rule 5.22
+    //            TenantId = EF.Property<Guid>(u, "TenantId"), // rule 5.22
+    //            u.Email,
+    //            u.FullName,
+    //            u.IsActive,
+    //            u.CreatedAt
+    //        })
+    //        .FirstOrDefaultAsync(ct);
+
+    //    if (userData is null) return null;
+
+    //    var roleAssignments = await db.UserRoleAssignments
+    //        .Where(ra => EF.Property<Guid>(ra, "UserId") == rawUserId
+    //                  && EF.Property<Guid>(ra, "TenantId") == rawTenantId)
+    //        .Select(ra => new
+    //        {
+    //            RoleId = EF.Property<Guid>(ra, "RoleId"), // rule 5.22
+    //            ra.BusinessUnitId,
+    //            ra.AssignedAt
+    //        })
+    //        .ToListAsync(ct);
+
+    //    var dataAccessPolicies = await db.UserDataAccessPolicies
+    //        .Where(udap => EF.Property<Guid>(udap, "UserId") == rawUserId
+    //                    && EF.Property<Guid>(udap, "TenantId") == rawTenantId)
+    //        .Select(udap => new
+    //        {
+    //            PolicyId = EF.Property<Guid>(udap, "PolicyId"), // rule 5.22
+    //            udap.AssignedAt
+    //        })
+    //        .ToListAsync(ct);
+
+    //    var tenantId = new TenantId(rawTenantId);
+    //    var allRoles = await roleRepository.ListByTenantAsync(tenantId, ct);
+    //    var roleMap = allRoles.ToDictionary(r => r.Id.Value, r => r);
+
+    //    var roleAssignmentDtos = roleAssignments.Select(ra =>
+    //    {
+    //        roleMap.TryGetValue(ra.RoleId, out var role);
+    //        return new UserRoleAssignmentDto(
+    //            Guid.NewGuid(),   // assignment has no stable Guid — shadow __EFId
+    //            ra.RoleId,
+    //            role?.Name ?? "Unknown",
+    //            role?.ContextName ?? string.Empty,
+    //            ra.BusinessUnitId,
+    //            ra.AssignedAt);
+    //    }).ToList();
+
+    //    var rawPolicyIds = dataAccessPolicies.Select(p => p.PolicyId).ToList();
+    //    var policies = await db.DataAccessPolicies
+    //        .Where(p => rawPolicyIds.Contains(EF.Property<Guid>(p, "Id"))
+    //                 && EF.Property<Guid>(p, "TenantId") == rawTenantId)
+    //        .Select(p => new { Id = EF.Property<Guid>(p, "Id"), p.Name }) // rule 5.22
+    //        .ToListAsync(ct);
+    //    var policyMap = policies.ToDictionary(p => p.Id, p => p.Name);
+
+    //    var policyDtos = dataAccessPolicies.Select(udap => new UserDataAccessPolicyDto(
+    //        udap.PolicyId,
+    //        policyMap.GetValueOrDefault(udap.PolicyId) ?? "Unknown",
+    //        udap.AssignedAt)).ToList();
+
+    //    return new UserDetailDto(
+    //        userData.Id,
+    //        userData.TenantId,
+    //        userData.Email,
+    //        userData.FullName,
+    //        userData.IsActive,
+    //        userData.CreatedAt,
+    //        roleAssignmentDtos,
+    //        policyDtos);
+    //}
     GetUserDetailQuery query, CancellationToken ct)
     {
-        var rawUserId = query.UserId;
-        var rawTenantId = query.TenantId;
+        var userId = new UserId(query.UserId);
+        var tenantId = new TenantId(query.TenantId);
 
-        // Project directly — never materialize User entity.
-        // EF identity resolution on FirstOrDefaultAsync triggers Sanitize on UserId VO.
-        // Projection bypasses that path entirely.
-        var userData = await db.Users
-            .Where(u => EF.Property<Guid>(u, "Id") == rawUserId
-                     && EF.Property<Guid>(u, "TenantId") == rawTenantId)
+        // One single trip to the database fetches everything simultaneously
+        var combinedData = await db.Users
+            .Where(u => EF.Property<UserId>(u, "Id") == userId
+                     && EF.Property<TenantId>(u, "TenantId") == tenantId)
             .Select(u => new
             {
-                Id = u.Id.Value,
-                TenantId = u.TenantId.Value,
-                u.Email,
-                u.FullName,
-                u.IsActive,
-                u.CreatedAt
+                User = new
+                {
+                    Id = EF.Property<UserId>(u, "Id").Value,
+                    TenantId = EF.Property<TenantId>(u, "TenantId").Value,
+                    u.Email,
+                    u.FullName,
+                    u.IsActive,
+                    u.CreatedAt
+                },
+                // Correlate assignments inside the IQueryable provider tree
+                RoleAssignments = db.UserRoleAssignments
+                    .Where(ra => EF.Property<UserId>(ra, "UserId") == userId
+                              && EF.Property<TenantId>(ra, "TenantId") == tenantId)
+                    .Select(ra => new
+                    {
+                        RoleId = EF.Property<ApplicationRoleId>(ra, "RoleId").Value,
+                        ra.BusinessUnitId,
+                        ra.AssignedAt
+                    })
+                    .ToList(),
+                // Correlate policies safely without the TenantId column
+                DataAccessPolicies = db.UserDataAccessPolicies
+                    .Where(udap => EF.Property<UserId>(udap, "UserId") == userId)
+                    .Select(udap => new
+                    {
+                        PolicyId = EF.Property<DataAccessPolicyId>(udap, "PolicyId").Value,
+                        udap.AssignedAt
+                    })
+                    .ToList()
             })
             .FirstOrDefaultAsync(ct);
 
-        if (userData is null) return null;
+        if (combinedData is null) return null;
 
-        var roleAssignments = await db.UserRoleAssignments
-            .Where(ra => EF.Property<Guid>(ra, "UserId") == rawUserId
-                      && EF.Property<Guid>(ra, "TenantId") == rawTenantId)
-            .Select(ra => new
-            {
-                RoleId = ra.RoleId.Value,
-                ra.BusinessUnitId,
-                ra.AssignedAt
-            })
-            .ToListAsync(ct);
-
-        var dataAccessPolicies = await db.UserDataAccessPolicies
-            .Where(udap => EF.Property<Guid>(udap, "UserId") == rawUserId
-                        && EF.Property<Guid>(udap, "TenantId") == rawTenantId)
-            .Select(udap => new
-            {
-                PolicyId = udap.PolicyId.Value,
-                udap.AssignedAt
-            })
-            .ToListAsync(ct);
-
-        var tenantId = new TenantId(rawTenantId);
+        // Fetch master roles from repository
         var allRoles = await roleRepository.ListByTenantAsync(tenantId, ct);
         var roleMap = allRoles.ToDictionary(r => r.Id.Value, r => r);
 
-        var roleAssignmentDtos = roleAssignments.Select(ra =>
+        var roleAssignmentDtos = combinedData.RoleAssignments.Select(ra =>
         {
             roleMap.TryGetValue(ra.RoleId, out var role);
             return new UserRoleAssignmentDto(
-                Guid.NewGuid(),   // assignment has no stable Guid — shadow __EFId
+                Guid.NewGuid(),
                 ra.RoleId,
                 role?.Name ?? "Unknown",
                 role?.ContextName ?? string.Empty,
@@ -136,29 +226,32 @@ internal sealed class GetUserDetailQueryHandler(
                 ra.AssignedAt);
         }).ToList();
 
-        var rawPolicyIds = dataAccessPolicies.Select(p => p.PolicyId).ToList();
+        // Query Master DataAccessPolicies using the pre-fetched policy IDs
+        var typedPolicyIds = combinedData.DataAccessPolicies.Select(p => new DataAccessPolicyId(p.PolicyId)).ToList();
         var policies = await db.DataAccessPolicies
-            .Where(p => rawPolicyIds.Contains(EF.Property<Guid>(p, "Id"))
-                     && EF.Property<Guid>(p, "TenantId") == rawTenantId)
-            .Select(p => new { Id = p.Id.Value, p.Name })
+            .Where(p => typedPolicyIds.Contains(EF.Property<DataAccessPolicyId>(p, "Id"))
+                     && EF.Property<TenantId>(p, "TenantId") == tenantId)
+            .Select(p => new { Id = EF.Property<DataAccessPolicyId>(p, "Id").Value, p.Name })
             .ToListAsync(ct);
         var policyMap = policies.ToDictionary(p => p.Id, p => p.Name);
 
-        var policyDtos = dataAccessPolicies.Select(udap => new UserDataAccessPolicyDto(
+        var policyDtos = combinedData.DataAccessPolicies.Select(udap => new UserDataAccessPolicyDto(
             udap.PolicyId,
             policyMap.GetValueOrDefault(udap.PolicyId) ?? "Unknown",
             udap.AssignedAt)).ToList();
 
         return new UserDetailDto(
-            userData.Id,
-            userData.TenantId,
-            userData.Email,
-            userData.FullName,
-            userData.IsActive,
-            userData.CreatedAt,
+            combinedData.User.Id,
+            combinedData.User.TenantId,
+            combinedData.User.Email,
+            combinedData.User.FullName,
+            combinedData.User.IsActive,
+            combinedData.User.CreatedAt,
             roleAssignmentDtos,
             policyDtos);
     }
+
+
 }
 
 // ─── ListApplicationRolesQueryHandler ────────────────────────────────────────
@@ -187,10 +280,10 @@ internal sealed class ListDataAccessPoliciesQueryHandler(IDataAccessPolicyReposi
     {
         var policies = await policyRepository.ListByTenantAsync(new TenantId(query.TenantId), ct);
         return policies.Select(p => new DataAccessPolicyDto(
-            p.Id.Value, p.Name,
-            p.AllowedBusinessUnitIds.Ids.ToList(),
-            p.AllowedLegalEntityIds.Ids.ToList()))
-            .ToList();
+                p.Id.Value, p.Name,
+                p.AllowedBusinessUnitIds.Ids.ToList(),
+                p.AllowedLegalEntityIds.Ids.ToList()))
+                .ToList();
     }
 }
 
@@ -207,9 +300,9 @@ internal sealed class GetDataAccessPolicyQueryHandler(IDataAccessPolicyRepositor
 
         if (policy is null) return null;
         return new DataAccessPolicyDto(
-            policy.Id.Value, policy.Name,
-            policy.AllowedBusinessUnitIds.Ids.ToList(),
-            policy.AllowedLegalEntityIds.Ids.ToList());
+                                        policy.Id.Value, policy.Name,
+                                        policy.AllowedBusinessUnitIds.Ids.ToList(),
+                                        policy.AllowedLegalEntityIds.Ids.ToList());
     }
 }
 

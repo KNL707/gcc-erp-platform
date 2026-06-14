@@ -2,6 +2,7 @@
 using IESEnterprise.CustomerRelationship.Application.Commands;
 using IESEnterprise.CustomerRelationship.Application.Queries;
 using IESEnterprise.CustomerRelationship.Domain.Aggregates;
+using IESEnterprise.CustomerRelationship.Domain.Exceptions;
 using IESEnterprise.CustomerRelationship.Domain.Ports.Repositories;
 using IESEnterprise.CustomerRelationship.Domain.ValueObjects;
 using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
@@ -12,60 +13,67 @@ using MediatR;
 namespace IESEnterprise.CustomerRelationship.Infrastructure.Messaging;
 
 /// <summary>
-/// Handles the CampaignResponseRecorded cross-context event published by the
-/// CampaignManagement bounded context via the MassTransit Transactional Outbox.
-/// Creates a CRM Lead for the responding contact (nurture path — ADR-005).
+/// Handles CampaignResponseRecorded cross-context event.
+/// Creates a CRM Lead and auto-qualifies or auto-disqualifies it based on ResponseType.
 ///
-/// Dispatches via SystemCreateLeadCommand / SystemGetContactQuery (ISystemCommand)
-/// so AuthorisationBehaviour bypasses the user permission check — this consumer
-/// runs on a background thread with no authenticated HTTP principal.
+/// Qualification rules:
+///   Interested, RequestedDemo, Clicked, LinkClicked, FormSubmitted → Qualify
+///   Unsubscribed, Bounced, SpamReported                            → Disqualify
+///   Everything else (e.g. Opened)                                  → Leave as New
 /// </summary>
-public sealed class CampaignResponseRecordedConsumer
-    : IConsumer<CampaignResponseRecorded>
+public sealed class CampaignResponseRecordedConsumer : IConsumer<CampaignResponseRecorded>
 {
+    // Response types that indicate buying intent → auto-qualify
+    private static readonly HashSet<string> QualifyingResponses = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Interested", "RequestedDemo", "Clicked", "LinkClicked", "FormSubmitted"
+    };
+
+    // Response types that indicate disengagement → auto-disqualify
+    private static readonly HashSet<string> DisqualifyingResponses = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Unsubscribed", "Bounced", "SpamReported"
+    };
+
     private readonly IMediator _mediator;
 
     public CampaignResponseRecordedConsumer(IMediator mediator)
-    {
-        _mediator = mediator;
-    }
+        => _mediator = mediator;
 
     public async Task Consume(ConsumeContext<CampaignResponseRecorded> context)
     {
         var evt = context.Message;
         var ct = context.CancellationToken;
 
-        // Unsubscribed contacts are not nurtured — respect opt-out immediately
-        if (string.Equals(evt.ResponseType, "Unsubscribed", StringComparison.OrdinalIgnoreCase))
-        { 
-            Console.WriteLine($"[SKIP] CampaignResponse {evt.CampaignResponseId} is Unsubscribed.");
-            return;
-        }
-            
-
-        // Resolve AccountId from the contact so the lead carries full linkage.
-        // Uses SystemGetContactQuery to bypass AuthorisationBehaviour.
-        // Non-fatal if lookup fails — lead is still created with ContactId only.
+        // Resolve contact to get AccountId and display name
         Guid? accountId = null;
+        string contactName = string.Empty;
         try
         {
             var contact = await _mediator.Send(
                 new SystemGetContactQuery(evt.TenantId, evt.ContactId), ct);
-
             accountId = contact?.AccountId;
+            contactName = contact is not null
+                ? $"{contact.FirstName} {contact.LastName}".Trim()
+                : string.Empty;
         }
         catch (Exception ex)
         {
-            // Contact not found or unavailable — proceed without AccountId
-            Console.WriteLine($"[WARN] SystemGetContactQuery failed for ContactId={evt.ContactId}: {ex.Message}. Proceeding without AccountId.");
+            Console.WriteLine(
+                $"[WARN] SystemGetContactQuery failed for ContactId={evt.ContactId}: {ex.Message}");
         }
 
-        var description = $"Campaign nurture lead. Campaign={evt.CampaignId} " +
-                          $"Response={evt.ResponseType} ResponseId={evt.CampaignResponseId}";
+        // Build a human-readable description
+        var nameLabel = string.IsNullOrWhiteSpace(contactName) ? "Unknown contact" : contactName;
+        var description =
+            $"{nameLabel} responded {evt.ResponseType} to campaign. " +
+            $"CampaignId={evt.CampaignId} ResponseId={evt.CampaignResponseId}";
 
+        // Create the lead
+        Guid leadId;
         try
         {
-            await _mediator.Send(
+            leadId = await _mediator.Send(
                 new SystemCreateLeadCommand(
                     TenantId: evt.TenantId,
                     BusinessUnitId: evt.BusinessUnitId,
@@ -75,92 +83,220 @@ public sealed class CampaignResponseRecordedConsumer
                     ContactId: evt.ContactId),
                 ct);
 
-            Console.WriteLine($"[INFO] Successfully dispatched SystemCreateLeadCommand for CampaignResponse {evt.CampaignResponseId}");
+            Console.WriteLine(
+                $"[INFO] Lead {leadId} created for contact {evt.ContactId}, response={evt.ResponseType}");
         }
         catch (Exception ex)
         {
-            // Explicit error logging so failures are visible in application logs
-            Console.WriteLine($"[ERROR] Failed to create Lead from CampaignResponse {evt.CampaignResponseId}: {ex}");
-            throw; // Re-throw so MassTransit can retry/dead-letter properly
+            Console.WriteLine(
+                $"[ERROR] Failed to create Lead from CampaignResponse {evt.CampaignResponseId}: {ex}");
+            throw; // let MassTransit retry / dead-letter
+        }
+
+        // Auto-qualify or auto-disqualify based on response type
+        if (QualifyingResponses.Contains(evt.ResponseType))
+        {
+            try
+            {
+                await _mediator.Send(
+                    new SystemQualifyLeadCommand(
+                        TenantId: evt.TenantId,
+                        BusinessUnitId: evt.BusinessUnitId,
+                        LeadId: leadId,
+                        AccountId: accountId,
+                        // CampaignResponseRecorded has no user attribution (a contact, not a
+                        // user, triggered this). Guid.Empty is the system-actor sentinel,
+                        // consistent with other system-dispatched commands in this consumer.
+                        QualifiedByUserId: Guid.Empty),
+                    ct);
+
+                Console.WriteLine($"[INFO] Lead {leadId} auto-qualified (ResponseType={evt.ResponseType})");
+
+                // Full-cycle automation: a qualified nurture lead becomes an Opportunity
+                // immediately. AccountId is required by ConvertLeadCommand (the Lead must
+                // have an Account before conversion) -- already enforced by
+                // SystemQualifyLeadHandler above, so accountId is guaranteed non-null here.
+                try
+                {
+                    var opportunityId = await _mediator.Send(
+                        new SystemConvertLeadCommand(
+                            TenantId: evt.TenantId,
+                            BusinessUnitId: evt.BusinessUnitId,
+                            LeadId: leadId,
+                            OpportunityTitle: $"{nameLabel} — {evt.ResponseType}"),
+                        ct);
+
+                    Console.WriteLine(
+                        $"[INFO] Lead {leadId} auto-converted to Opportunity {opportunityId}");
+                }
+                catch (Exception ex)
+                {
+                    // Non-fatal -- lead exists and is qualified, just not converted.
+                    // Sales team can convert manually from the Leads screen.
+                    Console.WriteLine($"[WARN] Auto-convert failed for lead {leadId}: {ex.Message}");
+                }
+            }
+            catch (Exception ex)
+            {
+                // Non-fatal — lead exists, just not qualified
+                Console.WriteLine($"[WARN] Auto-qualify failed for lead {leadId}: {ex.Message}");
+            }
+        }
+        else if (DisqualifyingResponses.Contains(evt.ResponseType))
+        {
+            try
+            {
+                await _mediator.Send(
+                    new SystemDisqualifyLeadCommand(
+                        TenantId: evt.TenantId,
+                        BusinessUnitId: evt.BusinessUnitId,
+                        LeadId: leadId,
+                        Reason: $"Auto-disqualified: contact {evt.ResponseType.ToLower()}"),
+                    ct);
+
+                Console.WriteLine($"[INFO] Lead {leadId} auto-disqualified (ResponseType={evt.ResponseType})");
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[WARN] Auto-disqualify failed for lead {leadId}: {ex.Message}");
+            }
+        }
+        else
+        {
+            Console.WriteLine(
+                $"[INFO] Lead {leadId} left as New (ResponseType={evt.ResponseType} is neutral)");
         }
     }
 }
 
 // ── System-scoped commands ────────────────────────────────────────────────────
-// Implement ISystemCommand<T> instead of ICommand<T>.
-// AuthorisationBehaviour passes them through without a user principal check.
-// MUST be dispatched only from infrastructure components (consumers, seeders).
-// MUST NOT be used from Blazor screens or API endpoint handlers.
 
-/// <summary>Dispatched by CampaignResponseRecordedConsumer only.</summary>
 public sealed record SystemCreateLeadCommand(
-    Guid TenantId,
-    Guid BusinessUnitId,
-    string Description,
-    string Source,
-    Guid? AccountId = null,
-    Guid? ContactId = null) : ISystemCommand<Guid>;
+    Guid TenantId, Guid BusinessUnitId,
+    string Description, string Source,
+    Guid? AccountId = null, Guid? ContactId = null) : ISystemCommand<Guid>;
 
-internal sealed class SystemCreateLeadHandler(
-    ILeadRepository leadRepository) : IRequestHandler<SystemCreateLeadCommand, Guid>
+internal sealed class SystemCreateLeadHandler(ILeadRepository leadRepository)
+    : IRequestHandler<SystemCreateLeadCommand, Guid>
 {
     public async Task<Guid> Handle(SystemCreateLeadCommand cmd, CancellationToken ct)
     {
-        // ✅ Wrap raw Guids in Value Objects to satisfy Domain invariants and EF Core converters
         var tenantId = new TenantId(cmd.TenantId);
-        //var businessUnitId = new BusinessUnitId(cmd.BusinessUnitId);
-
         if (!Enum.TryParse<LeadSource>(cmd.Source, ignoreCase: true, out var source))
             source = LeadSource.Unknown;
 
         var accountId = cmd.AccountId.HasValue ? new AccountId(cmd.AccountId.Value) : null;
         var contactId = cmd.ContactId.HasValue ? new ContactId(cmd.ContactId.Value) : null;
 
-        // Use Domain Factory Method
         var lead = Lead.Create(tenantId, cmd.BusinessUnitId, cmd.Description,
                                source, accountId, contactId);
-
         await leadRepository.AddAsync(lead, ct);
-
-        Console.WriteLine($"[SUCCESS] Lead {lead.Id.Value} created from CampaignResponse. Tenant={cmd.TenantId}, BU={cmd.BusinessUnitId}, Contact={cmd.ContactId}");
-
         return lead.Id.Value;
     }
 }
 
-/// <summary>Dispatched by CampaignResponseRecordedConsumer only.</summary>
-public sealed record SystemGetContactQuery(
-    Guid TenantId,
-    Guid ContactId) : ISystemCommand<ContactResponse?>;
+public sealed record SystemQualifyLeadCommand(
+    Guid TenantId, Guid BusinessUnitId,
+    Guid LeadId, Guid? AccountId, Guid QualifiedByUserId) : ISystemCommand<Unit>;
 
-internal sealed class SystemGetContactHandler(
-    IContactRepository contactRepository) : IRequestHandler<SystemGetContactQuery, ContactResponse?>
+internal sealed class SystemQualifyLeadHandler(ILeadRepository leadRepository)
+    : IRequestHandler<SystemQualifyLeadCommand, Unit>
+{
+    public async Task<Unit> Handle(SystemQualifyLeadCommand cmd, CancellationToken ct)
+    {
+        var lead = await leadRepository.FindByIdAsync(
+            new LeadId(cmd.LeadId), new TenantId(cmd.TenantId), ct);
+
+        if (lead is null) return Unit.Value;
+
+        if (cmd.AccountId is null)
+            throw new CrmDomainException(
+                $"AccountId is required to qualify Lead '{cmd.LeadId}'.");
+
+        lead.Qualify(cmd.QualifiedByUserId, new AccountId(cmd.AccountId.Value));
+
+        await leadRepository.UpdateAsync(lead, ct);
+        return Unit.Value;
+    }
+}
+
+/// <summary>
+/// System-scoped variant of ConvertLeadCommand. Dispatched only by
+/// CampaignResponseRecordedConsumer immediately after auto-qualification,
+/// completing the full nurture-to-opportunity cycle for inbound campaign
+/// responses without requiring a sales rep to manually click Convert.
+/// </summary>
+public sealed record SystemConvertLeadCommand(
+    Guid TenantId, Guid BusinessUnitId,
+    Guid LeadId, string OpportunityTitle) : ISystemCommand<Guid>;
+
+internal sealed class SystemConvertLeadHandler(
+    ILeadRepository leadRepository,
+    IOpportunityRepository opportunityRepository) : IRequestHandler<SystemConvertLeadCommand, Guid>
+{
+    public async Task<Guid> Handle(SystemConvertLeadCommand cmd, CancellationToken ct)
+    {
+        var tenantId = new TenantId(cmd.TenantId);
+        var leadId = new LeadId(cmd.LeadId);
+
+        var lead = await leadRepository.FindByIdAsync(leadId, tenantId, ct)
+            ?? throw new LeadNotFoundException(leadId);
+
+        if (lead.Status != LeadStatus.Qualified)
+            throw new CrmDomainException(
+                $"Lead '{leadId}' must be Qualified before conversion. Current status: {lead.Status}");
+
+        if (lead.AccountId is null)
+            throw new CrmDomainException(
+                $"Lead '{leadId}' must have an associated Account to convert to Opportunity.");
+
+        var opportunity = Opportunity.CreateFromLead(
+            leadId, tenantId, cmd.BusinessUnitId,
+            lead.AccountId, lead.ContactId, cmd.OpportunityTitle);
+
+        lead.ConvertToOpportunity(opportunity.Id.Value, cmd.OpportunityTitle);
+
+        await opportunityRepository.AddAsync(opportunity, ct);
+
+        return opportunity.Id.Value;
+    }
+}
+
+public sealed record SystemDisqualifyLeadCommand(
+    Guid TenantId, Guid BusinessUnitId,
+    Guid LeadId, string Reason) : ISystemCommand<Unit>;
+
+internal sealed class SystemDisqualifyLeadHandler(ILeadRepository leadRepository)
+    : IRequestHandler<SystemDisqualifyLeadCommand, Unit>
+{
+    public async Task<Unit> Handle(SystemDisqualifyLeadCommand cmd, CancellationToken ct)
+    {
+        var lead = await leadRepository.FindByIdAsync(
+            new LeadId(cmd.LeadId), new TenantId(cmd.TenantId), ct);
+        if (lead is null) return Unit.Value;
+
+        lead.Disqualify(cmd.Reason);
+        await leadRepository.UpdateAsync(lead, ct);
+        return Unit.Value;
+    }
+}
+
+public sealed record SystemGetContactQuery(
+    Guid TenantId, Guid ContactId) : ISystemCommand<ContactResponse?>;
+
+internal sealed class SystemGetContactHandler(IContactRepository contactRepository)
+    : IRequestHandler<SystemGetContactQuery, ContactResponse?>
 {
     public async Task<ContactResponse?> Handle(SystemGetContactQuery q, CancellationToken ct)
     {
-        // ✅ Wrap raw Guids in Value Objects
-        var contactId = new ContactId(q.ContactId);
-        var tenantId = new TenantId(q.TenantId);
-
         var contact = await contactRepository.FindByIdAsync(
-            contactId,
-            tenantId,
-            ct);
-
+            new ContactId(q.ContactId), new TenantId(q.TenantId), ct);
         if (contact is null) return null;
-        var accountId = contact.AccountId.Value;
-        // ✅ Safe null propagation for nullable Value Objects (AccountId, Email, Phone)
+
         return new ContactResponse(
-            contact.Id.Value,
-            accountId,
-            contact.FullName,
-            contact.FirstName,
-            contact.LastName,
-            contact.JobTitle,
-            contact.Email?.Value,
-            contact.Phone?.Value,
-            contact.IsPrimary,
-            contact.IsActive,
-            contact.CreatedAt);
+            contact.Id.Value, contact.AccountId.Value, contact.FullName,
+            contact.FirstName, contact.LastName, contact.JobTitle,
+            contact.Email?.Value, contact.Phone?.Value,
+            contact.IsPrimary, contact.IsActive, contact.CreatedAt);
     }
 }

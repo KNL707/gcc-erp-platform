@@ -1,5 +1,4 @@
 @page "/crm/opportunities"
-@page "/crm/opportunities/{OpportunityId:guid}"
 @attribute [Authorize]
 @inherits IESEnterprise.Web.Components.TenantAwareComponentBase
 @using IESEnterprise.Web.Services
@@ -9,24 +8,45 @@
 
 <PageTitle>Opportunities — CRM</PageTitle>
 
-<div class="page-shell">
+<div class="opp-shell">
 
-    <div class="page-header">
-        <div>
-            <h1 class="page-title">Opportunities</h1>
-            <p class="page-sub">Pipeline by stage — Kanban view</p>
+    @* ── Page header ─────────────────────────────────────────────────────── *@
+    <div class="opp-header">
+        <div class="opp-header-left">
+            <h1 class="opp-title">Opportunities</h1>
+            <p class="opp-sub">Pipeline by stage</p>
         </div>
+        @if (!_loading)
+        {
+            <div class="pipeline-kpis">
+                <div class="pkpi">
+                    <span class="pkpi-num">@_all.Count(o => !o.IsClosed)</span>
+                    <span class="pkpi-lbl">Open</span>
+                </div>
+                <div class="pkpi-divider"></div>
+                <div class="pkpi pkpi-won">
+                    <span class="pkpi-num">@_all.Count(o => o.Status == "ClosedWon")</span>
+                    <span class="pkpi-lbl">Won</span>
+                </div>
+                <div class="pkpi-divider"></div>
+                <div class="pkpi pkpi-lost">
+                    <span class="pkpi-num">@_all.Count(o => o.Status == "ClosedLost")</span>
+                    <span class="pkpi-lbl">Lost</span>
+                </div>
+            </div>
+        }
     </div>
 
     @if (ClaimError is not null)
     {
-        <RadzenAlert AlertStyle="AlertStyle.Danger" ShowIcon="true">@ClaimError</RadzenAlert>
+        <RadzenAlert AlertStyle="AlertStyle.Danger" ShowIcon="true" class="rz-mb-4">@ClaimError</RadzenAlert>
     }
 
     @if (_loading)
     {
-        <div class="loading-state">
-            <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate" Size="ProgressBarCircularSize.Medium" />
+        <div class="board-loading">
+            <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate"
+                                       Size="ProgressBarCircularSize.Medium" />
             <span>Loading pipeline…</span>
         </div>
     }
@@ -35,43 +55,69 @@
         <div class="kanban-board">
             @foreach (var stage in Stages)
             {
-                var cards = _byStage.GetValueOrDefault(stage, []);
-                <div class="kanban-col">
-                    <div class="col-header" style="border-top: 3px solid @StageColor(stage)">
-                        <span class="col-title">@stage</span>
-                        <span class="col-count">@cards.Count</span>
+                var cards = _byStage.GetValueOrDefault(stage.Key, []);
+                var color = stage.Value;
+                var label = StageLabel(stage.Key);
+
+                <div class="k-col">
+
+                    @* ── Column header ── *@
+                    <div class="k-col-header" style="border-top:3px solid @color">
+                        <div class="k-col-left">
+                            <span class="k-dot" style="background:@color"></span>
+                            <span class="k-title">@label</span>
+                        </div>
+                        <span class="k-badge">@cards.Count</span>
                     </div>
-                    <div class="col-body">
+
+                    @* ── Cards ── *@
+                    <div class="k-col-body">
+
+                        @if (cards.Count == 0)
+                        {
+                            <div class="k-empty">No opportunities</div>
+                        }
+
                         @foreach (var opp in cards)
                         {
-                            <div class="opp-card @(opp.Status.StartsWith("Closed") ? "closed" : "")"
-                                 @onclick="@(() => SelectOpportunity(opp))">
-                                <div class="opp-title">@opp.Title</div>
-                                <div class="opp-meta">
-                                    <span class="opp-date">@opp.CreatedAt.ToString("dd MMM")</span>
+                            <div class="k-card @(opp.IsClosed ? "k-card-closed" : "")">
+
+                                <div class="k-card-title">@opp.Title</div>
+
+                                <div class="k-card-meta">
+                                    <span class="k-card-date">@opp.LoadedAt.ToString("dd MMM yyyy")</span>
+                                    @if (opp.IsClosed)
+                                    {
+                                        <span class="k-closed-badge @(opp.Status == "ClosedWon" ? "k-won-badge" : "k-lost-badge")">
+                                            @(opp.Status == "ClosedWon" ? "WON" : "LOST")
+                                        </span>
+                                    }
                                 </div>
-                                @if (!opp.Status.StartsWith("Closed"))
+
+                                @* Quick-action row — open cards only *@
+                                @if (!opp.IsClosed)
                                 {
-                                    <div class="opp-actions">
+                                    <div class="k-card-actions">
                                         @foreach (var next in NextStages(opp.Status))
                                         {
                                             var n = next;
-                                            <button class="card-btn advance-btn"
+                                            <button class="k-btn k-btn-advance"
                                                     @onclick:stopPropagation="true"
-                                                    @onclick="@(() => OpenAdvance(opp, n))">→ @n</button>
+                                                    @onclick="@(() => OpenAdvance(opp, n))">
+                                                → @StageLabel(n)
+                                            </button>
                                         }
-                                        <button class="card-btn won-btn"
+                                        <button class="k-btn k-btn-won"
                                                 @onclick:stopPropagation="true"
                                                 @onclick="@(() => OpenWon(opp))">Won</button>
-                                        <button class="card-btn lost-btn"
+                                        <button class="k-btn k-btn-lost"
                                                 @onclick:stopPropagation="true"
                                                 @onclick="@(() => OpenLost(opp))">Lost</button>
                                     </div>
                                 }
+
                             </div>
                         }
-                        @if (cards.Count == 0)
-                        { <div class="col-empty">No opportunities</div> }
                     </div>
                 </div>
             }
@@ -79,47 +125,73 @@
     }
 </div>
 
-@* ── Advance Stage Dialog ─────────────────────────────────────────────────── *@
+@* ════════════════ DIALOGS ════════════════ *@
+
 @if (_showAdvance && _selected is not null)
 {
-    <div class="overlay" @onclick="@(() => _showAdvance = false)">
-        <div class="dialog-shell" @onclick:stopPropagation="true">
-            <h2 class="dialog-title">Advance Stage</h2>
-            <p class="dialog-sub">
-                Move "<strong>@_selected.Title</strong>"
-                from <strong>@_selected.Status</strong> to <strong>@_advanceTo</strong>?
-            </p>
-            @if (!string.IsNullOrEmpty(_formError))
-            { <div class="alert-error">@_formError</div> }
-            <div class="dialog-actions">
+    <div class="dlg-overlay" @onclick="@(() => { _showAdvance = false; _formError = ""; })">
+        <div class="dlg-box" @onclick:stopPropagation="true">
+            <div class="dlg-header">
+                <h2 class="dlg-title">Advance Stage</h2>
+                <button class="dlg-close" @onclick="@(() => { _showAdvance = false; _formError = ""; })">✕</button>
+            </div>
+            <div class="dlg-body">
+                <div class="opp-context-block">
+                    <div class="ocb-icon advance-icon">→</div>
+                    <div>
+                        <div class="ocb-name">@_selected.Title</div>
+                        <div class="ocb-sub">
+                            <span class="stage-from">@StageLabel(_selected.Status)</span>
+                            <span class="stage-arrow">→</span>
+                            <span class="stage-to">@StageLabel(_advanceTo)</span>
+                        </div>
+                    </div>
+                </div>
+                @if (!string.IsNullOrEmpty(_formError))
+                { <div class="form-error">@_formError</div> }
+            </div>
+            <div class="dlg-footer">
                 <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
-                              Click="@(() => _showAdvance = false)" Disabled="@_saving" />
-                <RadzenButton Text="Advance" ButtonStyle="ButtonStyle.Primary"
+                              Click="@(() => { _showAdvance = false; _formError = ""; })"
+                              Disabled="@_saving" />
+                <RadzenButton Text="Advance Stage" ButtonStyle="ButtonStyle.Primary"
                               Click="@AdvanceStage" IsBusy="@_saving" BusyText="Saving…" />
             </div>
         </div>
     </div>
 }
 
-@* ── Mark Won Dialog ──────────────────────────────────────────────────────── *@
 @if (_showWon && _selected is not null)
 {
-    <div class="overlay" @onclick="@(() => _showWon = false)">
-        <div class="dialog-shell" @onclick:stopPropagation="true">
-            <h2 class="dialog-title">Mark as Won</h2>
-            <div class="field-group">
-                <label>Close Reason <span class="req">*</span></label>
-                <RadzenDropDown @bind-Value="_closeReason" Data="@CloseReasons" class="rz-w-full" />
+    <div class="dlg-overlay" @onclick="@(() => { _showWon = false; _formError = ""; })">
+        <div class="dlg-box" @onclick:stopPropagation="true">
+            <div class="dlg-header">
+                <h2 class="dlg-title">Mark as Won</h2>
+                <button class="dlg-close" @onclick="@(() => { _showWon = false; _formError = ""; })">✕</button>
             </div>
-            <div class="field-group">
-                <label>Notes</label>
-                <RadzenTextArea @bind-Value="_closeNotes" Rows="2" class="rz-w-full" />
+            <div class="dlg-body">
+                <div class="opp-context-block">
+                    <div class="ocb-icon won-icon">🎉</div>
+                    <div>
+                        <div class="ocb-name">@_selected.Title</div>
+                        <div class="ocb-sub">Closing as Won</div>
+                    </div>
+                </div>
+                <div class="field-group">
+                    <label>Close Reason <span class="req">*</span></label>
+                    <RadzenDropDown @bind-Value="_closeReason" Data="@WonReasons" class="rz-w-full" />
+                </div>
+                <div class="field-group">
+                    <label>Notes</label>
+                    <RadzenTextArea @bind-Value="_closeNotes" Rows="2" class="rz-w-full" />
+                </div>
+                @if (!string.IsNullOrEmpty(_formError))
+                { <div class="form-error">@_formError</div> }
             </div>
-            @if (!string.IsNullOrEmpty(_formError))
-            { <div class="alert-error">@_formError</div> }
-            <div class="dialog-actions">
+            <div class="dlg-footer">
                 <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
-                              Click="@(() => _showWon = false)" Disabled="@_saving" />
+                              Click="@(() => { _showWon = false; _formError = ""; })"
+                              Disabled="@_saving" />
                 <RadzenButton Text="Mark Won" ButtonStyle="ButtonStyle.Success"
                               Click="@MarkWon" IsBusy="@_saving" BusyText="Saving…" />
             </div>
@@ -127,25 +199,37 @@
     </div>
 }
 
-@* ── Mark Lost Dialog ─────────────────────────────────────────────────────── *@
 @if (_showLost && _selected is not null)
 {
-    <div class="overlay" @onclick="@(() => _showLost = false)">
-        <div class="dialog-shell" @onclick:stopPropagation="true">
-            <h2 class="dialog-title">Mark as Lost</h2>
-            <div class="field-group">
-                <label>Close Reason <span class="req">*</span></label>
-                <RadzenDropDown @bind-Value="_closeReason" Data="@CloseReasons" class="rz-w-full" />
+    <div class="dlg-overlay" @onclick="@(() => { _showLost = false; _formError = ""; })">
+        <div class="dlg-box" @onclick:stopPropagation="true">
+            <div class="dlg-header">
+                <h2 class="dlg-title">Mark as Lost</h2>
+                <button class="dlg-close" @onclick="@(() => { _showLost = false; _formError = ""; })">✕</button>
             </div>
-            <div class="field-group">
-                <label>Notes</label>
-                <RadzenTextArea @bind-Value="_closeNotes" Rows="2" class="rz-w-full" />
+            <div class="dlg-body">
+                <div class="opp-context-block">
+                    <div class="ocb-icon lost-icon">✗</div>
+                    <div>
+                        <div class="ocb-name">@_selected.Title</div>
+                        <div class="ocb-sub">Closing as Lost</div>
+                    </div>
+                </div>
+                <div class="field-group">
+                    <label>Close Reason <span class="req">*</span></label>
+                    <RadzenDropDown @bind-Value="_closeReason" Data="@LostReasons" class="rz-w-full" />
+                </div>
+                <div class="field-group">
+                    <label>Notes</label>
+                    <RadzenTextArea @bind-Value="_closeNotes" Rows="2" class="rz-w-full" />
+                </div>
+                @if (!string.IsNullOrEmpty(_formError))
+                { <div class="form-error">@_formError</div> }
             </div>
-            @if (!string.IsNullOrEmpty(_formError))
-            { <div class="alert-error">@_formError</div> }
-            <div class="dialog-actions">
+            <div class="dlg-footer">
                 <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
-                              Click="@(() => _showLost = false)" Disabled="@_saving" />
+                              Click="@(() => { _showLost = false; _formError = ""; })"
+                              Disabled="@_saving" />
                 <RadzenButton Text="Mark Lost" ButtonStyle="ButtonStyle.Danger"
                               Click="@MarkLost" IsBusy="@_saving" BusyText="Saving…" />
             </div>
@@ -154,51 +238,110 @@
 }
 
 <style>
-    .page-shell  { max-width: 1400px; margin: 0 auto; }
-    .page-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 1.5rem; }
-    .page-title  { font-size: 1.5rem; font-weight: 700; margin: 0 0 .2rem; }
-    .page-sub    { color: var(--rz-text-secondary-color); font-size: .875rem; margin: 0; }
-    .loading-state { display: flex; align-items: center; gap: 1rem; padding: 3rem; color: var(--rz-text-secondary-color); }
+    /* ── Shell ── */
+    .opp-shell  { max-width: 1500px; margin: 0 auto; padding: 0 .5rem 2rem; }
+    .opp-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; flex-wrap: wrap; gap: .75rem; }
+    .opp-title  { font-size: 1.6rem; font-weight: 800; margin: 0 0 .2rem; letter-spacing: -.02em; }
+    .opp-sub    { color: var(--rz-text-secondary-color); font-size: .8rem; margin: 0; }
+    .board-loading { display: flex; align-items: center; gap: 1rem; padding: 3rem; color: var(--rz-text-secondary-color); }
 
-    .kanban-board { display: grid; grid-template-columns: repeat(6, 1fr); gap: .875rem; align-items: start; overflow-x: auto; }
-    .kanban-col { background: var(--rz-base-background-color); border: 1px solid var(--rz-border-disabled-color); border-radius: 10px; overflow: hidden; min-width: 180px; }
-    .col-header { display: flex; align-items: center; justify-content: space-between; padding: .75rem 1rem; font-size: .78rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; border-bottom: 1px solid var(--rz-border-disabled-color); }
-    .col-count  { background: var(--rz-border-disabled-color); border-radius: 999px; padding: .1rem .45rem; font-size: .72rem; }
-    .col-body   { padding: .75rem; display: flex; flex-direction: column; gap: .5rem; min-height: 120px; }
-    .col-empty  { text-align: center; color: var(--rz-text-secondary-color); font-size: .8rem; padding: 1.5rem 0; }
+    /* ── Pipeline KPIs ── */
+    .pipeline-kpis  { display: flex; align-items: center; gap: .8rem; background: var(--rz-card-background-color, #fff); border: 1px solid var(--rz-border-disabled-color); border-radius: 10px; padding: .6rem 1.2rem; }
+    .pkpi           { display: flex; flex-direction: column; align-items: center; }
+    .pkpi-num       { font-size: 1.3rem; font-weight: 900; line-height: 1; letter-spacing: -.03em; }
+    .pkpi-lbl       { font-size: .62rem; font-weight: 700; text-transform: uppercase; letter-spacing: .07em; color: var(--rz-text-secondary-color); margin-top: .1rem; }
+    .pkpi-divider   { width: 1px; height: 28px; background: var(--rz-border-disabled-color); }
+    .pkpi-won .pkpi-num  { color: #16a34a; }
+    .pkpi-lost .pkpi-num { color: #dc2626; }
 
-    .opp-card { background: var(--rz-card-background-color, #fff); border: 1px solid var(--rz-border-disabled-color); border-radius: 8px; padding: .875rem; cursor: pointer; transition: box-shadow .15s; }
-    .opp-card:hover { box-shadow: 0 4px 12px rgba(0,0,0,.08); }
-    .opp-card.closed { opacity: .6; cursor: default; }
-    .opp-card.closed:hover { box-shadow: none; }
-    .opp-title { font-size: .875rem; font-weight: 600; color: var(--rz-text-color); margin-bottom: .4rem; line-height: 1.3; }
-    .opp-meta  { display: flex; justify-content: flex-end; font-size: .72rem; color: var(--rz-text-secondary-color); margin-bottom: .5rem; }
-    .opp-actions { display: flex; flex-wrap: wrap; gap: .3rem; }
+    /* ── Board ── */
+    .kanban-board {
+        display: grid;
+        grid-template-columns: repeat(6, 1fr);
+        gap: .8rem;
+        align-items: start;
+        overflow-x: auto;
+        padding-bottom: .5rem;
+    }
 
-    .card-btn      { border: none; border-radius: 6px; padding: .25rem .55rem; font-size: .72rem; font-weight: 600; cursor: pointer; transition: opacity .12s; }
-    .card-btn:hover { opacity: .85; }
-    .advance-btn   { background: #e0e7ff; color: #3730a3; }
-    .won-btn       { background: #d1fae5; color: #065f46; }
-    .lost-btn      { background: #fee2e2; color: #991b1b; }
+    /* ── Column ── */
+    .k-col { background: var(--rz-card-background-color, #fff); border: 1px solid var(--rz-border-disabled-color); border-radius: 12px; overflow: hidden; min-width: 160px; }
 
-    .overlay { position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 1000; display: flex; align-items: center; justify-content: center; }
-    .dialog-shell   { background: var(--rz-card-background-color, #fff); border-radius: 12px; padding: 1.5rem; min-width: 420px; max-width: 560px; box-shadow: 0 20px 60px rgba(0,0,0,.3); }
-    .dialog-title   { font-size: 1.1rem; font-weight: 700; margin: 0 0 .4rem; }
-    .dialog-sub     { color: var(--rz-text-secondary-color); font-size: .875rem; margin: 0 0 1.25rem; }
-    .dialog-actions { display: flex; justify-content: flex-end; gap: .75rem; margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--rz-border-disabled-color); }
-    .field-group    { display: flex; flex-direction: column; gap: .35rem; margin-bottom: 1rem; }
-    .field-group label { font-size: .75rem; font-weight: 600; color: var(--rz-text-secondary-color); text-transform: uppercase; letter-spacing: .04em; }
-    .req   { color: #ef4444; }
-    .alert-error { background: #fef2f2; border: 1px solid #fecaca; border-radius: 6px; color: #991b1b; font-size: .875rem; padding: .75rem 1rem; margin-bottom: 1rem; }
+    .k-col-header { display: flex; align-items: center; justify-content: space-between; padding: .7rem .9rem; border-bottom: 1px solid var(--rz-border-disabled-color); }
+    .k-col-left   { display: flex; align-items: center; gap: .4rem; }
+    .k-dot        { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+    .k-title      { font-size: .67rem; font-weight: 800; text-transform: uppercase; letter-spacing: .08em; color: var(--rz-text-color); }
+    .k-badge      { background: var(--rz-base-background-color); border: 1px solid var(--rz-border-disabled-color); border-radius: 999px; padding: .08rem .45rem; font-size: .68rem; font-weight: 800; color: var(--rz-text-secondary-color); }
 
-    @@media (max-width: 900px) { .kanban-board { grid-template-columns: repeat(3, 1fr); } }
+    .k-col-body { padding: .6rem; display: flex; flex-direction: column; gap: .5rem; min-height: 120px; }
+    .k-empty    { text-align: center; color: var(--rz-text-disabled-color, #9ca3af); font-size: .75rem; padding: 1.8rem 0; font-style: italic; }
+
+    /* ── Cards ── */
+    .k-card {
+        background: var(--rz-base-background-color);
+        border: 1px solid var(--rz-border-disabled-color);
+        border-radius: 9px;
+        padding: .75rem .85rem;
+        transition: box-shadow .14s, border-color .14s;
+        cursor: default;
+    }
+    .k-card:not(.k-card-closed):hover {
+        box-shadow: 0 4px 16px rgba(0,0,0,.08);
+        border-color: #94a3b8;
+    }
+    .k-card-closed { opacity: .5; }
+
+    .k-card-title { font-size: .82rem; font-weight: 700; color: var(--rz-text-color); line-height: 1.35; margin-bottom: .4rem; }
+    .k-card-meta  { display: flex; align-items: center; justify-content: space-between; margin-bottom: .5rem; }
+    .k-card-date  { font-size: .67rem; color: var(--rz-text-secondary-color); }
+
+    .k-closed-badge  { font-size: .6rem; font-weight: 800; padding: .1rem .42rem; border-radius: 999px; text-transform: uppercase; letter-spacing: .06em; }
+    .k-won-badge     { background: #dcfce7; color: #15803d; }
+    .k-lost-badge    { background: #fee2e2; color: #991b1b; }
+
+    /* ── Quick-action buttons ── */
+    .k-card-actions  { display: flex; flex-wrap: wrap; gap: .28rem; margin-top: .4rem; }
+    .k-btn           { border: none; border-radius: 6px; padding: .24rem .5rem; font-size: .65rem; font-weight: 700; cursor: pointer; transition: opacity .1s; white-space: nowrap; line-height: 1.3; }
+    .k-btn:hover     { opacity: .8; }
+    .k-btn-advance   { background: #e0e7ff; color: #3730a3; }
+    .k-btn-won       { background: #dcfce7; color: #15803d; }
+    .k-btn-lost      { background: #fee2e2; color: #991b1b; }
+
+    /* ── Dialogs ── */
+    .dlg-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 1rem; }
+    .dlg-box     { background: var(--rz-card-background-color, #fff); border-radius: 14px; width: 100%; max-width: 480px; box-shadow: 0 24px 64px rgba(0,0,0,.22); display: flex; flex-direction: column; overflow: hidden; }
+    .dlg-header  { display: flex; align-items: center; justify-content: space-between; padding: 1rem 1.3rem .85rem; border-bottom: 1px solid var(--rz-border-disabled-color); }
+    .dlg-title   { font-size: 1rem; font-weight: 800; margin: 0; letter-spacing: -.01em; }
+    .dlg-close   { border: none; background: none; cursor: pointer; font-size: 1rem; color: var(--rz-text-secondary-color); padding: .2rem .4rem; border-radius: 6px; line-height: 1; }
+    .dlg-close:hover { background: var(--rz-base-background-color); }
+    .dlg-body    { padding: 1.1rem 1.3rem; flex: 1; }
+    .dlg-footer  { display: flex; justify-content: flex-end; gap: .6rem; padding: .85rem 1.3rem; border-top: 1px solid var(--rz-border-disabled-color); background: var(--rz-base-background-color); }
+
+    /* ── Opportunity context block ── */
+    .opp-context-block { display: flex; align-items: center; gap: .85rem; background: var(--rz-base-background-color); border: 1px solid var(--rz-border-disabled-color); border-radius: 10px; padding: .75rem .95rem; margin-bottom: 1.1rem; }
+    .ocb-icon    { width: 36px; height: 36px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 1.1rem; font-weight: 800; flex-shrink: 0; }
+    .advance-icon { background: #e0e7ff; color: #3730a3; }
+    .won-icon     { background: #dcfce7; }
+    .lost-icon    { background: #fee2e2; color: #991b1b; }
+    .ocb-name    { font-size: .88rem; font-weight: 700; color: var(--rz-text-color); }
+    .ocb-sub     { font-size: .72rem; color: var(--rz-text-secondary-color); margin-top: .15rem; display: flex; align-items: center; gap: .4rem; }
+    .stage-from  { font-weight: 600; }
+    .stage-arrow { color: var(--rz-text-disabled-color, #9ca3af); }
+    .stage-to    { font-weight: 700; color: #3730a3; }
+
+    .field-group       { display: flex; flex-direction: column; gap: .3rem; margin-bottom: .9rem; }
+    .field-group:last-child { margin-bottom: 0; }
+    .field-group label { font-size: .7rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--rz-text-secondary-color); }
+    .req         { color: #ef4444; }
+    .form-error  { background: #fef2f2; border: 1px solid #fecaca; border-radius: 8px; color: #991b1b; font-size: .82rem; padding: .65rem .9rem; margin-top: .5rem; }
+
+    @@media (max-width: 1200px) { .kanban-board { grid-template-columns: repeat(3, 1fr); } }
+    @@media (max-width: 700px)  { .kanban-board { grid-template-columns: repeat(2, 1fr); } }
 </style>
 
 @code {
-    [Parameter] public Guid? OpportunityId { get; set; }
-
-    private bool _loading    = true;
-    private bool _saving     = false;
+    private bool _loading     = true;
+    private bool _saving      = false;
     private bool _showAdvance = false;
     private bool _showWon     = false;
     private bool _showLost    = false;
@@ -209,42 +352,60 @@
     private string _closeNotes  = string.Empty;
 
     private OppItem? _selected;
+    private List<OppItem> _all = [];
     private Dictionary<string, List<OppItem>> _byStage = new();
 
-    private static readonly string[] Stages =
+    // Stage key = domain Status value; Value = accent colour
+    private static readonly IReadOnlyList<KeyValuePair<string, string>> Stages =
     [
-        "Prospecting", "Qualification", "Proposal",
-        "Negotiation", "ClosedWon", "ClosedLost"
+        new("Prospecting",   "#60a5fa"),
+        new("Qualification", "#a78bfa"),
+        new("Proposal",      "#f59e0b"),
+        new("Negotiation",   "#f97316"),
+        new("ClosedWon",     "#34d399"),
+        new("ClosedLost",    "#f87171"),
     ];
 
-    private static readonly string[] CloseReasons =
-    [
-        "BudgetApproved", "CompetitorSelected", "NoDecision", "LostToCompetitor",
-        "PriceTooHigh", "RequirementsNotMet", "RelationshipWon", "TimingNotRight",
-        "ProductFit", "Other"
-    ];
+    private static readonly string[] WonReasons =
+        ["BudgetApproved", "RelationshipWon", "ProductFit", "Other"];
 
-    // TenantAwareComponentBase resolves TenantId then calls OnTenantLoadAsync.
+    private static readonly string[] LostReasons =
+        ["CompetitorSelected", "NoDecision", "LostToCompetitor",
+         "PriceTooHigh", "RequirementsNotMet", "TimingNotRight", "Other"];
+
+    // ── Lifecycle ────────────────────────────────────────────────────────────
+
     protected override async Task OnTenantLoadAsync() => await LoadAsync();
+
+    // ── Data load ────────────────────────────────────────────────────────────
 
     private async Task LoadAsync()
     {
         _loading = true;
+        StateHasChanged();
         try
         {
-            _byStage = Stages.ToDictionary(s => s, _ => new List<OppItem>());
+            // Pre-populate every bucket so empty columns always render
+            _byStage = Stages.ToDictionary(s => s.Key, _ => new List<OppItem>());
+            _all     = [];
 
             var opps = await Api.ListOpportunitiesAsync(TenantId, BusinessUnitId);
-            if (opps is not null)
+            if (opps is null) return;
+
+            foreach (var o in opps)
             {
-                foreach (var o in opps)
-                {
-                    var item = new OppItem(o.Id, o.Title, o.Status, DateTimeOffset.UtcNow);
-                    var key  = Stages.FirstOrDefault(s => o.Status.Contains(s, StringComparison.OrdinalIgnoreCase))
-                               ?? "Prospecting";
-                    if (_byStage.TryGetValue(key, out var list))
-                        list.Add(item);
-                }
+                // OpportunitySummaryDto.OpportunityId — matches JSON key 'opportunityId' from the API
+                // This was the root cause of all 404s — every action was sending Guid.Empty
+                var item = new OppItem(o.OpportunityId, o.Title, o.Status);
+                _all.Add(item);
+
+                // Exact-match bucket resolution — fixes ClosedWon/ClosedLost falling into Prospecting
+                var bucket = Stages
+                    .Select(s => s.Key)
+                    .FirstOrDefault(k => string.Equals(k, o.Status, StringComparison.OrdinalIgnoreCase))
+                    ?? "Prospecting";
+
+                _byStage[bucket].Add(item);
             }
         }
         catch (Exception ex)
@@ -254,7 +415,7 @@
         finally { _loading = false; }
     }
 
-    private void SelectOpportunity(OppItem opp) => _selected = opp;
+    // ── Dialog openers ───────────────────────────────────────────────────────
 
     private void OpenAdvance(OppItem opp, string to)
     {
@@ -263,25 +424,34 @@
 
     private void OpenWon(OppItem opp)
     {
-        _selected = opp; _closeReason = string.Empty; _closeNotes = string.Empty;
-        _formError = string.Empty; _showWon = true;
+        _selected    = opp;
+        _closeReason = string.Empty;
+        _closeNotes  = string.Empty;
+        _formError   = string.Empty;
+        _showWon     = true;
     }
 
     private void OpenLost(OppItem opp)
     {
-        _selected = opp; _closeReason = string.Empty; _closeNotes = string.Empty;
-        _formError = string.Empty; _showLost = true;
+        _selected    = opp;
+        _closeReason = string.Empty;
+        _closeNotes  = string.Empty;
+        _formError   = string.Empty;
+        _showLost    = true;
     }
+
+    // ── Commands ─────────────────────────────────────────────────────────────
 
     private async Task AdvanceStage()
     {
+        if (_selected is null) return;
         _saving = true;
         try
         {
-            await Api.AdvanceOpportunityStageAsync(_selected!.OpportunityId,
+            await Api.AdvanceOpportunityStageAsync(_selected.OpportunityId,
                 new AdvanceStageRequest(TenantId, BusinessUnitId, _advanceTo));
-
-            Notifications.Notify(NotificationSeverity.Success, "Stage advanced");
+            Notifications.Notify(NotificationSeverity.Success,
+                $"Moved to {StageLabel(_advanceTo)}");
             _showAdvance = false;
             await LoadAsync();
         }
@@ -297,9 +467,8 @@
         try
         {
             await Api.MarkOpportunityWonAsync(_selected!.OpportunityId,
-                new MarkWonRequest(TenantId, BusinessUnitId, _closeReason, null));
-
-            Notifications.Notify(NotificationSeverity.Success, "Opportunity won!");
+                new MarkWonRequest(TenantId, BusinessUnitId, _closeReason, _closeNotes));
+            Notifications.Notify(NotificationSeverity.Success, "Opportunity won! 🎉");
             _showWon = false;
             await LoadAsync();
         }
@@ -316,7 +485,6 @@
         {
             await Api.MarkOpportunityLostAsync(_selected!.OpportunityId,
                 new MarkLostRequest(TenantId, BusinessUnitId, _closeReason));
-
             Notifications.Notify(NotificationSeverity.Warning, "Opportunity marked lost");
             _showLost = false;
             await LoadAsync();
@@ -324,6 +492,8 @@
         catch (Exception ex) { _formError = ex.Message; }
         finally { _saving = false; }
     }
+
+    // ── Helpers ──────────────────────────────────────────────────────────────
 
     private static IEnumerable<string> NextStages(string current) => current switch
     {
@@ -333,20 +503,27 @@
         _               => []
     };
 
-    private static string StageColor(string stage) => stage switch
+    private static string StageLabel(string key) => key switch
     {
-        "Prospecting"   => "#60a5fa",
-        "Qualification" => "#a78bfa",
-        "Proposal"      => "#f59e0b",
-        "Negotiation"   => "#f97316",
-        "ClosedWon"     => "#34d399",
-        "ClosedLost"    => "#f87171",
-        _               => "#9ca3af"
+        "Prospecting"   => "Prospecting",
+        "Qualification" => "Qualification",
+        "Proposal"      => "Proposal",
+        "Negotiation"   => "Negotiation",
+        "ClosedWon"     => "Closed Won",
+        "ClosedLost"    => "Closed Lost",
+        _               => key
     };
 
+    // ── Records ──────────────────────────────────────────────────────────────
+
+    // LoadedAt uses UtcNow — OpportunitySummaryDto does not currently carry CreatedAt.
+    // Add CreatedAt to the DTO + ListOpportunitiesQueryHandler projection when needed.
     private sealed record OppItem(
         Guid   OpportunityId,
         string Title,
-        string Status,
-        DateTimeOffset CreatedAt);
+        string Status)
+    {
+        public DateTimeOffset LoadedAt  { get; } = DateTimeOffset.UtcNow;
+        public bool           IsClosed  => Status is "ClosedWon" or "ClosedLost";
+    }
 }

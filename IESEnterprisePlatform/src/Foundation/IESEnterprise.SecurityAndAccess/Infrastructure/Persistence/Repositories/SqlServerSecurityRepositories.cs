@@ -25,12 +25,12 @@ internal sealed class SqlServerUserRepository(SecurityDbContext db) : IUserRepos
     public async Task<User?> FindByIdAsync(
         UserId id, TenantId tenantId, CancellationToken ct = default)
     {
-        var rawId = id.Value;
-        var rawTenantId = tenantId.Value;
+        //var rawId = id.Value;
+        //var rawTenantId = tenantId.Value;
         return await db.Users
             .FirstOrDefaultAsync(
-                u => EF.Property<Guid>(u, "Id") == rawId
-                  && EF.Property<Guid>(u, "TenantId") == rawTenantId, ct);
+                u => EF.Property<UserId>(u, "Id") == id
+                  && EF.Property<TenantId>(u, "TenantId") == tenantId, ct);
     }
 
     public async Task<User?> FindByEmailAsync(
@@ -41,32 +41,68 @@ internal sealed class SqlServerUserRepository(SecurityDbContext db) : IUserRepos
         return await db.Users
             .FirstOrDefaultAsync(
                 u => u.Email == normalized
-                  && EF.Property<Guid>(u, "TenantId") == rawTenantId, ct);
+                  && EF.Property<TenantId>(u, "TenantId") == tenantId, ct);
     }
 
     public async Task<bool> ExistsByEmailAsync(
         string email, TenantId tenantId, CancellationToken ct = default)
     {
         var normalized = email.Trim().ToLowerInvariant();
-        var rawTenantId = tenantId.Value;
+        //var rawTenantId = tenantId.Value;
         return await db.Users
             .AnyAsync(
                 u => u.Email == normalized
-                  && EF.Property<Guid>(u, "TenantId") == rawTenantId, ct);
+                  && EF.Property<TenantId>(u, "TenantId") == tenantId, ct);
     }
 
     public async Task<User?> FindByIdWithAssignmentsAsync(
         UserId id, TenantId tenantId, CancellationToken ct = default)
     {
-        var rawId = id.Value;
-        var rawTenantId = tenantId.Value;
+        //var rawId = id.Value;
+        //var rawTenantId = tenantId.Value;
         return await db.Users
             .Include(u => u.RoleAssignments)
             .Include(u => u.DataAccessPolicies)
+            .AsSplitQuery()
             .FirstOrDefaultAsync(
-                u => EF.Property<Guid>(u, "Id") == rawId
-                  && EF.Property<Guid>(u, "TenantId") == rawTenantId, ct);
+                u => EF.Property<UserId>(u, "Id") == id
+                  && EF.Property<TenantId>(u, "TenantId") == tenantId, ct);
     }
+    //public async Task<User?> FindByIdWithAssignmentsAsync(
+    //    UserId id, TenantId tenantId, CancellationToken ct = default)
+    //{
+    //    //var rawId = id.Value;
+    //    //var rawTenantId = tenantId.Value;
+
+    //    // Do NOT use .Include() here.
+    //    // Include generates a single SQL query that SELECTs TenantId from
+    //    // UserRoleAssignments and UserDataAccessPolicies — but those child tables
+    //    // have NO TenantId column in the database (they inherit tenant scope via UserId FK).
+    //    // Using Include → SqlException: Invalid column name 'TenantId'.
+    //    //
+    //    // Instead: load the User aggregate root first, then load child collections
+    //    // into EF's change tracker via explicit separate queries so the navigation
+    //    // properties are populated for domain method calls (AssignRole, RevokeRole, etc.).
+
+    //    var user = await db.Users
+    //        .FirstOrDefaultAsync(
+    //            u => EF.Property<UserId>(u, "Id") == id
+    //              && EF.Property<TenantId>(u, "TenantId") == tenantId, ct);
+
+    //    if (user is null) return null;
+
+    //    // Explicit load of child collections — UserId is sufficient to scope both;
+    //    // they carry no independent TenantId column.
+    //    await db.Entry(user)
+    //        .Collection(u => u.RoleAssignments)
+    //        .LoadAsync(ct);
+
+    //    await db.Entry(user)
+    //        .Collection(u => u.DataAccessPolicies)
+    //        .LoadAsync(ct);
+
+    //    return user;
+    //}
 
     public async Task<PagedResult<User>> ListByTenantAsync(
         TenantId tenantId,
@@ -76,10 +112,10 @@ internal sealed class SqlServerUserRepository(SecurityDbContext db) : IUserRepos
         int page = 1,
         int pageSize = 25)
     {
-        var rawTenantId = tenantId.Value;
+        //var rawTenantId = tenantId.Value;
 
         var query = db.Users
-            .Where(u => EF.Property<Guid>(u, "TenantId") == rawTenantId);
+            .Where(u => EF.Property<TenantId>(u, "TenantId") == tenantId);
 
         if (isActiveFilter.HasValue)
             query = query.Where(u => u.IsActive == isActiveFilter.Value);
@@ -135,30 +171,30 @@ internal sealed class SqlServerApplicationRoleRepository(SecurityDbContext db) :
     public async Task<ApplicationRole?> FindByIdAsync(
         ApplicationRoleId id, TenantId tenantId, CancellationToken ct = default)
     {
-        var rawId = id.Value;
-        var rawTenantId = tenantId.Value;
+        //var rawId = id.Value;
+        //var rawTenantId = tenantId.Value;
         return await db.ApplicationRoles
             .FirstOrDefaultAsync(
-                r => EF.Property<Guid>(r, "Id") == rawId
-                  && EF.Property<Guid>(r, "TenantId") == rawTenantId, ct);
+                r => EF.Property<ApplicationRoleId>(r, "Id") == id
+                  && EF.Property<TenantId>(r, "TenantId") == tenantId, ct);
     }
 
     public async Task<ApplicationRole?> FindByNameAsync(
         string name, TenantId tenantId, CancellationToken ct = default)
     {
-        var rawTenantId = tenantId.Value;
+        //var rawTenantId = tenantId.Value;
         return await db.ApplicationRoles
             .FirstOrDefaultAsync(
                 r => r.Name == name
-                  && EF.Property<Guid>(r, "TenantId") == rawTenantId, ct);
+                  && EF.Property<TenantId>(r, "TenantId") == tenantId, ct);
     }
 
     public async Task<IReadOnlyList<ApplicationRole>> ListByTenantAsync(
         TenantId tenantId, CancellationToken ct = default)
     {
-        var rawTenantId = tenantId.Value;
+        //var rawTenantId = tenantId.Value;
         return await db.ApplicationRoles
-            .Where(r => EF.Property<Guid>(r, "TenantId") == rawTenantId)
+            .Where(r => EF.Property<TenantId>(r, "TenantId") == tenantId)
             .OrderBy(r => r.ContextName)
             .ThenBy(r => r.Name)
             .ToListAsync(ct);
@@ -190,20 +226,20 @@ internal sealed class SqlServerDataAccessPolicyRepository(SecurityDbContext db) 
     public async Task<DataAccessPolicy?> FindByIdAsync(
         DataAccessPolicyId id, TenantId tenantId, CancellationToken ct = default)
     {
-        var rawId = id.Value;
-        var rawTenantId = tenantId.Value;
+        //var rawId = id.Value;
+        //var rawTenantId = tenantId.Value;
         return await db.DataAccessPolicies
             .FirstOrDefaultAsync(
-                p => EF.Property<Guid>(p, "Id") == rawId
-                  && EF.Property<Guid>(p, "TenantId") == rawTenantId, ct);
+                p => EF.Property<DataAccessPolicyId>(p, "Id") == id
+                  && EF.Property<TenantId>(p, "TenantId") == tenantId, ct);
     }
 
     public async Task<IReadOnlyList<DataAccessPolicy>> ListByTenantAsync(
         TenantId tenantId, CancellationToken ct = default)
     {
-        var rawTenantId = tenantId.Value;
+        //var rawTenantId = tenantId.Value;
         return await db.DataAccessPolicies
-            .Where(p => EF.Property<Guid>(p, "TenantId") == rawTenantId)
+            .Where(p => EF.Property<TenantId>(p, "TenantId") == tenantId)
             .OrderBy(p => p.Name)
             .ToListAsync(ct);
     }

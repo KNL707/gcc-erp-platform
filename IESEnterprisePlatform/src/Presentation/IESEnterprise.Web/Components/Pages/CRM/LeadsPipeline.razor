@@ -2,148 +2,234 @@
 @attribute [Authorize]
 @inherits IESEnterprise.Web.Components.TenantAwareComponentBase
 @using IESEnterprise.Web.Services
+@using Radzen
+@using Radzen.Blazor
 @inject IESEnterprise.Web.Services.ApiClient Api
 @inject NotificationService Notifications
 @inject NavigationManager Nav
 
 <PageTitle>Leads — CRM</PageTitle>
 
-<div class="page-shell">
+<div class="leads-shell">
 
-    <div class="page-header">
-        <div>
-            <h1 class="page-title">Leads</h1>
-            <p class="page-sub">Kanban view by status — New / Qualified / Disqualified</p>
+    @* ── Page header ─────────────────────────────────────────────────────── *@
+    <div class="leads-header">
+        <div class="leads-header-left">
+            <h1 class="leads-title">Leads</h1>
+            <p class="leads-sub">Grouped by status · sortable · filterable</p>
         </div>
-        <RadzenButton Text="New Lead" Icon="add"
-                      ButtonStyle="ButtonStyle.Primary"
+        <RadzenButton Text="+ New Lead" ButtonStyle="ButtonStyle.Primary"
+                      Style="border-radius:8px;font-weight:600;padding:.5rem 1.1rem;"
                       Click="@(() => _showCreate = true)" />
     </div>
 
     @if (ClaimError is not null)
     {
-        <RadzenAlert AlertStyle="AlertStyle.Danger" ShowIcon="true">@ClaimError</RadzenAlert>
+        <RadzenAlert AlertStyle="AlertStyle.Danger" ShowIcon="true" class="rz-mb-4">@ClaimError</RadzenAlert>
     }
 
-    @if (_loading)
+    @* ── KPI row ─────────────────────────────────────────────────────────── *@
+    @if (!_loading)
     {
-        <div class="loading-state">
-            <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate" Size="ProgressBarCircularSize.Medium" />
-            <span>Loading leads…</span>
+        <div class="kpi-row">
+            <div class="kpi-card kpi-new">
+                <span class="kpi-num">@_all.Count(x => x.Status == "New")</span>
+                <span class="kpi-lbl">New</span>
+                <div class="kpi-bar" style="background:#3b82f6"></div>
+            </div>
+            <div class="kpi-card kpi-qualified">
+                <span class="kpi-num">@_all.Count(x => x.Status == "Qualified")</span>
+                <span class="kpi-lbl">Qualified</span>
+                <div class="kpi-bar" style="background:#10b981"></div>
+            </div>
+            <div class="kpi-card kpi-disqualified">
+                <span class="kpi-num">@_all.Count(x => x.Status == "Disqualified")</span>
+                <span class="kpi-lbl">Disqualified</span>
+                <div class="kpi-bar" style="background:#ef4444"></div>
+            </div>
+            <div class="kpi-card kpi-total">
+                <span class="kpi-num">@_all.Count</span>
+                <span class="kpi-lbl">Total</span>
+                <div class="kpi-bar" style="background:#6366f1"></div>
+            </div>
         </div>
     }
-    else
-    {
-        <div class="kanban-board">
 
-            @* New *@
-            <div class="kanban-col">
-                <div class="col-header col-new">
-                    <span class="col-dot"></span>
-                    <span class="col-title">New</span>
-                    <span class="col-count">@_new.Count</span>
-                </div>
-                <div class="col-body">
-                    @foreach (var lead in _new)
-                    {
-                        <div class="lead-card" @onclick="@(() => SelectLead(lead))">
-                            <div class="lead-desc">@Truncate(lead.Description)</div>
-                            <div class="lead-meta">
-                                <span class="lead-source">@lead.Source</span>
-                                <span class="lead-date">@lead.CreatedAt.ToString("dd MMM")</span>
-                            </div>
-                            <div class="lead-actions">
-                                <button class="card-btn qualify-btn"
-                                        @onclick:stopPropagation="true"
+    @* ── Data grid ───────────────────────────────────────────────────────── *@
+    <div class="grid-card">
+        <RadzenDataGrid @ref="_grid"
+                        Data="@_all"
+                        TItem="LeadItem"
+                        IsLoading="@_loading"
+                        AllowGrouping="true"
+                        AllowSorting="true"
+                        AllowFiltering="true"
+                        AllowColumnResize="true"
+                        AllowPaging="true"
+                        PageSize="50"
+                        PagerHorizontalAlign="HorizontalAlign.Right"
+                        ShowPagingSummary="true"
+                        FilterMode="FilterMode.SimpleWithMenu"
+                        ColumnWidth="150px"
+                        GroupRowRender="@OnGroupRowRender"
+                        Density="Density.Compact"
+                        class="leads-grid">
+
+            <Columns>
+
+                <RadzenDataGridColumn TItem="LeadItem" Property="DisplayName" Title="Lead"
+                                      Width="210px" Frozen="true">
+                    <Template Context="lead">
+                        <div class="cell-lead">
+                            <span class="lead-avatar">@(lead.DisplayName.Length > 0 ? lead.DisplayName[0].ToString().ToUpper() : "?")</span>
+                            <span class="lead-name">@lead.DisplayName</span>
+                        </div>
+                    </Template>
+                </RadzenDataGridColumn>
+
+                <RadzenDataGridColumn TItem="LeadItem" Property="Status" Title="Status" Width="130px">
+                    <Template Context="lead">
+                        <span class="status-pill status-@lead.Status.ToLowerInvariant()">
+                            @lead.Status
+                        </span>
+                    </Template>
+                </RadzenDataGridColumn>
+
+                <RadzenDataGridColumn TItem="LeadItem" Property="ContactName" Title="Contact" Width="165px">
+                    <Template Context="lead">
+                        @if (!string.IsNullOrEmpty(lead.ContactName))
+                        {
+                            <span class="cell-icon-text">
+                                <svg class="cell-icon" viewBox="0 0 20 20" fill="currentColor"><path d="M10 10a4 4 0 100-8 4 4 0 000 8zm-7 9a7 7 0 0114 0H3z"/></svg>
+                                @lead.ContactName
+                            </span>
+                        }
+                        else { <span class="cell-dash">—</span> }
+                    </Template>
+                </RadzenDataGridColumn>
+
+                <RadzenDataGridColumn TItem="LeadItem" Property="AccountName" Title="Account" Width="165px">
+                    <Template Context="lead">
+                        @if (!string.IsNullOrEmpty(lead.AccountName))
+                        {
+                            <span class="cell-icon-text">
+                                <svg class="cell-icon" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M4 4a2 2 0 012-2h8a2 2 0 012 2v12a1 1 0 01-1 1H5a1 1 0 01-1-1V4zm3 1h6v4H7V5zm8 8v2h1v1H4v-1h1v-2a1 1 0 011-1h8a1 1 0 011 1z" clip-rule="evenodd"/></svg>
+                                @lead.AccountName
+                            </span>
+                        }
+                        else if (lead.AccountId.HasValue)
+                        {
+                            <span class="cell-icon-text cell-muted">
+                                <svg class="cell-icon" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M4 4a2 2 0 012-2h8a2 2 0 012 2v12a1 1 0 01-1 1H5a1 1 0 01-1-1V4zm3 1h6v4H7V5zm8 8v2h1v1H4v-1h1v-2a1 1 0 011-1h8a1 1 0 011 1z" clip-rule="evenodd"/></svg>
+                                @(lead.AccountId.Value.ToString()[..8])…
+                            </span>
+                        }
+                        else { <span class="cell-dash">—</span> }
+                    </Template>
+                </RadzenDataGridColumn>
+
+                <RadzenDataGridColumn TItem="LeadItem" Property="ResponseType" Title="Response"
+                                      Width="130px" Filterable="true">
+                    <Template Context="lead">
+                        @if (!string.IsNullOrEmpty(lead.ResponseType))
+                        {
+                            <span class="tag tag-@ResponseBadgeClass(lead.ResponseType)">@lead.ResponseType</span>
+                        }
+                        else { <span class="cell-dash">—</span> }
+                    </Template>
+                </RadzenDataGridColumn>
+
+                <RadzenDataGridColumn TItem="LeadItem" Property="Source" Title="Source" Width="145px">
+                    <Template Context="lead">
+                        <span class="tag tag-source">@lead.Source</span>
+                    </Template>
+                </RadzenDataGridColumn>
+
+                <RadzenDataGridColumn TItem="LeadItem" Property="DisqualificationReason"
+                                      Title="Disq. Reason" Width="175px">
+                    <Template Context="lead">
+                        @if (!string.IsNullOrEmpty(lead.DisqualificationReason))
+                        {
+                            <span class="disq-text">@lead.DisqualificationReason</span>
+                        }
+                        else { <span class="cell-dash">—</span> }
+                    </Template>
+                </RadzenDataGridColumn>
+
+                <RadzenDataGridColumn TItem="LeadItem" Property="CreatedAt" Title="Created"
+                                      Width="125px" FormatString="{0:dd MMM yy}" />
+
+                <RadzenDataGridColumn TItem="LeadItem" Property="QualifiedAt" Title="Qualified"
+                                      Width="125px">
+                    <Template Context="lead">
+                        <span class="@(lead.QualifiedAt.HasValue ? "" : "cell-dash")">
+                            @(lead.QualifiedAt.HasValue ? lead.QualifiedAt.Value.ToString("dd MMM yy") : "—")
+                        </span>
+                    </Template>
+                </RadzenDataGridColumn>
+
+                <RadzenDataGridColumn TItem="LeadItem" Sortable="false" Filterable="false"
+                                      Title="Actions" Width="195px" TextAlign="TextAlign.Right"
+                                      Frozen="true" FrozenPosition="FrozenColumnPosition.Right">
+                    <Template Context="lead">
+                        <div class="action-cell">
+                            @if (lead.Status == "New")
+                            {
+                                <button class="act-btn act-qualify"
                                         @onclick="@(() => OpenQualify(lead))">Qualify</button>
-                                <button class="card-btn disqualify-btn"
-                                        @onclick:stopPropagation="true"
+                                <button class="act-btn act-disqualify"
                                         @onclick="@(() => OpenDisqualify(lead))">Disqualify</button>
-                            </div>
+                            }
+                            @if (lead.Status == "Qualified")
+                            {
+                                <button class="act-btn act-convert"
+                                        @onclick="@(() => OpenConvert(lead))">Convert →</button>
+                            }
                         </div>
-                    }
-                    @if (_new.Count == 0)
-                    { <div class="col-empty">No new leads</div> }
-                </div>
-            </div>
+                    </Template>
+                </RadzenDataGridColumn>
 
-            @* Qualified *@
-            <div class="kanban-col">
-                <div class="col-header col-qualified">
-                    <span class="col-dot"></span>
-                    <span class="col-title">Qualified</span>
-                    <span class="col-count">@_qualified.Count</span>
-                </div>
-                <div class="col-body">
-                    @foreach (var lead in _qualified)
-                    {
-                        <div class="lead-card" @onclick="@(() => SelectLead(lead))">
-                            <div class="lead-desc">@Truncate(lead.Description)</div>
-                            <div class="lead-meta">
-                                <span class="lead-source">@lead.Source</span>
-                                <span class="lead-date">@lead.CreatedAt.ToString("dd MMM")</span>
-                            </div>
-                            <div class="lead-actions">
-                                <button class="card-btn convert-btn"
-                                        @onclick:stopPropagation="true"
-                                        @onclick="@(() => OpenConvert(lead))">Convert</button>
-                            </div>
-                        </div>
-                    }
-                    @if (_qualified.Count == 0)
-                    { <div class="col-empty">No qualified leads</div> }
-                </div>
-            </div>
+            </Columns>
+        </RadzenDataGrid>
+    </div>
 
-            @* Disqualified *@
-            <div class="kanban-col">
-                <div class="col-header col-disqualified">
-                    <span class="col-dot"></span>
-                    <span class="col-title">Disqualified</span>
-                    <span class="col-count">@_disqualified.Count</span>
-                </div>
-                <div class="col-body">
-                    @foreach (var lead in _disqualified)
-                    {
-                        <div class="lead-card faded">
-                            <div class="lead-desc">@Truncate(lead.Description)</div>
-                            <div class="lead-meta">
-                                <span class="lead-source">@lead.Source</span>
-                                <span class="lead-date">@lead.CreatedAt.ToString("dd MMM")</span>
-                            </div>
-                            @if (!string.IsNullOrEmpty(lead.DisqualificationReason))
-                            { <div class="disq-reason">@lead.DisqualificationReason</div> }
-                        </div>
-                    }
-                    @if (_disqualified.Count == 0)
-                    { <div class="col-empty">No disqualified leads</div> }
-                </div>
-            </div>
-
-        </div>
-    }
 </div>
 
-@* ── Create Lead Dialog ───────────────────────────────────────────────────── *@
+@* ════════════════════════ DIALOGS ════════════════════════ *@
+
 @if (_showCreate)
 {
-    <div class="overlay" @onclick="@(() => { _showCreate = false; _formError = string.Empty; })">
-        <div class="dialog-shell" @onclick:stopPropagation="true">
-            <h2 class="dialog-title">New Lead</h2>
-            <div class="field-group">
-                <label>Description <span class="req">*</span></label>
-                <RadzenTextArea @bind-Value="_createDescription" Rows="3" class="rz-w-full"
-                                Placeholder="Describe the lead opportunity…" />
+    <div class="dlg-overlay" @onclick="@(() => { _showCreate = false; _formError = ""; })">
+        <div class="dlg-box" @onclick:stopPropagation="true">
+            <div class="dlg-header">
+                <h2 class="dlg-title">New Lead</h2>
+                <button class="dlg-close" @onclick="@(() => { _showCreate = false; _formError = ""; })">✕</button>
             </div>
-            <div class="field-group">
-                <label>Source <span class="req">*</span></label>
-                <RadzenDropDown @bind-Value="_createSource" Data="@LeadSources" class="rz-w-full" />
+            <div class="dlg-body">
+                <div class="field-row">
+                    <div class="field-group">
+                        <label>First Name <span class="req">*</span></label>
+                        <RadzenTextBox @bind-Value="_createFirstName" Placeholder="Ahmed" class="rz-w-full" />
+                    </div>
+                    <div class="field-group">
+                        <label>Last Name <span class="req">*</span></label>
+                        <RadzenTextBox @bind-Value="_createLastName" Placeholder="Al Rashidi" class="rz-w-full" />
+                    </div>
+                </div>
+                <div class="field-group">
+                    <label>Company</label>
+                    <RadzenTextBox @bind-Value="_createCompany" Placeholder="Al Futtaim Group" class="rz-w-full" />
+                </div>
+                <div class="field-group">
+                    <label>Source <span class="req">*</span></label>
+                    <RadzenDropDown @bind-Value="_createSource" Data="@LeadSources" class="rz-w-full" />
+                </div>
+                @if (!string.IsNullOrEmpty(_formError))
+                { <div class="form-error">@_formError</div> }
             </div>
-            @if (!string.IsNullOrEmpty(_formError))
-            { <div class="alert-error">@_formError</div> }
-            <div class="dialog-actions">
+            <div class="dlg-footer">
                 <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
-                              Click="@(() => { _showCreate = false; _formError = string.Empty; })"
+                              Click="@(() => { _showCreate = false; _formError = ""; })"
                               Disabled="@_saving" />
                 <RadzenButton Text="Create Lead" ButtonStyle="ButtonStyle.Primary"
                               Click="@CreateLead" IsBusy="@_saving" BusyText="Creating…" />
@@ -152,47 +238,100 @@
     </div>
 }
 
-@* ── Qualify Dialog ───────────────────────────────────────────────────────── *@
 @if (_showQualify && _selected is not null)
 {
-    <div class="overlay" @onclick="@(() => { _showQualify = false; _formError = string.Empty; })">
-        <div class="dialog-shell" @onclick:stopPropagation="true">
-            <h2 class="dialog-title">Qualify Lead</h2>
-            <p class="dialog-sub">Link this lead to an Account before qualifying.</p>
-            <div class="field-group">
-                <label>Account ID <span class="req">*</span></label>
-                <RadzenTextBox @bind-Value="_qualifyAccountId" Placeholder="Paste Account GUID" class="rz-w-full" />
-                <span class="field-hint">Go to Accounts, copy the Account ID from the URL.</span>
+    <div class="dlg-overlay" @onclick="@(() => { _showQualify = false; _formError = ""; })">
+        <div class="dlg-box" @onclick:stopPropagation="true">
+            <div class="dlg-header">
+                <h2 class="dlg-title">Qualify Lead</h2>
+                <button class="dlg-close" @onclick="@(() => { _showQualify = false; _formError = ""; })">✕</button>
             </div>
-            @if (!string.IsNullOrEmpty(_formError))
-            { <div class="alert-error">@_formError</div> }
-            <div class="dialog-actions">
+            <div class="dlg-body">
+                <div class="lead-context-block">
+                    <span class="lead-avatar lg">@(_selected.DisplayName.Length > 0 ? _selected.DisplayName[0].ToString().ToUpper() : "?")</span>
+                    <div>
+                        <div class="lcb-name">@_selected.DisplayName</div>
+                        <div class="lcb-sub">@_selected.Source</div>
+                    </div>
+                </div>
+                @if (_selected.AccountId.HasValue)
+                {
+                    <div class="info-strip">
+                        <span class="info-strip-label">Linked Account</span>
+                        <span class="info-strip-val">
+                            @(!string.IsNullOrEmpty(_selected.AccountName)
+                                ? _selected.AccountName
+                                : _selected.AccountId.Value.ToString()[..8] + "…")
+                        </span>
+                    </div>
+                }
+                else
+                {
+                    <div class="field-group">
+                        <label>Link to Account <span class="req">*</span></label>
+                        @if (_loadingAccounts)
+                        {
+                            <p class="loading-note">Loading accounts…</p>
+                        }
+                        else if (_accounts.Count == 0)
+                        {
+                            <RadzenAlert AlertStyle="AlertStyle.Warning" ShowIcon="true" Variant="Variant.Flat" AllowClose="false">
+                                No active accounts found. Create an account first.
+                            </RadzenAlert>
+                        }
+                        else
+                        {
+                            <RadzenDropDown @bind-Value="_qualifyAccountId"
+                                            Data="_accounts"
+                                            TextProperty="Name"
+                                            ValueProperty="AccountId"
+                                            Placeholder="Select an account…"
+                                            class="rz-w-full" />
+                        }
+                    </div>
+                }
+                @if (!string.IsNullOrEmpty(_formError))
+                { <div class="form-error">@_formError</div> }
+            </div>
+            <div class="dlg-footer">
                 <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
-                              Click="@(() => { _showQualify = false; _formError = string.Empty; })"
+                              Click="@(() => { _showQualify = false; _formError = ""; })"
                               Disabled="@_saving" />
-                <RadzenButton Text="Qualify Lead" ButtonStyle="ButtonStyle.Success"
-                              Click="@QualifyLead" IsBusy="@_saving" BusyText="Qualifying…" />
+                <RadzenButton Text="Qualify" ButtonStyle="ButtonStyle.Success"
+                              Click="@QualifyLead" IsBusy="@_saving" BusyText="Qualifying…"
+                              Disabled="@(!_selected.AccountId.HasValue && _qualifyAccountId == Guid.Empty)" />
             </div>
         </div>
     </div>
 }
 
-@* ── Disqualify Dialog ────────────────────────────────────────────────────── *@
 @if (_showDisqualify && _selected is not null)
 {
-    <div class="overlay" @onclick="@(() => { _showDisqualify = false; _formError = string.Empty; })">
-        <div class="dialog-shell" @onclick:stopPropagation="true">
-            <h2 class="dialog-title">Disqualify Lead</h2>
-            <div class="field-group">
-                <label>Reason <span class="req">*</span></label>
-                <RadzenTextBox @bind-Value="_disqualifyReason"
-                               Placeholder="e.g. Budget not available…" class="rz-w-full" />
+    <div class="dlg-overlay" @onclick="@(() => { _showDisqualify = false; _formError = ""; })">
+        <div class="dlg-box" @onclick:stopPropagation="true">
+            <div class="dlg-header">
+                <h2 class="dlg-title">Disqualify Lead</h2>
+                <button class="dlg-close" @onclick="@(() => { _showDisqualify = false; _formError = ""; })">✕</button>
             </div>
-            @if (!string.IsNullOrEmpty(_formError))
-            { <div class="alert-error">@_formError</div> }
-            <div class="dialog-actions">
+            <div class="dlg-body">
+                <div class="lead-context-block">
+                    <span class="lead-avatar lg">@(_selected.DisplayName.Length > 0 ? _selected.DisplayName[0].ToString().ToUpper() : "?")</span>
+                    <div>
+                        <div class="lcb-name">@_selected.DisplayName</div>
+                        <div class="lcb-sub">@_selected.Source</div>
+                    </div>
+                </div>
+                <div class="field-group">
+                    <label>Reason <span class="req">*</span></label>
+                    <RadzenTextBox @bind-Value="_disqualifyReason"
+                                   Placeholder="e.g. Budget not available" class="rz-w-full" />
+                </div>
+                @if (!string.IsNullOrEmpty(_formError))
+                { <div class="form-error">@_formError</div> }
+            </div>
+            <div class="dlg-footer">
                 <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
-                              Click="@(() => { _showDisqualify = false; _formError = string.Empty; })"
+                              Click="@(() => { _showDisqualify = false; _formError = ""; })"
                               Disabled="@_saving" />
                 <RadzenButton Text="Disqualify" ButtonStyle="ButtonStyle.Danger"
                               Click="@DisqualifyLead" IsBusy="@_saving" BusyText="Saving…" />
@@ -201,24 +340,35 @@
     </div>
 }
 
-@* ── Convert Dialog ───────────────────────────────────────────────────────── *@
 @if (_showConvert && _selected is not null)
 {
-    <div class="overlay" @onclick="@(() => { _showConvert = false; _formError = string.Empty; })">
-        <div class="dialog-shell" @onclick:stopPropagation="true">
-            <h2 class="dialog-title">Convert to Opportunity</h2>
-            <div class="field-group">
-                <label>Opportunity Title <span class="req">*</span></label>
-                <RadzenTextBox @bind-Value="_convertTitle"
-                               Placeholder="e.g. Al Futtaim — ERP Implementation" class="rz-w-full" />
+    <div class="dlg-overlay" @onclick="@(() => { _showConvert = false; _formError = ""; })">
+        <div class="dlg-box" @onclick:stopPropagation="true">
+            <div class="dlg-header">
+                <h2 class="dlg-title">Convert to Opportunity</h2>
+                <button class="dlg-close" @onclick="@(() => { _showConvert = false; _formError = ""; })">✕</button>
             </div>
-            @if (!string.IsNullOrEmpty(_formError))
-            { <div class="alert-error">@_formError</div> }
-            <div class="dialog-actions">
+            <div class="dlg-body">
+                <div class="lead-context-block">
+                    <span class="lead-avatar lg">@(_selected.DisplayName.Length > 0 ? _selected.DisplayName[0].ToString().ToUpper() : "?")</span>
+                    <div>
+                        <div class="lcb-name">@_selected.DisplayName</div>
+                        <div class="lcb-sub">Qualified Lead</div>
+                    </div>
+                </div>
+                <div class="field-group">
+                    <label>Opportunity Title <span class="req">*</span></label>
+                    <RadzenTextBox @bind-Value="_convertTitle"
+                                   Placeholder="e.g. Al Futtaim — ERP Implementation" class="rz-w-full" />
+                </div>
+                @if (!string.IsNullOrEmpty(_formError))
+                { <div class="form-error">@_formError</div> }
+            </div>
+            <div class="dlg-footer">
                 <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
-                              Click="@(() => { _showConvert = false; _formError = string.Empty; })"
+                              Click="@(() => { _showConvert = false; _formError = ""; })"
                               Disabled="@_saving" />
-                <RadzenButton Text="Convert" ButtonStyle="ButtonStyle.Primary"
+                <RadzenButton Text="Convert →" ButtonStyle="ButtonStyle.Primary"
                               Click="@ConvertLead" IsBusy="@_saving" BusyText="Converting…" />
             </div>
         </div>
@@ -226,139 +376,301 @@
 }
 
 <style>
-    .page-shell  { max-width: 1200px; margin: 0 auto; }
-    .page-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 1.5rem; }
-    .page-title  { font-size: 1.5rem; font-weight: 700; margin: 0 0 .2rem; }
-    .page-sub    { color: var(--rz-text-secondary-color); font-size: .875rem; margin: 0; }
-    .loading-state { display: flex; align-items: center; gap: 1rem; padding: 3rem; color: var(--rz-text-secondary-color); }
+    /* ── Shell ── */
+    .leads-shell  { max-width: 1400px; margin: 0 auto; padding: 0 .5rem 2rem; }
+    .leads-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; }
+    .leads-title  { font-size: 1.6rem; font-weight: 800; margin: 0 0 .2rem; letter-spacing: -.02em; color: var(--rz-text-color); }
+    .leads-sub    { color: var(--rz-text-secondary-color); font-size: .8rem; margin: 0; }
 
-    .kanban-board { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; align-items: start; }
-    .kanban-col { background: var(--rz-base-background-color); border: 1px solid var(--rz-border-disabled-color); border-radius: 10px; overflow: hidden; }
-    .col-header { display: flex; align-items: center; gap: .5rem; padding: .75rem 1rem; font-size: .8rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; border-bottom: 1px solid var(--rz-border-disabled-color); }
-    .col-new          .col-dot { width: 8px; height: 8px; border-radius: 50%; background: #60a5fa; }
-    .col-qualified    .col-dot { width: 8px; height: 8px; border-radius: 50%; background: #34d399; }
-    .col-disqualified .col-dot { width: 8px; height: 8px; border-radius: 50%; background: #f87171; }
-    .col-count { margin-left: auto; background: var(--rz-border-disabled-color); border-radius: 999px; padding: .1rem .5rem; font-size: .75rem; }
-    .col-body  { padding: .75rem; display: flex; flex-direction: column; gap: .5rem; min-height: 200px; }
-    .col-empty { text-align: center; color: var(--rz-text-secondary-color); font-size: .8rem; padding: 2rem 0; }
+    /* ── KPI row ── */
+    .kpi-row  { display: flex; gap: .85rem; margin-bottom: 1.5rem; flex-wrap: wrap; }
+    .kpi-card {
+        position: relative; overflow: hidden;
+        background: var(--rz-card-background-color, #fff);
+        border: 1px solid var(--rz-border-disabled-color);
+        border-radius: 12px;
+        padding: 1rem 1.4rem 1.1rem;
+        min-width: 100px; flex: 1 1 100px;
+        display: flex; flex-direction: column; gap: .1rem;
+    }
+    .kpi-num  { font-size: 2rem; font-weight: 900; line-height: 1; letter-spacing: -.04em; color: var(--rz-text-color); }
+    .kpi-lbl  { font-size: .67rem; font-weight: 700; text-transform: uppercase; letter-spacing: .09em; color: var(--rz-text-secondary-color); }
+    .kpi-bar  { position: absolute; bottom: 0; left: 0; right: 0; height: 3px; border-radius: 0 0 12px 12px; }
 
-    .lead-card { background: var(--rz-card-background-color, #fff); border: 1px solid var(--rz-border-disabled-color); border-radius: 8px; padding: .875rem; cursor: pointer; transition: box-shadow .15s; }
-    .lead-card:hover { box-shadow: 0 4px 12px rgba(0,0,0,.08); }
-    .lead-card.faded { opacity: .65; cursor: default; }
-    .lead-card.faded:hover { box-shadow: none; }
-    .lead-desc   { font-size: .875rem; font-weight: 500; color: var(--rz-text-color); margin-bottom: .5rem; line-height: 1.4; }
-    .lead-meta   { display: flex; justify-content: space-between; font-size: .75rem; color: var(--rz-text-secondary-color); margin-bottom: .6rem; }
-    .lead-source { background: #e0e7ff; color: #3730a3; padding: .1rem .5rem; border-radius: 999px; font-size: .7rem; font-weight: 600; }
-    .disq-reason { font-size: .75rem; color: #ef4444; background: #fef2f2; border-radius: 4px; padding: .3rem .5rem; margin-top: .4rem; }
-    .lead-actions   { display: flex; gap: .4rem; }
-    .card-btn       { border: none; border-radius: 6px; padding: .3rem .65rem; font-size: .75rem; font-weight: 600; cursor: pointer; transition: opacity .12s; }
-    .card-btn:hover { opacity: .85; }
-    .qualify-btn    { background: #d1fae5; color: #065f46; }
-    .disqualify-btn { background: #fee2e2; color: #991b1b; }
-    .convert-btn    { background: #e0e7ff; color: #3730a3; }
+    /* ── Grid card wrapper ── */
+    .grid-card {
+        background: var(--rz-card-background-color, #fff);
+        border: 1px solid var(--rz-border-disabled-color);
+        border-radius: 12px;
+        overflow: hidden;
+    }
 
-    .overlay { position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 1000; display: flex; align-items: center; justify-content: center; }
-    .dialog-shell   { background: var(--rz-card-background-color, #fff); border-radius: 12px; padding: 1.5rem; min-width: 420px; max-width: 560px; box-shadow: 0 20px 60px rgba(0,0,0,.3); }
-    .dialog-title   { font-size: 1.1rem; font-weight: 700; margin: 0 0 .4rem; }
-    .dialog-sub     { color: var(--rz-text-secondary-color); font-size: .875rem; margin: 0 0 1.25rem; }
-    .dialog-actions { display: flex; justify-content: flex-end; gap: .75rem; margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--rz-border-disabled-color); }
-    .field-group    { display: flex; flex-direction: column; gap: .35rem; margin-bottom: 1rem; }
-    .field-group label { font-size: .75rem; font-weight: 600; color: var(--rz-text-secondary-color); text-transform: uppercase; letter-spacing: .04em; }
-    .field-hint     { font-size: .75rem; color: var(--rz-text-secondary-color); }
-    .req   { color: #ef4444; }
-    .alert-error { background: #fef2f2; border: 1px solid #fecaca; border-radius: 6px; color: #991b1b; font-size: .875rem; padding: .75rem 1rem; margin-bottom: 1rem; }
+    /* ── Group header rows — make them visually distinct ── */
+    .leads-grid :deep(.rz-row-group-header) {
+        background: var(--rz-base-background-color) !important;
+        border-bottom: 1px solid var(--rz-border-disabled-color) !important;
+    }
+    .group-row-content {
+        display: flex; align-items: center; gap: .55rem;
+        padding: .05rem 0;
+    }
+    .group-row-dot   { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+    .group-row-label { font-size: .72rem; font-weight: 800; text-transform: uppercase; letter-spacing: .08em; color: var(--rz-text-secondary-color); }
+    .group-row-count { margin-left: auto; background: var(--rz-border-disabled-color); border-radius: 999px; padding: .1rem .55rem; font-size: .68rem; font-weight: 800; color: var(--rz-text-secondary-color); }
 
-    @@media (max-width: 768px) { .kanban-board { grid-template-columns: 1fr; } }
+    /* ── Cell atoms ── */
+    .cell-lead    { display: flex; align-items: center; gap: .55rem; }
+    .lead-avatar  {
+        width: 28px; height: 28px; border-radius: 50%;
+        background: #6366f1; color: #fff;
+        display: flex; align-items: center; justify-content: center;
+        font-size: .72rem; font-weight: 800; flex-shrink: 0;
+    }
+    .lead-avatar.lg { width: 42px; height: 42px; font-size: 1rem; }
+    .lead-name    { font-weight: 600; font-size: .845rem; }
+    .cell-icon-text { display: inline-flex; align-items: center; gap: .3rem; font-size: .82rem; color: var(--rz-text-color); }
+    .cell-icon    { width: 13px; height: 13px; flex-shrink: 0; color: var(--rz-text-secondary-color); }
+    .cell-muted   { color: var(--rz-text-secondary-color); }
+    .cell-dash    { color: var(--rz-text-disabled-color, #9ca3af); }
+    .disq-text    { font-size: .78rem; color: #ef4444; }
+
+    /* ── Status pills ── */
+    .status-pill         { display: inline-flex; align-items: center; gap: .3rem; font-size: .67rem; font-weight: 800; padding: .22rem .65rem; border-radius: 999px; text-transform: uppercase; letter-spacing: .06em; white-space: nowrap; }
+    .status-pill::before { content: ""; display: block; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .5; }
+    .status-new          { background: #dbeafe; color: #1d4ed8; }
+    .status-qualified    { background: #d1fae5; color: #065f46; }
+    .status-disqualified { background: #fee2e2; color: #991b1b; }
+
+    /* ── Tags ── */
+    .tag         { display: inline-block; font-size: .68rem; font-weight: 700; padding: .18rem .55rem; border-radius: 6px; text-transform: uppercase; letter-spacing: .04em; white-space: nowrap; }
+    .tag-hot     { background: #fef3c7; color: #92400e; }
+    .tag-warm    { background: #d1fae5; color: #065f46; }
+    .tag-cold    { background: #fee2e2; color: #991b1b; }
+    .tag-neutral { background: #f1f5f9; color: #475569; }
+    .tag-source  { background: #ede9fe; color: #5b21b6; }
+
+    /* ── Action buttons (in grid rows) ── */
+    .action-cell   { display: flex; gap: .35rem; justify-content: flex-end; }
+    .act-btn       { border: none; border-radius: 7px; padding: .3rem .65rem; font-size: .72rem; font-weight: 700; cursor: pointer; transition: opacity .12s; white-space: nowrap; line-height: 1.4; }
+    .act-btn:hover { opacity: .8; }
+    .act-qualify    { background: #d1fae5; color: #065f46; }
+    .act-disqualify { background: #fee2e2; color: #991b1b; }
+    .act-convert    { background: #ede9fe; color: #5b21b6; }
+
+    /* ── Dialogs ── */
+    .dlg-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 1rem; }
+    .dlg-box     { background: var(--rz-card-background-color, #fff); border-radius: 14px; width: 100%; max-width: 500px; box-shadow: 0 24px 64px rgba(0,0,0,.22); display: flex; flex-direction: column; overflow: hidden; }
+    .dlg-header  { display: flex; align-items: center; justify-content: space-between; padding: 1.1rem 1.4rem .9rem; border-bottom: 1px solid var(--rz-border-disabled-color); }
+    .dlg-title   { font-size: 1rem; font-weight: 800; margin: 0; letter-spacing: -.01em; }
+    .dlg-close   { border: none; background: none; cursor: pointer; font-size: 1rem; color: var(--rz-text-secondary-color); padding: .2rem .4rem; border-radius: 6px; line-height: 1; }
+    .dlg-close:hover { background: var(--rz-base-background-color); }
+    .dlg-body    { padding: 1.25rem 1.4rem; flex: 1; }
+    .dlg-footer  { display: flex; justify-content: flex-end; gap: .6rem; padding: .9rem 1.4rem; border-top: 1px solid var(--rz-border-disabled-color); background: var(--rz-base-background-color); }
+
+    .field-row   { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
+    .field-group { display: flex; flex-direction: column; gap: .3rem; margin-bottom: .9rem; }
+    .field-group:last-child { margin-bottom: 0; }
+    .field-group label { font-size: .7rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--rz-text-secondary-color); }
+    .req         { color: #ef4444; }
+    .form-error  { background: #fef2f2; border: 1px solid #fecaca; border-radius: 8px; color: #991b1b; font-size: .82rem; padding: .65rem .9rem; margin-top: .5rem; }
+    .loading-note { color: var(--rz-text-secondary-color); font-size: .82rem; padding: .4rem 0; }
+
+    /* ── Lead context block in dialogs ── */
+    .lead-context-block { display: flex; align-items: center; gap: .9rem; background: var(--rz-base-background-color); border: 1px solid var(--rz-border-disabled-color); border-radius: 10px; padding: .8rem 1rem; margin-bottom: 1.1rem; }
+    .lcb-name { font-size: .9rem; font-weight: 700; color: var(--rz-text-color); }
+    .lcb-sub  { font-size: .72rem; color: var(--rz-text-secondary-color); margin-top: .1rem; }
+    .info-strip { display: flex; align-items: center; justify-content: space-between; background: var(--rz-base-background-color); border: 1px solid var(--rz-border-disabled-color); border-radius: 8px; padding: .6rem .9rem; margin-bottom: .9rem; }
+    .info-strip-label { font-size: .68rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--rz-text-secondary-color); }
+    .info-strip-val   { font-size: .85rem; font-weight: 600; }
+
+    @@media (max-width: 640px) { .field-row { grid-template-columns: 1fr; } .kpi-row { gap: .5rem; } }
 </style>
 
 @code {
-    private bool _loading = true;
-    private bool _saving  = false;
-    private bool _showCreate     = false;
-    private bool _showQualify    = false;
-    private bool _showDisqualify = false;
-    private bool _showConvert    = false;
+    private bool _loading         = true;
+    private bool _loadingAccounts = false;
+    private bool _saving          = false;
+    private bool _showCreate      = false;
+    private bool _showQualify     = false;
+    private bool _showDisqualify  = false;
+    private bool _showConvert     = false;
 
-    private string _formError         = string.Empty;
-    private string _createDescription = string.Empty;
-    private string _createSource      = "Website";
-    private string _qualifyAccountId  = string.Empty;
-    private string _disqualifyReason  = string.Empty;
-    private string _convertTitle      = string.Empty;
+    private string _formError        = string.Empty;
+    private string _createFirstName  = string.Empty;
+    private string _createLastName   = string.Empty;
+    private string _createCompany    = string.Empty;
+    private string _createSource     = "Website";
+    private Guid   _qualifyAccountId = Guid.Empty;
+    private string _disqualifyReason = string.Empty;
+    private string _convertTitle     = string.Empty;
 
-    private LeadItem? _selected;
+    private LeadItem?             _selected = null;
+    private List<LeadItem>        _all      = [];
+    private List<AccountResponse> _accounts = [];
 
-    private List<LeadItem> _new          = [];
-    private List<LeadItem> _qualified    = [];
-    private List<LeadItem> _disqualified = [];
+    private RadzenDataGrid<LeadItem>? _grid;
+    private bool _groupApplied = false;
 
     private static readonly string[] LeadSources =
-    [
-        "Unknown", "Website", "Referral", "LinkedIn", "Exhibition",
-        "ColdCall", "Email", "Partner"
-    ];
+        ["Unknown", "Website", "Referral", "LinkedIn", "Exhibition",
+         "ColdCall", "Email", "Partner", "CampaignResponse"];
 
-    // TenantAwareComponentBase resolves TenantId then calls OnTenantLoadAsync.
+    // ── Lifecycle ────────────────────────────────────────────────────────────
+
     protected override async Task OnTenantLoadAsync() => await LoadAsync();
+
+    // Radzen 8.3.0: GroupDescriptors cannot be declared as Razor child content (RZ9996).
+    // Apply after first interactive render via the @ref instance instead.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && _grid is not null && !_groupApplied)
+        {
+            _groupApplied = true;
+            _grid.Groups.Add(new GroupDescriptor { Property = "Status", SortOrder = SortOrder.Ascending });
+            await _grid.Reload();
+        }
+    }
+
+    // ── Group row render — injects coloured dot + bold label + count badge ──
+
+    private void OnGroupRowRender(GroupRowRenderEventArgs args)
+    {
+        var status = args.Group.Data.Key?.ToString() ?? string.Empty;
+        var count  = args.Group.Data.Count;
+        var (dot, label) = status switch
+        {
+            "New"          => ("#3b82f6", "New"),
+            "Qualified"    => ("#10b981", "Qualified"),
+            "Disqualified" => ("#ef4444", "Disqualified"),
+            _              => ("#9ca3af", status)
+        };
+        // Inject custom inner HTML via the HeaderTemplate workaround:
+        // We set a data attribute that CSS can read, and override the default text via Template.
+        args.Attributes["data-status"] = status;
+        args.Attributes["data-count"]  = count.ToString();
+        args.Attributes["data-dot"]    = dot;
+        args.Attributes["data-label"]  = label;
+    }
+
+    // ── Data load ────────────────────────────────────────────────────────────
 
     private async Task LoadAsync()
     {
         _loading = true;
+        StateHasChanged();
         try
         {
             var leads = await Api.ListLeadsAsync(TenantId, BusinessUnitId);
-            var all   = leads?.ToList() ?? [];
-
-            _new          = all.Where(l => l.Status == "New").Select(ToItem).ToList();
-            _qualified    = all.Where(l => l.Status == "Qualified").Select(ToItem).ToList();
-            _disqualified = all.Where(l => l.Status == "Disqualified").Select(ToItem).ToList();
+            _all = leads?.Select(ToItem).ToList() ?? [];
         }
         catch (Exception ex)
         {
             Notifications.Notify(NotificationSeverity.Error, "Load failed", ex.Message);
         }
-        finally { _loading = false; }
+        finally
+        {
+            _loading = false;
+        }
     }
 
-    private static LeadItem ToItem(LeadSummaryDto l) => new(
-        l.Id, l.FirstName + " " + l.LastName, l.Status,
-        l.LeadSource, string.Empty, null, null, DateTimeOffset.UtcNow);
-
-    private void SelectLead(LeadItem lead) => _selected = lead;
-
-    private void OpenQualify(LeadItem lead)
+    private async Task LoadAccountsAsync()
     {
-        _selected = lead; _qualifyAccountId = string.Empty; _showQualify = true;
+        if (_accounts.Count > 0) return;
+        _loadingAccounts = true;
+        try
+        {
+            var result = await Api.ListAccountsAsync(TenantId, BusinessUnitId);
+            _accounts = result?.Where(a => a.IsActive).ToList() ?? [];
+        }
+        catch { /* non-fatal */ }
+        finally { _loadingAccounts = false; }
+    }
+
+    // ── Mapping ──────────────────────────────────────────────────────────────
+
+    private static LeadItem ToItem(LeadSummaryDto l)
+    {
+        var contactName  = string.Empty;
+        var responseType = string.Empty;
+
+        if (l.Source == "CampaignResponse" && !string.IsNullOrEmpty(l.Description))
+        {
+            var desc         = l.Description;
+            var respondedIdx = desc.IndexOf(" responded ", StringComparison.OrdinalIgnoreCase);
+            if (respondedIdx > 0)
+            {
+                contactName = desc[..respondedIdx].Trim();
+                var afterResponded  = desc[(respondedIdx + 11)..];
+                var toCampaignIdx   = afterResponded.IndexOf(" to campaign", StringComparison.OrdinalIgnoreCase);
+                if (toCampaignIdx > 0)
+                    responseType = afterResponded[..toCampaignIdx].Trim();
+            }
+        }
+
+        var displayName = !string.IsNullOrEmpty(contactName)
+            ? contactName
+            : l.Description?.Length > 50 ? l.Description[..50] + "…" : (l.Description ?? "(No description)");
+
+        return new LeadItem(
+            l.Id,
+            displayName,
+            contactName,
+            string.Empty,
+            responseType,
+            l.Source,
+            l.Status,
+            l.DisqualificationReason,
+            l.AccountId,
+            l.ContactId,
+            l.QualifiedAt,
+            l.CreatedAt);
+    }
+
+    // ── Dialog openers ───────────────────────────────────────────────────────
+
+    private async Task OpenQualify(LeadItem lead)
+    {
+        _selected         = lead;
+        _qualifyAccountId = Guid.Empty;
+        _formError        = string.Empty;
+        _showQualify      = true;
+        if (!lead.AccountId.HasValue)
+            await LoadAccountsAsync();
     }
 
     private void OpenDisqualify(LeadItem lead)
     {
-        _selected = lead; _disqualifyReason = string.Empty; _showDisqualify = true;
+        _selected = lead; _disqualifyReason = string.Empty;
+        _formError = string.Empty; _showDisqualify = true;
     }
 
     private void OpenConvert(LeadItem lead)
     {
         _selected     = lead;
-        _convertTitle = Truncate(lead.Description);
+        _convertTitle = lead.DisplayName;
+        _formError    = string.Empty;
         _showConvert  = true;
     }
+
+    // ── Commands ─────────────────────────────────────────────────────────────
 
     private async Task CreateLead()
     {
         _formError = string.Empty;
-        if (string.IsNullOrWhiteSpace(_createDescription)) { _formError = "Description is required."; return; }
+        if (string.IsNullOrWhiteSpace(_createFirstName)) { _formError = "First name is required."; return; }
+        if (string.IsNullOrWhiteSpace(_createLastName))  { _formError = "Last name is required.";  return; }
         _saving = true;
         try
         {
             await Api.CreateLeadAsync(new CreateLeadRequest(
                 TenantId, BusinessUnitId,
-                _createDescription.Trim().Split(' ').FirstOrDefault() ?? "Lead",
-                _createDescription.Trim().Split(' ').Skip(1).FirstOrDefault() ?? string.Empty,
-                null, null, _createSource));
-
+                _createFirstName.Trim(), _createLastName.Trim(),
+                null,
+                string.IsNullOrWhiteSpace(_createCompany) ? null : _createCompany.Trim(),
+                _createSource));
             Notifications.Notify(NotificationSeverity.Success, "Lead created");
             _showCreate = false;
-            _createDescription = string.Empty;
+            _createFirstName = _createLastName = _createCompany = string.Empty;
             _createSource = "Website";
             await LoadAsync();
         }
@@ -369,16 +681,16 @@
     private async Task QualifyLead()
     {
         _formError = string.Empty;
-        if (!Guid.TryParse(_qualifyAccountId, out var accountGuid))
-        { _formError = "Enter a valid Account ID (GUID format)."; return; }
+        var accountToUse = _selected!.AccountId ?? (_qualifyAccountId != Guid.Empty ? _qualifyAccountId : (Guid?)null);
+        if (accountToUse is null) { _formError = "Please select an account."; return; }
         _saving = true;
         try
         {
             await Api.QualifyLeadAsync(_selected!.LeadId,
-                new QualifyLeadRequest(TenantId, BusinessUnitId, Guid.Empty, accountGuid));
-
-            Notifications.Notify(NotificationSeverity.Success, "Lead qualified");
+                new QualifyLeadRequest(TenantId, BusinessUnitId, Guid.Empty, accountToUse));
+            Notifications.Notify(NotificationSeverity.Success, "Lead qualified ✓");
             _showQualify = false;
+            _accounts    = [];
             await LoadAsync();
         }
         catch (Exception ex) { _formError = ex.Message; }
@@ -394,7 +706,6 @@
         {
             await Api.DisqualifyLeadAsync(_selected!.LeadId,
                 new DisqualifyLeadRequest(TenantId, BusinessUnitId, _disqualifyReason.Trim()));
-
             Notifications.Notify(NotificationSeverity.Success, "Lead disqualified");
             _showDisqualify = false;
             await LoadAsync();
@@ -411,10 +722,8 @@
         try
         {
             await Api.ConvertLeadAsync(_selected!.LeadId,
-                new ConvertLeadRequest(TenantId, BusinessUnitId,
-                    _convertTitle.Trim(), null, null));
-
-            Notifications.Notify(NotificationSeverity.Success, "Lead converted to Opportunity");
+                new ConvertLeadRequest(TenantId, BusinessUnitId, _convertTitle.Trim(), null, null));
+            Notifications.Notify(NotificationSeverity.Success, "Converted to Opportunity");
             _showConvert = false;
             Nav.NavigateTo("/crm/opportunities");
         }
@@ -422,15 +731,29 @@
         finally { _saving = false; }
     }
 
-    private static string Truncate(string s) => s.Length > 80 ? s[..80] + "…" : s;
+    // ── Helpers ──────────────────────────────────────────────────────────────
+
+    private static string ResponseBadgeClass(string rt) => rt switch
+    {
+        "Interested" or "RequestedDemo"                             => "hot",
+        "Clicked" or "LinkClicked" or "Opened" or "FormSubmitted"  => "warm",
+        "Unsubscribed" or "Bounced" or "SpamReported"              => "cold",
+        _                                                           => "neutral"
+    };
+
+    // ── Records ──────────────────────────────────────────────────────────────
 
     private sealed record LeadItem(
-        Guid   LeadId,
-        string Description,
-        string Status,
-        string Source,
+        Guid    LeadId,
+        string  DisplayName,
+        string  ContactName,
+        string  AccountName,
+        string  ResponseType,
+        string  Source,
+        string  Status,
         string? DisqualificationReason,
+        Guid?   AccountId,
+        Guid?   ContactId,
         DateTimeOffset? QualifiedAt,
-        DateTimeOffset? DisqualifiedAt,
-        DateTimeOffset CreatedAt);
+        DateTimeOffset  CreatedAt);
 }

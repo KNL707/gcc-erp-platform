@@ -432,7 +432,7 @@ public sealed class ApiClient
         PutAsync($"/api/crm/leads/{id}/disqualify", request, ct);
 
     public Task ConvertLeadAsync(Guid id, ConvertLeadRequest request, CancellationToken ct = default) =>
-        PostAsync($"/api/crm/leads/{id}/convert", request, ct);
+        PutAsync($"/api/crm/leads/{id}/convert", request, ct);
 
     // =========================================================================
     // CRM — Opportunities
@@ -449,14 +449,14 @@ public sealed class ApiClient
     public Task<Guid> CreateOpportunityAsync(CreateOpportunityRequest request, CancellationToken ct = default) =>
         PostStructAsync<CreateOpportunityRequest, Guid>("/api/crm/opportunities", request, ct);
 
-    public Task AdvanceOpportunityStageAsync(Guid id, AdvanceStageRequest request, CancellationToken ct = default) =>
-        PutAsync($"/api/crm/opportunities/{id}/advance-stage", request, ct);
+    public Task AdvanceOpportunityStageAsync(Guid opportunityId, AdvanceStageRequest request, CancellationToken ct = default) =>
+        PutAsync($"/api/crm/opportunities/{opportunityId}/advance-stage", request, ct);
 
-    public Task MarkOpportunityWonAsync(Guid id, MarkWonRequest request, CancellationToken ct = default) =>
-        PutAsync($"/api/crm/opportunities/{id}/mark-won", request, ct);
+    public Task MarkOpportunityWonAsync(Guid opportunityId, MarkWonRequest request, CancellationToken ct = default) =>
+        PutAsync($"/api/crm/opportunities/{opportunityId}/mark-won", request, ct);
 
-    public Task MarkOpportunityLostAsync(Guid id, MarkLostRequest request, CancellationToken ct = default) =>
-        PutAsync($"/api/crm/opportunities/{id}/mark-lost", request, ct);
+    public Task MarkOpportunityLostAsync(Guid opportunityId, MarkLostRequest request, CancellationToken ct = default) =>
+        PutAsync($"/api/crm/opportunities/{opportunityId}/mark-lost", request, ct);
 
     // =========================================================================
     // SALES — Pipeline & Forecast
@@ -967,11 +967,23 @@ public sealed record ContactSummaryDto(Guid ContactId, string FirstName, string 
 public sealed record ContactDetailDto(Guid Id, string FirstName, string LastName, string? Email, string? Phone, Guid AccountId, bool IsActive);
 public sealed record CreateContactRequest(Guid TenantId, Guid BusinessUnitId, Guid AccountId, string FirstName, string LastName, string? Email, string? Phone);
 public sealed record UpdateContactRequest(Guid TenantId, Guid BusinessUnitId, string FirstName, string LastName, string? Email, string? Phone);
-public sealed record LeadSummaryDto(Guid Id, string FirstName, string LastName, string? Company, string Status, string LeadSource);
+// Matches LeadResponse from CrmQueries.cs -- field names map via [JsonPropertyName]
+// where the API's record component name (LeadId) differs from the Web DTO (Id).
+public sealed record LeadSummaryDto(
+    [property: JsonPropertyName("leadId")] Guid Id,
+    Guid BusinessUnitId,
+    Guid? AccountId,
+    Guid? ContactId,
+    string Description,
+    string Source,
+    string Status,
+    string? DisqualificationReason,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset? QualifiedAt);
 public sealed record CreateLeadRequest(Guid TenantId, Guid BusinessUnitId, string FirstName, string LastName, string? Email, string? Company, string LeadSource);
 public sealed record QualifyLeadRequest(Guid TenantId, Guid BusinessUnitId, Guid UserId, Guid? AccountId);
 public sealed record DisqualifyLeadRequest(Guid TenantId, Guid BusinessUnitId, string Reason);
-public sealed record OpportunitySummaryDto(Guid Id, string Title, string Status, decimal? EstimatedValue, string? Currency, DateTimeOffset? ExpectedCloseDate);
+public sealed record OpportunitySummaryDto(Guid OpportunityId, string Title, string Status, decimal? EstimatedValue, string? Currency, DateTimeOffset? ExpectedCloseDate);
 public sealed record CreateOpportunityRequest(Guid TenantId, Guid BusinessUnitId, Guid AccountId, string Title, decimal? EstimatedValue, string? Currency);
 public sealed record AdvanceStageRequest(Guid TenantId, Guid BusinessUnitId, string NewStage);
 public sealed record MarkWonRequest(Guid TenantId, Guid BusinessUnitId, string CloseReason = "RelationshipWon", string? CloseNotes = null);

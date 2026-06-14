@@ -53,14 +53,20 @@ public static class AdminUserSeeder
             // → InvalidCastException because TenantId does not implement IConvertible.
             // The HasQueryFilter on SecurityDbContext already scopes all queries to the
             // correct tenant via EF.Property<Guid> — the explicit Where is redundant and harmful.
-            //var alreadyExists = await context.Users
-            //    .AsNoTracking()
-            //    .AnyAsync(u => u.Email == AdminEmail);
-            var alreadyExists = await context.Users
-                .AsNoTracking()
-                .IgnoreQueryFilters() // 🔴 CRITICAL: Bypass global filter during seeding
-                .AnyAsync(u => EF.Property<Guid>(u, "TenantId") == DemoTenantId.Value
-                            && u.Email == AdminEmail);
+            // Raw SQL bypasses EF LINQ translation entirely -- sidesteps the
+            // TenantId VO / ValueConverter.Sanitize -> Convert.ChangeType
+            // InvalidCastException that occurs when EF tries to translate
+            // expressions involving the TenantId value object into SQL
+            // parameters, even via EF.Property<Guid> + IgnoreQueryFilters().
+            var existingCount = await context.Database
+                .SqlQuery<int>($"""
+                    SELECT COUNT(*) AS [Value]
+                    FROM [security].[Users]
+                    WHERE [TenantId] = {DemoTenantId.Value} AND [Email] = {AdminEmail}
+                    """)
+                .SingleAsync();
+
+            var alreadyExists = existingCount > 0;
 
 
             if (alreadyExists)
