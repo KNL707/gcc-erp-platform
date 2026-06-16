@@ -9,8 +9,6 @@ public static class SecurityEndpoints
 {
     public static IEndpointRouteBuilder MapSecurityEndpoints(this IEndpointRouteBuilder app)
     {
-        // AllowAnonymous — Phase 1 rule (handoff rule: RequireAuthorization returns HTML
-        // login redirect instead of JSON; use AllowAnonymous during Phase 1).
         var group = app
             .MapGroup("/api/security")
             .WithTags("Security")
@@ -94,7 +92,7 @@ public static class SecurityEndpoints
         });
 
         // ── POST /api/security/users/{userId}/roles ───────────────────────────
-        // BusinessUnitId is required — roles are always BU-scoped (ADR-007).
+        // Roles are tenant-global (v8 architecture change) — no BusinessUnitId.
         group.MapPost("/users/{userId:guid}/roles", async (
             Guid userId,
             AssignRoleApiRequest req,
@@ -105,18 +103,22 @@ public static class SecurityEndpoints
             return Results.Created($"/api/security/users/{userId}/roles/{assignmentId}", assignmentId);
         });
 
-        // ── DELETE /api/security/users/{userId}/roles/{roleId}?tenantId=&businessUnitId= ─
-        // Natural key revoke — UserRoleAssignmentId is not persisted (shadow __EFId int).
+        // ── DELETE /api/security/users/{userId}/roles/{roleId}?tenantId=&requestingUserId= ─
+        // FIXED: RevokeRoleFromUserCommand is (TenantId, UserId, RoleId, RequestingUserId) —
+        // BusinessUnitId does not exist on this command (removed in v8 global-roles change).
+        // Previous param name "businessUnitId" never matched what ApiClient sends
+        // ("requestingUserId"), so it always bound to Guid.Empty and the guard
+        // rejected every request with 400 before reaching the handler.
         group.MapDelete("/users/{userId:guid}/roles/{roleId:guid}", async (
             Guid userId,
             Guid roleId,
             [FromQuery] Guid tenantId,
-            [FromQuery] Guid businessUnitId,
+            [FromQuery] Guid requestingUserId,
             IMediator m, CancellationToken ct) =>
         {
             if (tenantId == Guid.Empty) return Results.BadRequest("tenantId is required.");
-            if (businessUnitId == Guid.Empty) return Results.BadRequest("businessUnitId is required.");
-            await m.Send(new RevokeRoleFromUserCommand(tenantId, userId, roleId, businessUnitId), ct);
+            if (requestingUserId == Guid.Empty) return Results.BadRequest("requestingUserId is required.");
+            await m.Send(new RevokeRoleFromUserCommand(tenantId, userId, roleId, requestingUserId), ct);
             return Results.NoContent();
         });
 
@@ -132,6 +134,10 @@ public static class SecurityEndpoints
         });
 
         // ── DELETE /api/security/users/{userId}/policies/{policyId}?tenantId= ─
+        // FIXED: RevokeDataAccessPolicyFromUserCommand is (TenantId, UserId, PolicyId) —
+        // it does NOT take RequestingUserId. If ApiClient sends &requestingUserId=,
+        // it is intentionally ignored here — there is no parameter to bind it to,
+        // and no command field to pass it into. Only tenantId is required.
         group.MapDelete("/users/{userId:guid}/policies/{policyId:guid}", async (
             Guid userId,
             Guid policyId,
@@ -194,9 +200,9 @@ public static class SecurityEndpoints
         {
             var id = await m.Send(new CreateDataAccessPolicyCommand(
                 req.TenantId, req.Name,
-                string.Empty,       // Add ContextName
-                req.AllowedBusinessUnitIds ?? new(),   // Ensure it's a list
-                req.AllowedLegalEntityIds ?? new()), ct);  // Add AllowedLegalEntityIds
+                string.Empty,
+                req.AllowedBusinessUnitIds ?? new(),
+                req.AllowedLegalEntityIds ?? new()), ct);
 
             return Results.Created($"/api/security/policies/{id}", id);
         });

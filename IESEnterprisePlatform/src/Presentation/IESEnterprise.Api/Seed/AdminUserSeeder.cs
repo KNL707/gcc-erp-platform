@@ -124,6 +124,36 @@ public static class AdminUserSeeder
             logger.LogInformation(
                 "AdminUserSeeder: created admin user '{Email}' for tenant '{Slug}'.",
                 AdminEmail, DemoTenantSlug);
+
+            // ── 7. Seed a default DataAccessPolicy ───────────────────────────
+            // Without at least one policy the "Assign Policy" dropdown on UserDetail
+            // is always empty and the flow cannot be tested. Seeds an "All Access"
+            // policy with empty BU/LE lists (unrestricted) — admins can refine via UI.
+            var existingPolicyCount = await context.Database
+                .SqlQuery<int>($"""
+                    SELECT COUNT(*) AS [Value]
+                    FROM [security].[DataAccessPolicies]
+                    WHERE [TenantId] = {DemoTenantId.Value}
+                    """)
+                .SingleAsync();
+
+            if (existingPolicyCount == 0)
+            {
+                var defaultPolicy = IESEnterprise.SecurityAndAccess.Domain.Aggregates.DataAccessPolicy.Create(
+                    tenantId: DemoTenantId,
+                    name: "All Access",
+                    contextName: "Platform",
+                    allowedBusinessUnitIds: [],
+                    allowedLegalEntityIds: []);
+
+                await context.DataAccessPolicies.AddAsync(defaultPolicy);
+                await context.SaveChangesAsync();
+                defaultPolicy.ClearDomainEvents();
+
+                logger.LogInformation(
+                    "AdminUserSeeder: seeded default 'All Access' DataAccessPolicy for tenant '{Slug}'.",
+                    DemoTenantSlug);
+            }
         }
         catch (Exception ex)
         {
