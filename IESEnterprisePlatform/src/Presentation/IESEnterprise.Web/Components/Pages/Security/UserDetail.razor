@@ -109,6 +109,11 @@ else
     </RadzenRow>
 
     <!-- ── Role Assignments ───────────────────────────────────────────── -->
+    <!--
+        ADR-007 REPLACED: Roles are now tenant-global. BusinessUnitId is no longer
+        a required field when assigning a role. Data access is controlled separately
+        via Data Access Policies below.
+    -->
     <RadzenRow class="rz-mb-4">
         <RadzenColumn Size="12">
             <RadzenCard>
@@ -116,7 +121,7 @@ else
                     <RadzenColumn Size="8">
                         <RadzenText TextStyle="TextStyle.Subtitle2">Role Assignments</RadzenText>
                         <RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-text-secondary-color)">
-                            Each role is scoped to a specific business unit (ADR-007).
+                            Roles grant functional permissions across the tenant. Data access scope is set separately via policies.
                         </RadzenText>
                     </RadzenColumn>
                     <RadzenColumn Size="4" Style="text-align:right">
@@ -129,22 +134,19 @@ else
                 @if (!_user.RoleAssignments.Any())
                 {
                     <RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-text-secondary-color)">
-                        No roles assigned. Use the button above to assign a role scoped to a business unit.
+                        No roles assigned. Use the button above to assign a tenant-level role.
                     </RadzenText>
                 }
                 else
                 {
-                    <RadzenDataGrid Data="@_user.RoleAssignments" TItem="UserRoleAssignmentDto"
-                                    AllowSorting="true" PageSize="10" AllowPaging="@(_user.RoleAssignments.Count > 10)">
+                    <RadzenDataGrid Data="@_activeRoleAssignments" TItem="UserRoleAssignmentDto"
+                                    AllowSorting="true" PageSize="10"
+                                    AllowPaging="@(_activeRoleAssignments.Count > 10)">
                         <Columns>
                             <RadzenDataGridColumn TItem="UserRoleAssignmentDto" Property="RoleName" Title="Role" />
                             <RadzenDataGridColumn TItem="UserRoleAssignmentDto" Property="ContextName" Title="Context" />
-                            <RadzenDataGridColumn TItem="UserRoleAssignmentDto" Title="Business Unit">
-                                <Template Context="ra">
-                                    @(_buNames.TryGetValue(ra.BusinessUnitId, out var name) ? name : ra.BusinessUnitId.ToString()[..8] + "…")
-                                </Template>
-                            </RadzenDataGridColumn>
-                            <RadzenDataGridColumn TItem="UserRoleAssignmentDto" Property="AssignedAt" Title="Assigned" FormatString="{0:dd MMM yyyy}" />
+                            <RadzenDataGridColumn TItem="UserRoleAssignmentDto" Property="AssignedAt" Title="Assigned"
+                                                  FormatString="{0:dd MMM yyyy}" />
                             <RadzenDataGridColumn TItem="UserRoleAssignmentDto" Title="" Width="80px" TextAlign="TextAlign.Right">
                                 <Template Context="ra">
                                     <RadzenButton Icon="delete" ButtonStyle="ButtonStyle.Danger" Size="ButtonSize.ExtraSmall"
@@ -156,13 +158,50 @@ else
                     </RadzenDataGrid>
                 }
 
+                <!-- Revoked role history (Issue #45) -->
+                @if (_revokedRoleAssignments.Count > 0)
+                {
+                    <RadzenRow class="rz-mt-3">
+                        <RadzenColumn Size="12">
+                            <RadzenText TextStyle="TextStyle.Caption"
+                                        Style="color:var(--rz-text-secondary-color);cursor:pointer;text-decoration:underline"
+                                        @onclick="@(() => _showRevokedRoles = !_showRevokedRoles)">
+                                @(_showRevokedRoles ? "Hide" : "Show") @_revokedRoleAssignments.Count revoked assignment(s)
+                            </RadzenText>
+                        </RadzenColumn>
+                    </RadzenRow>
+                    @if (_showRevokedRoles)
+                    {
+                        <RadzenDataGrid Data="@_revokedRoleAssignments" TItem="UserRoleAssignmentDto"
+                                        AllowSorting="true" PageSize="5"
+                                        AllowPaging="@(_revokedRoleAssignments.Count > 5)"
+                                        class="rz-mt-2">
+                            <Columns>
+                                <RadzenDataGridColumn TItem="UserRoleAssignmentDto" Property="RoleName" Title="Role" />
+                                <RadzenDataGridColumn TItem="UserRoleAssignmentDto" Property="AssignedAt" Title="Assigned"
+                                                      FormatString="{0:dd MMM yyyy}" />
+                                <RadzenDataGridColumn TItem="UserRoleAssignmentDto" Title="Revoked On">
+                                    <Template Context="ra">
+                                        @(ra.RevokedAt.HasValue ? ra.RevokedAt.Value.ToString("dd MMM yyyy") : "—")
+                                    </Template>
+                                </RadzenDataGridColumn>
+                                <RadzenDataGridColumn TItem="UserRoleAssignmentDto" Title="Revoked By">
+                                    <Template Context="ra">
+                                        @(string.IsNullOrWhiteSpace(ra.RevokedByName) ? "—" : ra.RevokedByName)
+                                    </Template>
+                                </RadzenDataGridColumn>
+                            </Columns>
+                        </RadzenDataGrid>
+                    }
+                }
+
                 <!-- Assign Role inline panel -->
                 @if (_showAssignRolePanel)
                 {
                     <hr />
                     <RadzenText TextStyle="TextStyle.Subtitle2" class="rz-mb-3">Assign New Role</RadzenText>
                     <RadzenRow class="rz-mb-3">
-                        <RadzenColumn Size="12" SizeMD="5">
+                        <RadzenColumn Size="12" SizeMD="9">
                             <RadzenLabel Text="Role" />
                             <RadzenDropDown @bind-Value="_assignRoleId"
                                             Data="@_availableRoles"
@@ -171,37 +210,29 @@ else
                                             Placeholder="— select role —"
                                             Style="width:100%"
                                             class="rz-mt-1" />
+                            @if (_assignRoleId != Guid.Empty)
+                            {
+                                var selected = _availableRoles.FirstOrDefault(r => r.RoleId == _assignRoleId);
+                                @if (selected is not null && selected.Permissions.Any())
+                                {
+                                    <RadzenText TextStyle="TextStyle.Caption"
+                                                Style="color:var(--rz-text-secondary-color)"
+                                                class="rz-mt-1">
+                                        Permissions: @string.Join(", ", selected.Permissions)
+                                    </RadzenText>
+                                }
+                            }
                         </RadzenColumn>
-                        <RadzenColumn Size="12" SizeMD="5">
-                            <RadzenLabel Text="Business Unit" />
-                            <RadzenDropDown @bind-Value="_assignBuId"
-                                            Data="@_availableBus"
-                                            TextProperty="Name"
-                                            ValueProperty="Id"
-                                            Placeholder="— select business unit —"
-                                            Style="width:100%"
-                                            class="rz-mt-1" />
-                        </RadzenColumn>
-                        <RadzenColumn Size="12" SizeMD="2" Style="display:flex;align-items:flex-end;padding-bottom:0">
+                        <RadzenColumn Size="12" SizeMD="3" Style="display:flex;align-items:flex-end;padding-bottom:0">
                             <RadzenStack Orientation="Orientation.Horizontal" Gap="0.4rem">
                                 <RadzenButton Text="Assign" ButtonStyle="ButtonStyle.Primary" Size="ButtonSize.Small"
-                                              Disabled="@(_assignRoleId == Guid.Empty || _assignBuId == Guid.Empty)"
+                                              Disabled="@(_assignRoleId == Guid.Empty)"
                                               Click="@ConfirmAssignRoleAsync" IsBusy="_actioning" />
                                 <RadzenButton Icon="close" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
                                               Click="@(() => _showAssignRolePanel = false)" />
                             </RadzenStack>
                         </RadzenColumn>
                     </RadzenRow>
-                    @if (_assignRoleId != Guid.Empty)
-                    {
-                        var selected = _availableRoles.FirstOrDefault(r => r.RoleId == _assignRoleId);
-                        @if (selected is not null && selected.Permissions.Any())
-                        {
-                            <RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-text-secondary-color)">
-                                Permissions: @string.Join(", ", selected.Permissions)
-                            </RadzenText>
-                        }
-                    }
                 }
             </RadzenCard>
         </RadzenColumn>
@@ -234,7 +265,8 @@ else
                 else
                 {
                     <RadzenDataGrid Data="@_user.DataAccessPolicies" TItem="UserDataAccessPolicyDto"
-                                    AllowSorting="true" PageSize="10" AllowPaging="@(_user.DataAccessPolicies.Count > 10)">
+                                    AllowSorting="true" PageSize="10"
+                                    AllowPaging="@(_user.DataAccessPolicies.Count > 10)">
                         <Columns>
                             <RadzenDataGridColumn TItem="UserDataAccessPolicyDto" Property="PolicyName" Title="Policy" />
                             <RadzenDataGridColumn TItem="UserDataAccessPolicyDto" Title="Assigned">
@@ -273,7 +305,9 @@ else
                                 var pol = _availablePolicies.FirstOrDefault(p => p.PolicyId == _assignPolicyId);
                                 @if (pol is not null)
                                 {
-                                    <RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-text-secondary-color)" class="rz-mt-1">
+                                    <RadzenText TextStyle="TextStyle.Caption"
+                                                Style="color:var(--rz-text-secondary-color)"
+                                                class="rz-mt-1">
                                         @pol.AllowedBusinessUnitIds.Count BU(s) · @pol.AllowedLegalEntityIds.Count LE(s) in scope
                                     </RadzenText>
                                 }
@@ -330,36 +364,39 @@ else
 
     // ── State ─────────────────────────────────────────────────────────────────
 
-    private UserDetailDto?                  _user;
-    private bool                            _loading = true;
-    private bool                            _actioning;
+    private UserDetailDto?             _user;
+    private bool                       _loading = true;
+    private bool                       _actioning;
 
-    // Role assignment panel
-    private bool                            _showAssignRolePanel;
-    private Guid                            _assignRoleId;
-    private Guid                            _assignBuId;
-    private List<ApplicationRoleDto>        _availableRoles  = [];
-    private List<BusinessUnitDto>           _availableBus    = [];
-    private Dictionary<Guid, string>        _buNames         = [];
+    // Role assignment — BU removed (ADR-007 replaced: roles are now tenant-global)
+    private bool                       _showAssignRolePanel;
+    private Guid                       _assignRoleId;
+    private List<ApplicationRoleDto>   _availableRoles = [];
 
-    // Policy assignment panel
-    private bool                            _showAssignPolicyPanel;
-    private Guid                            _assignPolicyId;
-    private List<DataAccessPolicyDto>       _availablePolicies = [];
+    // Revoked role history display (Issue #45)
+    private bool                       _showRevokedRoles;
+    private List<UserRoleAssignmentDto> _activeRoleAssignments  = [];
+    private List<UserRoleAssignmentDto> _revokedRoleAssignments = [];
+
+    // Policy assignment
+    private bool                       _showAssignPolicyPanel;
+    private Guid                       _assignPolicyId;
+    private List<DataAccessPolicyDto>  _availablePolicies = [];
 
     // Name editing
-    private bool                            _editingName;
-    private string                          _newFullName = string.Empty;
+    private bool                       _editingName;
+    private string                     _newFullName = string.Empty;
 
     // Reset password dialog
-    private bool                            _showResetPasswordDialog;
-    private string                          _newPassword        = string.Empty;
-    private string                          _confirmNewPassword = string.Empty;
+    private bool                       _showResetPasswordDialog;
+    private string                     _newPassword        = string.Empty;
+    private string                     _confirmNewPassword = string.Empty;
 
     // ── Lifecycle ─────────────────────────────────────────────────────────────
 
     protected override async Task OnInitializedAsync()
     {
+        // Rule 5.20 — InitialiseAsync MUST be called first before any ApiClient call
         await ((BlazorCurrentUserContext)UserContext).InitialiseAsync();
         await LoadAsync();
     }
@@ -374,16 +411,17 @@ else
 
             if (_user is not null)
             {
-                // Load reference data for dropdowns in parallel
+                // Partition role assignments into active vs revoked (Issue #45)
+                _activeRoleAssignments  = _user.RoleAssignments.Where(r => !r.RevokedAt.HasValue).ToList();
+                _revokedRoleAssignments = _user.RoleAssignments.Where(r =>  r.RevokedAt.HasValue).ToList();
+
+                // Load dropdown data in parallel — no BU list needed (roles are global)
                 var rolesTask    = Api.ListApplicationRolesAsync(UserContext.TenantId.Value);
-                var busTask      = Api.ListBusinessUnitsForTenantAsync(UserContext.TenantId.Value);
                 var policiesTask = Api.ListDataAccessPoliciesAsync(UserContext.TenantId.Value);
-                await Task.WhenAll(rolesTask, busTask, policiesTask);
+                await Task.WhenAll(rolesTask, policiesTask);
 
                 _availableRoles    = (await rolesTask)?.ToList()    ?? [];
-                _availableBus      = (await busTask)?.ToList()      ?? [];
                 _availablePolicies = (await policiesTask)?.ToList() ?? [];
-                _buNames           = _availableBus.ToDictionary(b => b.Id, b => b.Name);
             }
         }
         finally
@@ -397,15 +435,15 @@ else
 
     private void OpenAssignRolePanel()
     {
-        _assignRoleId         = Guid.Empty;
-        _assignBuId           = Guid.Empty;
+        _assignRoleId          = Guid.Empty;
         _showAssignPolicyPanel = false;
         _showAssignRolePanel   = true;
     }
 
     private async Task ConfirmAssignRoleAsync()
     {
-        if (_assignRoleId == Guid.Empty || _assignBuId == Guid.Empty) return;
+        // Guard: only RoleId needed — no BU required (roles are tenant-global)
+        if (_assignRoleId == Guid.Empty) return;
 
         _actioning = true;
         StateHasChanged();
@@ -414,7 +452,6 @@ else
             await Api.AssignRoleToUserAsync(
                 UserId,
                 _assignRoleId,
-                _assignBuId,
                 UserContext.TenantId.Value);
 
             Notifications.Notify(NotificationSeverity.Success, "Role assigned");
@@ -435,7 +472,8 @@ else
     private async Task RevokeRoleAsync(UserRoleAssignmentDto ra)
     {
         var confirmed = await Dialogs.Confirm(
-            $"Remove role '{ra.RoleName}' from this user?", "Revoke Role",
+            $"Remove role '{ra.RoleName}' from this user? This action is recorded for audit.",
+            "Revoke Role",
             new ConfirmOptions { OkButtonText = "Revoke", CancelButtonText = "Cancel" });
         if (confirmed != true) return;
 
@@ -443,10 +481,11 @@ else
         StateHasChanged();
         try
         {
+            // v8: natural key is RoleId only. RequestingUserId captured for audit trail.
             await Api.RevokeRoleFromUserAsync(
                 UserId,
                 ra.RoleId,
-                ra.BusinessUnitId,
+                UserContext.UserId,
                 UserContext.TenantId.Value);
 
             Notifications.Notify(NotificationSeverity.Success, "Role revoked");
@@ -513,7 +552,7 @@ else
         {
             await Api.RevokeDataAccessPolicyFromUserAsync(
                 UserId,
-                p.PolicyId,
+                p.DataAccessPolicyId,
                 UserContext.TenantId.Value);
 
             Notifications.Notify(NotificationSeverity.Success, "Policy revoked");
@@ -573,6 +612,7 @@ else
         StateHasChanged();
         try
         {
+            // DeactivateUserHandler guards cmd.UserId != cmd.RequestingUserId (no self-deactivation)
             await Api.DeactivateUserAsync(
                 UserId,
                 UserContext.TenantId.Value,
@@ -617,11 +657,13 @@ else
     }
 
     // ── Reset Password ────────────────────────────────────────────────────────
+    // ResetUserPasswordHandler — admin reset, no current password verification needed.
+    // ChangeUserPasswordHandler (not exposed here) verifies current password server-side.
 
     private void OpenResetPasswordDialog()
     {
-        _newPassword        = string.Empty;
-        _confirmNewPassword = string.Empty;
+        _newPassword             = string.Empty;
+        _confirmNewPassword      = string.Empty;
         _showResetPasswordDialog = true;
     }
 

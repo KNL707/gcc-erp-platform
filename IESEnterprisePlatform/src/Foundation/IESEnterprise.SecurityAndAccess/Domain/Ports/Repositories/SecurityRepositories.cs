@@ -54,8 +54,13 @@ public interface IDataAccessPolicyRepository
 {
     Task<DataAccessPolicy?> FindByIdAsync(
         DataAccessPolicyId id, TenantId tenantId, CancellationToken ct = default);
+    // In IDataAccessPolicyRepository.cs
+    Task<IReadOnlyList<DataAccessPolicy>> GetByIdsAsync(
+        IEnumerable<DataAccessPolicyId> ids,
+        CancellationToken cancellationToken = default);
     Task<IReadOnlyList<DataAccessPolicy>> ListByTenantAsync(
         TenantId tenantId, CancellationToken ct = default);
     Task AddAsync(DataAccessPolicy policy, CancellationToken ct = default);
     Task UpdateAsync(DataAccessPolicy policy, CancellationToken ct = default);
+    
 }

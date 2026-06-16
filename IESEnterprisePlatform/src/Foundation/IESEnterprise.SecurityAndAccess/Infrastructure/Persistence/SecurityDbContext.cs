@@ -6,103 +6,100 @@ using IESEnterprise.SecurityAndAccess.Domain.ValueObjects;
 using IESEnterprise.SecurityAndAccess.Infrastructure.Persistence.Configurations;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
-using Microsoft.Extensions.Configuration;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace IESEnterprise.SecurityAndAccess.Infrastructure.Persistence;
 
-// ─── SecurityDbContext ────────────────────────────────────────────────────────
-//
-// HasQueryFilter REMOVED — EF Core 10 compiles HasQueryFilter lambdas into the
-// cached model at model-creation time, not at query-execution time. When the
-// DbContext instance is in scope, EF's expression-tree visitor walks `this` and
-// can reach _tenantContext (ITenantContext), calling ValueConverter.Sanitize on
-// the TenantId VO — which is a sealed record that does not implement IConvertible
-// → InvalidCastException on every query.
-//
-// Tenant scoping is instead enforced explicitly in every repository method via
-// EF.Property<Guid>(entity, "TenantId") == rawTenantId (rule 5.22).
-// This is both safe and sufficient — the repositories are the only entry point
-// to these DbSets.
-
-public sealed class SecurityDbContext : DbContext, ISecurityQueryContext
+public class SecurityDbContext : DbContext, ISecurityQueryContext
 {
     private readonly ITenantSchemaResolver _schemaResolver;
+    private readonly ITenantContext _tenantContext;
 
+    // ✅ Matches EXISTING constructor signature (graph L27-29, L17-18)
     public SecurityDbContext(
         DbContextOptions<SecurityDbContext> options,
         ITenantSchemaResolver schemaResolver,
-        ITenantContext tenantContext)   // kept in signature — callers pass it; we discard it here
+        ITenantContext tenantContext)
         : base(options)
     {
         _schemaResolver = schemaResolver;
-        // tenantContext intentionally not stored.
-        // Tenant filtering is enforced per-query in repositories (rule 5.22).
+        _tenantContext = tenantContext;
     }
 
+    // ✅ DbSet Definitions - ONLY Aggregates, NO Value Objects
     public DbSet<User> Users => Set<User>();
     public DbSet<ApplicationRole> ApplicationRoles => Set<ApplicationRole>();
     public DbSet<DataAccessPolicy> DataAccessPolicies => Set<DataAccessPolicy>();
     public DbSet<UserRoleAssignment> UserRoleAssignments => Set<UserRoleAssignment>();
     public DbSet<UserDataAccessPolicy> UserDataAccessPolicies => Set<UserDataAccessPolicy>();
 
-    // ISecurityQueryContext — explicit interface implementation for IQueryable exposure
+    // ✅ ISecurityQueryContext — explicit interface implementation with AsNoTracking
     IQueryable<User> ISecurityQueryContext.Users => Users.AsNoTracking();
     IQueryable<ApplicationRole> ISecurityQueryContext.ApplicationRoles => ApplicationRoles.AsNoTracking();
     IQueryable<DataAccessPolicy> ISecurityQueryContext.DataAccessPolicies => DataAccessPolicies.AsNoTracking();
-    IQueryable<UserRoleAssignment> ISecurityQueryContext.UserRoleAssignments => Set<UserRoleAssignment>().AsNoTracking();
-    IQueryable<UserDataAccessPolicy> ISecurityQueryContext.UserDataAccessPolicies => Set<UserDataAccessPolicy>().AsNoTracking();
+    IQueryable<UserRoleAssignment> ISecurityQueryContext.UserRoleAssignments => UserRoleAssignments.AsNoTracking();
+    IQueryable<UserDataAccessPolicy> ISecurityQueryContext.UserDataAccessPolicies => UserDataAccessPolicies.AsNoTracking();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        base.OnModelCreating(modelBuilder);
+
+        // ── Apply Schema ─────────────────────────────────────────────────────────
+        // ✅ Resolve() takes a string parameter per your ITenantSchemaResolver interface
         var schema = _schemaResolver.Resolve("security");
         modelBuilder.HasDefaultSchema(schema);
 
-        // ── Explicit registration (rule 5.13 — never ApplyConfigurationsFromAssembly) ──
+        // ── Ignore Value Objects ─────────────────────────────────────────────────
+        // Prevents EF convention scanner from registering VOs as entities/owned types.
+        // This resolves "No suitable constructor" and "requires primary key" errors.
+        modelBuilder.Ignore<TenantId>();
+        modelBuilder.Ignore<UserId>();
+        modelBuilder.Ignore<ApplicationRoleId>();
+        modelBuilder.Ignore<BusinessUnitId>();
+        modelBuilder.Ignore<DataAccessPolicyId>();
+        modelBuilder.Ignore<UserRoleAssignmentId>();
+        modelBuilder.Ignore<AllowedBusinessUnitList>();
+        modelBuilder.Ignore<AllowedLegalEntityList>();
+
+        // ── Apply Entity Configurations ──────────────────────────────────────────
+        // All ValueConverter mappings are defined per-property inside these configurations.
+        // ConfigureConventions is NOT available in this EF Core setup.
         modelBuilder.ApplyConfiguration(new UserConfiguration());
-        modelBuilder.ApplyConfiguration(new UserRoleAssignmentConfiguration());
-        modelBuilder.ApplyConfiguration(new UserDataAccessPolicyConfiguration());
         modelBuilder.ApplyConfiguration(new ApplicationRoleConfiguration());
         modelBuilder.ApplyConfiguration(new DataAccessPolicyConfiguration());
-
-        // ── No HasQueryFilter ─────────────────────────────────────────────────
-        // HasQueryFilter with VO-typed properties is incompatible with EF Core 10's
-        // model caching + ValueConverter.Sanitize path. All tenant scoping is
-        // applied explicitly in SqlServerSecurityRepositories.cs via EF.Property<Guid>.
+        modelBuilder.ApplyConfiguration(new UserRoleAssignmentConfiguration());
+        modelBuilder.ApplyConfiguration(new UserDataAccessPolicyConfiguration());
     }
 }
 
-// ─── SecurityDbContextFactory (design-time) ───────────────────────────────────
-
+// ─── Design-Time Factory ──────────────────────────────────────────────────────
+// ✅ FixedSchemaResolver.Resolve(string) matches the actual interface signature
 public sealed class SecurityDbContextFactory : IDesignTimeDbContextFactory<SecurityDbContext>
 {
     public SecurityDbContext CreateDbContext(string[] args)
     {
-        var apiPath = Path.Combine(Directory.GetCurrentDirectory(),
-            "..", "..", "Presentation", "IESEnterprise.Api");
-        var config = new ConfigurationBuilder()
-            .SetBasePath(Path.GetFullPath(apiPath))
-            .AddJsonFile("appsettings.Development.json", optional: true)
-            .Build();
+        var optionsBuilder = new DbContextOptionsBuilder<SecurityDbContext>();
+        optionsBuilder.UseSqlServer(
+            "Server=THUNDER-BIRD\\SQLML;Database=IES_Enterprise_Model;User Id=sa;Password=;TrustServerCertificate=True;");
 
-        var connString = config.GetConnectionString("Platform")
-            ?? "Server=THUNDER-BIRD\\SQLML;Database=IES_Enterprise_Model;User Id=sa;Password=;TrustServerCertificate=True;";
-
-        var opts = new DbContextOptionsBuilder<SecurityDbContext>();
-        opts.UseSqlServer(connString, sql =>
-            sql.MigrationsHistoryTable("__EFMigrationsHistory", "security"));
-
-        return new SecurityDbContext(opts.Options, new FixedSchemaResolver("security"), new DesignTimeTenantContext());
+        return new SecurityDbContext(
+            optionsBuilder.Options,
+            new FixedSchemaResolver(),
+            new DesignTimeTenantContext());
     }
+}
 
-    private sealed class FixedSchemaResolver(string schema) : ITenantSchemaResolver
-    {
-        public string Resolve(string contextShortName) => schema;
-    }
+// ─── Design-Time Helpers ──────────────────────────────────────────────────────
+// ✅ FixedSchemaResolver implements Resolve(string), NOT Resolve()
+file sealed class FixedSchemaResolver : ITenantSchemaResolver
+{
+    public string Resolve(string defaultSchema) => defaultSchema;
+}
 
-    private sealed class DesignTimeTenantContext : ITenantContext
-    {
-        public TenantId CurrentTenantId => new(Guid.Empty);
-        public string CurrentTenantSlug => "__design__";
-        public bool IsResolved => true;
-    }
+public sealed class DesignTimeTenantContext : ITenantContext
+{
+    // ✅ Matches ITenantContext interface exactly per v7 handoff
+    public TenantId CurrentTenantId => new(Guid.Empty);
+    public string CurrentTenantSlug => "demo";
+    public bool IsResolved => true;
 }

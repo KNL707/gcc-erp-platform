@@ -101,7 +101,7 @@ public static class SecurityEndpoints
             IMediator m, CancellationToken ct) =>
         {
             var assignmentId = await m.Send(
-                new AssignRoleToUserCommand(req.TenantId, userId, req.RoleId, req.BusinessUnitId), ct);
+                new AssignRoleToUserCommand(req.TenantId, userId, req.RoleId), ct);
             return Results.Created($"/api/security/users/{userId}/roles/{assignmentId}", assignmentId);
         });
 
@@ -194,8 +194,10 @@ public static class SecurityEndpoints
         {
             var id = await m.Send(new CreateDataAccessPolicyCommand(
                 req.TenantId, req.Name,
-                req.AllowedBusinessUnitIds ?? [],
-                req.AllowedLegalEntityIds ?? []), ct);
+                string.Empty,       // Add ContextName
+                req.AllowedBusinessUnitIds ?? new(),   // Ensure it's a list
+                req.AllowedLegalEntityIds ?? new()), ct);  // Add AllowedLegalEntityIds
+
             return Results.Created($"/api/security/policies/{id}", id);
         });
 
@@ -206,7 +208,7 @@ public static class SecurityEndpoints
             IMediator m, CancellationToken ct) =>
         {
             await m.Send(new UpdateDataAccessPolicyCommand(
-                req.TenantId, policyId, req.Name,
+                req.TenantId, policyId, req.Name, string.Empty,
                 req.AllowedBusinessUnitIds ?? [],
                 req.AllowedLegalEntityIds ?? []), ct);
             return Results.NoContent();

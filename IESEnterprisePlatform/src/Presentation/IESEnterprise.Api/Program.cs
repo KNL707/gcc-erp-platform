@@ -1,5 +1,6 @@
 using FluentValidation;
 using IESEnterprise.Api.Endpoints;
+using IESEnterprise.Api.Seed;
 using IESEnterprise.CampaignManagement.Infrastructure.DependencyInjection;
 using IESEnterprise.CustomerRelationship.Infrastructure.DependencyInjection;
 using IESEnterprise.CustomerRelationship.Infrastructure.Messaging;
@@ -11,17 +12,18 @@ using IESEnterprise.Platform.Provisioning.Infrastructure.DependencyInjection;
 using IESEnterprise.Platform.Provisioning.Infrastructure.Persistence;
 using IESEnterprise.SalesManagement.Infrastructure.DependencyInjection;
 using IESEnterprise.SecurityAndAccess.Application.Commands;
+using IESEnterprise.SecurityAndAccess.Application.Ports;
 using IESEnterprise.SecurityAndAccess.Infrastructure.DependencyInjection;
-using IESEnterprise.Api.Seed;
+using IESEnterprise.SecurityAndAccess.Infrastructure.Services;
 using MassTransit;
 using MediatR;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using OpenIddict.Abstractions;
 using OpenIddict.Server.AspNetCore;
 using System.Security.Claims;
-using Microsoft.AspNetCore.Mvc;
 
 
 
@@ -29,6 +31,12 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.AddServiceDefaults();
 builder.Services.AddMultitenancy();
+
+// 1. Ensure IHttpContextAccessor is registered (HttpContextCurrentUser needs this to read JWT claims)
+builder.Services.AddHttpContextAccessor();
+
+// 2. Register the ICurrentUser port to its infrastructure implementation
+builder.Services.AddScoped<ICurrentUser, HttpContextCurrentUser>();
 
 // ── MediatR — scan all bounded-context handler assemblies ────────────────────
 builder.Services.AddMediatR(cfg =>
@@ -329,7 +337,7 @@ app.MapPost("/account/login", async (HttpContext ctx) =>
         new(OpenIddictConstants.Claims.Name,    user.FullName),
         new("tenant_slug", tenantSlug),
         new("tenant_id",   tenantId.ToString()),   // ← GUID string, NOT empty
-        new("bu_id",       primaryRole?.BusinessUnitId.ToString() ?? Guid.Empty.ToString()),
+        new("bu_id",       Guid.Empty.ToString()),
         new(ClaimTypes.Role, "EnterpriseAdministrator"),
     };
 

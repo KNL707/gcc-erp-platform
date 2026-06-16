@@ -11,7 +11,7 @@ namespace IESEnterprise.SecurityAndAccess.Domain.Aggregates;
 /// <summary>
 /// Represents a platform user within a tenant.
 /// Tied to the OpenIddict subject — UserId.Value is the OpenIddict subject claim.
-/// Role assignments are BU-scoped (ADR-007).
+/// Role assignments are tenant-global; Business Unit scope is controlled via DataAccessPolicies.
 /// </summary>
 public sealed class User : AggregateRoot<UserId>
 {
@@ -121,22 +121,22 @@ public sealed class User : AggregateRoot<UserId>
         PasswordCredential = newCredential;
         RaiseDomainEvent(new UserPasswordReset(Id, TenantId, DateTimeOffset.UtcNow));
     }
+
     // ── Role Assignment ───────────────────────────────────────────────────────
 
-    public UserRoleAssignment AssignRole(ApplicationRoleId roleId, Guid businessUnitId)
+    /// <summary>
+    /// Assigns a global role to the user. BU scope is controlled separately via DataAccessPolicies.
+    /// </summary>
+    public UserRoleAssignment AssignRole(ApplicationRoleId roleId)
     {
-        if (businessUnitId == Guid.Empty)
-            throw new ArgumentException(
-                "BusinessUnitId is required for role assignments (ADR-007).", nameof(businessUnitId));
-
-        // Natural key idempotency: same role in same BU is a duplicate
+        // Natural key idempotency: same active role is a duplicate
         var existing = _roleAssignments.FirstOrDefault(
-            ra => ra.RoleId == roleId && ra.BusinessUnitId == businessUnitId);
+            ra => ra.RoleId == roleId && ra.RevokedAt == null);
 
         if (existing is not null)
             throw new RoleAlreadyAssignedDomainException(Id.Value, roleId.Value);
 
-        var assignment = UserRoleAssignment.Create(Id, roleId, TenantId, businessUnitId);
+        var assignment = UserRoleAssignment.Create(Id, roleId, TenantId);
         _roleAssignments.Add(assignment);
 
         RaiseDomainEvent(new RoleAssignedToUser(
@@ -145,21 +145,27 @@ public sealed class User : AggregateRoot<UserId>
         return assignment;
     }
 
-    public void RevokeRole(UserRoleAssignmentId assignmentId)
+    /// <summary>
+    /// Revokes a role from the user using the natural key (RoleId) and marks it as revoked (soft-delete).
+    /// </summary>
+    public void RevokeRole(ApplicationRoleId roleId, UserId revokedByUserId)
     {
-        var assignment = _roleAssignments.FirstOrDefault(ra => ra.Id == assignmentId)
-            ?? throw new RoleAssignmentNotFoundDomainException(assignmentId.Value);
+        var assignment = _roleAssignments.FirstOrDefault(ra => ra.RoleId == roleId && ra.RevokedAt == null)
+            ?? throw new RoleAssignmentNotFoundDomainException(roleId.Value);
 
-        _roleAssignments.Remove(assignment);
+        // Soft-delete: mark as revoked instead of removing from collection
+        assignment.Revoke(revokedByUserId);
+
         RaiseDomainEvent(new RoleRevokedFromUser(
-            assignmentId, Id, assignment.RoleId, TenantId, DateTimeOffset.UtcNow));
+            assignment.Id, Id, roleId, TenantId, DateTimeOffset.UtcNow));
     }
 
     // ── Data Access Policy ────────────────────────────────────────────────────
 
     public UserDataAccessPolicy AssignDataAccessPolicy(DataAccessPolicyId policyId)
     {
-        var existing = _dataAccessPolicies.FirstOrDefault(p => p.PolicyId == policyId);
+        // Updated to use DataAccessPolicyId to match the updated entity
+        var existing = _dataAccessPolicies.FirstOrDefault(p => p.DataAccessPolicyId == policyId);
         if (existing is not null)
             throw new DataAccessPolicyAlreadyAssignedDomainException(Id.Value, policyId.Value);
 
@@ -172,7 +178,8 @@ public sealed class User : AggregateRoot<UserId>
 
     public void RevokeDataAccessPolicy(DataAccessPolicyId policyId)
     {
-        var link = _dataAccessPolicies.FirstOrDefault(p => p.PolicyId == policyId)
+        // Updated to use DataAccessPolicyId to match the updated entity
+        var link = _dataAccessPolicies.FirstOrDefault(p => p.DataAccessPolicyId == policyId)
             ?? throw new DataAccessPolicyNotFoundDomainException(policyId.Value);
 
         _dataAccessPolicies.Remove(link);

@@ -143,8 +143,12 @@ public static class OpenIddictEndpoints
                 Destinations.AccessToken, Destinations.IdentityToken));
             identity.AddClaim(AC("tenant_slug", "demo",
                 Destinations.AccessToken, Destinations.IdentityToken));
-            identity.AddClaim(AC("bu_id",
-                primaryRole?.BusinessUnitId.ToString() ?? Guid.Parse("E6009CB1-CE39-4D91-9CF8-E0774825A442").ToString(),
+
+            // Note: bu_id is now derived from DataAccessPolicies, not UserRoleAssignment
+            // For Phase 1, using first DataAccessPolicy's BusinessUnitId or default
+            var buId = user.DataAccessPolicies.FirstOrDefault()?.DataAccessPolicyId.Value
+                       ?? Guid.Parse("E6009CB1-CE39-4D91-9CF8-E0774825A442");
+            identity.AddClaim(AC("bu_id", buId.ToString(),
                 Destinations.AccessToken, Destinations.IdentityToken));
 
             // Role claims → both tokens so cookie principal has roles for [Authorize]

@@ -1,4 +1,7 @@
-﻿using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
+﻿//using IESEnterprise.Platform.SharedKernel.Application.Contracts;
+using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
+using MediatR;
+using Microsoft.AspNetCore.Mvc;
 
 namespace IESEnterprise.SecurityAndAccess.Application.Commands;
 
@@ -6,117 +9,97 @@ namespace IESEnterprise.SecurityAndAccess.Application.Commands;
 // USER COMMANDS
 // ═══════════════════════════════════════════════════════════════════════════════
 
-/// <summary>Creates a new user within the tenant. Password will be hashed by the handler.</summary>
 [Permission("User:Create")]
 public sealed record CreateUserCommand(
     Guid TenantId,
     string Email,
     string FullName,
-    string Password,
-    Guid? InitialRoleId = null) : ICommand<Guid>;
+    string Password) : ICommand<Guid>;
 
-/// <summary>Updates the user's full name.</summary>
 [Permission("User:Update")]
 public sealed record UpdateUserFullNameCommand(
     Guid TenantId,
     Guid UserId,
-    string NewFullName) : ICommand;
+    string NewFullName) : ICommand<Unit>;
 
-/// <summary>Changes password — requires the current password for verification.</summary>
 [Permission("User:Update")]
 public sealed record ChangeUserPasswordCommand(
     Guid TenantId,
     Guid UserId,
     string CurrentPassword,
-    string NewPassword) : ICommand;
+    string NewPassword) : ICommand<Unit>;
 
-/// <summary>Admin resets a user's password without requiring the current password.</summary>
 [Permission("User:ResetPassword")]
 public sealed record ResetUserPasswordCommand(
     Guid TenantId,
     Guid UserId,
-    string NewPassword) : ICommand;
+    string NewPassword) : ICommand<Unit>;
 
-/// <summary>Deactivates a user — they can no longer log in.</summary>
 [Permission("User:Deactivate")]
 public sealed record DeactivateUserCommand(
     Guid TenantId,
     Guid UserId,
-    Guid RequestingUserId) : ICommand;
+    Guid RequestingUserId) : ICommand<Unit>;
 
-/// <summary>Reactivates a previously deactivated user.</summary>
 [Permission("User:Reactivate")]
 public sealed record ReactivateUserCommand(
     Guid TenantId,
-    Guid UserId) : ICommand;
+    Guid UserId) : ICommand<Unit>;
 
-// ═══════════════════════════════════════════════════════════════════════════════
+// ══════════════════════════════════════════════════════════════════════════════
 // ROLE ASSIGNMENT COMMANDS
 // ═══════════════════════════════════════════════════════════════════════════════
 
-/// <summary>
-/// Assigns an ApplicationRole to a user, scoped to a specific BusinessUnit (ADR-007).
-/// BusinessUnitId is required — roles are always BU-scoped.
-/// </summary>
 [Permission("ApplicationRole:Assign")]
 public sealed record AssignRoleToUserCommand(
     Guid TenantId,
     Guid UserId,
-    Guid RoleId,
-    Guid BusinessUnitId) : ICommand<Guid>;
+    Guid RoleId) : ICommand<Guid>;
 
-/// <summary>
-/// Revokes a role assignment identified by the natural key (UserId, RoleId, BusinessUnitId).
-/// UserRoleAssignmentId is ephemeral — the shadow __EFId int is the actual DB PK and is
-/// not exposed. The unique index on (UserId, RoleId, BusinessUnitId) is the correct identity.
-/// </summary>
 [Permission("ApplicationRole:Assign")]
 public sealed record RevokeRoleFromUserCommand(
     Guid TenantId,
     Guid UserId,
     Guid RoleId,
-    Guid BusinessUnitId) : ICommand;
+    Guid RequestingUserId) : ICommand<Unit>;
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // DATA ACCESS POLICY COMMANDS
 // ═══════════════════════════════════════════════════════════════════════════════
 
-/// <summary>Creates a new DataAccessPolicy defining which BUs/LegalEntities are visible.</summary>
 [Permission("DataAccessPolicy:Create")]
 public sealed record CreateDataAccessPolicyCommand(
     Guid TenantId,
     string Name,
-    List<Guid> AllowedBusinessUnitIds,
+    string ContextName,
+    List<Guid> AllowedBusinessUnitIds, // Changed from Guid BusinessUnitId
     List<Guid> AllowedLegalEntityIds) : ICommand<Guid>;
 
-/// <summary>Updates an existing DataAccessPolicy's name and allowed scope.</summary>
 [Permission("DataAccessPolicy:Update")]
 public sealed record UpdateDataAccessPolicyCommand(
     Guid TenantId,
     Guid PolicyId,
     string Name,
-    List<Guid> AllowedBusinessUnitIds,
-    List<Guid> AllowedLegalEntityIds) : ICommand;
+    string ContextName,
+    List<Guid> AllowedBusinessUnitIds, // Changed from Guid BusinessUnitId
+    List<Guid> AllowedLegalEntityIds) : ICommand<Unit>;
 
-/// <summary>Assigns a DataAccessPolicy to a user.</summary>
 [Permission("DataAccessPolicy:Assign")]
 public sealed record AssignDataAccessPolicyToUserCommand(
     Guid TenantId,
     Guid UserId,
-    Guid PolicyId) : ICommand;
+    Guid PolicyId) : ICommand<Unit>;
 
-/// <summary>Revokes a DataAccessPolicy from a user.</summary>
 [Permission("DataAccessPolicy:Assign")]
 public sealed record RevokeDataAccessPolicyFromUserCommand(
     Guid TenantId,
     Guid UserId,
-    Guid PolicyId) : ICommand;
+    Guid PolicyId) : ICommand<Unit>;
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // APPLICATION ROLE COMMANDS
 // ═══════════════════════════════════════════════════════════════════════════════
 
-/// <summary>Creates a new ApplicationRole for the tenant.</summary>
 [Permission("ApplicationRole:Create")]
 public sealed record CreateApplicationRoleCommand(
     Guid TenantId,
@@ -126,11 +109,10 @@ public sealed record CreateApplicationRoleCommand(
     bool IsSystemRole,
     IEnumerable<string> Permissions) : ICommand<Guid>;
 
-/// <summary>Deletes a custom (non-system) ApplicationRole.</summary>
 [Permission("ApplicationRole:Delete")]
 public sealed record DeleteApplicationRoleCommand(
     Guid TenantId,
-    Guid RoleId) : ICommand;
+    Guid RoleId) : ICommand<Unit>;
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // QUERIES
@@ -150,12 +132,12 @@ public sealed record GetUserDetailQuery(
     Guid UserId) : IQuery<UserDetailDto?>;
 
 [Permission("ApplicationRole:Read")]
-public sealed record ListApplicationRolesQuery(
-    Guid TenantId) : IQuery<IReadOnlyList<ApplicationRoleDto>>;
+public sealed record ListApplicationRolesQuery(Guid TenantId)
+    : IQuery<IReadOnlyList<ApplicationRoleDto>>;
 
 [Permission("DataAccessPolicy:Read")]
-public sealed record ListDataAccessPoliciesQuery(
-    Guid TenantId) : IQuery<IReadOnlyList<DataAccessPolicyDto>>;
+public sealed record ListDataAccessPoliciesQuery(Guid TenantId)
+    : IQuery<IReadOnlyList<DataAccessPolicyDto>>;
 
 [Permission("DataAccessPolicy:Read")]
 public sealed record GetDataAccessPolicyQuery(
@@ -163,7 +145,7 @@ public sealed record GetDataAccessPolicyQuery(
     Guid PolicyId) : IQuery<DataAccessPolicyDto?>;
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// DTOs
+// DTOS
 // ═══════════════════════════════════════════════════════════════════════════════
 
 public sealed record UserSummaryDto(
@@ -189,12 +171,17 @@ public sealed record UserRoleAssignmentDto(
     Guid RoleId,
     string RoleName,
     string ContextName,
-    Guid BusinessUnitId,
-    DateTimeOffset AssignedAt);
+    DateTimeOffset AssignedAt,
+    DateTimeOffset? RevokedAt,
+    Guid? RevokedBy);
 
+// v8 — Mirrors DataAccessPolicyDto: single BU replaced with list.
+// GetUserDetailQueryHandler passes AllowedBusinessUnitIds.Select(b => b.Value).ToList()
+// into this position — must be IReadOnlyList<Guid>, not Guid.
 public sealed record UserDataAccessPolicyDto(
     Guid PolicyId,
     string PolicyName,
+    IReadOnlyList<Guid> AllowedBusinessUnitIds,
     DateTimeOffset AssignedAt);
 
 public sealed record ApplicationRoleDto(
@@ -205,9 +192,13 @@ public sealed record ApplicationRoleDto(
     bool IsSystemRole,
     IReadOnlyList<string> Permissions);
 
+// v8 — Domain now carries multi-BU / multi-LE lists.
+// BusinessUnitId (single Guid) removed; AllowedBusinessUnitIds list added to match
+// DataAccessPolicy aggregate and CreateDataAccessPolicyCommand parameter shapes.
 public sealed record DataAccessPolicyDto(
     Guid PolicyId,
     string Name,
+    string ContextName,
     IReadOnlyList<Guid> AllowedBusinessUnitIds,
     IReadOnlyList<Guid> AllowedLegalEntityIds);
 

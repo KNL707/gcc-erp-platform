@@ -1,6 +1,7 @@
 ﻿using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using IESEnterprise.SecurityAndAccess.Application.Commands;
+using IESEnterprise.SecurityAndAccess.Application.Ports;
 using IESEnterprise.SecurityAndAccess.Domain.Aggregates;
 using IESEnterprise.SecurityAndAccess.Domain.Exceptions;
 using IESEnterprise.SecurityAndAccess.Domain.Ports.Repositories;
@@ -13,7 +14,6 @@ using Microsoft.EntityFrameworkCore;
 namespace IESEnterprise.SecurityAndAccess.Application.Handlers;
 
 // ─── ISecurityQueryContext ────────────────────────────────────────────────────
-
 public interface ISecurityQueryContext
 {
     IQueryable<Domain.Aggregates.User> Users { get; }
@@ -27,19 +27,14 @@ public interface ISecurityQueryContext
 // QUERY HANDLERS
 // =============================================================================
 
-// ─── ListUsersQueryHandler ────────────────────────────────────────────────────
-
 internal sealed class ListUsersQueryHandler(ISecurityQueryContext db)
     : IRequestHandler<ListUsersQuery, PagedResult<UserSummaryDto>>
 {
     public async Task<PagedResult<UserSummaryDto>> Handle(
         ListUsersQuery query, CancellationToken ct)
     {
-        // 1. Keep the strongly-typed TenantId from the query object
-        //var tenantId = query.TenantId;
         var tenantId = new TenantId(query.TenantId);
 
-        // 2. Change <Guid> to <TenantId> to match the EF Core ValueConverter
         var q = db.Users.Where(u => EF.Property<TenantId>(u, "TenantId") == tenantId);
 
         if (query.IsActiveFilter.HasValue)
@@ -58,119 +53,27 @@ internal sealed class ListUsersQueryHandler(ISecurityQueryContext db)
             .Skip((query.Page - 1) * query.PageSize)
             .Take(query.PageSize)
             .Select(u => new UserSummaryDto(
-                // 3. Change <Guid> to your strongly-typed ID type (e.g., UserId).
-                //    If your DTO requires a raw Guid, append .Value (EF Core can translate this in projections).
                 EF.Property<UserId>(u, "Id").Value,
                 u.Email,
                 u.FullName,
                 u.IsActive,
                 u.CreatedAt,
-                u.RoleAssignments.Count))
+                u.RoleAssignments.Count(ra => ra.RevokedAt == null)))
             .ToListAsync(ct);
 
         return new PagedResult<UserSummaryDto>(items, total, query.Page, query.PageSize);
     }
 }
 
-
-// ─── GetUserDetailQueryHandler ────────────────────────────────────────────────
-
-internal sealed class GetUserDetailQueryHandler(
-    ISecurityQueryContext db,
-    IApplicationRoleRepository roleRepository)
+internal sealed class GetUserDetailQueryHandler(ISecurityQueryContext db)
     : IRequestHandler<GetUserDetailQuery, UserDetailDto?>
 {
     public async Task<UserDetailDto?> Handle(
-    //GetUserDetailQuery query, CancellationToken ct)
-    //{
-    //    var rawUserId = query.UserId;
-    //    var rawTenantId = query.TenantId;
-
-    //    // Project directly — never materialize User entity.
-    //    // EF identity resolution on FirstOrDefaultAsync triggers Sanitize on UserId VO.
-    //    // Projection bypasses that path entirely.
-    //    var userData = await db.Users
-    //        .Where(u => EF.Property<Guid>(u, "Id") == rawUserId
-    //                 && EF.Property<Guid>(u, "TenantId") == rawTenantId)
-    //        .Select(u => new
-    //        {
-    //            Id = EF.Property<Guid>(u, "Id"),       // rule 5.22
-    //            TenantId = EF.Property<Guid>(u, "TenantId"), // rule 5.22
-    //            u.Email,
-    //            u.FullName,
-    //            u.IsActive,
-    //            u.CreatedAt
-    //        })
-    //        .FirstOrDefaultAsync(ct);
-
-    //    if (userData is null) return null;
-
-    //    var roleAssignments = await db.UserRoleAssignments
-    //        .Where(ra => EF.Property<Guid>(ra, "UserId") == rawUserId
-    //                  && EF.Property<Guid>(ra, "TenantId") == rawTenantId)
-    //        .Select(ra => new
-    //        {
-    //            RoleId = EF.Property<Guid>(ra, "RoleId"), // rule 5.22
-    //            ra.BusinessUnitId,
-    //            ra.AssignedAt
-    //        })
-    //        .ToListAsync(ct);
-
-    //    var dataAccessPolicies = await db.UserDataAccessPolicies
-    //        .Where(udap => EF.Property<Guid>(udap, "UserId") == rawUserId
-    //                    && EF.Property<Guid>(udap, "TenantId") == rawTenantId)
-    //        .Select(udap => new
-    //        {
-    //            PolicyId = EF.Property<Guid>(udap, "PolicyId"), // rule 5.22
-    //            udap.AssignedAt
-    //        })
-    //        .ToListAsync(ct);
-
-    //    var tenantId = new TenantId(rawTenantId);
-    //    var allRoles = await roleRepository.ListByTenantAsync(tenantId, ct);
-    //    var roleMap = allRoles.ToDictionary(r => r.Id.Value, r => r);
-
-    //    var roleAssignmentDtos = roleAssignments.Select(ra =>
-    //    {
-    //        roleMap.TryGetValue(ra.RoleId, out var role);
-    //        return new UserRoleAssignmentDto(
-    //            Guid.NewGuid(),   // assignment has no stable Guid — shadow __EFId
-    //            ra.RoleId,
-    //            role?.Name ?? "Unknown",
-    //            role?.ContextName ?? string.Empty,
-    //            ra.BusinessUnitId,
-    //            ra.AssignedAt);
-    //    }).ToList();
-
-    //    var rawPolicyIds = dataAccessPolicies.Select(p => p.PolicyId).ToList();
-    //    var policies = await db.DataAccessPolicies
-    //        .Where(p => rawPolicyIds.Contains(EF.Property<Guid>(p, "Id"))
-    //                 && EF.Property<Guid>(p, "TenantId") == rawTenantId)
-    //        .Select(p => new { Id = EF.Property<Guid>(p, "Id"), p.Name }) // rule 5.22
-    //        .ToListAsync(ct);
-    //    var policyMap = policies.ToDictionary(p => p.Id, p => p.Name);
-
-    //    var policyDtos = dataAccessPolicies.Select(udap => new UserDataAccessPolicyDto(
-    //        udap.PolicyId,
-    //        policyMap.GetValueOrDefault(udap.PolicyId) ?? "Unknown",
-    //        udap.AssignedAt)).ToList();
-
-    //    return new UserDetailDto(
-    //        userData.Id,
-    //        userData.TenantId,
-    //        userData.Email,
-    //        userData.FullName,
-    //        userData.IsActive,
-    //        userData.CreatedAt,
-    //        roleAssignmentDtos,
-    //        policyDtos);
-    //}
-    GetUserDetailQuery query, CancellationToken ct)
+        GetUserDetailQuery query, CancellationToken ct)
     {
         var userId = new UserId(query.UserId);
         var tenantId = new TenantId(query.TenantId);
 
-        // One single trip to the database fetches everything simultaneously
         var combinedData = await db.Users
             .Where(u => EF.Property<UserId>(u, "Id") == userId
                      && EF.Property<TenantId>(u, "TenantId") == tenantId)
@@ -185,23 +88,24 @@ internal sealed class GetUserDetailQueryHandler(
                     u.IsActive,
                     u.CreatedAt
                 },
-                // Correlate assignments inside the IQueryable provider tree
                 RoleAssignments = db.UserRoleAssignments
                     .Where(ra => EF.Property<UserId>(ra, "UserId") == userId
                               && EF.Property<TenantId>(ra, "TenantId") == tenantId)
                     .Select(ra => new
                     {
-                        RoleId = EF.Property<ApplicationRoleId>(ra, "RoleId").Value,
-                        ra.BusinessUnitId,
-                        ra.AssignedAt
+                        ra.Id,
+                        RoleId = EF.Property<ApplicationRoleId>(ra, "RoleId"),
+                        ra.AssignedAt,
+                        ra.RevokedAt,
+                        ra.RevokedBy
                     })
                     .ToList(),
-                // Correlate policies safely without the TenantId column
                 DataAccessPolicies = db.UserDataAccessPolicies
-                    .Where(udap => EF.Property<UserId>(udap, "UserId") == userId)
+                    .Where(udap => EF.Property<UserId>(udap, "UserId") == userId
+                                && EF.Property<TenantId>(udap, "TenantId") == tenantId)
                     .Select(udap => new
                     {
-                        PolicyId = EF.Property<DataAccessPolicyId>(udap, "PolicyId").Value,
+                        PolicyId = EF.Property<DataAccessPolicyId>(udap, "DataAccessPolicyId"),
                         udap.AssignedAt
                     })
                     .ToList()
@@ -210,35 +114,46 @@ internal sealed class GetUserDetailQueryHandler(
 
         if (combinedData is null) return null;
 
-        // Fetch master roles from repository
-        var allRoles = await roleRepository.ListByTenantAsync(tenantId, ct);
+        var allRoles = await db.ApplicationRoles
+            .Where(r => EF.Property<TenantId>(r, "TenantId") == tenantId)
+            .ToListAsync(ct);
         var roleMap = allRoles.ToDictionary(r => r.Id.Value, r => r);
 
-        var roleAssignmentDtos = combinedData.RoleAssignments.Select(ra =>
-        {
-            roleMap.TryGetValue(ra.RoleId, out var role);
-            return new UserRoleAssignmentDto(
-                Guid.NewGuid(),
-                ra.RoleId,
-                role?.Name ?? "Unknown",
-                role?.ContextName ?? string.Empty,
-                ra.BusinessUnitId,
-                ra.AssignedAt);
-        }).ToList();
-
-        // Query Master DataAccessPolicies using the pre-fetched policy IDs
-        var typedPolicyIds = combinedData.DataAccessPolicies.Select(p => new DataAccessPolicyId(p.PolicyId)).ToList();
+        var typedPolicyIds = combinedData.DataAccessPolicies.Select(p => p.PolicyId).ToList();
         var policies = await db.DataAccessPolicies
             .Where(p => typedPolicyIds.Contains(EF.Property<DataAccessPolicyId>(p, "Id"))
                      && EF.Property<TenantId>(p, "TenantId") == tenantId)
-            .Select(p => new { Id = EF.Property<DataAccessPolicyId>(p, "Id").Value, p.Name })
+            .Select(p => new {
+                Id = EF.Property<DataAccessPolicyId>(p, "Id").Value,
+                p.Name,
+                p.AllowedBusinessUnitIds,
+                p.AllowedLegalEntityIds
+            })
             .ToListAsync(ct);
-        var policyMap = policies.ToDictionary(p => p.Id, p => p.Name);
+        var policyMap = policies.ToDictionary(p => p.Id, p => p);
 
-        var policyDtos = combinedData.DataAccessPolicies.Select(udap => new UserDataAccessPolicyDto(
-            udap.PolicyId,
-            policyMap.GetValueOrDefault(udap.PolicyId) ?? "Unknown",
-            udap.AssignedAt)).ToList();
+        var roleAssignmentDtos = combinedData.RoleAssignments.Select(ra =>
+        {
+            roleMap.TryGetValue(ra.RoleId.Value, out var role);
+            return new UserRoleAssignmentDto(
+                ra.Id.Value, // FIX: Added .Value
+                ra.RoleId.Value, // FIX: Added .Value
+                role?.Name ?? "Unknown",
+                role?.ContextName ?? string.Empty,
+                ra.AssignedAt,
+                ra.RevokedAt,
+                ra.RevokedBy?.Value);
+        }).ToList();
+
+        var policyDtos = combinedData.DataAccessPolicies.Select(udap =>
+        {
+            policyMap.TryGetValue(udap.PolicyId.Value, out var policy);
+            return new UserDataAccessPolicyDto(
+                udap.PolicyId.Value,
+                policy?.Name ?? "Unknown",
+                policy?.AllowedBusinessUnitIds.Ids.ToList() ?? new List<Guid>(),
+                udap.AssignedAt);
+        }).ToList();
 
         return new UserDetailDto(
             combinedData.User.Id,
@@ -250,11 +165,7 @@ internal sealed class GetUserDetailQueryHandler(
             roleAssignmentDtos,
             policyDtos);
     }
-
-
 }
-
-// ─── ListApplicationRolesQueryHandler ────────────────────────────────────────
 
 internal sealed class ListApplicationRolesQueryHandler(IApplicationRoleRepository roleRepository)
     : IRequestHandler<ListApplicationRolesQuery, IReadOnlyList<ApplicationRoleDto>>
@@ -270,24 +181,35 @@ internal sealed class ListApplicationRolesQueryHandler(IApplicationRoleRepositor
     }
 }
 
-// ─── ListDataAccessPoliciesQueryHandler ──────────────────────────────────────
-
-internal sealed class ListDataAccessPoliciesQueryHandler(IDataAccessPolicyRepository policyRepository)
-    : IRequestHandler<ListDataAccessPoliciesQuery, IReadOnlyList<DataAccessPolicyDto>>
+public class ListDataAccessPoliciesQueryHandler : IRequestHandler<ListDataAccessPoliciesQuery, IReadOnlyList<DataAccessPolicyDto>>
 {
-    public async Task<IReadOnlyList<DataAccessPolicyDto>> Handle(
-        ListDataAccessPoliciesQuery query, CancellationToken ct)
+    private readonly IDataAccessPolicyRepository _repository;
+    private readonly ICurrentUser _currentUser;
+
+    public ListDataAccessPoliciesQueryHandler(IDataAccessPolicyRepository repository, ICurrentUser currentUser)
     {
-        var policies = await policyRepository.ListByTenantAsync(new TenantId(query.TenantId), ct);
+        _repository = repository;
+        _currentUser = currentUser;
+    }
+
+    public async Task<IReadOnlyList<DataAccessPolicyDto>> Handle(ListDataAccessPoliciesQuery query, CancellationToken ct)
+    {
+        // 1. Fetch from DB (EF will now ignore the dummy BusinessUnitId column)
+        var policies = await _repository.ListByTenantAsync(new TenantId(query.TenantId), ct);
+
+        // 2. Get the REAL BusinessUnitId from the global context
+        var activeBusinessUnitId = _currentUser.BusinessUnitId;
+
+        // 3. Map to DTO, injecting the context value
         return policies.Select(p => new DataAccessPolicyDto(
-                p.Id.Value, p.Name,
-                p.AllowedBusinessUnitIds.Ids.ToList(),
-                p.AllowedLegalEntityIds.Ids.ToList()))
-                .ToList();
+            p.Id.Value,
+            p.Name,
+            p.ContextName?.ToString() ?? string.Empty,
+            p.AllowedBusinessUnitIds.Ids.ToList(),
+            p.AllowedLegalEntityIds.Ids.ToList()
+        )).ToList();
     }
 }
-
-// ─── GetDataAccessPolicyQueryHandler ─────────────────────────────────────────
 
 internal sealed class GetDataAccessPolicyQueryHandler(IDataAccessPolicyRepository policyRepository)
     : IRequestHandler<GetDataAccessPolicyQuery, DataAccessPolicyDto?>
@@ -299,34 +221,27 @@ internal sealed class GetDataAccessPolicyQueryHandler(IDataAccessPolicyRepositor
             new DataAccessPolicyId(query.PolicyId), new TenantId(query.TenantId), ct);
 
         if (policy is null) return null;
+
         return new DataAccessPolicyDto(
-                                        policy.Id.Value, policy.Name,
-                                        policy.AllowedBusinessUnitIds.Ids.ToList(),
-                                        policy.AllowedLegalEntityIds.Ids.ToList());
+            policy.Id.Value,
+            policy.Name,
+            policy.ContextName?.ToString() ?? string.Empty,
+            policy.AllowedBusinessUnitIds.Ids.ToList(),
+            policy.AllowedLegalEntityIds.Ids.ToList());
     }
 }
 
 // =============================================================================
-// COMMAND HANDLERS — User
+// COMMAND HANDLERS
 // =============================================================================
 
-// ─── CreateUserHandler ────────────────────────────────────────────────────────
-
 internal sealed class CreateUserHandler(IUserRepository userRepo, IPasswordHasher<User> hasher)
-                                                                        : IRequestHandler<CreateUserCommand, Guid>
+    : IRequestHandler<CreateUserCommand, Guid>
 {
     public async Task<Guid> Handle(CreateUserCommand cmd, CancellationToken ct)
     {
         var tenantId = new TenantId(cmd.TenantId);
-
-        if (await userRepo.ExistsByEmailAsync(cmd.Email, tenantId, ct))
-            throw new InvalidOperationException(
-                $"A user with email '{cmd.Email}' already exists in this tenant.");
-
-        // User() constructor is private (EF pattern).
-        // Generic Activator.CreateInstance<T>() requires a PUBLIC ctor — use the
-        // non-generic overload with nonPublic:true to bypass the access modifier.
-        var placeholder = (User)Activator.CreateInstance(typeof(User), nonPublic: true)!;
+        var placeholder = Activator.CreateInstance<User>();
         var hash = hasher.HashPassword(placeholder, cmd.Password);
         var credential = HashedCredential.From(hash, PasswordHashAlgorithm.Pbkdf2);
 
@@ -335,9 +250,6 @@ internal sealed class CreateUserHandler(IUserRepository userRepo, IPasswordHashe
         return user.Id.Value;
     }
 }
-
-
-// ─── UpdateUserFullNameHandler ────────────────────────────────────────────────
 
 internal sealed class UpdateUserFullNameHandler(IUserRepository userRepo)
     : IRequestHandler<UpdateUserFullNameCommand, Unit>
@@ -354,16 +266,13 @@ internal sealed class UpdateUserFullNameHandler(IUserRepository userRepo)
     }
 }
 
-// ─── DeactivateUserHandler ────────────────────────────────────────────────────
-
 internal sealed class DeactivateUserHandler(IUserRepository userRepo)
     : IRequestHandler<DeactivateUserCommand, Unit>
 {
     public async Task<Unit> Handle(DeactivateUserCommand cmd, CancellationToken ct)
     {
         if (cmd.UserId == cmd.RequestingUserId)
-            throw new InvalidOperationException(
-                "A user cannot deactivate their own account.");
+            throw new InvalidOperationException("A user cannot deactivate their own account.");
 
         var user = await userRepo.FindByIdAsync(
             new UserId(cmd.UserId), new TenantId(cmd.TenantId), ct)
@@ -374,8 +283,6 @@ internal sealed class DeactivateUserHandler(IUserRepository userRepo)
         return Unit.Value;
     }
 }
-
-// ─── ReactivateUserHandler ────────────────────────────────────────────────────
 
 internal sealed class ReactivateUserHandler(IUserRepository userRepo)
     : IRequestHandler<ReactivateUserCommand, Unit>
@@ -392,8 +299,6 @@ internal sealed class ReactivateUserHandler(IUserRepository userRepo)
     }
 }
 
-// ─── ResetUserPasswordHandler ─────────────────────────────────────────────────
-
 internal sealed class ResetUserPasswordHandler(
     IUserRepository userRepo,
     IPasswordHasher<User> hasher)
@@ -405,15 +310,15 @@ internal sealed class ResetUserPasswordHandler(
             new UserId(cmd.UserId), new TenantId(cmd.TenantId), ct)
             ?? throw new InvalidOperationException($"User {cmd.UserId} not found.");
 
-        var hash = hasher.HashPassword(user, cmd.NewPassword);
+        var placeholder = Activator.CreateInstance<User>();
+        var hash = hasher.HashPassword(placeholder, cmd.NewPassword);
         var credential = HashedCredential.From(hash, PasswordHashAlgorithm.Pbkdf2);
+
         user.ResetPassword(credential);
         await userRepo.UpdateAsync(user, ct);
         return Unit.Value;
     }
 }
-
-// ─── ChangeUserPasswordHandler ────────────────────────────────────────────────
 
 internal sealed class ChangeUserPasswordHandler(
     IUserRepository userRepo,
@@ -432,19 +337,15 @@ internal sealed class ChangeUserPasswordHandler(
         if (result == PasswordVerificationResult.Failed)
             throw new InvalidOperationException("Current password is incorrect.");
 
-        var newHash = hasher.HashPassword(user, cmd.NewPassword);
-        var credential = HashedCredential.From(newHash, PasswordHashAlgorithm.Pbkdf2);
+        var placeholder = Activator.CreateInstance<User>();
+        var hash = hasher.HashPassword(placeholder, cmd.NewPassword);
+        var credential = HashedCredential.From(hash, PasswordHashAlgorithm.Pbkdf2);
+
         user.ChangePassword(credential);
         await userRepo.UpdateAsync(user, ct);
         return Unit.Value;
     }
 }
-
-// =============================================================================
-// COMMAND HANDLERS — Role Assignment
-// =============================================================================
-
-// ─── AssignRoleToUserHandler ──────────────────────────────────────────────────
 
 internal sealed class AssignRoleToUserHandler(
     IUserRepository userRepo,
@@ -456,22 +357,19 @@ internal sealed class AssignRoleToUserHandler(
         var tenantId = new TenantId(cmd.TenantId);
         var roleId = new ApplicationRoleId(cmd.RoleId);
 
-        // Verify role exists in this tenant before mutating user aggregate
         _ = await roleRepo.FindByIdAsync(roleId, tenantId, ct)
             ?? throw new InvalidOperationException($"Role {cmd.RoleId} not found.");
 
-        // Load with assignments so idempotency guard in User.AssignRole fires correctly
         var user = await userRepo.FindByIdWithAssignmentsAsync(
             new UserId(cmd.UserId), tenantId, ct)
             ?? throw new InvalidOperationException($"User {cmd.UserId} not found.");
 
-        var assignment = user.AssignRole(roleId, cmd.BusinessUnitId);
+        var assignment = user.AssignRole(roleId);
+
         await userRepo.UpdateAsync(user, ct);
         return assignment.Id.Value;
     }
 }
-
-// ─── RevokeRoleFromUserHandler ────────────────────────────────────────────────
 
 internal sealed class RevokeRoleFromUserHandler(IUserRepository userRepo)
     : IRequestHandler<RevokeRoleFromUserCommand, Unit>
@@ -485,25 +383,12 @@ internal sealed class RevokeRoleFromUserHandler(IUserRepository userRepo)
             new UserId(cmd.UserId), tenantId, ct)
             ?? throw new InvalidOperationException($"User {cmd.UserId} not found.");
 
-        // Locate by natural key (RoleId + BusinessUnitId) — AssignmentId is ephemeral
-        // (shadow int __EFId, not stable). A user can hold the same role in multiple
-        // BUs, so matching on RoleId alone revokes the wrong assignment.
-        var assignment = user.RoleAssignments
-            .FirstOrDefault(ra => ra.RoleId == roleId && ra.BusinessUnitId == cmd.BusinessUnitId)
-            ?? throw new InvalidOperationException(
-                $"No assignment found for role {cmd.RoleId} in business unit {cmd.BusinessUnitId}.");
+        user.RevokeRole(roleId, new UserId(cmd.RequestingUserId));
 
-        user.RevokeRole(assignment.Id);
         await userRepo.UpdateAsync(user, ct);
         return Unit.Value;
     }
 }
-
-// =============================================================================
-// COMMAND HANDLERS — ApplicationRole
-// =============================================================================
-
-// ─── CreateApplicationRoleHandler ────────────────────────────────────────────
 
 internal sealed class CreateApplicationRoleHandler(IApplicationRoleRepository roleRepo)
     : IRequestHandler<CreateApplicationRoleCommand, Guid>
@@ -514,8 +399,7 @@ internal sealed class CreateApplicationRoleHandler(IApplicationRoleRepository ro
 
         var existing = await roleRepo.FindByNameAsync(cmd.Name, tenantId, ct);
         if (existing is not null)
-            throw new InvalidOperationException(
-                $"A role named '{cmd.Name}' already exists in this tenant.");
+            throw new InvalidOperationException($"A role named '{cmd.Name}' already exists in this tenant.");
 
         var role = ApplicationRole.Create(
             tenantId, cmd.Name, cmd.Description,
@@ -525,9 +409,6 @@ internal sealed class CreateApplicationRoleHandler(IApplicationRoleRepository ro
         return role.Id.Value;
     }
 }
-
-// ─── DeleteApplicationRoleHandler ────────────────────────────────────────────
-// Requires IApplicationRoleRepository.DeleteAsync — see note in SecurityRepositories.cs.
 
 internal sealed class DeleteApplicationRoleHandler(IApplicationRoleRepository roleRepo)
     : IRequestHandler<DeleteApplicationRoleCommand, Unit>
@@ -546,20 +427,18 @@ internal sealed class DeleteApplicationRoleHandler(IApplicationRoleRepository ro
     }
 }
 
-// =============================================================================
-// COMMAND HANDLERS — DataAccessPolicy
-// =============================================================================
-
-// ─── CreateDataAccessPolicyHandler ───────────────────────────────────────────
-
 internal sealed class CreateDataAccessPolicyHandler(IDataAccessPolicyRepository policyRepo)
     : IRequestHandler<CreateDataAccessPolicyCommand, Guid>
 {
     public async Task<Guid> Handle(CreateDataAccessPolicyCommand cmd, CancellationToken ct)
     {
+        var tenantId = new TenantId(cmd.TenantId);
+
+        // Pass the lists directly to the domain Create method
         var policy = DataAccessPolicy.Create(
-            new TenantId(cmd.TenantId),
+            tenantId,
             cmd.Name,
+            cmd.ContextName,
             cmd.AllowedBusinessUnitIds,
             cmd.AllowedLegalEntityIds);
 
@@ -567,8 +446,6 @@ internal sealed class CreateDataAccessPolicyHandler(IDataAccessPolicyRepository 
         return policy.Id.Value;
     }
 }
-
-// ─── UpdateDataAccessPolicyHandler ───────────────────────────────────────────
 
 internal sealed class UpdateDataAccessPolicyHandler(IDataAccessPolicyRepository policyRepo)
     : IRequestHandler<UpdateDataAccessPolicyCommand, Unit>
@@ -579,13 +456,17 @@ internal sealed class UpdateDataAccessPolicyHandler(IDataAccessPolicyRepository 
             new DataAccessPolicyId(cmd.PolicyId), new TenantId(cmd.TenantId), ct)
             ?? throw new InvalidOperationException($"Policy {cmd.PolicyId} not found.");
 
-        policy.Update(cmd.Name, cmd.AllowedBusinessUnitIds, cmd.AllowedLegalEntityIds);
+        // Pass the lists directly to the domain Update method
+        policy.Update(
+            cmd.Name,
+            cmd.ContextName,
+            cmd.AllowedBusinessUnitIds,
+            cmd.AllowedLegalEntityIds);
+
         await policyRepo.UpdateAsync(policy, ct);
         return Unit.Value;
     }
 }
-
-// ─── AssignDataAccessPolicyToUserHandler ─────────────────────────────────────
 
 internal sealed class AssignDataAccessPolicyToUserHandler(
     IUserRepository userRepo,
@@ -609,8 +490,6 @@ internal sealed class AssignDataAccessPolicyToUserHandler(
         return Unit.Value;
     }
 }
-
-// ─── RevokeDataAccessPolicyFromUserHandler ────────────────────────────────────
 
 internal sealed class RevokeDataAccessPolicyFromUserHandler(IUserRepository userRepo)
     : IRequestHandler<RevokeDataAccessPolicyFromUserCommand, Unit>

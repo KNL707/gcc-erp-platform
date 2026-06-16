@@ -96,8 +96,10 @@ public sealed class LoginModel : PageModel
             .SetDestinations(Destinations.AccessToken));
         identity.AddClaim(new Claim("tenant_slug", "demo")
             .SetDestinations(Destinations.AccessToken));
-        identity.AddClaim(new Claim("bu_id",
-            primaryRole?.BusinessUnitId.ToString() ?? Guid.Empty.ToString())
+
+        // Note: bu_id is now derived from DataAccessPolicies, not UserRoleAssignment
+        var buId = user.DataAccessPolicies.FirstOrDefault()?.DataAccessPolicyId.Value ?? Guid.Empty;
+        identity.AddClaim(new Claim("bu_id", buId.ToString())
             .SetDestinations(Destinations.AccessToken));
 
         foreach (var ra in user.RoleAssignments)

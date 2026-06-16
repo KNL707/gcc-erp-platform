@@ -761,27 +761,27 @@ public sealed class ApiClient
     // =========================================================================
 
     /// <summary>
-    /// Assigns a role to a user scoped to a BusinessUnit (ADR-007).
+    /// Assigns a role to a user at tenant level (ADR-007 replaced — roles are now global).
     /// Maps to POST /api/security/users/{userId}/roles.
     /// </summary>
     public Task<Guid> AssignRoleToUserAsync(
-        Guid userId, Guid roleId, Guid businessUnitId, Guid tenantId,
+        Guid userId, Guid roleId, Guid tenantId,
         CancellationToken ct = default) =>
         PostStructAsync<AssignRoleToUserRequest, Guid>(
             $"/api/security/users/{userId}/roles",
-            new AssignRoleToUserRequest(tenantId, roleId, businessUnitId), ct);
+            new AssignRoleToUserRequest(tenantId, roleId), ct);
 
     /// <summary>
-    /// Revokes a role from a user by natural key (RoleId + BusinessUnitId).
-    /// Maps to DELETE /api/security/users/{userId}/roles/{roleId}?tenantId=&amp;businessUnitId=
-    /// UserRoleAssignmentId is not stable (shadow int PK, not exposed) — natural key used instead.
+    /// Revokes a role from a user by natural key (RoleId only — roles are tenant-global).
+    /// Maps to DELETE /api/security/users/{userId}/roles/{roleId}?tenantId=&amp;requestingUserId=
+    /// RequestingUserId is written to RevokedBy for audit trail (Issue #45).
     /// </summary>
     public Task RevokeRoleFromUserAsync(
-        Guid userId, Guid roleId, Guid businessUnitId, Guid tenantId,
+        Guid userId, Guid roleId, Guid requestingUserId, Guid tenantId,
         CancellationToken ct = default) =>
         DeleteAsync(
             $"/api/security/users/{userId}/roles/{roleId}" +
-            $"?tenantId={tenantId}&businessUnitId={businessUnitId}", ct);
+            $"?tenantId={tenantId}&requestingUserId={requestingUserId}", ct);
 
     // =========================================================================
     // SECURITY — Data Access Policy Assignments
@@ -804,10 +804,10 @@ public sealed class ApiClient
     /// Maps to DELETE /api/security/users/{userId}/policies/{policyId}?tenantId=
     /// </summary>
     public Task RevokeDataAccessPolicyFromUserAsync(
-        Guid userId, Guid policyId, Guid tenantId,
+        Guid userId, Guid DataAccessPolicyId, Guid tenantId,
         CancellationToken ct = default) =>
         DeleteAsync(
-            $"/api/security/users/{userId}/policies/{policyId}?tenantId={tenantId}", ct);
+            $"/api/security/users/{userId}/policies/{DataAccessPolicyId}?tenantId={tenantId}", ct);
 
     // =========================================================================
     // SECURITY — Roles
@@ -1057,27 +1057,37 @@ public sealed record UserDetailDto(
     IReadOnlyList<UserRoleAssignmentDto> RoleAssignments,
     IReadOnlyList<UserDataAccessPolicyDto> DataAccessPolicies);
 
+// v8 — Global Roles (ADR-007 replaced). BusinessUnitId removed.
+// RevokedAt/RevokedBy added for soft-delete audit trail (Issue #45).
+// Must match UserRoleAssignmentDto in UsersCommandsAndQueries.cs exactly.
 public sealed record UserRoleAssignmentDto(
     Guid AssignmentId,
     Guid RoleId,
     string RoleName,
     string ContextName,
-    Guid BusinessUnitId,
-    DateTimeOffset AssignedAt);
+    DateTimeOffset AssignedAt,
+    DateTimeOffset? RevokedAt,
+    Guid? RevokedBy,
+    string? RevokedByName = null);
 
 
+// v8 — BusinessUnitId (single) replaced with AllowedBusinessUnitIds list.
+// Must mirror UserDataAccessPolicyDto in UsersCommandsAndQueries.cs exactly.
 public sealed record UserDataAccessPolicyDto(
-    Guid PolicyId,
+    Guid DataAccessPolicyId,
     string PolicyName,
+    IReadOnlyList<Guid> AllowedBusinessUnitIds,
     DateTimeOffset AssignedAt);
 
 public sealed record ApplicationRoleDto(
     Guid RoleId, string Name, string Description, string ContextName,
     bool IsSystemRole, IReadOnlyList<string> Permissions);
 
+// v8 — ContextName added; must mirror DataAccessPolicyDto in UsersCommandsAndQueries.cs exactly.
 public sealed record DataAccessPolicyDto(
     Guid PolicyId,
     string Name,
+    string ContextName,
     IReadOnlyList<Guid> AllowedBusinessUnitIds,
     IReadOnlyList<Guid> AllowedLegalEntityIds);
 
@@ -1092,7 +1102,8 @@ public sealed record ReactivateUserRequest(Guid TenantId);
 public sealed record ResetUserPasswordRequest(Guid TenantId, string NewPassword);
 
 /// <summary>Sent as body to POST /api/security/users/{userId}/roles.</summary>
-public sealed record AssignRoleToUserRequest(Guid TenantId, Guid RoleId, Guid BusinessUnitId);
+// v8 — BusinessUnitId removed. Roles are tenant-global (ADR-007 replaced).
+public sealed record AssignRoleToUserRequest(Guid TenantId, Guid RoleId);
 
 public sealed record AssignDataAccessPolicyToUserRequest(Guid UserId, Guid PolicyId, Guid TenantId);
 public sealed record RevokeDataAccessPolicyFromUserRequest(Guid UserId, Guid PolicyId, Guid TenantId);

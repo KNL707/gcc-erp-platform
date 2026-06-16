@@ -18,6 +18,9 @@ public interface ICurrentUser
     /// <summary>The tenant the authenticated user belongs to.</summary>
     TenantId TenantId { get; }
 
+    /// <summary>The business unit the authenticated user belongs to.</summary>
+    Guid BusinessUnitId { get; }
+
     /// <summary>The authenticated user's email address.</summary>
     string Email { get; }
 

@@ -12,8 +12,8 @@ public class CreateUserValidator : AbstractValidator<CreateUserCommand>
         RuleFor(x => x.Password).MinimumLength(8).Matches("[A-Z]").Matches("[0-9]");
         RuleFor(x => x.TenantId).NotEqual(Guid.Empty);
 
-        When(x => x.InitialRoleId.HasValue, () =>
-            RuleFor(x => x.InitialRoleId!.Value).NotEqual(Guid.Empty));
+        //When(x => x.InitialRoleId.HasValue, () =>
+        //    RuleFor(x => x.InitialRoleId!.Value).NotEqual(Guid.Empty));
         //When(x => x.InitialBusinessUnitId.HasValue, () =>
         //    RuleFor(x => x.InitialBusinessUnitId!.Value).NotEqual(Guid.Empty));
     }

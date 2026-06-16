@@ -43,6 +43,12 @@ public sealed record DataAccessPolicyId(Guid Value)
 {
     public static DataAccessPolicyId New() => new(Guid.NewGuid());
 }
+public sealed record UserDataAccessPolicyId(Guid Value)
+{
+    public static UserDataAccessPolicyId New() => new(Guid.NewGuid());
+    public static UserDataAccessPolicyId Parse(string value) => new(Guid.Parse(value));
+    public override string ToString() => Value.ToString();
+}
 
 
 /// <summary>Strongly-typed identifier for a BusinessUnit in the security context.</summary>
@@ -168,89 +174,82 @@ public sealed class PermissionSet : ValueObject
 /// </summary>
 public sealed class AllowedBusinessUnitList : ValueObject
 {
-    private readonly IReadOnlyList<Guid> _ids;
+    public IReadOnlyList<Guid> Ids { get; private set; } = null!;
 
-    public IReadOnlyList<Guid> Ids => _ids;
-
-    private AllowedBusinessUnitList(IReadOnlyList<Guid> ids)
+    // Parameterless constructor for EF Core
+    private AllowedBusinessUnitList()
     {
-        _ids = ids;
+        Ids = Array.Empty<Guid>();
     }
 
-    public static AllowedBusinessUnitList Empty() => new([]);
-
-    public static AllowedBusinessUnitList From(IEnumerable<Guid> ids)
+    public AllowedBusinessUnitList(IEnumerable<Guid> ids)
     {
-        var list = ids.Distinct().OrderBy(id => id).ToList();
-        return new AllowedBusinessUnitList(list);
+        Ids = ids?.ToList().AsReadOnly() ?? new List<Guid>().AsReadOnly();
     }
 
-    public static AllowedBusinessUnitList FromRaw(string raw)
+    public static AllowedBusinessUnitList Empty() => new AllowedBusinessUnitList();
+
+    public static AllowedBusinessUnitList From(IEnumerable<Guid> ids) => new AllowedBusinessUnitList(ids);
+
+    public static AllowedBusinessUnitList FromRaw(string? raw)
     {
-        if (string.IsNullOrWhiteSpace(raw))
-            return Empty();
+        if (string.IsNullOrWhiteSpace(raw)) return Empty();
 
-        var parts = raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        var guids = parts
-            .Where(p => Guid.TryParse(p, out _))
-            .Select(Guid.Parse)
-            .ToList();
-
-        return From(guids);
+        var ids = raw.Split(',', StringSplitOptions.RemoveEmptyEntries)
+                     .Select(Guid.Parse)
+                     .ToList();
+        return new AllowedBusinessUnitList(ids);
     }
 
-    public string ToRaw() => string.Join(",", _ids.Select(id => id.ToString()));
-
-    public bool Allows(Guid businessUnitId) => _ids.Contains(businessUnitId);
+    public string ToRaw()
+    {
+        if (Ids == null || !Ids.Any()) return string.Empty;
+        return string.Join(",", Ids);
+    }
 
     protected override IEnumerable<object> GetEqualityComponents()
     {
-        foreach (var id in _ids)
-            yield return id;
+        yield return string.Join(",", Ids ?? Enumerable.Empty<Guid>());
     }
 }
 
-/// <summary>
-/// Allowed legal entity IDs stored as comma-separated Guids on DataAccessPolicy.
-/// </summary>
 public sealed class AllowedLegalEntityList : ValueObject
 {
-    private readonly IReadOnlyList<Guid> _ids;
+    public IReadOnlyList<Guid> Ids { get; private set; } = null!;
 
-    public IReadOnlyList<Guid> Ids => _ids;
-
-    private AllowedLegalEntityList(IReadOnlyList<Guid> ids)
+    // Parameterless constructor for EF Core
+    private AllowedLegalEntityList()
     {
-        _ids = ids;
+        Ids = Array.Empty<Guid>();
     }
 
-    public static AllowedLegalEntityList Empty() => new([]);
-
-    public static AllowedLegalEntityList From(IEnumerable<Guid> ids)
+    public AllowedLegalEntityList(IEnumerable<Guid> ids)
     {
-        var list = ids.Distinct().OrderBy(id => id).ToList();
-        return new AllowedLegalEntityList(list);
+        Ids = ids?.ToList().AsReadOnly() ?? new List<Guid>().AsReadOnly();
     }
 
-    public static AllowedLegalEntityList FromRaw(string raw)
+    public static AllowedLegalEntityList Empty() => new AllowedLegalEntityList();
+
+    public static AllowedLegalEntityList From(IEnumerable<Guid> ids) => new AllowedLegalEntityList(ids);
+
+    public static AllowedLegalEntityList FromRaw(string? raw)
     {
-        if (string.IsNullOrWhiteSpace(raw))
-            return Empty();
+        if (string.IsNullOrWhiteSpace(raw)) return Empty();
 
-        var parts = raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        var guids = parts
-            .Where(p => Guid.TryParse(p, out _))
-            .Select(Guid.Parse)
-            .ToList();
-
-        return From(guids);
+        var ids = raw.Split(',', StringSplitOptions.RemoveEmptyEntries)
+                     .Select(Guid.Parse)
+                     .ToList();
+        return new AllowedLegalEntityList(ids);
     }
 
-    public string ToRaw() => string.Join(",", _ids.Select(id => id.ToString()));
+    public string ToRaw()
+    {
+        if (Ids == null || !Ids.Any()) return string.Empty;
+        return string.Join(",", Ids);
+    }
 
     protected override IEnumerable<object> GetEqualityComponents()
     {
-        foreach (var id in _ids)
-            yield return id;
+        yield return string.Join(",", Ids ?? Enumerable.Empty<Guid>());
     }
 }
