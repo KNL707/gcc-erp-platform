@@ -179,7 +179,7 @@ public sealed record UserRoleAssignmentDto(
 // GetUserDetailQueryHandler passes AllowedBusinessUnitIds.Select(b => b.Value).ToList()
 // into this position — must be IReadOnlyList<Guid>, not Guid.
 public sealed record UserDataAccessPolicyDto(
-    Guid PolicyId,
+    Guid DataAccessPolicyId,
     string PolicyName,
     IReadOnlyList<Guid> AllowedBusinessUnitIds,
     DateTimeOffset AssignedAt);
