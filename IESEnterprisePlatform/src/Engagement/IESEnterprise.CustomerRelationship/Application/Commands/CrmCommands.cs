@@ -57,6 +57,7 @@ internal sealed class CreateAccountHandler(
     }
 }
 
+
 // ── CreateContactCommand ──────────────────────────────────────────────────────
 
 [Permission("Contact:Create")]

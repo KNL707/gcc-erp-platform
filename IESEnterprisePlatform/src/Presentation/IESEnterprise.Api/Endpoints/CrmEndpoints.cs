@@ -1,5 +1,6 @@
 using IESEnterprise.CustomerRelationship.Application.Commands;
 using IESEnterprise.CustomerRelationship.Application.Queries;
+using IESEnterprise.CustomerRelationship.Infrastructure.Import;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
 
@@ -63,6 +64,48 @@ public static class CrmEndpoints
             await mediator.Send(new DeactivateAccountCommand(req.TenantId, req.BusinessUnitId, id), ct);
             return Results.NoContent();
         }).WithName("DeactivateAccount");
+
+        // Bulk import — multipart/form-data: file + tenantId + businessUnitId.
+        // IFormFile + scalar form fields don't bind cleanly together via [FromForm]
+        // in Minimal APIs, so we read the form manually via HttpRequest.
+        group.MapPost("/accounts/bulk-import", async (
+            HttpRequest request,
+            IAccountImportFileParser parser,
+            IMediator mediator, CancellationToken ct) =>
+        {
+            if (!request.HasFormContentType)
+                return Results.BadRequest(new { errors = new[] { "Expected multipart/form-data." } });
+
+            var form = await request.ReadFormAsync(ct);
+            var file = form.Files.GetFile("file");
+            if (file is null || file.Length == 0)
+                return Results.BadRequest(new { errors = new[] { "No file uploaded." } });
+
+            if (!Guid.TryParse(form["tenantId"], out var tenantId) || tenantId == Guid.Empty)
+                return Results.BadRequest(new { errors = new[] { "tenantId is required." } });
+            if (!Guid.TryParse(form["businessUnitId"], out var businessUnitId))
+                return Results.BadRequest(new { errors = new[] { "businessUnitId is required." } });
+
+            using var stream = file.OpenReadStream();
+            var parsed = await parser.ParseAsync(stream, file.FileName, ct);
+
+            if (parsed.FileLevelErrors.Count > 0)
+                return Results.BadRequest(new { errors = parsed.FileLevelErrors });
+
+            var result = await mediator.Send(
+                new BulkImportAccountsCommand(tenantId, businessUnitId, parsed.Rows), ct);
+            return Results.Ok(result);
+        })
+        .WithName("BulkImportAccounts")
+        .DisableAntiforgery();
+
+        group.MapGet("/accounts/bulk-import/template", () =>
+        {
+            const string csv =
+                "Name,AccountType,Industry,Email,Phone,Website,BillingCity,BillingCountry\n" +
+                "Acme Hospitality LLC,Prospect,Hospitality,info@acme.com,+971 4 000 0000,https://acme.com,Dubai,UAE\n";
+            return Results.Text(csv, "text/csv");
+        }).WithName("DownloadAccountImportTemplate");
 
         // =====================================================================
         // CONTACTS
@@ -218,7 +261,7 @@ public static class CrmEndpoints
         }).WithName("CreateOpportunity");
 
         // AdvanceOpportunityStageCommand(TenantId, BusinessUnitId, OpportunityId, NextStatus)
-        group.MapPut("/opportunities/{id:guid}/advance", async (
+        group.MapPut("/opportunities/{id:guid}/advance-stage", async (
             Guid id, [FromBody] AdvanceStageApiRequest req,
             IMediator mediator, CancellationToken ct) =>
         {
@@ -229,7 +272,7 @@ public static class CrmEndpoints
 
         // MarkOpportunityWonCommand(TenantId, BusinessUnitId, OpportunityId,
         //     CloseReason, CloseNotes?, ClosedByUserId?)
-        group.MapPut("/opportunities/{id:guid}/won", async (
+        group.MapPut("/opportunities/{id:guid}/mark-won", async (
             Guid id, [FromBody] MarkWonApiRequest req,
             IMediator mediator, CancellationToken ct) =>
         {
@@ -241,7 +284,7 @@ public static class CrmEndpoints
 
         // MarkOpportunityLostCommand(TenantId, BusinessUnitId, OpportunityId,
         //     CloseReason, CloseNotes?, ClosedByUserId?)
-        group.MapPut("/opportunities/{id:guid}/lost", async (
+        group.MapPut("/opportunities/{id:guid}/mark-lost", async (
             Guid id, [FromBody] MarkLostApiRequest req,
             IMediator mediator, CancellationToken ct) =>
         {

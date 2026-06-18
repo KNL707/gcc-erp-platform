@@ -1,0 +1,200 @@
+@using IESEnterprise.Web.Services
+@inject IESEnterprise.Web.Services.ApiClient Api
+@inject IESEnterprise.Web.Auth.ICurrentUserContext UserContext
+@inject IJSRuntime JS
+
+@if (Visible)
+{
+    <div class="modal-overlay" @onclick="@(() => { if (!_uploading) Close(); })">
+        <div class="modal-content" @onclick:stopPropagation>
+            <div class="dialog-shell import-shell">
+                <h2 class="dialog-title">Import Accounts</h2>
+
+                @if (_result is null)
+                {
+                    <p class="import-lead">Choose a CSV or XLS (Excel) file to import</p>
+                    <p class="import-template-link">
+                        <a href="#" @onclick="DownloadTemplate" @onclick:preventDefault>Click here</a> to download a sample file
+                    </p>
+
+                    @* Wrap InputFile in a <label> — the only browser-safe way to open  *@
+                    @* a file picker from a styled button. The label click forwards     *@
+                    @* directly to the hidden input without requiring JS.               *@
+                    <label class="upload-label @(_uploading ? "upload-label--disabled" : "")">
+                        <span class="material-icons" style="font-size:1rem;vertical-align:middle;margin-right:.35rem;">upload</span>
+                        Upload file
+                        <InputFile OnChange="OnFileSelected" accept=".csv,.xlsx" disabled="@_uploading"
+                                   style="display:none" />
+                    </label>
+
+                    @if (_selectedFileName is not null)
+                    {
+                        <p class="import-filename">@_selectedFileName</p>
+                    }
+
+                    <div class="import-help">
+                        <p class="import-help-title"><span class="material-icons">help</span> Kindly ensure that</p>
+                        <ul class="import-help-list">
+                            <li>File must be CSV or XLS (Excel) format type.</li>
+                            <li>The first row contains column headers: Name, AccountType, Industry, Email, Phone, Website, BillingCity, BillingCountry.</li>
+                            <li>Name and AccountType are required for every row. AccountType must be Prospect, Customer, Partner, or Vendor.</li>
+                            <li>Accounts with a name that already exists for this Business Unit — or that repeats elsewhere in the file — will be skipped and reported.</li>
+                            <li>You can upload up to 10,000 records at a time.</li>
+                        </ul>
+                    </div>
+
+                    @if (!string.IsNullOrEmpty(_error))
+                    { <div class="alert-error">@_error</div> }
+
+                    <div class="dialog-actions">
+                        <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Click="Close" Disabled="@_uploading" />
+                        <RadzenButton Text="Import" ButtonStyle="ButtonStyle.Primary"
+                                      Click="DoImport" IsBusy="@_uploading" BusyText="Importing…"
+                                      Disabled="@(_selectedFileBytes is null)" />
+                    </div>
+                }
+                else
+                {
+                    <div class="import-summary">
+                        <span class="material-icons import-summary-icon @(_result.FailureCount == 0 ? "ok" : "warn")">
+                            @(_result.FailureCount == 0 ? "check_circle" : "warning")
+                        </span>
+                        <p><strong>@_result.SuccessCount</strong> of <strong>@_result.TotalRows</strong> accounts imported successfully.</p>
+                    </div>
+
+                    @if (_result.Errors.Count > 0)
+                    {
+                        <RadzenDataGrid Data="@_result.Errors" TItem="BulkImportRowErrorDto" AllowPaging="true" PageSize="10">
+                            <Columns>
+                                <RadzenDataGridColumn TItem="BulkImportRowErrorDto" Property="RowNumber" Title="Row" Width="70px" />
+                                <RadzenDataGridColumn TItem="BulkImportRowErrorDto" Property="Name" Title="Account Name" Width="200px" />
+                                <RadzenDataGridColumn TItem="BulkImportRowErrorDto" Property="Reason" Title="Reason" />
+                            </Columns>
+                        </RadzenDataGrid>
+                    }
+
+                    <div class="dialog-actions">
+                        <RadzenButton Text="Done" ButtonStyle="ButtonStyle.Primary" Click="@(() => { var imported = _result is { FailureCount: 0 }; Close(); })" />
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+<style>
+    .modal-overlay  { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0, 0, 0, 0.5); display: flex; align-items: center; justify-content: center; z-index: 1000; }
+    .modal-content  { background: var(--rz-base-background-color); border-radius: 8px; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.2); }
+    .dialog-shell   { padding: 1.5rem; }
+    .dialog-title   { font-size: 1.1rem; font-weight: 700; margin: 0 0 1.25rem; }
+    .dialog-actions { display: flex; justify-content: flex-end; gap: .75rem; margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--rz-border-disabled-color); }
+    .alert-error    { background: #fef2f2; border: 1px solid #fecaca; border-radius: 6px; color: #991b1b; font-size: .875rem; padding: .75rem 1rem; margin-bottom: 1rem; }
+
+    .import-shell          { min-width: 560px; max-width: 680px; }
+    .import-lead            { font-size: 1rem; font-weight: 600; color: var(--rz-primary); margin: 0 0 .25rem; }
+    .import-template-link  { font-size: .875rem; margin: 0 0 1rem; }
+    .import-filename        { font-size: .85rem; color: var(--rz-text-secondary-color); margin: .5rem 0 0; }
+    .import-help            { background: #f8fafc; border-radius: 8px; padding: 1rem 1.25rem; margin: 1.25rem 0; }
+    .import-help-title      { display: flex; align-items: center; gap: .4rem; font-weight: 600; margin: 0 0 .5rem; }
+    .import-help-list       { margin: 0; padding-left: 1.1rem; font-size: .85rem; color: var(--rz-text-secondary-color); }
+    .import-help-list li    { margin-bottom: .35rem; }
+    .import-summary         { display: flex; align-items: center; gap: .75rem; margin-bottom: 1rem; }
+    .import-summary-icon.ok   { color: #059669; }
+    .import-summary-icon.warn { color: #d97706; }
+
+    /* Upload button — styled to match Radzen Light button without using RadzenButton,
+       so the label wrapping trick works natively in the browser */
+    .upload-label {
+        display: inline-flex;
+        align-items: center;
+        cursor: pointer;
+        padding: .4rem .85rem;
+        border: 1px solid var(--rz-border-disabled-color);
+        border-radius: var(--rz-border-radius, 4px);
+        background: var(--rz-base-background-color);
+        color: var(--rz-text-color);
+        font-size: .875rem;
+        font-weight: 500;
+        line-height: 1.5;
+        user-select: none;
+        transition: background .15s;
+    }
+    .upload-label:hover                { background: var(--rz-secondary-lighter, #f3f4f6); }
+    .upload-label--disabled            { opacity: .5; pointer-events: none; cursor: not-allowed; }
+</style>
+
+@code {
+    [Parameter] public bool Visible { get; set; }
+    [Parameter] public EventCallback OnClosed { get; set; }
+    [Parameter] public EventCallback OnImported { get; set; }
+
+    private const long MaxFileSizeBytes = 10 * 1024 * 1024; // 10MB
+
+    private byte[]? _selectedFileBytes;
+    private string? _selectedFileName;
+    private bool _uploading;
+    private string _error = string.Empty;
+    private BulkImportResultDto? _result;
+
+    private async Task OnFileSelected(InputFileChangeEventArgs e)
+    {
+        _error = string.Empty;
+        var file = e.File;
+
+        if (file.Size > MaxFileSizeBytes)
+        {
+            _error = "File exceeds the 10MB limit.";
+            return;
+        }
+
+        using var stream = file.OpenReadStream(maxAllowedSize: MaxFileSizeBytes);
+        using var ms = new MemoryStream();
+        await stream.CopyToAsync(ms);
+        _selectedFileBytes = ms.ToArray();
+        _selectedFileName = file.Name;
+    }
+
+    private async Task DoImport()
+    {
+        if (_selectedFileBytes is null) return;
+
+        _uploading = true;
+        _error = string.Empty;
+        try
+        {
+            _result = await Api.BulkImportAccountsAsync(
+                _selectedFileBytes, _selectedFileName!,
+                UserContext.TenantId.Value, UserContext.BusinessUnitId);
+
+            if (_result is { FailureCount: 0 })
+                await OnImported.InvokeAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _uploading = false;
+        }
+    }
+
+    private async Task DownloadTemplate()
+    {
+        var csv = await Api.DownloadAccountImportTemplateAsync();
+        var script =
+            $"const a=document.createElement('a');" +
+            $"a.href='data:text/csv;charset=utf-8,'+encodeURIComponent({System.Text.Json.JsonSerializer.Serialize(csv)});" +
+            $"a.download='accounts-template.csv';a.click();";
+        await JS.InvokeVoidAsync("eval", script);
+    }
+
+    private void Close()
+    {
+        _selectedFileBytes = null;
+        _selectedFileName  = null;
+        _result            = null;
+        _error             = string.Empty;
+        OnClosed.InvokeAsync();
+    }
+}

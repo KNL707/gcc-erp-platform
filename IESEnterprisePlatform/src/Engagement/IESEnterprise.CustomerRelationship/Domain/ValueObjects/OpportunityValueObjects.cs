@@ -40,8 +40,8 @@ public enum OpportunityStatus
 /// </summary>
 public enum CloseReason
 {
-    Unknown                   = 0,
-    CompetitorWon             = 1,
+    Other                   = 0,
+    CompetitorSelected        = 1,
     CustomerDecision          = 2,
     DeadlineNotMet            = 3,
     DesperatelyWanted         = 4,
@@ -53,4 +53,19 @@ public enum CloseReason
     SalesPersonChanged        = 10,
     SomeonesElseQuote         = 11,
     Uneducated                = 12,
+    BudgetApproved            = 13,
+    RelationshipWon           = 14,
+    ProductFit                = 15,
+    NoDecision                = 16,
+    LostToCompetitor          = 17,
+    PriceTooHigh              = 18,
+    PriceTooLow               = 19,
+    ProductNotAvailable       = 20,
+    ProductNotCompetitive     = 21,
+    SalesProcessTooLong       = 22,
+    LostToInternalProject     = 23,
+    NoResponseFromCustomer    = 24,
+    OtherOpportunityWon       = 25,
+    RequirementsNotMet        = 26,
+    TimingNotRight            = 27
 }

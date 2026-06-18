@@ -372,6 +372,34 @@ public sealed class ApiClient
         PutAsync($"/api/crm/accounts/{id}/deactivate",
             new DeactivateAccountApiRequest(tenantId, businessUnitId), ct);
 
+    public async Task<BulkImportResultDto?> BulkImportAccountsAsync(
+        byte[] fileBytes, string fileName, Guid tenantId, Guid businessUnitId, CancellationToken ct = default)
+    {
+        using var content = new MultipartFormDataContent();
+        var fileContent = new ByteArrayContent(fileBytes);
+        content.Add(fileContent, "file", fileName);
+        content.Add(new StringContent(tenantId.ToString()), "tenantId");
+        content.Add(new StringContent(businessUnitId.ToString()), "businessUnitId");
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/crm/accounts/bulk-import")
+        {
+            Content = content
+        };
+        AddTenantHeader(request);
+        var response = await _http.SendAsync(request, ct);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<BulkImportResultDto>(_json, ct);
+    }
+
+    public async Task<string> DownloadAccountImportTemplateAsync(CancellationToken ct = default)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/crm/accounts/bulk-import/template");
+        AddTenantHeader(request);
+        var response = await _http.SendAsync(request, ct);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadAsStringAsync(ct);
+    }
+
     // =========================================================================
     // CRM — Contacts
     // =========================================================================
@@ -949,6 +977,9 @@ public sealed record UpdateAccountApiRequest(
     string? Website = null, string? BillingCity = null, string? BillingCountry = null);
 
 public sealed record DeactivateAccountApiRequest(Guid TenantId, Guid BusinessUnitId);
+
+public sealed record BulkImportResultDto(int TotalRows, int SuccessCount, int FailureCount, List<BulkImportRowErrorDto> Errors);
+public sealed record BulkImportRowErrorDto(int RowNumber, string Name, string Reason);
 
 public sealed record CreateContactApiRequest(
     Guid TenantId, Guid BusinessUnitId, string FirstName, string LastName,

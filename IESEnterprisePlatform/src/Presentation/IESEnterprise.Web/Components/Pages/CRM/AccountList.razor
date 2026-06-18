@@ -18,6 +18,8 @@
             <h1 class="page-title">Accounts</h1>
             <p class="page-sub">Companies and organisations in your CRM</p>
         </div>
+        <RadzenButton Text="Import" Icon="upload_file" ButtonStyle="ButtonStyle.Light"
+                      Click="@(() => _showImport = true)" />
         <RadzenButton Text="New Account" Icon="add"
                       ButtonStyle="ButtonStyle.Primary"
                       Click="@(() => _showCreate = true)" />
@@ -198,6 +200,10 @@
     </div>
 }
 
+<BulkImportAccountsDialog Visible="@_showImport"
+                           OnClosed="@(() => _showImport = false)"
+                           OnImported="@LoadAsync" />
+
 <style>
     .page-shell { max-width: 1200px; margin: 0 auto; }
     .page-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 1.5rem; }
@@ -240,6 +246,7 @@
 @code {
     private bool   _loading    = true;
     private bool   _showCreate = false;
+    private bool   _showImport = false;
     private bool   _saving     = false;
     private string _search     = string.Empty;
     private string _filterType = string.Empty;
@@ -255,9 +262,9 @@
     private static readonly string[] AccountTypes = ["Prospect", "Customer", "Partner", "Vendor"];
     private static readonly string[] Industries   =
     [
-        "Unknown", "Technology", "Finance", "Healthcare", "Retail",
-        "Manufacturing", "RealEstate", "Energy", "Education",
-        "Hospitality", "Logistics", "Professional"
+        "Aviation", "Energy", "Education","Finance", "Healthcare", "Hospitality", "HORECA",  
+        "Logistics","Manufacturing", "Professional", "Retail", "RealEstate",
+        "Technology", "Unknown",
     ];
 
     protected override async Task OnInitializedAsync()

@@ -1,5 +1,6 @@
 using IESEnterprise.CustomerRelationship.Application.Commands;
 using IESEnterprise.CustomerRelationship.Domain.Ports.Repositories;
+using IESEnterprise.CustomerRelationship.Infrastructure.Import;
 using IESEnterprise.CustomerRelationship.Infrastructure.Messaging;
 using IESEnterprise.CustomerRelationship.Infrastructure.Persistence;
 using IESEnterprise.CustomerRelationship.Infrastructure.Persistence.Repositories;
@@ -42,6 +43,7 @@ public static class CustomerRelationshipExtensions
 
         // ── Repositories ───────────────────────────────────────────────────────
         services.AddScoped<IAccountRepository, SqlServerAccountRepository>();
+        services.AddScoped<IAccountImportFileParser, AccountImportFileParser>();
         services.AddScoped<IContactRepository, SqlServerContactRepository>();
         services.AddScoped<ILeadRepository, SqlServerLeadRepository>();
         services.AddScoped<IOpportunityRepository, SqlServerOpportunityRepository>();

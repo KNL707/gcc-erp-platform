@@ -16,6 +16,7 @@ public sealed class SqlServerAccountRepository(CrmDbContext db) : IAccountReposi
         await db.Accounts.AnyAsync(a => a.Name == name && a.BusinessUnitId == businessUnitId && a.TenantId == tenantId, ct);
     public async Task AddAsync(Account account, CancellationToken ct = default) { await db.Accounts.AddAsync(account, ct); await db.SaveChangesAsync(ct); }
     public async Task UpdateAsync(Account account, CancellationToken ct = default) { db.Accounts.Update(account); await db.SaveChangesAsync(ct); }
+    public async Task AddRangeAsync(IReadOnlyList<Account> accounts, CancellationToken ct = default) { await db.Accounts.AddRangeAsync(accounts, ct); await db.SaveChangesAsync(ct); }
 }
 
 public sealed class SqlServerContactRepository(CrmDbContext db) : IContactRepository
@@ -57,4 +58,3 @@ public sealed class SqlServerOpportunityRepository(CrmDbContext db) : IOpportuni
     public async Task<IReadOnlyList<Opportunity>> GetByBusinessUnitAsync(Guid businessUnitId, TenantId tenantId, CancellationToken ct = default) =>
     await db.Opportunities.Where(o => o.BusinessUnitId == businessUnitId && o.TenantId == tenantId).ToListAsync(ct);
 }
-

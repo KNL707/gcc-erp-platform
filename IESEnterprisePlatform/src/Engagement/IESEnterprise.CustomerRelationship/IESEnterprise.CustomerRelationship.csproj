@@ -16,6 +16,8 @@
 		<ProjectReference Include="..\IESEnterprise.CampaignManagement\IESEnterprise.CampaignManagement.csproj" />
 	</ItemGroup>
 	<ItemGroup>
+		<PackageReference Include="ClosedXML" Version="0.104.2" />
+		<PackageReference Include="CsvHelper" Version="33.1.0" />
 		<PackageReference Include="FluentValidation" Version="11.11.0" />
 		<PackageReference Include="FluentValidation.DependencyInjectionExtensions" Version="11.11.0" />
 		<PackageReference Include="MassTransit" Version="8.4.1" />

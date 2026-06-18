@@ -125,4 +125,6 @@ public enum Industry
     Hospitality         = 10,
     Government          = 11,
     ProfessionalServices = 12,
+    Aviation            = 13,
+    HORECA              = 14
 }

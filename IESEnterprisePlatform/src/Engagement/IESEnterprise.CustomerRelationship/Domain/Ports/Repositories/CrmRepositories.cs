@@ -11,6 +11,7 @@ public interface IAccountRepository
     Task<bool> NameExistsAsync(string name, Guid businessUnitId, TenantId tenantId, CancellationToken ct = default);
     Task AddAsync(Account account, CancellationToken ct = default);
     Task UpdateAsync(Account account, CancellationToken ct = default);
+    Task AddRangeAsync(IReadOnlyList<Account> accounts, CancellationToken ct = default);
 }
 
 public interface IContactRepository

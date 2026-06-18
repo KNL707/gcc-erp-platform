@@ -27,7 +27,7 @@
                        Placeholder="Search by name or email…"
                        @oninput="@OnSearch"
                        Style="min-width:240px" />
-        <RadzenBadge Text="@($"{_filtered.Count} contacts")" BadgeStyle="BadgeStyle.Light" />
+        <RadzenBadge Text="@($"{_filtered.Count} CONTACTS")" BadgeStyle="BadgeStyle.Light" />
     </div>
 
     @if (_loading)
@@ -64,9 +64,6 @@
                         { <a href="mailto:@c.Email" class="grid-link-muted">@c.Email</a> }
                         else { <span class="muted">—</span> }
                     </Template>
-                </RadzenDataGridColumn>
-                <RadzenDataGridColumn TItem="ContactItem" Property="Phone" Title="Phone" Width="150px">
-                    <Template Context="c"><span class="muted">@(c.Phone ?? "—")</span></Template>
                 </RadzenDataGridColumn>
                 <RadzenDataGridColumn TItem="ContactItem" Property="IsActive" Title="Status" Width="100px">
                     <Template Context="c">
@@ -123,21 +120,16 @@
         _loading = true;
         try
         {
-            // Load all accounts then aggregate their contacts via ApiClient.
-            var accounts = await Api.ListAccountsAsync(TenantId, BusinessUnitId);
-            if (accounts is null) { _all = []; ApplyFilter(); return; }
+            // Single call — GET /api/crm/contacts?tenantId=&businessUnitId=
+            // Returns ContactSummaryDto(ContactId, FirstName, LastName, Email, IsActive).
+            var contacts = await Api.ListContactsAsync(TenantId, BusinessUnitId);
 
-            var contactTasks = accounts.Select(a =>
-                Api.ListContactsByAccountAsync(a.Id, TenantId));
-
-            var results = await Task.WhenAll(contactTasks);
-
-            _all = results
-                .Where(r => r is not null)
-                .SelectMany(r => r!)
+            _all = (contacts ?? [])
                 .Select(c => new ContactItem(
-                    c.Id, c.FirstName + " " + c.LastName,
-                    c.Email, c.Phone, c.IsActive))
+                    c.ContactId,
+                    (c.FirstName + " " + c.LastName).Trim(),
+                    c.Email,
+                    c.IsActive))
                 .OrderBy(c => c.FullName)
                 .ToList();
 
@@ -170,6 +162,5 @@
         Guid    ContactId,
         string  FullName,
         string? Email,
-        string? Phone,
         bool    IsActive);
 }
