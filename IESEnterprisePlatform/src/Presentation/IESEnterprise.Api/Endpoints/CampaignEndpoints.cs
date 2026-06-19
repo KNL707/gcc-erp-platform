@@ -348,9 +348,9 @@ public static class CampaignEndpoints
         // Used by: CreateWorkflowCampaign.razor Phase 2 AddStepAsync()
 
         group.MapPost("/workflow/steps", async (
-            AddWorkflowStepRequest req,
-            IMediator mediator,
-            CancellationToken ct) =>
+    AddWorkflowStepRequest req,
+    IMediator mediator,
+    CancellationToken ct) =>
         {
             if (req.TenantId == Guid.Empty || req.CampaignId == Guid.Empty)
                 return Results.BadRequest("TenantId and CampaignId are required.");
@@ -363,8 +363,7 @@ public static class CampaignEndpoints
                     req.Label,
                     req.ActionType,
                     req.Order,
-                    req.ActionType.ToString()
-                    ),
+                    req.ActionData),
                 ct);
 
             return Results.Ok();
@@ -689,7 +688,8 @@ public sealed record AddWorkflowStepRequest(
     Guid CampaignId,
     int Order,
     string Label,
-    int ActionType);   // int maps to StepActionType enum
+    int ActionType,
+    string? ActionData = null);   // int maps to StepActionType enum
 
 // AddWorkflowTransitionRequest — body for POST /workflow/transitions
 // (may already exist — check before adding)

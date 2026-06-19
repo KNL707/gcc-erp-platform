@@ -486,12 +486,11 @@ else
 
     private static BadgeStyle ConditionBadge(string s) => s switch
     {
-        "Always"           => BadgeStyle.Secondary,
-        "ResponseReceived" => BadgeStyle.Success,
-        "LeadQualified"    => BadgeStyle.Info,
-        "LeadDisqualified" => BadgeStyle.Danger,
-        "DemoRequested"    => BadgeStyle.Warning,
-        "Unsubscribed"     => BadgeStyle.Danger,
-        _                  => BadgeStyle.Light
+        "Default"     => BadgeStyle.Secondary,
+        "LinkClicked" => BadgeStyle.Success,
+        "EmailOpened" => BadgeStyle.Info,
+        "NoResponse"  => BadgeStyle.Warning,
+        "TagAdded"    => BadgeStyle.Primary,
+        _             => BadgeStyle.Light
     };
 }

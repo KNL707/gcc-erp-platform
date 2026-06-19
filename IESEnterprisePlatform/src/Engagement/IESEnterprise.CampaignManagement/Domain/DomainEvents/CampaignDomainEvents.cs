@@ -96,10 +96,18 @@ public sealed record CampaignEnrollmentCreated(
     Guid ContactId,
     DateTimeOffset OccurredAt) : IDomainEvent;
 
+// This event fires every time an enrollment moves to a new step — whether
+// via the initial enroll (first step) or AdvanceStep() (subsequent steps).
+// The WorkflowStepExecutor consumer listens for this and triggers the
+// actual action (send email / alert SDR / tag contact / wait).
+
 public sealed record EnrollmentStepAdvanced(
-    Guid CampaignEnrollmentId,
+    Guid EnrollmentId,
     Guid TenantId,
-    Guid NewStepId,
+    Guid BusinessUnitId,
+    Guid WorkflowCampaignId,
+    Guid ContactId,
+    Guid StepId,
     DateTimeOffset OccurredAt) : IDomainEvent;
 
 public sealed record EnrollmentCompleted(
@@ -125,3 +133,4 @@ public sealed record CampaignResponseRecorded(
     Guid CampaignId,
     string ResponseType,   // primitive string — not enum ref
     DateTimeOffset OccurredAt) : IDomainEvent;
+

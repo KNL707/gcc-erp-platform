@@ -108,15 +108,17 @@
                     <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.EnrollmentDto"
                                           Title="Current Step" Width="180px">
                         <Template Context="row">
-                            @if (row.CurrentStepId is not null)
+                            @{
+                                var order = ResolveStepOrder(row.CurrentStepId);
+                            }
+                            @if (order is not null)
                             {
-                                var stepLabel = ResolveStepLabel(row.CurrentStepId);
                                 <RadzenStack Orientation="Orientation.Horizontal"
                                              Gap="0.35rem" AlignItems="AlignItems.Center">
                                     <RadzenBadge BadgeStyle="BadgeStyle.Info"
-                                                 Text="@($"#{row.CurrentStepId}")" />
+                                                 Text="@($"#{order}")" />
                                     <RadzenText TextStyle="TextStyle.Caption">
-                                        @stepLabel
+                                        @ResolveStepLabel(row.CurrentStepId)
                                     </RadzenText>
                                 </RadzenStack>
                             }
@@ -272,7 +274,12 @@
         }
         finally { _enrolling = false; }
     }
-
+    private int? ResolveStepOrder(Guid? stepId)
+    {
+        if (stepId is null || _campaignDetail?.Steps is null) return null;
+        return _campaignDetail.Steps
+            .FirstOrDefault(s => s.StepId == stepId.Value)?.Order;
+    }
     // ── Exit enrollment ───────────────────────────────────────────────────────
     private async Task ExitAsync(Guid enrollmentId)
     {

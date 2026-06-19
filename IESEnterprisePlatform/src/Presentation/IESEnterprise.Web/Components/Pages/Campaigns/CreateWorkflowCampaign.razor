@@ -22,13 +22,13 @@
 
     @* ── Phase indicator ──────────────────────────────────────────────────── *@
     <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem">
-        <RadzenBadge BadgeStyle="@PhaseBadge(Phase.Shell)"       Text="1. Create"           />
+        <RadzenBadge BadgeStyle="@PhaseBadge(Phase.Shell)"   Text="1. Create"    />
         <RadzenText Style="align-self:center;">›</RadzenText>
-        <RadzenBadge BadgeStyle="@PhaseBadge(Phase.Steps)"       Text="2. Add Steps"        />
+        <RadzenBadge BadgeStyle="@PhaseBadge(Phase.Steps)"   Text="2. Add Steps" />
         <RadzenText Style="align-self:center;">›</RadzenText>
         <RadzenBadge BadgeStyle="@PhaseBadge(Phase.Transitions)" Text="3. Wire Transitions" />
         <RadzenText Style="align-self:center;">›</RadzenText>
-        <RadzenBadge BadgeStyle="@PhaseBadge(Phase.Review)"      Text="4. Activate"         />
+        <RadzenBadge BadgeStyle="@PhaseBadge(Phase.Review)"  Text="4. Activate" />
     </RadzenStack>
 
     @* ══════════════════════════════════════════════════════════════════════ *@
@@ -116,50 +116,22 @@
                                             Data="_actionTypes"
                                             TextProperty="Label"
                                             ValueProperty="Value"
-                                            Change="@(_ => _newStepActionData = string.Empty)"
                                             Style="width:100%;" />
                         </RadzenFormField>
                     </RadzenColumn>
                 </RadzenRow>
 
-                @* ── ActionData input — shown and labelled per action type ── *@
-                @if (_newStepActionType == 1)
-                {
-                    @* SendEmail — template ID or subject line *@
-                    <RadzenFormField Text="Email Template ID or Subject Line"
-                                     Variant="Variant.Outlined">
-                        <RadzenTextBox @bind-Value="_newStepActionData"
-                                       Placeholder="e.g. welcome-email-v2 or 'Welcome to IES'"
-                                       Style="width:100%;" />
-                    </RadzenFormField>
-                }
-                else if (_newStepActionType == 2)
-                {
-                    @* Wait — duration in hours *@
-                    <RadzenFormField Text="Wait Duration (hours)" Variant="Variant.Outlined">
-                        <RadzenTextBox @bind-Value="_newStepActionData"
-                                       Placeholder="e.g. 24"
-                                       Style="width:100%;" />
-                    </RadzenFormField>
-                }
-                else if (_newStepActionType == 3)
-                {
-                    @* AlertSDR — alert message *@
-                    <RadzenFormField Text="Alert Message" Variant="Variant.Outlined">
-                        <RadzenTextBox @bind-Value="_newStepActionData"
-                                       Placeholder="e.g. High-value prospect needs follow-up call"
-                                       Style="width:100%;" />
-                    </RadzenFormField>
-                }
-                else if (_newStepActionType == 4)
-                {
-                    @* TagContact — tag name *@
-                    <RadzenFormField Text="Tag Name" Variant="Variant.Outlined">
-                        <RadzenTextBox @bind-Value="_newStepActionData"
-                                       Placeholder="e.g. nurture-sequence-started"
-                                       Style="width:100%;" />
-                    </RadzenFormField>
-                }
+                @* ActionData — input changes meaning based on selected ActionType *@
+                <RadzenFormField Text="@ActionDataLabel(_newStepActionType)"
+                                 Variant="Variant.Outlined" Style="width:100%;">
+                    <RadzenTextBox @bind-Value="_newStepActionData"
+                                   Placeholder="@ActionDataPlaceholder(_newStepActionType)"
+                                   Style="width:100%;" />
+                </RadzenFormField>
+                <RadzenText TextStyle="TextStyle.Caption"
+                            style="color:var(--rz-text-secondary-color); margin-top:-0.5rem;">
+                    @ActionDataHint(_newStepActionType)
+                </RadzenText>
 
                 <RadzenStack Orientation="Orientation.Horizontal"
                              JustifyContent="JustifyContent.End" Gap="0.5rem">
@@ -185,9 +157,7 @@
                         <RadzenDataGridColumn TItem="BuiltStep" Property="Label"
                                               Title="Label" />
                         <RadzenDataGridColumn TItem="BuiltStep" Property="ActionTypeLabel"
-                                              Title="Action" Width="140px" />
-                        <RadzenDataGridColumn TItem="BuiltStep" Property="ActionData"
-                                              Title="Action Data" />
+                                              Title="Action" Width="160px" />
                     </Columns>
                 </RadzenDataGrid>
             </RadzenCard>
@@ -239,7 +209,7 @@
                                             TextProperty="Label"
                                             ValueProperty="StepId"
                                             Placeholder="To..."
-                                            Style="width:100%" />
+                                            Style="width:100%." />
                         </RadzenFormField>
                     </RadzenColumn>
                     <RadzenColumn Size="4">
@@ -363,9 +333,9 @@
     private Phase _phase = Phase.Shell;
 
     // ── Phase 1 fields ───────────────────────────────────────────────────────
-    private string _campaignName    = string.Empty;
-    private string _description     = string.Empty;
-    private Guid   _segmentId       = Guid.Empty;
+    private string _campaignName = string.Empty;
+    private string _description  = string.Empty;
+    private Guid   _segmentId    = Guid.Empty;
     private bool   _saving;
     private bool   _loadingSegments;
     private Guid   _createdCampaignId = Guid.Empty;  // set after Phase 1 POST
@@ -376,7 +346,7 @@
     private int    _newStepOrder      = 1;
     private string _newStepLabel      = string.Empty;
     private int    _newStepActionType = 1;
-    private string _newStepActionData = string.Empty;   // ← NEW: action-specific payload
+    private string _newStepActionData = string.Empty;
     private bool   _addingStep;
 
     private readonly List<object> _actionTypes =
@@ -395,12 +365,11 @@
 
     private readonly List<object> _conditionTypes =
     [
-        new { Label = "Always (unconditional)",  Value = 1 },
-        new { Label = "Response Received",       Value = 2 },
-        new { Label = "Lead Qualified (CRM)",    Value = 3 },
-        new { Label = "Lead Disqualified (CRM)", Value = 4 },
-        new { Label = "Demo Requested",          Value = 5 },
-        new { Label = "Unsubscribed",            Value = 6 }
+        new { Label = "Default (unconditional)", Value = 1 },
+        new { Label = "Link Clicked",            Value = 2 },
+        new { Label = "Email Opened",            Value = 3 },
+        new { Label = "No Response",             Value = 4 },
+        new { Label = "Tag Added",               Value = 5 }
     ];
 
     // ── Phase 4 fields ───────────────────────────────────────────────────────
@@ -416,18 +385,17 @@
         public string Label           { get; set; } = string.Empty;
         public int    ActionTypeValue { get; set; }
         public string ActionTypeLabel { get; set; } = string.Empty;
-        public string ActionData      { get; set; } = string.Empty;  // ← NEW
     }
 
     private sealed class BuiltTransition
     {
-        public Guid   TransitionId   { get; set; }
-        public Guid   FromStepId     { get; set; }
-        public Guid   ToStepId       { get; set; }
-        public string FromLabel      { get; set; } = string.Empty;
-        public string ToLabel        { get; set; } = string.Empty;
-        public string ConditionLabel { get; set; } = string.Empty;
-        public int    ConditionValue { get; set; }
+        public Guid   TransitionId    { get; set; }
+        public Guid   FromStepId      { get; set; }
+        public Guid   ToStepId        { get; set; }
+        public string FromLabel       { get; set; } = string.Empty;
+        public string ToLabel         { get; set; } = string.Empty;
+        public string ConditionLabel  { get; set; } = string.Empty;
+        public int    ConditionValue  { get; set; }
     }
 
     private List<BuiltStep>       _builtSteps       = [];
@@ -523,11 +491,6 @@
         _addingStep = true;
         try
         {
-            // Pass ActionData — null when empty (domain stores null for optional field)
-            var actionData = string.IsNullOrWhiteSpace(_newStepActionData)
-                ? null
-                : _newStepActionData.Trim();
-
             await Api.AddWorkflowStepAsync(
                 new IESEnterprise.Web.Services.AddWorkflowStepRequest(
                     UserContext.TenantId.Value,
@@ -535,36 +498,29 @@
                     _createdCampaignId,
                     _newStepOrder,
                     _newStepLabel,
-                    _newStepActionType));   // ,            actionData← NEW: ActionData threaded through
+                    _newStepActionType,
+                    string.IsNullOrWhiteSpace(_newStepActionData) ? null : _newStepActionData));
 
             // Reload the campaign to get the server-assigned StepId
             var detail = await Api.GetWorkflowCampaignAsync(
                 UserContext.TenantId.Value, _createdCampaignId);
 
-            // Sync _builtSteps from server response — IDs are authoritative.
-            // ActionData is not returned by WorkflowStepDto (read from local state instead).
+            // Sync _builtSteps from server response — IDs are authoritative
             if (detail?.Steps is not null)
             {
-                // Preserve ActionData from local tracking — the summary DTO doesn't include it.
-                // Match by Order which is stable and unique within a campaign.
-                var existingByOrder = _builtSteps.ToDictionary(s => s.Order, s => s.ActionData);
-
                 _builtSteps = detail.Steps
                     .Select(s => new BuiltStep
                     {
                         StepId          = s.StepId,
                         Order           = s.Order,
                         Label           = s.Label,
-                        ActionTypeValue = 0,
-                        ActionTypeLabel = s.ActionType,
-                        ActionData      = existingByOrder.TryGetValue(s.Order, out var ad)
-                                              ? ad
-                                              : (s.Order == _newStepOrder ? actionData ?? string.Empty : string.Empty)
+                        ActionTypeValue = 0,             // not needed after this point
+                        ActionTypeLabel = s.ActionType
                     })
                     .ToList();
             }
 
-            // Advance order suggestion; reset inputs for next step
+            // Advance order suggestion for next step
             _newStepOrder      = _builtSteps.Count + 1;
             _newStepLabel      = string.Empty;
             _newStepActionData = string.Empty;
@@ -616,12 +572,12 @@
 
             _builtTransitions.Add(new BuiltTransition
             {
-                FromStepId     = _newTransFromStepId,
-                ToStepId       = _newTransToStepId,
-                FromLabel      = fromLabel,
-                ToLabel        = toLabel,
-                ConditionLabel = conditionLabel,
-                ConditionValue = _newTransConditionType
+                FromStepId      = _newTransFromStepId,
+                ToStepId        = _newTransToStepId,
+                FromLabel       = fromLabel,
+                ToLabel         = toLabel,
+                ConditionLabel  = conditionLabel,
+                ConditionValue  = _newTransConditionType
             });
 
             _newTransFromStepId    = Guid.Empty;
@@ -674,4 +630,32 @@
     private BadgeStyle PhaseBadge(Phase p) => p == _phase
         ? BadgeStyle.Primary
         : p < _phase ? BadgeStyle.Success : BadgeStyle.Light;
+
+    // ── ActionData field helpers — meaning depends on selected ActionType ──────
+    private static string ActionDataLabel(int actionType) => actionType switch
+    {
+        1 => "Email Template / Subject",  // SendEmail
+        2 => "Wait Duration (hours)",     // Wait
+        3 => "Alert Message",             // AlertSDR
+        4 => "Tag Name",                  // TagContact
+        _ => "Action Data"
+    };
+
+    private static string ActionDataPlaceholder(int actionType) => actionType switch
+    {
+        1 => "e.g. welcome-email-v2 or 'Welcome to IES Enterprise'",
+        2 => "e.g. 24",
+        3 => "e.g. Prospect requested a demo — follow up within 1 hour",
+        4 => "e.g. hot-lead",
+        _ => ""
+    };
+
+    private static string ActionDataHint(int actionType) => actionType switch
+    {
+        1 => "Stored on the step. The Workflow Execution Engine passes this to the email dispatcher when the step fires.",
+        2 => "Number of hours to wait before the engine re-evaluates transitions out of this step.",
+        3 => "Shown to the SDR when this step triggers — keep it short and actionable.",
+        4 => "Tag applied to the contact in CRM when this step fires (published as a cross-context event).",
+        _ => ""
+    };
 }

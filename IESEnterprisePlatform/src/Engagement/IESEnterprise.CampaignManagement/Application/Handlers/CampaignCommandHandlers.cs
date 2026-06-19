@@ -255,7 +255,7 @@ internal sealed class EnrollContactHandler(
                         ?? throw new WorkflowCampaignHasNoStepsException(cmd.WorkflowCampaignId);
 
         var enrollment = CampaignEnrollment.Create(
-            tenantId, cmd.BusinessUnitId, cmd.WorkflowCampaignId, cmd.ContactId, firstStep.Id);
+            tenantId, cmd.BusinessUnitId, cmd.WorkflowCampaignId, cmd.ContactId, firstStep.Id, firstStep.StepOrder);
 
         await enrollmentRepo.AddAsync(enrollment, ct);
         //await enrollmentRepo.UpdateAsync(enrollment, ct);

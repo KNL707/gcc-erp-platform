@@ -1048,8 +1048,8 @@ public sealed record ScheduleCampaignRequest(Guid TenantId, Guid BusinessUnitId,
 public sealed record SelectWinningVariantRequest(Guid TenantId, Guid BusinessUnitId, string WinningLabel);
 public sealed record WorkflowCampaignDto(Guid Id, string Name, string Description, string Status, Guid SegmentId, int StepCount, DateTimeOffset CreatedAt);
 public sealed record CreateWorkflowCampaignRequest(Guid TenantId, Guid BusinessUnitId, string Name, string Description, Guid SegmentId, decimal? BudgetAmount, string? BudgetCurrency);
-public sealed record AddWorkflowStepRequest(Guid TenantId, Guid BusinessUnitId, Guid CampaignId, int Order, string Label, int ActionType);
-public sealed record AddWorkflowTransitionRequest(Guid TenantId, Guid BusinessUnitId, Guid CampaignId, Guid FromStepId, Guid ToStepId, int ConditionType);
+public sealed record AddWorkflowStepRequest(Guid TenantId,Guid BusinessUnitId,Guid CampaignId,int Order,string Label,int ActionType,
+    string? ActionData = null); public sealed record AddWorkflowTransitionRequest(Guid TenantId, Guid BusinessUnitId, Guid CampaignId, Guid FromStepId, Guid ToStepId, int ConditionType);
 public sealed record ActivateWorkflowCampaignRequest(Guid TenantId, Guid BusinessUnitId, Guid CampaignId);
 public sealed record PauseWorkflowCampaignRequest(Guid TenantId, Guid BusinessUnitId);
 public sealed record EnrollmentDto(Guid Id, Guid ContactId, string Status, DateTimeOffset EnrolledAt, DateTimeOffset? CompletedAt, Guid? CurrentStepId);

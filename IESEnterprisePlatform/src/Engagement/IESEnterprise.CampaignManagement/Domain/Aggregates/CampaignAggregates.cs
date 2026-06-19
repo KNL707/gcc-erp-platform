@@ -337,11 +337,8 @@ public sealed class CampaignEnrollment : AggregateRoot<CampaignEnrollmentId>
     public DateTimeOffset? CompletedAt { get; private set; }
 
     public static CampaignEnrollment Create(
-        TenantId tenantId,
-        Guid businessUnitId,
-        Guid workflowCampaignId,
-        Guid contactId,
-        StepId firstStepId)
+        TenantId tenantId, Guid businessUnitId, Guid workflowCampaignId,
+        Guid contactId, StepId firstStepId, int order)
     {
         var enrollment = new CampaignEnrollment
         {
@@ -354,21 +351,31 @@ public sealed class CampaignEnrollment : AggregateRoot<CampaignEnrollmentId>
             EnrolledAt = DateTimeOffset.UtcNow
         };
 
-        enrollment.RaiseDomainEvent(new CampaignEnrollmentCreated(
-            enrollment.Id.Value, tenantId.Value, workflowCampaignId, contactId, DateTimeOffset.UtcNow));
+        enrollment.RaiseDomainEvent(new EnrollmentStepAdvanced(
+            enrollment.Id.Value,
+            tenantId.Value,
+            businessUnitId,
+            workflowCampaignId,
+            contactId,
+            firstStepId.Value,
+            DateTimeOffset.UtcNow));
 
         return enrollment;
     }
 
     public void AdvanceStep(StepId nextStepId)
     {
-        if (Status != EnrollmentStatus.Enrolled && Status != EnrollmentStatus.InProgress)
-            throw new EnrollmentNotActiveException(Id.Value);
-
-        Status = EnrollmentStatus.InProgress;
         CurrentStepId = nextStepId;
+        Status = EnrollmentStatus.InProgress;
+
         RaiseDomainEvent(new EnrollmentStepAdvanced(
-            Id.Value, TenantId.Value, nextStepId.Value, DateTimeOffset.UtcNow));
+            Id.Value,
+            TenantId.Value,
+            BusinessUnitId,
+            WorkflowCampaignId,
+            ContactId,
+            nextStepId.Value,
+            DateTimeOffset.UtcNow));
     }
 
     public void Complete()
