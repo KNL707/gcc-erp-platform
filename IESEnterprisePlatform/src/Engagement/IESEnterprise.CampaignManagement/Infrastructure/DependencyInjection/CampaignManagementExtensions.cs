@@ -51,6 +51,7 @@ public static class CampaignManagementExtensions
         // Infrastructure services — scoped (same lifetime as DbContext/request)
         services.AddScoped<CampaignOutboxDispatcher>();
         services.AddScoped<CampaignResponseRecordedPublisher>();
+        services.AddHostedService<CampaignOutboxPublisher>();
 
         // ── Workflow action services (Phase 1 stubs) ──────────────────────────
         // Phase 2: replace each stub binding with the real implementation.

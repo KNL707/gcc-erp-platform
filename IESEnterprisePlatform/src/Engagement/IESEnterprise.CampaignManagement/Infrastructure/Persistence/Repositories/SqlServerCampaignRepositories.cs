@@ -28,16 +28,16 @@ internal sealed class SqlServerCampaignSegmentRepository(
     public async Task AddAsync(CampaignSegment segment, CancellationToken ct)
     {
         await db.CampaignSegments.AddAsync(segment, ct);
+        dispatcher.Stage(segment.DomainEvents);
         await db.SaveChangesAsync(ct);
-        await dispatcher.DispatchAsync(segment.DomainEvents, ct);
         segment.ClearDomainEvents();
     }
 
     public async Task UpdateAsync(CampaignSegment segment, CancellationToken ct)
     {
         db.CampaignSegments.Update(segment);
+        dispatcher.Stage(segment.DomainEvents);
         await db.SaveChangesAsync(ct);
-        await dispatcher.DispatchAsync(segment.DomainEvents, ct);
         segment.ClearDomainEvents();
     }
 }
@@ -64,16 +64,16 @@ internal sealed class SqlServerSingleSendCampaignRepository(
     public async Task AddAsync(SingleSendCampaign campaign, CancellationToken ct)
     {
         await db.SingleSendCampaigns.AddAsync(campaign, ct);
+        dispatcher.Stage(campaign.DomainEvents);
         await db.SaveChangesAsync(ct);
-        await dispatcher.DispatchAsync(campaign.DomainEvents, ct);
         campaign.ClearDomainEvents();
     }
 
     public async Task UpdateAsync(SingleSendCampaign campaign, CancellationToken ct)
     {
         db.SingleSendCampaigns.Update(campaign);
+        dispatcher.Stage(campaign.DomainEvents);
         await db.SaveChangesAsync(ct);
-        await dispatcher.DispatchAsync(campaign.DomainEvents, ct);
         campaign.ClearDomainEvents();
     }
 }
@@ -103,16 +103,16 @@ internal sealed class SqlServerWorkflowCampaignRepository(
     public async Task AddAsync(WorkflowCampaign campaign, CancellationToken ct)
     {
         await db.WorkflowCampaigns.AddAsync(campaign, ct);
+        dispatcher.Stage(campaign.DomainEvents);
         await db.SaveChangesAsync(ct);
-        await dispatcher.DispatchAsync(campaign.DomainEvents, ct);
         campaign.ClearDomainEvents();
     }
 
     public async Task UpdateAsync(WorkflowCampaign campaign, CancellationToken ct)
     {
         db.WorkflowCampaigns.Update(campaign);
+        dispatcher.Stage(campaign.DomainEvents);
         await db.SaveChangesAsync(ct);
-        await dispatcher.DispatchAsync(campaign.DomainEvents, ct);
         campaign.ClearDomainEvents();
     }
 }
@@ -139,16 +139,16 @@ internal sealed class SqlServerCampaignEnrollmentRepository(
     public async Task AddAsync(CampaignEnrollment enrollment, CancellationToken ct)
     {
         await db.CampaignEnrollments.AddAsync(enrollment, ct);
+        dispatcher.Stage(enrollment.DomainEvents);
         await db.SaveChangesAsync(ct);
-        await dispatcher.DispatchAsync(enrollment.DomainEvents, ct);
         enrollment.ClearDomainEvents();
     }
 
-    public async Task UpdateAsync(CampaignEnrollment enrollment, CancellationToken ct)
+    public async Task UpdateAsync(CampaignEnrollment enrollment, CancellationToken ct = default)
     {
         db.CampaignEnrollments.Update(enrollment);
+        dispatcher.Stage(enrollment.DomainEvents);
         await db.SaveChangesAsync(ct);
-        await dispatcher.DispatchAsync(enrollment.DomainEvents, ct);
         enrollment.ClearDomainEvents();
     }
 }
@@ -172,29 +172,11 @@ internal sealed class SqlServerCampaignResponseRepository(
             .OrderByDescending(x => x.RecordedAt)
             .ToListAsync(ct);
 
-    public async Task AddAsync(CampaignResponse response, CancellationToken ct)
+    public async Task AddAsync(CampaignResponse response, CancellationToken ct = default)
     {
-        // FIX: The MassTransit BusOutbox pattern intercepts IPublishEndpoint.Publish()
-        // calls and holds them in memory, then writes them atomically to [platform].[OutboxMessage]
-        // during SaveChangesAsync — inside the same implicit EF transaction.
-        //
-        // The CORRECT order is therefore:
-        //   1. Stage the entity (AddAsync)
-        //   2. Call DispatchAsync — this calls Publish(), which MassTransit intercepts
-        //      and queues internally (nothing hits the DB yet)
-        //   3. SaveChangesAsync — EF writes the entity row AND MassTransit writes the
-        //      OutboxMessage row in the same transaction, then commits both atomically
-        //
-        // The WRONG pattern (previous code) was:
-        //   BeginTransactionAsync → AddAsync → SaveChangesAsync → Publish() → CommitAsync
-        //   SaveChangesAsync committed the EF transaction before Publish() was called,
-        //   so MassTransit's interceptor had already run and the outbox row was never written.
-        //   The manual BeginTransactionAsync made this worse by creating a nested scope
-        //   that MassTransit's outbox did not recognise as its own transaction.
-
         await db.CampaignResponses.AddAsync(response, ct);
-        await dispatcher.DispatchAsync(response.DomainEvents, ct); // Publish() intercepted here
-        await db.SaveChangesAsync(ct);                             // entity + OutboxMessage written atomically
+        dispatcher.Stage(response.DomainEvents);
+        await db.SaveChangesAsync(ct);
         response.ClearDomainEvents();
     }
 }

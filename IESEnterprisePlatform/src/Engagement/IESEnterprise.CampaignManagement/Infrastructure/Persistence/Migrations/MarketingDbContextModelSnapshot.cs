@@ -224,6 +224,45 @@ namespace IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations
                     b.ToTable("WorkflowCampaigns", "marketing");
                 });
 
+            modelBuilder.Entity("IESEnterprise.CampaignManagement.Domain.Entities.CampaignOutboxMessage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("AttemptCount")
+                        .HasColumnType("int");
+
+                    b.Property<string>("EventType")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("PayloadJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTimeOffset?>("ProcessedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("ProcessedAt", "OccurredAt");
+
+                    b.ToTable("CampaignOutboxMessages", "marketing");
+                });
+
             modelBuilder.Entity("IESEnterprise.CampaignManagement.Domain.Aggregates.CampaignSegment", b =>
                 {
                     b.OwnsOne("IESEnterprise.CampaignManagement.Domain.ValueObjects.SegmentSource", "Source", b1 =>

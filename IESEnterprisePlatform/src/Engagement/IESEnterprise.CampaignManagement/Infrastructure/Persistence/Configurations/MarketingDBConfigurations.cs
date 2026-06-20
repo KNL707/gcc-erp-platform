@@ -293,3 +293,30 @@ internal sealed class CampaignResponseConfiguration : IEntityTypeConfiguration<C
         builder.Property(x => x.RecordedAt).IsRequired();
     }
 }
+
+internal sealed class CampaignOutboxMessageConfiguration : IEntityTypeConfiguration<CampaignOutboxMessage>
+{
+    public void Configure(EntityTypeBuilder<CampaignOutboxMessage> builder)
+    {
+        builder.ToTable("CampaignOutboxMessages");
+
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id)
+            .HasConversion(
+                new ValueConverter<CampaignOutboxMessageId, Guid>(
+                    id => id.Value,
+                    v => new CampaignOutboxMessageId(v)));
+
+        builder.Property(x => x.TenantId).IsRequired();
+        builder.Property(x => x.EventType).IsRequired().HasMaxLength(200);
+        builder.Property(x => x.PayloadJson).IsRequired();
+        builder.Property(x => x.OccurredAt).IsRequired();
+        builder.Property(x => x.ProcessedAt);
+        builder.Property(x => x.AttemptCount).IsRequired();
+        builder.Property(x => x.LastError).HasMaxLength(2000);
+
+        // Poller queries: WHERE ProcessedAt IS NULL ORDER BY OccurredAt
+        builder.HasIndex(x => new { x.ProcessedAt, x.OccurredAt });
+        builder.HasIndex(x => x.TenantId);
+    }
+}

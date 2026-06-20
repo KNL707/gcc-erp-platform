@@ -1,3 +1,4 @@
+using IESEnterprise.CampaignManagement.Domain.Entities;
 using IESEnterprise.CampaignManagement.Domain.Aggregates;
 using IESEnterprise.CampaignManagement.Infrastructure.Persistence.Configurations;
 using IESEnterprise.Platform.Multitenancy;
@@ -29,6 +30,7 @@ public sealed class MarketingDbContext : DbContext
     public DbSet<WorkflowCampaign> WorkflowCampaigns { get; set; } = null!;
     public DbSet<CampaignEnrollment> CampaignEnrollments { get; set; } = null!;
     public DbSet<CampaignResponse> CampaignResponses { get; set; } = null!;
+    public DbSet<CampaignOutboxMessage> CampaignOutboxMessages { get; set; } = null!;
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -42,14 +44,18 @@ public sealed class MarketingDbContext : DbContext
         modelBuilder.ApplyConfiguration(new WorkflowCampaignConfiguration());
         modelBuilder.ApplyConfiguration(new CampaignEnrollmentConfiguration());
         modelBuilder.ApplyConfiguration(new CampaignResponseConfiguration());
+        modelBuilder.ApplyConfiguration(new CampaignOutboxMessageConfiguration());
 
-        // MassTransit Transactional Outbox (ADR-005)
-        // Enrols this DbContext in the shared outbox tables (platform schema).
-        // IPublishEndpoint.Publish() in this scope writes to platform.OutboxMessage
-        // within the same transaction as SaveChangesAsync -- no dual-write risk.
-        modelBuilder.AddOutboxMessageEntity();
-        modelBuilder.AddOutboxStateEntity();
-        modelBuilder.AddInboxStateEntity();
+        // NOTE: MassTransit's AddOutboxMessageEntity()/AddOutboxStateEntity()/
+        // AddInboxStateEntity() were REMOVED here. They are confirmed non-functional
+        // for MarketingDbContext — see CampaignOutboxDispatcher.cs doc comment:
+        // this DbContext resolves its connection string per-tenant per-request,
+        // so MassTransit cannot register a delivery hosted service for it at
+        // startup, and messages written to marketing.OutboxState were never
+        // polled or delivered. Replaced entirely by the CampaignOutboxMessages
+        // table (CampaignOutboxMessageConfiguration above) + CampaignOutboxPublisher
+        // background worker, which resolves tenant connections at call-time
+        // instead of at host startup.
 
         // Global query filters — TenantId defence-in-depth (ADR-001)
         modelBuilder.Entity<CampaignSegment>()
