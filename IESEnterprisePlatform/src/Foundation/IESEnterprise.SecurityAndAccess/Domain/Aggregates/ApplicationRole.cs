@@ -8,6 +8,18 @@ namespace IESEnterprise.SecurityAndAccess.Domain.Aggregates;
 /// Links a User to an ApplicationRole (tenant-global, not BU-scoped).
 /// BU access is controlled separately via UserDataAccessPolicy.
 /// Not an aggregate root — owned and navigated through User.
+///
+/// Navigation property:
+///   Role — the ApplicationRole this assignment refers to.
+///   Populated when the query uses .Include(u => u.RoleAssignments).ThenInclude(ra => ra.Role).
+///   This is a read-only navigation; do NOT set it from application code.
+///   EF hydrates it from the FK relationship defined in ApplicationRoleConfiguration.
+///
+/// NOTE: Do NOT add a reverse navigation (_userAssignments) on ApplicationRole.
+///   ApplicationRoleConfiguration.HasOne<ApplicationRole>().WithMany() uses no
+///   navigation argument deliberately. Adding a collection on ApplicationRole causes
+///   EF convention scanning to register a second independent relationship, generating
+///   a phantom "ApplicationRoleId1" FK column that does not exist in the DB.
 /// </summary>
 public sealed class UserRoleAssignment : Entity<UserRoleAssignmentId>
 {
@@ -18,13 +30,24 @@ public sealed class UserRoleAssignment : Entity<UserRoleAssignmentId>
     public TenantId TenantId { get; private set; } = null!;
     public DateTimeOffset AssignedAt { get; private set; }
     public DateTimeOffset? RevokedAt { get; private set; }
-    //public Guid? RevokedBy { get; private set; }
+
+    // Backing field for RevokedBy — stored as raw Guid in the column,
+    // exposed as UserId VO on the property.
     private Guid? _revokedByRaw;
     public UserId? RevokedBy
     {
         get => _revokedByRaw.HasValue ? new UserId(_revokedByRaw.Value) : null;
         private set => _revokedByRaw = value?.Value;
     }
+
+    /// <summary>
+    /// EF navigation to the ApplicationRole.
+    /// Populated via ThenInclude(ra => ra.Role) — null if not eagerly loaded.
+    /// Token endpoint reads ra.Role.Name to emit the role name (not Guid) as the
+    /// JWT "role" claim value, which is what ClaimsPrincipal.IsInRole() matches against.
+    /// </summary>
+    public ApplicationRole? Role { get; private set; }
+
     internal static UserRoleAssignment Create(
         UserId userId,
         ApplicationRoleId roleId,
@@ -40,25 +63,23 @@ public sealed class UserRoleAssignment : Entity<UserRoleAssignmentId>
         };
     }
 
-    // Add this method inside the UserRoleAssignment class in ApplicationRole.cs
     public void Revoke(UserId revokedByUserId)
     {
-        if (RevokedAt.HasValue) return; // Already revoked
-
+        if (RevokedAt.HasValue) return; // idempotent
         RevokedAt = DateTimeOffset.UtcNow;
         RevokedBy = revokedByUserId;
     }
 }
 
 // ─── ApplicationRole ─────────────────────────────────────────────────────────
+
 /// <summary>
 /// A named collection of Permissions scoped to a module.
 /// Examples: SalesManager, AccountManager, FinancialController.
 ///
 /// Invariants:
-/// - Role name must be unique within the tenant (enforced by repository)
-/// - Permissions are immutable after definition — new capabilities need new Permission records
-/// - System roles (seeded at provisioning) cannot be deleted
+///   - Role name must be unique within the tenant (enforced by repository)
+///   - System roles (seeded at provisioning) cannot be deleted
 /// </summary>
 public sealed class ApplicationRole : AggregateRoot<ApplicationRoleId>
 {
@@ -71,12 +92,13 @@ public sealed class ApplicationRole : AggregateRoot<ApplicationRoleId>
     public bool IsSystemRole { get; private set; }
     public PermissionSet Permissions { get; private set; } = null!;
 
-    // NOTE: Do NOT add a reverse navigation collection (_userAssignments / UserAssignments) here.
-    // ApplicationRoleConfiguration.HasOne<ApplicationRole>().WithMany() uses no navigation argument
-    // deliberately. Adding a collection property causes EF convention scanning to register a second
-    // independent relationship from ApplicationRole → UserRoleAssignment, which generates a second
-    // FK column named "ApplicationRoleId1" that does not exist in the database → SqlException.
+    // NOTE: No reverse navigation collection (_userAssignments) — see class doc above.
 
+    /// <summary>
+    /// Creates a new ApplicationRole.
+    /// Parameter order: tenantId, name, contextName, description, isSystemRole, permissions.
+    /// Named parameters are preferred at call sites to prevent argument-order bugs.
+    /// </summary>
     public static ApplicationRole Create(
         TenantId tenantId,
         string name,
@@ -85,8 +107,10 @@ public sealed class ApplicationRole : AggregateRoot<ApplicationRoleId>
         bool isSystemRole = false,
         IEnumerable<string>? permissions = null)
     {
-        if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("Name is required.", nameof(name));
-        if (string.IsNullOrWhiteSpace(contextName)) throw new ArgumentException("ContextName is required.", nameof(contextName));
+        if (string.IsNullOrWhiteSpace(name))
+            throw new ArgumentException("Name is required.", nameof(name));
+        if (string.IsNullOrWhiteSpace(contextName))
+            throw new ArgumentException("ContextName is required.", nameof(contextName));
 
         return new ApplicationRole
         {
@@ -106,8 +130,10 @@ public sealed class ApplicationRole : AggregateRoot<ApplicationRoleId>
         string? description = null,
         IEnumerable<string>? permissions = null)
     {
-        if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("Name is required.", nameof(name));
-        if (string.IsNullOrWhiteSpace(contextName)) throw new ArgumentException("ContextName is required.", nameof(contextName));
+        if (string.IsNullOrWhiteSpace(name))
+            throw new ArgumentException("Name is required.", nameof(name));
+        if (string.IsNullOrWhiteSpace(contextName))
+            throw new ArgumentException("ContextName is required.", nameof(contextName));
 
         Name = name.Trim();
         ContextName = contextName.Trim();

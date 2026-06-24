@@ -134,3 +134,11 @@ public sealed record CampaignResponseRecorded(
     string ResponseType,   // primitive string — not enum ref
     DateTimeOffset OccurredAt) : IDomainEvent;
 
+// ADR-004 compliance: CampaignManagement never touches CrmDbContext or the
+// Contact aggregate directly. This event is the only bridge.
+public sealed record ContactTagRequested(
+    Guid ContactId,
+    Guid TenantId,
+    Guid BusinessUnitId,
+    string Tag,
+    DateTimeOffset OccurredAt) : IDomainEvent;

@@ -50,6 +50,10 @@ internal static class SecurityValueConverters
     public static readonly ValueConverter<AllowedLegalEntityList, string> AllowedLegalEntityListConverter =
         new(list => list.ToRaw(),
             raw => AllowedLegalEntityList.FromRaw(raw));
+
+    public static readonly ValueConverter<PermissionSet, string> PermissionSetConverter =
+        new(ps => ps.ToRaw(),
+            raw => PermissionSet.FromRaw(raw));
 }
 
 internal sealed class UserConfiguration : IEntityTypeConfiguration<User>
@@ -156,14 +160,9 @@ internal sealed class UserRoleAssignmentConfiguration : IEntityTypeConfiguration
                .HasColumnName("RevokedBy")
                .HasConversion(SecurityValueConverters.NullableUserIdConverter);
 
-        builder.HasOne<ApplicationRole>()
-               .WithMany()
-               .HasForeignKey("RoleId")
-               .OnDelete(DeleteBehavior.Restrict);
-
-        builder.HasIndex("UserId", "RoleId")
-               .IsUnique()
-               .HasFilter("[RevokedAt] IS NULL");
+        // No HasOne<ApplicationRole> — relationship declared from User side.
+        // Index uses CLR property lambda — not shadow string names.
+        builder.HasIndex(x => x.UserId);
     }
 }
 
@@ -200,9 +199,7 @@ internal sealed class ApplicationRoleConfiguration : IEntityTypeConfiguration<Ap
         builder.Property(x => x.Permissions)
             .IsRequired()
             .HasColumnName("Permissions")
-            .HasConversion(
-                ps => ps.ToRaw(),
-                raw => PermissionSet.FromRaw(raw))
+            .HasConversion(SecurityValueConverters.PermissionSetConverter)
             .HasMaxLength(2000);
 
         builder.HasIndex(x => new { x.TenantId, x.Name }).IsUnique();
@@ -268,7 +265,7 @@ internal sealed class UserDataAccessPolicyConfiguration : IEntityTypeConfigurati
         builder.Property<int>("__EFId")
             .HasColumnName("Id")
             .UseIdentityColumn();
-        builder.HasKey("UserId", "__EFId");
+        builder.HasKey("__EFId");
 
         builder.Property(x => x.UserId)
             .IsRequired()
@@ -285,10 +282,7 @@ internal sealed class UserDataAccessPolicyConfiguration : IEntityTypeConfigurati
 
         builder.Property(x => x.AssignedAt).IsRequired();
 
-        builder.HasOne<DataAccessPolicy>()
-            .WithMany()
-            .HasForeignKey("DataAccessPolicyId")
-            .OnDelete(DeleteBehavior.Restrict);
+        // No HasOne<DataAccessPolicy> — relationship declared from User side.
 
         builder.HasIndex(x => new { x.UserId, x.DataAccessPolicyId }).IsUnique();
         builder.HasIndex(x => x.TenantId);

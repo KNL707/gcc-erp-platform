@@ -9,7 +9,8 @@
     <base href="/" />
     <link rel="stylesheet" href="_content/Radzen.Blazor/css/default.css" />
     <link rel="stylesheet" href="css/web.css" />
-    <HeadOutlet @rendermode="InteractiveServer" />
+    <RadzenTheme Theme="default" @rendermode="InteractiveServer" />
+    @* <HeadOutlet @rendermode="InteractiveServer" /> *@
 </head>
 <body>
     @* Radzen circuit-level service hosts — must be self-closing, never wrap child content.

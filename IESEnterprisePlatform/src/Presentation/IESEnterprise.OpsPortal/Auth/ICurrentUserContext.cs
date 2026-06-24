@@ -24,7 +24,7 @@ public interface ICurrentUserContext
     /// Users with assignments in multiple BUs switch via the BU switcher in MainLayout.
     /// </summary>
     Guid BusinessUnitId { get; }
-
+    public IReadOnlyList<Guid> AllowedBusinessUnitIds { get; }
     /// <summary>Display name of the authenticated user.</summary>
     string DisplayName { get; }
 

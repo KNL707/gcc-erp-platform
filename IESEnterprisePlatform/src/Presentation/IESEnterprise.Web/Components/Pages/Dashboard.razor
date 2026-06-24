@@ -1,0 +1,294 @@
+@page "/"
+@inject IESEnterprise.Web.Auth.ICurrentUserContext UserContext
+@inject IESEnterprise.Web.Services.ApiClient Api
+@inject NavigationManager Nav
+
+<PageTitle>Dashboard</PageTitle>
+
+@if (_loading)
+{
+    <RadzenStack AlignItems="AlignItems.Center" JustifyContent="JustifyContent.Center" Style="height: 60vh;">
+        <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate" />
+    </RadzenStack>
+}
+else
+{
+    <RadzenStack Gap="1.5rem">
+
+        @if (_failedWidgets.Count > 0)
+        {
+            <RadzenAlert AlertStyle="AlertStyle.Warning" Variant="Variant.Flat" Size="AlertSize.Small">
+                Couldn't load: @string.Join(", ", _failedWidgets). The rest of the dashboard loaded fine.
+            </RadzenAlert>
+        }
+
+        <RadzenStack Orientation="Orientation.Horizontal"
+                     JustifyContent="JustifyContent.SpaceBetween"
+                     AlignItems="AlignItems.Center">
+            <div>
+                <RadzenText TextStyle="TextStyle.H4">Good @_greeting, @UserContext.DisplayName</RadzenText>
+                <RadzenText TextStyle="TextStyle.Body2" class="rz-text-secondary-color">
+                    @DateTime.Now.ToString("dddd, d MMMM yyyy")
+                </RadzenText>
+            </div>
+            @if (_canAct)
+            {
+                <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem">
+                    <RadzenButton Text="New Opportunity" Icon="add"
+                                  Click="@(() => Nav.NavigateTo("/crm/opportunities"))" />
+                    <RadzenButton Text="New Lead" Icon="add" ButtonStyle="ButtonStyle.Light"
+                                  Click="@(() => Nav.NavigateTo("/crm/leads"))" />
+                    <RadzenButton Text="New Quote" Icon="add" ButtonStyle="ButtonStyle.Light"
+                                  Click="@(() => Nav.NavigateTo("/sales/quotes/create"))" />
+                </RadzenStack>
+            }
+            else
+            {
+                <RadzenBadge BadgeStyle="BadgeStyle.Light" Text="Read-only access" />
+            }
+        </RadzenStack>
+
+        <RadzenRow Gap="1rem">
+            <RadzenColumn Size="3">
+                <RadzenCard>
+                    <RadzenText TextStyle="TextStyle.Body2" class="rz-text-secondary-color">Open Deals</RadzenText>
+                    <RadzenText TextStyle="TextStyle.H5">@_openDealCount</RadzenText>
+                </RadzenCard>
+            </RadzenColumn>
+            <RadzenColumn Size="3">
+                <RadzenCard>
+                    <RadzenText TextStyle="TextStyle.Body2" class="rz-text-secondary-color">Pipeline Value</RadzenText>
+                    <RadzenText TextStyle="TextStyle.H5">@FormatAed(_openPipelineValue)</RadzenText>
+                </RadzenCard>
+            </RadzenColumn>
+            <RadzenColumn Size="3">
+                <RadzenCard>
+                    <RadzenText TextStyle="TextStyle.Body2" class="rz-text-secondary-color">Won Deals</RadzenText>
+                    <RadzenText TextStyle="TextStyle.H5">@FormatAed(_wonValue)</RadzenText>
+                </RadzenCard>
+            </RadzenColumn>
+            <RadzenColumn Size="3">
+                <RadzenCard>
+                    <RadzenText TextStyle="TextStyle.Body2" class="rz-text-secondary-color">Active Campaigns</RadzenText>
+                    <RadzenText TextStyle="TextStyle.H5">@_activeCampaignCount</RadzenText>
+                </RadzenCard>
+            </RadzenColumn>
+        </RadzenRow>
+
+        <RadzenRow Gap="1rem">
+            <RadzenColumn Size="8">
+                <RadzenCard>
+                    <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-mb-2">Pipeline by stage</RadzenText>
+                    @if (_stageBreakdown.Count > 0)
+                    {
+                        <RadzenStack Orientation="Orientation.Horizontal" Gap="0.125rem">
+                            @foreach (var stage in _stageBreakdown)
+                            {
+                                <div style="@StageStyle(stage)"
+                                     title="@($"{stage.Stage} — {stage.Count} deals, {FormatAed(stage.Value)}")">
+                                </div>
+                            }
+                        </RadzenStack>
+                    }
+                    else
+                    {
+                        <RadzenText TextStyle="TextStyle.Body2" class="rz-text-secondary-color">
+                            No open pipeline for this business unit yet.
+                        </RadzenText>
+                    }
+                    <RadzenButton Text="View full pipeline" ButtonStyle="ButtonStyle.Light"
+                                  Size="ButtonSize.Small"
+                                  Click="@(() => Nav.NavigateTo("/sales/pipeline"))"
+                                  class="rz-mt-3" />
+                </RadzenCard>
+            </RadzenColumn>
+
+            <RadzenColumn Size="4">
+                <RadzenCard>
+                    <RadzenStack Orientation="Orientation.Horizontal"
+                                 JustifyContent="JustifyContent.SpaceBetween"
+                                 AlignItems="AlignItems.Center">
+                        <RadzenText TextStyle="TextStyle.Subtitle1">Needs Attention</RadzenText>
+                        <RadzenBadge BadgeStyle="BadgeStyle.Danger"
+                                     Text="@_attentionItems.Count.ToString()" />
+                    </RadzenStack>
+                    <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary-color rz-mb-2">
+                        Unqualified leads idle 14+ days and open opportunities past their expected close date.
+                    </RadzenText>
+                    @if (_attentionItems.Count == 0)
+                    {
+                        <RadzenText TextStyle="TextStyle.Body2" class="rz-text-secondary-color">
+                            Nothing needs attention right now.
+                        </RadzenText>
+                    }
+                    else
+                    {
+                        @foreach (var item in _attentionItems)
+                        {
+                            <div class="rz-py-2" style="border-bottom: 1px solid var(--rz-border-color);">
+                                <RadzenText TextStyle="TextStyle.Body1">@item.Title</RadzenText>
+                                <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary-color">
+                                    @item.Detail
+                                </RadzenText>
+                            </div>
+                        }
+                    }
+                </RadzenCard>
+            </RadzenColumn>
+        </RadzenRow>
+
+    </RadzenStack>
+}
+
+@code {
+    // Cascaded from MainLayout — fires OnParametersSetAsync when BU switcher changes.
+    [CascadingParameter(Name = "ActiveBusinessUnitId")]
+    private Guid ActiveBusinessUnitId { get; set; }
+
+    private bool    _loading          = true;
+    private bool    _canAct;
+    private string  _greeting         = "day";
+    private Guid    _loadedBuId       = Guid.Empty;
+    private readonly List<string> _failedWidgets = new();
+
+    private int          _openDealCount;
+    private decimal      _openPipelineValue;
+    private decimal      _wonValue;
+    private int          _activeCampaignCount;
+    private List<StageRow>     _stageBreakdown = new();
+    private List<AttentionRow> _attentionItems  = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Guard against SSR prerender — if we resolve an unauthenticated principal
+        // here, InitialiseAsync() caches it permanently (no-op on re-call) and
+        // TenantId/BusinessUnitId are empty for the entire circuit lifetime.
+        if (!RendererInfo.IsInteractive)
+            return;
+
+        await ((IESEnterprise.Web.Auth.BlazorCurrentUserContext)UserContext).InitialiseAsync();
+
+        _canAct = UserContext.IsInRole("Security Administrator")
+               || UserContext.IsInRole("Sales Manager / Director")
+               || UserContext.IsInRole("Sales Representative")
+               || UserContext.IsInRole("AccountManager");
+
+        var hour = DateTime.Now.Hour;
+        _greeting = hour < 12 ? "morning" : hour < 17 ? "afternoon" : "evening";
+
+        // FIX: set _loading = false so the page renders with header/greeting cards
+        // immediately. Data cards will be zeros until OnParametersSetAsync fires
+        // with the cascaded ActiveBusinessUnitId from MainLayout. Without this,
+        // _loading stays true forever if the cascade fires before OnInitializedAsync
+        // completes (race condition) or if bu_id is temporarily Guid.Empty.
+        _loading = false;
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        // ActiveBusinessUnitId is cascaded from MainLayout._activeBuId.
+        // MainLayout sets _activeBuId = CurrentUser.BusinessUnitId in its own
+        // OnInitializedAsync — which runs before child OnParametersSetAsync.
+        // Guard: skip if empty (not yet resolved) or already loaded for this BU.
+        if (ActiveBusinessUnitId == Guid.Empty || ActiveBusinessUnitId == _loadedBuId)
+            return;
+
+        // Also skip during SSR prerender — UserContext won't be resolved yet.
+        if (!RendererInfo.IsInteractive)
+            return;
+
+        _loadedBuId = ActiveBusinessUnitId;
+        _loading    = true;
+        _failedWidgets.Clear();
+
+        await LoadDashboardDataAsync(UserContext.TenantId.Value, ActiveBusinessUnitId);
+
+        _loading = false;
+    }
+
+    private async Task LoadDashboardDataAsync(Guid tenantId, Guid buId)
+    {
+        var pipeline = await TryLoadAsync("Pipeline",
+            () => Api.GetPipelineAsync(tenantId, buId),
+            new List<IESEnterprise.Web.Services.PipelineEntryDto>());
+
+        var leads = await TryLoadAsync("Leads",
+            () => Api.ListLeadsAsync(tenantId, buId),
+            new List<IESEnterprise.Web.Services.LeadSummaryDto>());
+
+        var opportunities = await TryLoadAsync("Opportunities",
+            () => Api.ListOpportunitiesAsync(tenantId, buId),
+            new List<IESEnterprise.Web.Services.OpportunitySummaryDto>());
+
+        var singleSend = await TryLoadAsync("Campaigns",
+            () => Api.ListSingleSendCampaignsAsync(tenantId, buId),
+            new List<IESEnterprise.Web.Services.SingleSendCampaignDto>());
+
+        var workflows = await TryLoadAsync("Workflow campaigns",
+            () => Api.ListWorkflowCampaignsAsync(tenantId, buId),
+            new List<IESEnterprise.Web.Services.WorkflowCampaignDto>());
+
+        var openEntries = pipeline.Where(p => p.IsOpen).ToList();
+        _openDealCount      = openEntries.Count;
+        _openPipelineValue  = openEntries.Sum(p => p.WeightedValue ?? p.EstimatedValue ?? 0m);
+        _wonValue           = pipeline.Where(p => p.IsWon).Sum(p => p.WeightedValue ?? p.EstimatedValue ?? 0m);
+
+        _stageBreakdown = openEntries
+            .GroupBy(p => p.Stage)
+            .Select(g => new StageRow(g.Key, g.Count(), g.Sum(p => p.WeightedValue ?? p.EstimatedValue ?? 0m)))
+            .ToList();
+
+        _activeCampaignCount =
+            singleSend.Count(c => c.Status is "Scheduled" or "Sent") +
+            workflows.Count(c => c.Status == "Active");
+
+        var staleLeads = leads
+            .Where(l => l.Status == "New" && l.CreatedAt < DateTimeOffset.UtcNow.AddDays(-14))
+            .Select(l => new AttentionRow(
+                l.Description,
+                $"Unqualified since {l.CreatedAt:d MMM} ({(DateTimeOffset.UtcNow - l.CreatedAt).Days}d)"));
+
+        var overdueOpps = opportunities
+            .Where(o => o.Status == "Open"
+                     && o.ExpectedCloseDate.HasValue
+                     && o.ExpectedCloseDate < DateTimeOffset.UtcNow)
+            .Select(o => new AttentionRow(
+                o.Title,
+                $"Expected close was {o.ExpectedCloseDate:d MMM yyyy} — now overdue"));
+
+        _attentionItems = staleLeads.Concat(overdueOpps).ToList();
+    }
+
+    private async Task<List<T>> TryLoadAsync<T>(
+        string widgetName,
+        Func<Task<IReadOnlyList<T>?>> call,
+        List<T> fallback)
+    {
+        try
+        {
+            var result = await call();
+            return result?.ToList() ?? fallback;
+        }
+        catch
+        {
+            _failedWidgets.Add(widgetName);
+            return fallback;
+        }
+    }
+
+    private static string FormatAed(decimal v) =>
+        v >= 1_000_000
+            ? $"AED {v / 1_000_000:0.00}M"
+            : $"AED {v / 1_000:0}K";
+
+    private string StageStyle(StageRow stage)
+    {
+        var total = _stageBreakdown.Sum(s => s.Value);
+        var pct   = total == 0 ? 0 : (double)(stage.Value / total) * 100;
+        return $"flex-basis: {Math.Max(pct, 8)}%; height: 36px; " +
+               $"background: var(--rz-primary); border-radius: 4px;";
+    }
+
+    private sealed record StageRow(string Stage, int Count, decimal Value);
+    private sealed record AttentionRow(string Title, string Detail);
+}

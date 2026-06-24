@@ -1,0 +1,77 @@
+@* ============================================================================
+   ThemeSwitcher.razor
+   Place in your shared Components folder (e.g. Components/Shared/ThemeSwitcher.razor
+   in both IESEnterprise.Web and IESEnterprise.OpsPortal — or in a shared RCL once
+   that's set up). Drop it into MainLayout.razor's header row once.
+
+   PREREQUISITES (verified against Radzen's current get-started docs):
+     1. Program.cs:        builder.Services.AddRadzenComponents();
+     2. App.razor <head>:  <RadzenTheme Theme="material" />
+     3. App.razor scripts: <script src="_content/Radzen.Blazor/Radzen.Blazor.js?v=@(typeof(Radzen.Colors).Assembly.GetName().Version)"></script>
+        (you very likely already have this script tag since Radzen 8.3.0 components
+        are already in use — just confirm it's there, don't duplicate it)
+     4. _Imports.razor:    @using Radzen
+                            @using Radzen.Blazor
+
+   NOTE ON RTL: ThemeService.SetTheme() is verified (confirmed against Radzen's
+   CookieThemeService example: ThemeService.SetTheme(theme, persist)). I could NOT
+   verify that ThemeService itself exposes a direction/RTL toggle method — the public
+   demo page shows an RTL toggle alongside the theme dropdown, but I don't have
+   confirmation it's a ThemeService method vs. a separate <html dir="..."> concern
+   wired by the demo app itself. Rather than invent a method that might not compile,
+   the RTL toggle below sets `dir` via a tiny JS interop call. Swap this out if you
+   find ThemeService does handle it natively — that would be the cleaner path.
+   ============================================================================ *@
+
+@inject ThemeService ThemeService
+@inject IJSRuntime JS
+
+<RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" AlignItems="AlignItems.Center">
+    <RadzenButton Icon="@(_isDark ? "light_mode" : "dark_mode")"
+                  ButtonStyle="ButtonStyle.Light"
+                  Variant="Variant.Flat"
+                  Size="ButtonSize.Small"
+                  Click="@ToggleDarkMode"
+                  title="Toggle light / dark theme" />
+
+    <RadzenButton Text="@(_isRtl ? "RTL" : "LTR")"
+                  ButtonStyle="ButtonStyle.Light"
+                  Variant="Variant.Flat"
+                  Size="ButtonSize.Small"
+                  Click="@ToggleDirection"
+                  title="Toggle layout direction" />
+</RadzenStack>
+
+@code {
+    private bool _isDark;
+    private bool _isRtl;
+
+    protected override void OnInitialized()
+    {
+        // ThemeService.Theme holds the current theme name (e.g. "material", "material-dark").
+        _isDark = ThemeService.Theme?.EndsWith("-dark", StringComparison.OrdinalIgnoreCase) ?? false;
+    }
+
+    private void ToggleDarkMode()
+    {
+        _isDark = !_isDark;
+        var baseTheme = ThemeService.Theme?.Replace("-dark", "") ?? "material";
+        // true = persist via AddRadzenCookieThemeService, if you've registered it.
+        // Drop the second argument if you haven't wired cookie persistence yet.
+        ThemeService.SetTheme(_isDark ? $"{baseTheme}-dark" : baseTheme);
+    }
+
+    private async Task ToggleDirection()
+    {
+        _isRtl = !_isRtl;
+        await JS.InvokeVoidAsync(
+            "document.documentElement.setAttribute",
+            "dir",
+            _isRtl ? "rtl" : "ltr");
+        // This flips bidi text flow and flexbox main-axis ordering immediately.
+        // It will NOT fix any hardcoded ml-/mr- style physical spacing in custom
+        // CSS — that needs logical properties (margin-inline-start, etc.) per the
+        // earlier RTL recommendation. Radzen's own components handle this correctly
+        // out of the box since they use logical CSS internally.
+    }
+}

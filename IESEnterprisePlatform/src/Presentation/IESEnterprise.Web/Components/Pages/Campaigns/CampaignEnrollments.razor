@@ -53,9 +53,7 @@
             <RadzenText TextStyle="TextStyle.H6">Enroll a Contact</RadzenText>
             <RadzenStack Orientation="Orientation.Horizontal" Gap="1rem" AlignItems="AlignItems.End">
                 <RadzenFormField Text="Select Contact" Variant="Variant.Outlined">
-                    <RadzenDropDown TValue="Guid?"
-                                    Value="@_enrollContactId"
-                                    ValueChanged="@((Guid? val) => _enrollContactId = val)"
+                    <RadzenDropDown @bind-Value="_enrollContactId"
                                     Data="_contactDisplays"
                                     TextProperty="Name"
                                     ValueProperty="Id"
@@ -108,9 +106,7 @@
                     <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.EnrollmentDto"
                                           Title="Current Step" Width="180px">
                         <Template Context="row">
-                            @{
-                                var order = ResolveStepOrder(row.CurrentStepId);
-                            }
+                            @{ var order = ResolveStepOrder(row.CurrentStepId); }
                             @if (order is not null)
                             {
                                 <RadzenStack Orientation="Orientation.Horizontal"
@@ -141,19 +137,32 @@
                                           FormatString="{0:dd MMM yyyy HH:mm}" />
 
                     <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.EnrollmentDto"
-                                          Title="" Width="160px" Sortable="false">
+                                          Title="" Width="280px" Sortable="false">
                         <Template Context="row">
-                            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.35rem">
-                                @if (row.Status is "Enrolled" or "InProgress")
-                                {
+                            @if (row.Status is "Enrolled" or "InProgress")
+                            {
+                                <RadzenStack Orientation="Orientation.Horizontal" Gap="0.35rem"
+                                             AlignItems="AlignItems.Center">
+                                    <RadzenDropDown Value="@GetAdvanceTarget(row.Id)"
+                                                    ValueChanged="@((Guid v) => SetAdvanceTarget(row.Id, v))"
+                                                    Data="@GetReachableSteps(row.CurrentStepId)"
+                                                    TextProperty="Label"
+                                                    ValueProperty="StepId"
+                                                    Placeholder="Advance to..."
+                                                    Style="width:150px;"
+                                                    Disabled="@(GetReachableSteps(row.CurrentStepId).Count == 0)" />
+                                    <RadzenButton Text="Go" Size="ButtonSize.ExtraSmall"
+                                                  ButtonStyle="ButtonStyle.Info"
+                                                  Disabled="@(GetAdvanceTarget(row.Id) == Guid.Empty)"
+                                                  Click="@(() => AdvanceAsync(row.Id))" />
                                     <RadzenButton Text="Exit" Size="ButtonSize.ExtraSmall"
                                                   ButtonStyle="ButtonStyle.Danger"
                                                   Click="@(() => ExitAsync(row.Id))" />
                                     <RadzenButton Text="Complete" Size="ButtonSize.ExtraSmall"
                                                   ButtonStyle="ButtonStyle.Success"
                                                   Click="@(() => CompleteAsync(row.Id))" />
-                                }
-                            </RadzenStack>
+                                </RadzenStack>
+                            }
                         </Template>
                     </RadzenDataGridColumn>
 
@@ -182,7 +191,10 @@
     private bool _loading;
     private bool _enrolling;
     private bool _loadingContacts;
-    private Guid? _enrollContactId;
+    private Guid _enrollContactId = Guid.Empty;
+
+    // Per-row selected target step for the Advance picker
+    private readonly Dictionary<Guid, Guid> _advanceTarget = [];
 
     // ── Lifecycle ────────────────────────────────────────────────────────────
     protected override async Task OnInitializedAsync()
@@ -245,7 +257,7 @@
     // ── Enroll ────────────────────────────────────────────────────────────────
     private async Task EnrollAsync()
     {
-        if (_enrollContactId is null || _enrollContactId.Value == Guid.Empty)
+        if (_enrollContactId == Guid.Empty)
         {
             Notifications.Notify(NotificationSeverity.Warning, "Validation",
                 "Please select a contact.");
@@ -260,12 +272,11 @@
                     UserContext.TenantId.Value,
                     UserContext.BusinessUnitId,
                     CampaignId,
-                    _enrollContactId.Value));
+                    _enrollContactId));
 
             Notifications.Notify(NotificationSeverity.Success, "Enrolled",
-                $"{ResolveContactName(_enrollContactId.Value)} enrolled successfully.");
-            // _enrollContactId = Guid.Empty;
-            _enrollContactId = null;
+                $"{ResolveContactName(_enrollContactId)} enrolled successfully.");
+            _enrollContactId = Guid.Empty;
             await LoadEnrollmentsAsync();
         }
         catch (Exception ex)
@@ -274,12 +285,7 @@
         }
         finally { _enrolling = false; }
     }
-    private int? ResolveStepOrder(Guid? stepId)
-    {
-        if (stepId is null || _campaignDetail?.Steps is null) return null;
-        return _campaignDetail.Steps
-            .FirstOrDefault(s => s.StepId == stepId.Value)?.Order;
-    }
+
     // ── Exit enrollment ───────────────────────────────────────────────────────
     private async Task ExitAsync(Guid enrollmentId)
     {
@@ -302,19 +308,61 @@
         }
     }
 
-    // ── Complete enrollment ───────────────────────────────────────────────────
-    // Calls AdvanceEnrollmentStepCommand with a terminal step, which the domain
-    // handler maps to CampaignEnrollment.Complete(). This in turn fires the
-    // CampaignResponseRecorded event that the CRM consumes to close the loop.
-    private async Task CompleteAsync(Guid enrollmentId)
+    // ── Advance to a specific step (operator-selected) ──────────────────────────
+    private async Task AdvanceAsync(Guid enrollmentId)
     {
+        var nextStepId = GetAdvanceTarget(enrollmentId);
+        if (nextStepId == Guid.Empty)
+        {
+            Notifications.Notify(NotificationSeverity.Warning, "Validation",
+                "Please select a step to advance to.");
+            return;
+        }
+
         try
         {
             await Api.AdvanceEnrollmentStepAsync(
                 new IESEnterprise.Web.Services.AdvanceEnrollmentStepRequest(
                     UserContext.TenantId.Value,
                     UserContext.BusinessUnitId,
-                    enrollmentId));
+                    enrollmentId,
+                    nextStepId));
+
+            Notifications.Notify(NotificationSeverity.Success, "Advanced",
+                $"Enrollment moved to '{ResolveStepLabel(nextStepId)}'.");
+            _advanceTarget.Remove(enrollmentId);
+            await LoadEnrollmentsAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message);
+        }
+    }
+
+    // ── Complete enrollment ───────────────────────────────────────────────────
+    // Resolves the LAST step in the workflow (by Order) and advances the
+    // enrollment to it — the domain's terminal-step convention for graduating
+    // a contact out of the nurture funnel. Previously this sent Guid.Empty
+    // as NextStepId because no step was resolved — fixed to use a real
+    // target step from the loaded campaign detail.
+    private async Task CompleteAsync(Guid enrollmentId)
+    {
+        var lastStep = _campaignDetail?.Steps.OrderByDescending(s => s.Order).FirstOrDefault();
+        if (lastStep is null)
+        {
+            Notifications.Notify(NotificationSeverity.Warning, "No steps",
+                "This campaign has no steps to complete into.");
+            return;
+        }
+
+        try
+        {
+            await Api.AdvanceEnrollmentStepAsync(
+                new IESEnterprise.Web.Services.AdvanceEnrollmentStepRequest(
+                    UserContext.TenantId.Value,
+                    UserContext.BusinessUnitId,
+                    enrollmentId,
+                    lastStep.StepId));
 
             Notifications.Notify(NotificationSeverity.Success, "Completed",
                 "Enrollment completed. The contact has graduated from the nurture funnel.");
@@ -339,6 +387,50 @@
         var match = _campaignDetail.Steps.FirstOrDefault(s => s.StepId == stepId.Value);
         return match?.Label ?? stepId.Value.ToString("N")[..8] + "…";
     }
+
+    private int? ResolveStepOrder(Guid? stepId)
+    {
+        if (stepId is null || _campaignDetail?.Steps is null) return null;
+        return _campaignDetail.Steps
+            .FirstOrDefault(s => s.StepId == stepId.Value)?.Order;
+    }
+
+    // Returns the steps reachable from the enrollment's current step via a
+    // defined transition. If no transitions exist from the current step
+    // (e.g. workflow has only one step, or transitions weren't wired),
+    // falls back to all OTHER steps in the campaign so the operator can
+    // still manually advance — better than a permanently-disabled control.
+    private List<IESEnterprise.Web.Services.WorkflowStepDto> GetReachableSteps(Guid? currentStepId)
+    {
+        if (_campaignDetail is null) return [];
+
+        if (currentStepId is not null && _campaignDetail.Transitions.Count > 0)
+        {
+            var viaTransitions = _campaignDetail.Transitions
+                .Where(t => t.FromStepId == currentStepId.Value)
+                .Select(t => t.ToStepId)
+                .ToHashSet();
+
+            var reachable = _campaignDetail.Steps
+                .Where(s => viaTransitions.Contains(s.StepId))
+                .OrderBy(s => s.Order)
+                .ToList();
+
+            if (reachable.Count > 0) return reachable;
+        }
+
+        // Fallback — any other step in the campaign
+        return _campaignDetail.Steps
+            .Where(s => s.StepId != currentStepId)
+            .OrderBy(s => s.Order)
+            .ToList();
+    }
+
+    private Guid GetAdvanceTarget(Guid enrollmentId)
+        => _advanceTarget.TryGetValue(enrollmentId, out var v) ? v : Guid.Empty;
+
+    private void SetAdvanceTarget(Guid enrollmentId, Guid stepId)
+        => _advanceTarget[enrollmentId] = stepId;
 
     private static BadgeStyle EnrollmentBadge(string s) => s switch
     {

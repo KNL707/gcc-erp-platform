@@ -8,6 +8,13 @@ namespace IESEnterprise.SecurityAndAccess.Domain.Aggregates;
 /// <summary>
 /// Links a User to a DataAccessPolicy.
 /// Not an aggregate root — owned and navigated through User.
+///
+/// Navigation property:
+///   Policy — the DataAccessPolicy this link refers to.
+///   Populated via ThenInclude(udap => udap.Policy) — null if not eagerly loaded.
+///   Token endpoint reads Policy.AllowedBusinessUnitIds to emit:
+///     "bu_id"       → primary BU for the session
+///     "allowed_bus" → comma-separated list of all accessible BU Guids (issue #44)
 /// </summary>
 public sealed class UserDataAccessPolicy : Entity<UserDataAccessPolicyId>
 {
@@ -17,6 +24,12 @@ public sealed class UserDataAccessPolicy : Entity<UserDataAccessPolicyId>
     public DataAccessPolicyId DataAccessPolicyId { get; private set; } = null!;
     public TenantId TenantId { get; private set; } = null!;
     public DateTimeOffset AssignedAt { get; private set; }
+
+    /// <summary>
+    /// EF navigation to the DataAccessPolicy aggregate.
+    /// Populated via ThenInclude(udap => udap.Policy) — null if not eagerly loaded.
+    /// </summary>
+    public DataAccessPolicy? Policy { get; private set; }
 
     internal static UserDataAccessPolicy Create(
         UserId userId,
@@ -40,9 +53,9 @@ public sealed class UserDataAccessPolicy : Entity<UserDataAccessPolicyId>
 /// Defines a data access rule scoped to specific Business Units and Legal Entities.
 ///
 /// Invariants:
-/// - Name must be unique within the tenant.
-/// - ContextName identifies the bounded context this policy governs (nullable — legacy rows may omit it).
-/// - Description is optional.
+///   - Name must be unique within the tenant.
+///   - Empty AllowedBusinessUnitIds / AllowedLegalEntityIds means unrestricted access.
+///   - ContextName identifies the bounded context this policy governs.
 /// </summary>
 public sealed class DataAccessPolicy : AggregateRoot<DataAccessPolicyId>
 {
@@ -50,9 +63,6 @@ public sealed class DataAccessPolicy : AggregateRoot<DataAccessPolicyId>
 
     public TenantId TenantId { get; private set; } = null!;
     public string Name { get; private set; } = null!;
-
-    // Nullable — existing rows seeded before ContextName was introduced have NULL in the DB.
-    // New policies always provide a value; the Create() factory enforces this at the application layer.
     public string? Description { get; private set; }
     public string? ContextName { get; private set; }
 
@@ -68,7 +78,8 @@ public sealed class DataAccessPolicy : AggregateRoot<DataAccessPolicyId>
         string? description = null)
     {
         if (tenantId is null) throw new ArgumentNullException(nameof(tenantId));
-        if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("Name is required.", nameof(name));
+        if (string.IsNullOrWhiteSpace(name))
+            throw new ArgumentException("Name is required.", nameof(name));
 
         return new DataAccessPolicy
         {
@@ -89,7 +100,8 @@ public sealed class DataAccessPolicy : AggregateRoot<DataAccessPolicyId>
         IEnumerable<Guid> allowedLegalEntityIds,
         string? description = null)
     {
-        if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("Name is required.", nameof(name));
+        if (string.IsNullOrWhiteSpace(name))
+            throw new ArgumentException("Name is required.", nameof(name));
 
         Name = name.Trim();
         ContextName = contextName?.Trim();

@@ -14,24 +14,34 @@ namespace IESEnterprise.Api.Endpoints;
 /// OpenIddict token endpoint handler — password grant only (Phase 1).
 ///
 /// Key architectural decisions:
-///   1. Uses SeededSecurityDbContextFactory instead of IUserRepository.
-///      Reason: /connect/token is excluded from TenantResolutionMiddleware.
-///      IUserRepository → SecurityDbContext factory → ITenantContext.CurrentTenantSlug
-///      throws InvalidOperationException outside an HTTP request with a resolved tenant.
-///      SeededSecurityDbContextFactory constructs the DbContext with a fixed
-///      tenant slug/ID, bypassing the middleware entirely.
 ///
-///   2. SetDestinations is called on a NEW Claim object BEFORE AddClaim.
-///      Reason: OpenIddict reads Claim.Properties["oi_cl_destinations"] at the
-///      moment SignInAsync serialises the token. If SetDestinations is called
-///      after AddClaim (chained on the argument expression), the write may be
-///      on a different object instance than what the identity stores, silently
-///      dropping the claim from the JWT payload. The AC() helper enforces the
-///      correct order: construct → set destinations → add to identity.
+///   1. SeededSecurityDbContextFactory bypasses ITenantContext.
+///      /connect/token is excluded from TenantResolutionMiddleware. The normal
+///      IUserRepository path requires an active HTTP request with a resolved tenant
+///      slug. SeededSecurityDbContextFactory constructs SecurityDbContext with fixed
+///      tenant values, bypassing the middleware entirely.
 ///
-///   3. .Include(u => u.RoleAssignments) is required on the EF query.
-///      Reason: lazy loading is not configured. Without Include, RoleAssignments
-///      is always an empty list, making primaryRole null and bu_id always Guid.Empty.
+///   2. Role claims MUST emit the role NAME, not the role Guid.
+///      ClaimsPrincipal.IsInRole("EnterpriseAdministrator") reads the claim value.
+///      The previous implementation emitted RoleId.Value.ToString() (a Guid string)
+///      which never matched any role-name check, making IsAdmin always false and
+///      hiding all menu items. The fix: Include ApplicationRole navigation and emit
+///      ra.Role.Name.
+///
+///   3. bu_id MUST come from DataAccessPolicy.AllowedBusinessUnitIds, not PolicyId.
+///      The previous implementation used DataAccessPolicyId.Value (the policy's own
+///      identity Guid) as bu_id. That is meaningless to MainLayout and every screen
+///      that reads BusinessUnitId. The fix: read AllowedBusinessUnitIds from the
+///      policy, emit the first one as bu_id, and emit all as "allowed_bus" for the
+///      multi-BU selector (issue #44).
+///
+///   4. SetDestinations BEFORE AddClaim — never chain on the constructor argument.
+///      OpenIddict reads Claim.Properties["oi_cl_destinations"] at SignInAsync time.
+///      The AC() helper enforces: construct → set destinations → add to identity.
+///
+///   5. Three Include() calls are required: RoleAssignments, RoleAssignments.Role,
+///      DataAccessPolicies. Without them EF lazy-loading is not configured and all
+///      navigation collections are empty — producing anonymous JWTs with no roles.
 /// </summary>
 public static class OpenIddictEndpoints
 {
@@ -50,21 +60,17 @@ public static class OpenIddictEndpoints
             if (!request.IsPasswordGrantType())
             {
                 context.Response.StatusCode = StatusCodes.Status400BadRequest;
-                await context.Response.WriteAsJsonAsync(
-                    new
-                    {
-                        error = "unsupported_grant_type",
-                        error_description = "Only password grant is supported."
-                    },
-                    cancellationToken: ct);
+                await context.Response.WriteAsJsonAsync(new
+                {
+                    error = "unsupported_grant_type",
+                    error_description = "Only password grant is supported."
+                }, cancellationToken: ct);
                 return;
             }
 
             // ── Load user via SeededSecurityDbContextFactory ──────────────────
-            // Do NOT use IUserRepository here — see class-level doc comment #1.
-            var factory = context.RequestServices
-                .GetRequiredService<SeededSecurityDbContextFactory>();
-
+            // Do NOT use IUserRepository — see class-level doc comment #1.
+            var factory = context.RequestServices.GetRequiredService<SeededSecurityDbContextFactory>();
             var tenantGuid = Guid.Parse("43310732-92cd-4953-afb7-17c34e30838e");
             var tenantIdVo = new TenantId(tenantGuid);
 
@@ -72,40 +78,37 @@ public static class OpenIddictEndpoints
 
             var email = request.Username?.Trim().ToLowerInvariant() ?? string.Empty;
 
-            // Include RoleAssignments — lazy loading is not configured (see doc #3)
-            //var user = await db.Users
-            //    .Include(u => u.RoleAssignments)
-            //    .FirstOrDefaultAsync(
-            //        u => u.Email == email, ct); // ← Remove  && u.TenantId == tenantIdVo coz tenant resolution is bypassed for this endpoint (see doc #1)
+            // Three Include() calls — see class-level doc comment #5.
+            // IgnoreQueryFilters() + AsNoTracking() are safe here; token endpoint
+            // is read-only and bypasses the global tenant filter deliberately.
             var user = await db.Users
                 .AsNoTracking()
-                .IgnoreQueryFilters() // ← Bypass global tenant filter for token endpoint
+                .IgnoreQueryFilters()
                 .Include(u => u.RoleAssignments)
+                    .ThenInclude(ra => ra.Role)        // ← needed for ra.Role.Name
+                .Include(u => u.DataAccessPolicies)
+                    .ThenInclude(udap => udap.Policy)  // ← needed for AllowedBusinessUnitIds
                 .FirstOrDefaultAsync(u => u.Email == email, ct);
 
             if (user is null || !VerifyPassword(request.Password ?? string.Empty, user.PasswordCredential.Hash))
             {
                 context.Response.StatusCode = StatusCodes.Status400BadRequest;
-                await context.Response.WriteAsJsonAsync(
-                    new
-                    {
-                        error = "invalid_grant",
-                        error_description = "Invalid credentials."
-                    },
-                    cancellationToken: ct);
+                await context.Response.WriteAsJsonAsync(new
+                {
+                    error = "invalid_grant",
+                    error_description = "Invalid credentials."
+                }, cancellationToken: ct);
                 return;
             }
 
             if (!user.IsActive)
             {
                 context.Response.StatusCode = StatusCodes.Status400BadRequest;
-                await context.Response.WriteAsJsonAsync(
-                    new
-                    {
-                        error = "account_disabled",
-                        error_description = "User account is deactivated."
-                    },
-                    cancellationToken: ct);
+                await context.Response.WriteAsJsonAsync(new
+                {
+                    error = "account_disabled",
+                    error_description = "User account is deactivated."
+                }, cancellationToken: ct);
                 return;
             }
 
@@ -115,9 +118,8 @@ public static class OpenIddictEndpoints
                 nameType: Claims.Name,
                 roleType: Claims.Role);
 
-            // ── AC helper: construct claim with destinations BEFORE AddClaim ──
-            // NEVER call SetDestinations after AddClaim or chain it on the
-            // constructor argument — see class-level doc comment #2.
+            // AC helper: construct claim with destinations BEFORE AddClaim.
+            // Never chain SetDestinations on the constructor argument — see doc #4.
             static Claim AC(string type, string value, params string[] destinations)
             {
                 var c = new Claim(type, value);
@@ -125,9 +127,7 @@ public static class OpenIddictEndpoints
                 return c;
             }
 
-            var primaryRole = user.RoleAssignments.FirstOrDefault();
-
-            // Standard OIDC claims → access token + identity token
+            // ── Standard OIDC claims ──────────────────────────────────────────
             identity.AddClaim(AC(Claims.Subject, user.Id.Value.ToString(),
                 Destinations.AccessToken, Destinations.IdentityToken));
             identity.AddClaim(AC(Claims.Email, user.Email,
@@ -135,27 +135,67 @@ public static class OpenIddictEndpoints
             identity.AddClaim(AC(Claims.Name, user.FullName,
                 Destinations.AccessToken, Destinations.IdentityToken));
 
-            // IES custom claims → access token AND identity token.
-            // The Web app decodes the id_token (a plain signed JWT) to read these.
-            // Access token is opaque/encrypted by OpenIddict — JwtSecurityToken
-            // cannot extract claims from it. Identity token is always a plain JWT.
+            // ── Tenant claims ─────────────────────────────────────────────────
             identity.AddClaim(AC("tenant_id", tenantGuid.ToString(),
                 Destinations.AccessToken, Destinations.IdentityToken));
             identity.AddClaim(AC("tenant_slug", "demo",
                 Destinations.AccessToken, Destinations.IdentityToken));
 
-            // Note: bu_id is now derived from DataAccessPolicies, not UserRoleAssignment
-            // For Phase 1, using first DataAccessPolicy's BusinessUnitId or default
-            var buId = user.DataAccessPolicies.FirstOrDefault()?.DataAccessPolicyId.Value
-                       ?? Guid.Parse("E6009CB1-CE39-4D91-9CF8-E0774825A442");
-            identity.AddClaim(AC("bu_id", buId.ToString(),
+            // ── Business Unit claims (issue #44 fix) ──────────────────────────
+            // Collect all BusinessUnitIds the user can access from their assigned
+            // DataAccessPolicies. Empty AllowedBusinessUnitIds list means
+            // unrestricted (the "All Access" seeded policy) — in that case we
+            // cannot derive a specific BU id from the policy, so we emit a
+            // well-known sentinel that MainLayout interprets as "all BUs".
+            //
+            // bu_id  → the primary BU for this session (first non-empty list entry,
+            //          or Guid.Empty if the policy is unrestricted)
+            // allowed_bus → comma-separated list of all allowed BU Guids, consumed
+            //               by BlazorCurrentUserContext.InitialiseAsync() to populate
+            //               AllowedBusinessUnitIds for the BU selector (issue #44)
+
+            
+            var allAllowedBuIds = user.DataAccessPolicies
+                .Where(udap => udap.Policy != null && udap.Policy.AllowedBusinessUnitIds != null)
+                .SelectMany(udap => udap.Policy!.AllowedBusinessUnitIds.ToRaw())
+                .Select(id => id.ToString())
+                .Distinct()
+                .ToList(); // Evaluated immediately to prevent multiple execution paths
+
+            foreach (var buId in allAllowedBuIds)
+                identity.AddClaim(new Claim("bu_id", buId));
+
+            // Safe default check to prevent NullReferenceException
+            var primaryBuId = allAllowedBuIds.FirstOrDefault() ?? Guid.Empty.ToString();
+
+            identity.AddClaim(AC("bu_id", primaryBuId,
                 Destinations.AccessToken, Destinations.IdentityToken));
 
-            // Role claims → both tokens so cookie principal has roles for [Authorize]
-            foreach (var ra in user.RoleAssignments)
-                identity.AddClaim(AC(Claims.Role, ra.RoleId.Value.ToString(),
+            if (allAllowedBuIds.Count > 0)
+            {
+                identity.AddClaim(AC("allowed_bus",
+                    string.Join(',', allAllowedBuIds), // Redundant .Select() removed
                     Destinations.AccessToken, Destinations.IdentityToken));
+            }
 
+            // ── Role claims — emit NAME, not Guid (doc comment #2) ───────────
+            // Only active (non-revoked) assignments contribute to the token.
+            // ClaimsPrincipal.IsInRole(string) matches against the claim VALUE,
+            // so the value MUST be the human-readable role name
+            // (e.g. "EnterpriseAdministrator"), not the ApplicationRoleId Guid.
+            var activeRoleNames = user.RoleAssignments
+                .Where(ra => ra.RevokedAt == null && ra.Role is not null)
+                .Select(ra => ra.Role!.Name)
+                .Distinct()
+                .ToList();
+
+            foreach (var roleName in activeRoleNames)
+            {
+                identity.AddClaim(AC(Claims.Role, roleName,
+                    Destinations.AccessToken, Destinations.IdentityToken));
+            }
+
+            // ── Finalise principal ────────────────────────────────────────────
             var principal = new ClaimsPrincipal(identity);
             principal.SetScopes(
                 Scopes.OpenId,
@@ -169,8 +209,8 @@ public static class OpenIddictEndpoints
         });
     }
 
-    // ── SHA-256 password verification ─────────────────────────────────────────
-    // Must match AdminUserSeeder.HashPassword(). Phase 1 only.
+    // ── Password verification ─────────────────────────────────────────────────
+    // SHA-256 — must match AdminUserSeeder.HashPassword(). Phase 1 only.
     // Replace with ASP.NET Core PasswordHasher before production.
     private static bool VerifyPassword(string password, string storedHash)
     {

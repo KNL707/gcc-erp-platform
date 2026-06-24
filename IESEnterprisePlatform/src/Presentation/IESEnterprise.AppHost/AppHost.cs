@@ -1,5 +1,9 @@
 var builder = DistributedApplication.CreateBuilder(args);
 
+// Define SMTP secrets
+var smtpUser = builder.AddParameter("smtp-user");
+var smtpPass = builder.AddParameter("smtp-password", secret: true);
+
 var redis = builder.AddRedis("redis")
     .WithLifetime(ContainerLifetime.Persistent);
 
@@ -10,6 +14,8 @@ var rabbitMq = builder.AddRabbitMQ("rabbitmq")
 var api = builder.AddProject<Projects.IESEnterprise_Api>("api")
     .WithReference(redis)
     .WithReference(rabbitMq)
+    .WithEnvironment("smtp-Username", smtpUser)
+    .WithEnvironment("smtp-Password", smtpPass)
     .WithExternalHttpEndpoints();  
 
 var opsPortal = builder.AddProject<Projects.IESEnterprise_OpsPortal>("opsportal")

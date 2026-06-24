@@ -3,6 +3,7 @@
 @inject NavigationManager Nav
 @inject NotificationService Notifications
 @inject TenantSlugAccessor SlugAccessor
+@inject IESEnterprise.Web.Services.ApiClient Api
 @using IESEnterprise.Web.Auth
 
 <RadzenLayout>
@@ -14,24 +15,29 @@
                      Style="width:100%; padding: 0 1rem;">
             <RadzenText TextStyle="TextStyle.H6" Style="color:white; margin:0;">IES Enterprise</RadzenText>
             <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="1rem">
-                @* @if (_businessUnits.Count > 1) *@
-                @* { *@
+                @if (_businessUnits.Count > 1)
+                {
                     <RadzenDropDown @bind-Value="_activeBuId"
                                     Data="_businessUnits"
-                                    TextProperty="Name" ValueProperty="Id"
+                                    TextProperty="Name"
+                                    ValueProperty="Id"
                                     Style="min-width:180px;"
                                     Change="@OnBusinessUnitChanged" />
-                @* } *@
+                }
+                else if (_businessUnits.Count == 1)
+                {
+                    <RadzenText TextStyle="TextStyle.Body2" Style="color:white;">@_businessUnits[0].Name</RadzenText>
+                }
                 <RadzenText TextStyle="TextStyle.Body2" Style="color:white;">@CurrentUser.DisplayName</RadzenText>
                 <RadzenButton Text="Sign out" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
-                              Click="@(() => Nav.NavigateTo("/logout", forceLoad: true))" />
+                              Click="@(() => Nav.NavigateTo("/account/logout", forceLoad: true))" />
             </RadzenStack>
         </RadzenStack>
     </RadzenHeader>
 
     <RadzenSidebar>
 
-        @* ── Brand + expand/collapse ───────────────────────────────────────── *@
+        @* ── Brand ─────────────────────────────────────────────────────────── *@
         <div class="sb-brand">
             <div class="sb-logo">IE</div>
             <div class="sb-brand-text">
@@ -49,99 +55,99 @@
             <RadzenPanelMenuItem Text="Home" Icon="home"
                                  Path="/" Match="NavLinkMatch.All" />
 
-            @* Enterprise — EnterpriseAdministrator only *@
-            @* @if (IsAdmin) *@
-            @* { *@
+            @* Enterprise — EnterpriseAdministrator or SecurityAdministrator *@
+            @if (IsAdmin)
+            {
                 <RadzenPanelMenuItem Text="Enterprise" Icon="corporate_fare"
                                      Expanded="@_expanded[0]">
                     <RadzenPanelMenuItem Text="Setup Wizard" Icon="settings" Path="/setup/enterprise" />
-                <RadzenPanelMenuItem Text="Enterprise Structure" Icon="account_tree" Expanded="false">
-                    <ChildContent>
-                        <RadzenPanelMenuItem Text="Divisions" Icon="device_hub" Path="/enterprise/divisions" />
-                        <RadzenPanelMenuItem Text="Business Units" Icon="business" Path="/enterprise/business-units" />
-                        <RadzenPanelMenuItem Text="Legal Entities & LRUs" Icon="gavel"Path="/enterprise/legal-entities" />
-                        <RadzenPanelMenuItem Text="Departments" Icon="people_alt" Path="/enterprise/departments" />
-                    </ChildContent>
+                    <RadzenPanelMenuItem Text="Enterprise Structure" Icon="account_tree" Expanded="false">
+                        <ChildContent>
+                            <RadzenPanelMenuItem Text="Divisions" Icon="device_hub" Path="/enterprise/divisions" />
+                            <RadzenPanelMenuItem Text="Business Units" Icon="business" Path="/enterprise/business-units" />
+                            <RadzenPanelMenuItem Text="Legal Entities & LRUs" Icon="gavel" Path="/enterprise/legal-entities" />
+                            <RadzenPanelMenuItem Text="Departments" Icon="people_alt" Path="/enterprise/departments" />
+                        </ChildContent>
+                    </RadzenPanelMenuItem>
                 </RadzenPanelMenuItem>
-                </RadzenPanelMenuItem>
-            @* } *@
+            }
 
             @* CRM *@
-            @* @if (IsAdmin || IsSalesRole || IsAccountMgr) *@
-            @* { *@
+            @if (IsAdmin || IsSalesRole || IsAccountMgr)
+            {
                 <RadzenPanelMenuItem Text="CRM" Icon="people"
                                      Expanded="@_expanded[1]">
-                    @* @if (IsAdmin || IsAccountMgr || IsSalesRole)
-                    { *@
-                        <RadzenPanelMenuItem Text="Accounts"      Icon="business" Path="/crm/accounts" />
-                        <RadzenPanelMenuItem Text="Contacts"      Icon="person"   Path="/crm/contacts" />
-                    @* }
+                    @if (IsAdmin || IsAccountMgr || IsSalesRole)
+                    {
+                        <RadzenPanelMenuItem Text="Accounts" Icon="business" Path="/crm/accounts" />
+                        <RadzenPanelMenuItem Text="Contacts" Icon="person" Path="/crm/contacts" />
+                    }
                     @if (IsAdmin || IsSalesRole)
-                    { *@
-                        <RadzenPanelMenuItem Text="Leads"         Icon="trending_up"     Path="/crm/leads" />
+                    {
+                        <RadzenPanelMenuItem Text="Leads" Icon="trending_up" Path="/crm/leads" />
                         <RadzenPanelMenuItem Text="Opportunities" Icon="monetization_on" Path="/crm/opportunities" />
-                    @* } *@
+                    }
                 </RadzenPanelMenuItem>
-            @* } *@
+            }
 
             @* Sales *@
-            @* @if (IsAdmin || IsSalesRole) *@
-            @* { *@
+            @if (IsAdmin || IsSalesRole)
+            {
                 <RadzenPanelMenuItem Text="Sales" Icon="show_chart"
                                      Expanded="@_expanded[2]">
-                    <RadzenPanelMenuItem Text="Pipeline"    Icon="view_kanban"        Path="/sales/pipeline" />
-                    <RadzenPanelMenuItem Text="Forecast"    Icon="analytics"          Path="/sales/forecast" />
-                    <RadzenPanelMenuItem Text="Quotes"      Icon="request_quote"      Path="/sales/quotes" />
-                    <RadzenPanelMenuItem Text="Price Lists" Icon="price_change"       Path="/sales/price-lists" />
-                    <RadzenPanelMenuItem Text="Territories" Icon="map"                Path="/sales/territories" />
-                    <RadzenPanelMenuItem Text="Methods"     Icon="playlist_add_check" Path="/sales/methods" />
+                    <RadzenPanelMenuItem Text="Pipeline" Icon="view_kanban" Path="/sales/pipeline" />
+                    <RadzenPanelMenuItem Text="Forecast" Icon="analytics" Path="/sales/forecast" />
+                    <RadzenPanelMenuItem Text="Quotes" Icon="request_quote" Path="/sales/quotes" />
+                    <RadzenPanelMenuItem Text="Price Lists" Icon="price_change" Path="/sales/price-lists" />
+                    <RadzenPanelMenuItem Text="Territories" Icon="map" Path="/sales/territories" />
+                    <RadzenPanelMenuItem Text="Methods" Icon="playlist_add_check" Path="/sales/methods" />
                 </RadzenPanelMenuItem>
-            @* } *@
+            }
 
             @* Campaigns *@
-            @* @if (IsAdmin || IsCampaignRole) *@
-            @* { *@
+            @if (IsAdmin || IsCampaignRole)
+            {
                 <RadzenPanelMenuItem Text="Campaigns" Icon="campaign"
                                      Expanded="@_expanded[3]">
-                    <RadzenPanelMenuItem Text="Campaigns" Icon="send"            Path="/campaigns" />
-                    <RadzenPanelMenuItem Text="Segments"  Icon="group_work"      Path="/campaigns/segments" />
+                    <RadzenPanelMenuItem Text="Campaigns" Icon="send" Path="/campaigns" />
+                    <RadzenPanelMenuItem Text="Segments" Icon="group_work" Path="/campaigns/segments" />
                     <RadzenPanelMenuItem Text="Responses" Icon="mark_email_read" Path="/campaigns/responses" />
                 </RadzenPanelMenuItem>
-            @* } *@
+            }
 
             @* Finance *@
-            @* @if (IsAdmin || IsFinanceRole) *@
-            @* { *@
+            @if (IsAdmin || IsFinanceRole)
+            {
                 <RadzenPanelMenuItem Text="Finance" Icon="account_balance"
                                      Expanded="@_expanded[4]">
-                    @* @if (IsAdmin || CurrentUser.IsInRole("FinancialController"))
-                    { *@
+                    @if (IsAdmin || IsFinancialController)
+                    {
                         <RadzenPanelMenuItem Text="Ledger" Icon="book" Path="/finance/ledger" />
-                    @* } *@
-                    @* @if (IsAdmin || CurrentUser.IsInRole("FinancialController") || CurrentUser.IsInRole("ChartOfAccountsOwner")) *@
-                    @* { *@
+                    }
+                    @if (IsAdmin || IsFinancialController || IsChartOfAccountsOwner)
+                    {
                         <RadzenPanelMenuItem Text="Chart of Accounts" Icon="list_alt"
                                              Path="/finance/chart-of-accounts" />
-                    @* } *@
+                    }
                 </RadzenPanelMenuItem>
-            @* } *@
+            }
 
             @* Security / Admin *@
-            @* @if (IsAdmin) *@
-            @* { *@
+            @if (IsAdmin)
+            {
                 <RadzenPanelMenuItem Text="Security" Icon="admin_panel_settings"
                                      Expanded="@_expanded[5]">
                     <RadzenPanelMenuItem Text="Users" Icon="group" Path="/security/users" />
                     <RadzenPanelMenuItem Text="Application Roles" Icon="security" Path="/security/roles" />
-                <RadzenPanelMenuItem Text="Data Access Policies" Icon="security" Path="/security/policies" />
+                    <RadzenPanelMenuItem Text="Data Access Policies" Icon="policy" Path="/security/policies" />
                 </RadzenPanelMenuItem>
-            @* } *@
+            }
 
         </RadzenPanelMenu>
 
-        @* ── Sign out at bottom ───────────────────────────────────────────── *@
+        @* ── Sign out ─────────────────────────────────────────────────────── *@
         <div class="sb-footer">
-            <button class="sb-signout" @onclick="@(() => Nav.NavigateTo("/logout", forceLoad: true))">
+            <button class="sb-signout" @onclick="@(() => Nav.NavigateTo("/account/logout", forceLoad: true))">
                 <span class="material-icons">logout</span>
                 <span>Log Out</span>
             </button>
@@ -152,9 +158,9 @@
     <RadzenBody>
         <RadzenContentContainer>
             <CascadingValue Value="@CurrentUser" Name="CurrentUserContext">
-            <CascadingValue Value="@_activeBuId" Name="ActiveBusinessUnitId">
-                @Body
-            </CascadingValue>
+                <CascadingValue Value="@_activeBuId" Name="ActiveBusinessUnitId">
+                    @Body
+                </CascadingValue>
             </CascadingValue>
         </RadzenContentContainer>
     </RadzenBody>
@@ -165,7 +171,6 @@
 <RadzenDialog />
 
 <style>
-    /* Brand block */
     .sb-brand {
         display: flex;
         align-items: center;
@@ -176,13 +181,16 @@
     }
 
     .sb-logo {
-        width: 36px; height: 36px;
+        width: 36px;
+        height: 36px;
         border-radius: 8px;
         background: linear-gradient(135deg, #6366f1, #4f46e5);
         color: #fff;
         font-size: .75rem;
         font-weight: 800;
-        display: flex; align-items: center; justify-content: center;
+        display: flex;
+        align-items: center;
+        justify-content: center;
         flex-shrink: 0;
         box-shadow: 0 2px 8px rgba(99,102,241,.4);
     }
@@ -217,11 +225,9 @@
         transition: color .15s, background .15s;
         flex-shrink: 0;
     }
-
     .sb-toggle:hover { color: #e2e8f0; background: rgba(255,255,255,.08); }
     .sb-toggle .material-icons { font-size: 1.1rem; }
 
-    /* Footer sign out */
     .sb-footer {
         padding: .75rem;
         border-top: 1px solid rgba(255,255,255,.08);
@@ -244,27 +250,48 @@
         cursor: pointer;
         transition: background .15s;
     }
-
     .sb-signout:hover { background: rgba(99,102,241,.25); }
     .sb-signout .material-icons { font-size: 1rem; }
 </style>
 
 @code {
-    private bool[] _expanded    = [false, false, false, false, false, false];
-    private bool   _allExpanded = false;
+    private bool[] _expanded = [false, false, false, false, false, false];
+    private bool _allExpanded = false;
 
     private List<BuItem> _businessUnits = [];
     private Guid _activeBuId;
 
-    // Role checks — all use CurrentUser.IsInRole() which checks active BU roles
-    private bool IsAdmin        => CurrentUser.IsInRole("EnterpriseAdministrator");
-    private bool IsSalesRole    => CurrentUser.IsInRole("SalesManager")
-                                || CurrentUser.IsInRole("SalesRepresentative");
-    private bool IsAccountMgr   => CurrentUser.IsInRole("AccountManager");
-    private bool IsCampaignRole => CurrentUser.IsInRole("CampaignManager")
-                                || CurrentUser.IsInRole("CampaignExecutor");
-    private bool IsFinanceRole  => CurrentUser.IsInRole("FinancialController")
-                                || CurrentUser.IsInRole("ChartOfAccountsOwner");
+    // ── Role checks ───────────────────────────────────────────────────────────
+    // Role names MUST exactly match the strings stored in security.ApplicationRoles.Name
+    // by SystemRoleSeeder. Any deviation produces IsInRole() = false silently.
+    //
+    // Source of truth: SystemRoleSeeder.CreateSystemRoles() — 10 seeded role names:
+    //   EnterpriseAdministrator, SecurityAdministrator, FinancialController,
+    //   ChartOfAccountsOwner, SalesManager, SalesRepresentative,
+    //   AccountManager, CampaignManager, CampaignExecutor, ReadOnlyAnalyst
+
+    private bool IsAdmin =>
+        CurrentUser.IsInRole("EnterpriseAdministrator") ||
+        CurrentUser.IsInRole("Security Administrator");
+
+    private bool IsSalesRole =>
+        CurrentUser.IsInRole("Sales Manager / Director") ||
+        CurrentUser.IsInRole("Sales Representative");
+
+    private bool IsAccountMgr =>
+        CurrentUser.IsInRole("AccountManager");
+
+    private bool IsCampaignRole =>
+        CurrentUser.IsInRole("Marketing / Campaign Manager") ||
+        CurrentUser.IsInRole("Marketing Specialist / Creator");
+
+    private bool IsFinanceRole =>
+        CurrentUser.IsInRole("Financial Controller") ||
+        CurrentUser.IsInRole("ChartOfAccountsOwner");
+
+    // Granular finance checks used inline in the Finance menu subtree
+    private bool IsFinancialController  => CurrentUser.IsInRole("Financial Controller");
+    private bool IsChartOfAccountsOwner => CurrentUser.IsInRole("ChartOfAccountsOwner");
 
     private void ToggleAll()
     {
@@ -275,24 +302,41 @@
 
     protected override async Task OnInitializedAsync()
     {
-        // Skip SSR pre-render pass. AuthState is unavailable until the interactive
-        // SignalR circuit connects. Without this guard InitialiseAsync() resolves
-        // an unauthenticated principal and leaves BearerTokenAccessor.Token null,
-        // causing 401s on every API call during the interactive pass.
+        // Skip SSR pre-render pass — calling InitialiseAsync() during static prerender
+        // caches an unauthenticated principal, poisoning TenantId/BusinessUnitId
+        // and DisplayName for the whole Blazor circuit lifetime.
         if (!RendererInfo.IsInteractive) return;
 
-        // Eagerly resolve the principal so all CurrentUser properties work synchronously.
-        // This populates TenantSlug, BusinessUnitId, DisplayName etc. before first render.
-        if (CurrentUser is IESEnterprise.Web.Auth.BlazorCurrentUserContext ctx)
+        // Resolve principal — safe to call multiple times (no-op if already done).
+        if (CurrentUser is BlazorCurrentUserContext ctx)
             await ctx.InitialiseAsync();
 
-        // Populate the tenant slug accessor so outbound API requests include X-Tenant-Slug header.
+        // If not authenticated, Blazor's auth redirect handles the login redirect.
+        if (CurrentUser.UserId == Guid.Empty) return;
+
+        // Wire up slug accessor so ApiClient sends the correct X-Tenant-Slug header.
         SlugAccessor.Slug = CurrentUser.TenantSlug;
 
-        // Phase 1: single BU from JWT claims. BU switcher is wired in Sprint 11
-        // when GetUserBusinessUnitsQuery is implemented in SecurityAndAccess.
+        // ── Phase 1: one BU per tenant ────────────────────────────────────────
+        // bu_id from the JWT is authoritative for Phase 1 (issue #44 pending).
+        // When AllowedBusinessUnitIds has entries (from DataAccessPolicy), use them
+        // for the BU dropdown; otherwise fall back to the single bu_id claim.
+        if (CurrentUser.AllowedBusinessUnitIds.Count > 1)
+        {
+            // Multiple BUs: populate the dropdown from the allowed list.
+            // Names are not in the JWT — show Guid as label until issue #44
+            // is resolved with a proper BU name lookup.
+            _businessUnits = CurrentUser.AllowedBusinessUnitIds
+                .Select(id => new BuItem(id, id.ToString("D")[..8] + "…"))
+                .ToList();
+        }
+        else
+        {
+            // Single BU (Phase 1 standard) — use bu_id claim, label as "Default BU".
+            _businessUnits = [new BuItem(CurrentUser.BusinessUnitId, "Default BU")];
+        }
+
         _activeBuId = CurrentUser.BusinessUnitId;
-        _businessUnits = [new BuItem(CurrentUser.BusinessUnitId, "Default BU")];
     }
 
     private void OnBusinessUnitChanged(object _)

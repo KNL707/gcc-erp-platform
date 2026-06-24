@@ -9,6 +9,8 @@ using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using MassTransit;
 using MediatR;
+using Microsoft.Identity.Client;
+using AccountId = IESEnterprise.CustomerRelationship.Domain.ValueObjects.AccountId;
 
 namespace IESEnterprise.CustomerRelationship.Infrastructure.Messaging;
 
@@ -44,6 +46,40 @@ public sealed class CampaignResponseRecordedConsumer : IConsumer<CampaignRespons
     {
         var evt = context.Message;
         var ct = context.CancellationToken;
+
+        // ── Idempotency guard ────────────────────────────────────────────────
+        // Outbox delivery is at-least-once (CampaignOutboxPublisher retries on
+        // failure). Without this check, a redelivered CampaignResponseRecorded
+        // would create a SECOND Lead, auto-qualify it, and auto-convert it to
+        // a SECOND Opportunity — a real data-integrity risk, not cosmetic.
+        //
+        // The CampaignResponseId is embedded in the Lead's Description at
+        // creation time (see below). Checking for an existing Lead with that
+        // marker before creating a new one makes this consumer safe to
+        // re-deliver without any schema change.
+        var responseMarker = $"ResponseId={evt.CampaignResponseId}";
+        try
+        {
+            var alreadyProcessed = await _mediator.Send(
+                new SystemFindLeadByResponseMarkerQuery(evt.TenantId, evt.BusinessUnitId, responseMarker), ct);
+
+            if (alreadyProcessed)
+            {
+                Console.WriteLine(
+                    $"[INFO] CampaignResponse {evt.CampaignResponseId} already processed " +
+                    "(Lead exists with matching marker) — skipping duplicate delivery.");
+                return;
+            }
+        }
+        catch (Exception ex)
+        {
+            // If the idempotency check itself fails, do NOT silently proceed to
+            // create a duplicate — fail loudly so MassTransit retries the whole
+            // message rather than risk a double-create.
+            Console.WriteLine(
+                $"[ERROR] Idempotency check failed for CampaignResponse {evt.CampaignResponseId}: {ex}");
+            throw;
+        }
 
         // Resolve contact to get AccountId and display name
         Guid? accountId = null;
@@ -298,5 +334,39 @@ internal sealed class SystemGetContactHandler(IContactRepository contactReposito
             contact.FirstName, contact.LastName, contact.JobTitle,
             contact.Email?.Value, contact.Phone?.Value,
             contact.IsPrimary, contact.IsActive, contact.CreatedAt);
+    }
+}
+
+// ── Idempotency check ─────────────────────────────────────────────────────────
+
+/// <summary>
+/// Checks whether a Lead already exists carrying the given response marker
+/// in its Description (e.g. "ResponseId={guid}"). Used by
+/// CampaignResponseRecordedConsumer to make message redelivery safe —
+/// without this, an at-least-once outbox redelivery would create duplicate
+/// Leads and duplicate Opportunities.
+///
+/// NOTE: This is a string-match approach using the existing Description
+/// field rather than a new schema column, to avoid a migration for a
+/// guard-rail concern. If lead volume per tenant grows very large, consider
+/// adding an indexed CampaignResponseId column to Leads in a future sprint
+/// for query performance — current approach is correct, not necessarily
+/// the fastest at scale.
+/// </summary>
+public sealed record SystemFindLeadByResponseMarkerQuery(
+    Guid TenantId, Guid BusinessUnitId, string ResponseMarker) : ISystemCommand<bool>;
+
+internal sealed class SystemFindLeadByResponseMarkerHandler(ILeadRepository leadRepository)
+    : IRequestHandler<SystemFindLeadByResponseMarkerQuery, bool>
+{
+    public async Task<bool> Handle(SystemFindLeadByResponseMarkerQuery q, CancellationToken ct)
+    {
+        var tenantId = new TenantId(q.TenantId);
+
+        // Confirmed against the real ILeadRepository interface —
+        // GetByBusinessUnitAsync(Guid businessUnitId, TenantId tenantId, ...)
+        var leads = await leadRepository.GetByBusinessUnitAsync(q.BusinessUnitId, tenantId, ct);
+
+        return leads.Any(l => l.Description.Contains(q.ResponseMarker, StringComparison.Ordinal));
     }
 }

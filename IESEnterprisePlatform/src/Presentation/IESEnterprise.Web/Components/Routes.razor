@@ -1,3 +1,8 @@
+@* Routes.razor — IESEnterprise.Web/Components/Routes.razor
+   AuthorizeRouteView enforces [Authorize] on pages that declare it.
+   The CascadingAuthenticationState in Program.cs feeds AuthenticationState here.
+   RedirectToLogin now correctly points to /account/login (was /login — wrong path). *@
+
 <Router AppAssembly="@typeof(App).Assembly">
     <Found Context="routeData">
         <AuthorizeRouteView RouteData="@routeData" DefaultLayout="@typeof(MainLayout)">
@@ -17,7 +22,8 @@
             </NotAuthorized>
             <Authorizing>
                 <div class="rz-d-flex rz-justify-content-center rz-p-12">
-                    <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate" />
+                    <RadzenProgressBarCircular ShowValue="false"
+                                              Mode="ProgressBarMode.Indeterminate" />
                 </div>
             </Authorizing>
         </AuthorizeRouteView>

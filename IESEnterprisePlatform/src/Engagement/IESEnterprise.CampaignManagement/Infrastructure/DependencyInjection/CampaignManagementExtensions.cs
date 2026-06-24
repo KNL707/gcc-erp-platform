@@ -3,6 +3,7 @@ using IESEnterprise.CampaignManagement.Application.Handlers;
 using IESEnterprise.CampaignManagement.Application.Services;
 using IESEnterprise.CampaignManagement.Application.Validators;
 using IESEnterprise.CampaignManagement.Domain.Ports.Repositories;
+using IESEnterprise.CampaignManagement.Infrastructure.Configuration;
 using IESEnterprise.CampaignManagement.Infrastructure.Messaging;
 using IESEnterprise.CampaignManagement.Infrastructure.Persistence;
 using IESEnterprise.CampaignManagement.Infrastructure.Persistence.Repositories;
@@ -12,6 +13,7 @@ using MassTransit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+
 
 namespace IESEnterprise.CampaignManagement.Infrastructure.DependencyInjection;
 
@@ -31,6 +33,7 @@ public static class CampaignManagementExtensions
     public static IServiceCollection AddCampaignManagement(
         this IServiceCollection services,
         IConfiguration configuration)
+
     {
         // DbContext — per-request tenant connection resolution (ADR-001 Silo pattern)
         services.AddDbContext<MarketingDbContext>((sp, options) =>
@@ -48,17 +51,22 @@ public static class CampaignManagementExtensions
                 sql.MigrationsHistoryTable("__EFMigrationsHistory", "marketing"));
         });
 
+        services.Configure<SmtpSettings>(configuration.GetSection(SmtpSettings.SectionName));
+        
         // Infrastructure services — scoped (same lifetime as DbContext/request)
         services.AddScoped<CampaignOutboxDispatcher>();
         services.AddScoped<CampaignResponseRecordedPublisher>();
         services.AddHostedService<CampaignOutboxPublisher>();
+        services.AddScoped<ISdrNotificationService, SdrNotificationService>();
+        //(replaces StubSdrNotificationService registration)
 
         // ── Workflow action services (Phase 1 stubs) ──────────────────────────
         // Phase 2: replace each stub binding with the real implementation.
         // The consumer (WorkflowStepExecutor) and all handlers depend only on the
         // interface — swap is a one-line change per service in this file.
-        services.AddScoped<IEmailDispatcher, StubEmailDispatcher>();
-        services.AddScoped<ISdrNotificationService, StubSdrNotificationService>();
+        //services.AddScoped<IEmailDispatcher, StubEmailDispatcher>();
+        services.AddScoped<IEmailDispatcher, SmtpEmailDispatcher>();
+        //services.AddScoped<ISdrNotificationService, StubSdrNotificationService>();
         services.AddScoped<IContactTagService, StubContactTagService>();
 
         // Repository registrations — implementations ONLY (interfaces in Domain/Ports/Repositories/)

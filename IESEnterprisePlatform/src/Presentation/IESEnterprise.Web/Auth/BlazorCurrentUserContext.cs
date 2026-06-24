@@ -1,66 +1,89 @@
-using System.Security.Claims;
+﻿using System.Security.Claims;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
-using IESEnterprise.OpsPortal.Auth;
-using IESEnterprise.Web.Auth;
 using Microsoft.AspNetCore.Components.Authorization;
 
 namespace IESEnterprise.Web.Auth;
+
+
+/// <summary>
+/// Provides the identity and authorisation context of the authenticated tenant user.
+/// </summary>
+public interface ICurrentUserContext
+{
+    Guid UserId { get; }
+    TenantId TenantId { get; }
+    string TenantSlug { get; }
+    Guid BusinessUnitId { get; }
+    IReadOnlyList<Guid> AllowedBusinessUnitIds { get; }
+    string DisplayName { get; }
+    string Email { get; }
+    IReadOnlyList<string> Roles { get; }
+    bool IsInRole(string role);
+    bool IsResolved { get; }
+}
 
 /// <summary>
 /// Implements ICurrentUserContext by reading the authenticated user's claims.
 /// Claims are populated by OpenIddict after the OIDC authorization code flow completes.
 ///
-/// Expected claims on the cookie principal (set during /signin-oidc callback):
-///   sub           → UserId (Guid)
-///   tenant_id     → TenantId (Guid)
-///   tenant_slug   → TenantSlug (string)
-///   bu_id         → Active BusinessUnitId (Guid)
-///   name          → DisplayName
-///   email         → Email
-///   role          → one or more role names
-///   access_token  → Raw JWT — explicitly copied in /signin-oidc callback
+/// Expected claims (emitted by OpenIddictEndpoints.cs):
+///   sub          → UserId (Guid)
+///   tenant_id    → TenantId (Guid)
+///   tenant_slug  → TenantSlug (string)
+///   bu_id        → Primary active BusinessUnitId (Guid) — from DataAccessPolicy
+///   allowed_bus  → Comma-separated Guids of all accessible BUs (optional)
+///   name         → DisplayName
+///   email        → Email
+///   role         → One or more role NAME strings (e.g. "EnterpriseAdministrator")
 ///
-/// InitialiseAsync() MUST be called once from TenantAwareComponentBase before
-/// any property getter or ApiClient call is made. It populates _principal and
-/// writes the bearer token + slug into their respective accessors.
+/// IsInRole() design note:
+///   ClaimsPrincipal.IsInRole(string) reads claims whose TYPE matches the
+///   identity's roleType — which is the SHORT string "role" (Claims.Role /
+///   OpenIddictConstants.Claims.Role) when the ClaimsIdentity is constructed
+///   with roleType: Claims.Role (as done in OpenIddictEndpoints).
+///
+///   However, when the cookie/OIDC middleware reconstructs the principal from
+///   the token, it may re-map "role" to the long WS-Federation URI
+///   ClaimTypes.Role = "http://schemas.microsoft.com/ws/2008/06/identity/claims/role".
+///
+///   To be safe against both mappings we implement IsInRole ourselves by
+///   searching ALL role-related claim types rather than delegating to
+///   Principal.IsInRole() which only checks the identity's registered roleType.
 /// </summary>
 public sealed class BlazorCurrentUserContext : ICurrentUserContext
 {
-    private readonly AuthenticationStateProvider _authStateProvider;
-    private readonly TenantSlugAccessor          _slugAccessor;
-    private readonly BearerTokenAccessor         _tokenAccessor;
+    // Both claim type strings that may carry role values depending on which
+    // middleware layer reconstructed the principal.
+    private static readonly string[] RoleClaimTypes =
+    [
+        "role",                                                                          // OpenIddict short form
+        ClaimTypes.Role,                                                                 // WS-Federation long URI
+        "http://schemas.microsoft.com/ws/2008/06/identity/claims/role"                  // explicit long URI (belt + braces)
+    ];
 
+    private readonly AuthenticationStateProvider _authStateProvider;
     private ClaimsPrincipal? _principal;
 
-    public BlazorCurrentUserContext(
-        AuthenticationStateProvider authStateProvider,
-        TenantSlugAccessor          slugAccessor,
-        BearerTokenAccessor         tokenAccessor)
+    public BlazorCurrentUserContext(AuthenticationStateProvider authStateProvider)
     {
         _authStateProvider = authStateProvider;
-        _slugAccessor      = slugAccessor;
-        _tokenAccessor     = tokenAccessor;
     }
 
-    // ── Principal access ────────────────────────────────────────────────────────
-
-    /// <summary>
-    /// Safe synchronous accessor — returns the cached principal after
-    /// InitialiseAsync() has run. Falls back to an empty principal (no claims)
-    /// rather than throwing, so property getters return safe defaults.
-    /// </summary>
+    // ── Synchronous principal access ──────────────────────────────────────────
+    // Safe inside Blazor's synchronous component lifecycle when called after
+    // InitialiseAsync() has been awaited (e.g. in OnInitializedAsync).
     private ClaimsPrincipal Principal =>
         _principal ?? new ClaimsPrincipal(new ClaimsIdentity());
 
-    // ── ICurrentUserContext properties ──────────────────────────────────────────
+    // ── ICurrentUserContext ───────────────────────────────────────────────────
 
     public Guid UserId
     {
         get
         {
-            var raw = Principal.FindFirstValue(ClaimTypes.NameIdentifier)
+            var sub = Principal.FindFirstValue(ClaimTypes.NameIdentifier)
                    ?? Principal.FindFirstValue("sub");
-            return Guid.TryParse(raw, out var id) ? id : Guid.Empty;
+            return Guid.TryParse(sub, out var id) ? id : Guid.Empty;
         }
     }
 
@@ -85,6 +108,9 @@ public sealed class BlazorCurrentUserContext : ICurrentUserContext
         }
     }
 
+    public IReadOnlyList<Guid> AllowedBusinessUnitIds { get; private set; } =
+        Array.Empty<Guid>();
+
     public string DisplayName =>
         Principal.FindFirstValue(ClaimTypes.Name)
      ?? Principal.FindFirstValue("name")
@@ -95,45 +121,76 @@ public sealed class BlazorCurrentUserContext : ICurrentUserContext
      ?? Principal.FindFirstValue("email")
      ?? string.Empty;
 
-    public IReadOnlyList<string> Roles =>
-        Principal.FindAll(ClaimTypes.Role)
-                 .Select(c => c.Value)
-                 .ToList()
-                 .AsReadOnly();
+    public IReadOnlyList<string> Roles
+    {
+        get
+        {
+            // Collect from all possible role claim type strings — see class doc.
+            return RoleClaimTypes
+                .SelectMany(type => Principal.FindAll(type))
+                .Select(c => c.Value)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList()
+                .AsReadOnly();
+        }
+    }
 
-    public bool IsInRole(string role) => Principal.IsInRole(role);
+    /// <summary>
+    /// Role-name check that works regardless of which claim type string the
+    /// middleware used to store the role claim. Checks all known role claim
+    /// type URIs rather than delegating to Principal.IsInRole() which only
+    /// checks the identity's registered roleType and silently misses claims
+    /// stored under a different type URI.
+    /// </summary>
+    public bool IsInRole(string role) =>
+        RoleClaimTypes.Any(type =>
+            Principal.FindAll(type)
+                     .Any(c => string.Equals(c.Value, role, StringComparison.OrdinalIgnoreCase)));
 
     public bool IsResolved =>
         Principal.Identity?.IsAuthenticated == true
-        && UserId      != Guid.Empty
+        && UserId != Guid.Empty
         && TenantId.Value != Guid.Empty;
 
-    // ── Initialisation ──────────────────────────────────────────────────────────
-
     /// <summary>
-    /// Resolves and caches the ClaimsPrincipal from AuthenticationStateProvider.
-    /// Also populates TenantSlugAccessor and BearerTokenAccessor so that
-    /// ApiClient can attach the correct X-Tenant-Slug and Authorization headers
-    /// on every outbound request within this Blazor circuit.
-    ///
-    /// Called once from TenantAwareComponentBase.OnInitializedAsync().
-    /// Safe to call multiple times — subsequent calls are no-ops if already resolved.
+    /// Called once from MainLayout.OnInitializedAsync (after RendererInfo.IsInteractive
+    /// guard) to eagerly resolve the principal and populate AllowedBusinessUnitIds.
+    /// Must be awaited before any property or ApiClient call on this instance.
     /// </summary>
     public async Task InitialiseAsync()
     {
-        if (_principal is not null) return;   // already resolved — no-op
+        _principal = (await _authStateProvider.GetAuthenticationStateAsync()).User;
 
-        var state  = await _authStateProvider.GetAuthenticationStateAsync();
-        _principal = state.User;
+        // Populate AllowedBusinessUnitIds from the "allowed_bus" claim.
+        // This claim is a comma-separated list of Guid strings emitted by
+        // OpenIddictEndpoints when the user has DataAccessPolicies with explicit BU lists.
+        // If the claim is absent (unrestricted "All Access" policy), the list is empty
+        // and MainLayout falls back to the single bu_id claim value.
+        var allowedBusClaim = _principal?.FindFirst("allowed_bus");
 
-        // ── Populate slug accessor (used by TenantHeaderHandler + ApiClient) ──
-        _slugAccessor.Slug = _principal.FindFirstValue("tenant_slug") ?? string.Empty;
-
-        // ── Populate bearer token accessor (used by ApiClient) ───────────────
-        // The access_token claim is explicitly copied into the cookie principal
-        // during the /signin-oidc callback in Program.cs. It is NOT present on
-        // the OpenIddict OIDC principal by default — it must be added explicitly.
-        _tokenAccessor.Token =
-            _principal.FindFirstValue("access_token");
+        if (allowedBusClaim is not null && !string.IsNullOrWhiteSpace(allowedBusClaim.Value))
+        {
+            AllowedBusinessUnitIds = allowedBusClaim.Value
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Where(s => Guid.TryParse(s, out _))
+                .Select(Guid.Parse)
+                .ToList()
+                .AsReadOnly();
+        }
+        else
+        {
+            // Fallback: populate from the primary bu_id claim so that
+            // AllowedBusinessUnitIds always has at least one entry when authenticated.
+            var buIdClaim = _principal?.FindFirst("bu_id");
+            if (buIdClaim is not null && Guid.TryParse(buIdClaim.Value, out var buId)
+                && buId != Guid.Empty)
+            {
+                AllowedBusinessUnitIds = new List<Guid> { buId }.AsReadOnly();
+            }
+            else
+            {
+                AllowedBusinessUnitIds = Array.Empty<Guid>();
+            }
+        }
     }
 }

@@ -1062,7 +1062,7 @@ public sealed record StepTransitionDto(Guid TransitionId, Guid FromStepId, Guid 
 public sealed record WorkflowCampaignDetailDto(Guid Id, string Name, string? Description, string Status,
                                             int StepCount, DateTimeOffset CreatedAt, IReadOnlyList<WorkflowStepDto> Steps,
                                             IReadOnlyList<StepTransitionDto> Transitions);
-public sealed record AdvanceEnrollmentStepRequest(Guid TenantId, Guid BusinessUnitId, Guid EnrollmentId);
+public sealed record AdvanceEnrollmentStepRequest(Guid TenantId, Guid BusinessUnitId, Guid EnrollmentId, Guid NextStepId);
 
 
 // ── Security — paged result wrapper ──────────────────────────────────────────

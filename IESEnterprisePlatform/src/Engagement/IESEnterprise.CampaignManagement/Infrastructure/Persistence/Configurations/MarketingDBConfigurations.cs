@@ -320,3 +320,28 @@ internal sealed class CampaignOutboxMessageConfiguration : IEntityTypeConfigurat
         builder.HasIndex(x => x.TenantId);
     }
 }
+
+internal sealed class SdrNotificationConfiguration : IEntityTypeConfiguration<SdrNotification>
+{
+    public void Configure(EntityTypeBuilder<SdrNotification> builder)
+    {
+        builder.ToTable("SdrNotifications");
+
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id)
+            .HasConversion(
+                new ValueConverter<SdrNotificationId, Guid>(
+                    id => id.Value,
+                    v => new SdrNotificationId(v)));
+
+        builder.Property(x => x.TenantId).IsRequired();
+        builder.Property(x => x.BusinessUnitId).IsRequired();
+        builder.Property(x => x.ContactId).IsRequired();
+        builder.Property(x => x.Message).IsRequired().HasMaxLength(2000);
+        builder.Property(x => x.IsRead).IsRequired();
+        builder.Property(x => x.CreatedAt).IsRequired();
+        builder.Property(x => x.ReadAt);
+
+        builder.HasIndex(x => new { x.TenantId, x.BusinessUnitId, x.IsRead });
+    }
+}

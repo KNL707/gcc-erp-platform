@@ -5,7 +5,8 @@
 		<Nullable>enable</Nullable>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<NoWarn>NU1903;NU1510</NoWarn>
-	</PropertyGroup>
+	  <UserSecretsId>bcaa8ca6-1515-408e-992b-b4ca937a119b</UserSecretsId>
+  </PropertyGroup>
 
 	<ItemGroup>
 		<PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.7" />

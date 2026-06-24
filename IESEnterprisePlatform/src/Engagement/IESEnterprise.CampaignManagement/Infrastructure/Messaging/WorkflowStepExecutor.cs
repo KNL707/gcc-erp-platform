@@ -1,25 +1,8 @@
-﻿// 1. IConsumer<EnrollmentStepAdvanced> — NOT IConsumer<DomainEventEnvelope<T>>.
-//    Confirmed by CampaignResponseRecordedPublisher.cs doc comment: events in
-//    this codebase are published RAW, not wrapped. context.Message IS the event.
-//
-// 2. No db.CampaignSteps DbSet exists. MarketingDbContext only exposes
-//    CampaignSegments, SingleSendCampaigns, WorkflowCampaigns,
-//    CampaignEnrollments, CampaignResponses. WorkflowStep is an owned entity
-//    reached only via WorkflowCampaigns.Include(w => w.Steps), then
-//    WorkflowCampaign.FindStep(StepId) — which already exists on the
-//    aggregate (CampaignAggregates.cs line ~317).
-//
-// 3. CancellationToken comes from the Consume method's own cancellationToken
-//    parameter via context.CancellationToken — used correctly below, the
-//    previous version mis-threaded a CancellationToken where a Guid was needed.
-//
-// 4. StepActionType real values (CampaignEnums.cs): SendEmail, AlertSDR,
-//    TagContact, Wait — note AlertSDR is all-caps "SDR", not "AlertSdr".
-
-using IESEnterprise.CampaignManagement.Application.Ports;
+﻿using IESEnterprise.CampaignManagement.Application.Services;
 using IESEnterprise.CampaignManagement.Domain.DomainEvents;
 using IESEnterprise.CampaignManagement.Domain.ValueObjects;
 using IESEnterprise.CampaignManagement.Infrastructure.Persistence;
+using IESEnterprise.Platform.Multitenancy;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using MassTransit;
 using Microsoft.EntityFrameworkCore;
@@ -28,7 +11,8 @@ using Microsoft.Extensions.Logging;
 namespace IESEnterprise.CampaignManagement.Infrastructure.Messaging;
 
 public sealed class WorkflowStepExecutor(
-    MarketingDbContext db,
+    ITenantStore tenantStore,
+    ITenantConnectionResolver connResolver,
     IEmailDispatcher emailDispatcher,
     ISdrNotificationService sdrNotificationService,
     IContactTagService contactTagService,
@@ -38,6 +22,34 @@ public sealed class WorkflowStepExecutor(
     public async Task Consume(ConsumeContext<EnrollmentStepAdvanced> context)
     {
         var evt = context.Message;
+
+        // Resolve the tenant explicitly from the event payload — no
+        // dependency on ITenantContext, which only works inside an HTTP
+        // request pipeline.
+        var tenant = await tenantStore.FindByIdAsync(
+            new TenantId(evt.TenantId), context.CancellationToken);
+
+        if (tenant is null)
+        {
+            logger.LogWarning(
+                "WorkflowStepExecutor: tenant {TenantId} not found — skipping enrollment {EnrollmentId}",
+                evt.TenantId, evt.EnrollmentId);
+            return;
+        }
+
+        var connString = connResolver.Resolve(tenant.Slug, "marketing");
+
+        var optionsBuilder = new DbContextOptionsBuilder<MarketingDbContext>();
+        optionsBuilder.UseSqlServer(connString);
+
+        // Fixed resolvers — same pattern as the design-time factory (rule 5.3)
+        // and CampaignOutboxPublisher.cs. IsResolved = true so the global
+        // query filter evaluates CurrentTenantId from a fixed value instead
+        // of throwing.
+        await using var db = new MarketingDbContext(
+            optionsBuilder.Options,
+            new FixedSchemaResolver("marketing"),
+            new FixedTenantContext(evt.TenantId));
 
         // WorkflowStep is an owned entity — only reachable via the parent
         // WorkflowCampaign's Steps collection, loaded with Include().
@@ -72,7 +84,7 @@ public sealed class WorkflowStepExecutor(
 
             case StepActionType.AlertSDR:
                 await sdrNotificationService.AlertAsync(
-                    evt.ContactId, evt.BusinessUnitId, evt.TenantId, step.ActionData, context.CancellationToken);
+                    evt.ContactId, evt.TenantId, step.ActionData, context.CancellationToken);
                 break;
 
             case StepActionType.TagContact:
@@ -81,9 +93,6 @@ public sealed class WorkflowStepExecutor(
                 break;
 
             case StepActionType.Wait:
-                // Phase 1: log only. Phase 2: schedule delayed re-evaluation
-                // via context.SchedulePublish — requires a delayed message
-                // scheduler (Quartz or in-memory) not yet in the locked stack.
                 logger.LogInformation(
                     "WorkflowStepExecutor: Wait step for enrollment {EnrollmentId} — " +
                     "no scheduler wired yet, transition must be advanced manually",
@@ -97,40 +106,32 @@ public sealed class WorkflowStepExecutor(
                 break;
         }
     }
+
+    // Minimal fixed resolvers — same pattern used by the design-time factory
+    // (rule 5.3) and CampaignOutboxPublisher.cs. Avoids any dependency on
+    // the per-request ITenantContext.
+    private sealed class FixedSchemaResolver(string schema) : ITenantSchemaResolver
+    {
+        public string Resolve(string contextShortName) => schema;
+    }
+
+    private sealed class FixedTenantContext(Guid tenantId) : ITenantContext
+    {
+        public TenantId CurrentTenantId => new(tenantId);
+        public string CurrentTenantSlug => "__background-worker__";
+        public bool IsResolved => true;
+    }
 }
 
 // ===========================================================================
-// PUBLISHING — EnrollmentStepAdvanced needs its own publisher, exactly
-// mirroring CampaignResponseRecordedPublisher.cs. The domain event is raised
-// on the aggregate (CampaignAggregates.cs — AdvanceStep() and Create()) but
-// something must call IPublishEndpoint.Publish() after SaveChanges.
+// REGISTRATION — unchanged. Still registered via:
+//   x.AddCampaignManagementConsumers();
+// inside AddMassTransit(x => { ... }) in Program.cs.
 //
-// CHECK: how does CampaignResponseRecorded actually get from
-// "RaiseDomainEvent on the aggregate" to "MassTransit publish"? The
-// CampaignResponseRecordedPublisher class only HAS a PublishAsync method —
-// something must call it. Per rule 5.8, the repository's AddAsync calls
-// the OUTBOX dispatcher (IOutboxDispatcher / CampaignOutboxDispatcher),
-// not this publisher directly. This means CampaignResponseRecordedPublisher
-// is likely invoked BY the outbox dispatcher or by a consumer that picks up
-// outbox messages and republishes via MassTransit.
-//
-// REQUIRED FOLLOW-UP — before this consumer will ever fire, confirm:
-//   1. Does CampaignOutboxDispatcher.DispatchAsync publish EVERY domain
-//      event type generically via IPublishEndpoint, OR does it only know
-//      about specific named event types (CampaignResponseRecorded)?
-//   2. If generic — EnrollmentStepAdvanced will reach this consumer
-//      automatically once raised on the aggregate, no extra wiring needed.
-//   3. If specific/named — a new dispatch case or a dedicated publisher
-//      (EnrollmentStepAdvancedPublisher, same shape as
-//      CampaignResponseRecordedPublisher) must be added and invoked
-//      explicitly wherever CampaignResponseRecordedPublisher is invoked.
-//
-// This file does not guess at that wiring — upload CampaignOutboxDispatcher.cs
-// to confirm before assuming this consumer will actually receive messages.
-
-// ===========================================================================
-// REGISTRATION — add to CampaignManagementExtensions.cs / AppHost consumer
-// registration, alongside the existing CampaignResponseRecordedConsumer:
-//
-//     x.AddConsumer<WorkflowStepExecutor>();
+// DI lifetime note: WorkflowStepExecutor is resolved as Scoped by MassTransit
+// per message (MassTransit creates a DI scope per Consume() call). It no
+// longer depends on the ambient MarketingDbContext registration, so its
+// scope lifetime is irrelevant to the tenant-resolution fix — only
+// ITenantStore, ITenantConnectionResolver, and the three stub services
+// need to resolve, all of which are registered without per-request state.
 // ===========================================================================

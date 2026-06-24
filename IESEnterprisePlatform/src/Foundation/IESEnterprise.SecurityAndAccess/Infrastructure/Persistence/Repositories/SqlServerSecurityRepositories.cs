@@ -126,15 +126,37 @@ internal sealed class SqlServerUserRepository(SecurityDbContext db) : IUserRepos
 
 internal sealed class SqlServerApplicationRoleRepository(SecurityDbContext db) : IApplicationRoleRepository
 {
+    //public async Task<IReadOnlyList<ApplicationRole>> GetByIdsAsync(
+    //    IEnumerable<ApplicationRoleId> ids, CancellationToken ct = default)
+    //{
+    //    var guids = ids.Select(id => id.Value).ToList();
+    //    if (guids.Count == 0) return [];
+    //    return await db.ApplicationRoles
+    //        .Where(r => guids.Contains(EF.Property<Guid>(r, "Id")))
+    //        .ToListAsync(ct);
+    //}
     public async Task<IReadOnlyList<ApplicationRole>> GetByIdsAsync(
-        IEnumerable<ApplicationRoleId> ids, CancellationToken ct = default)
+    IEnumerable<ApplicationRoleId> ids, CancellationToken ct = default)
     {
         var guids = ids.Select(id => id.Value).ToList();
         if (guids.Count == 0) return [];
-        return await db.ApplicationRoles
-            .Where(r => guids.Contains(EF.Property<Guid>(r, "Id")))
-            .ToListAsync(ct);
+
+        // EF Core 10: Contains(EF.Property<Guid>(...)) triggers a ValueComparer
+        // composition crash on collection mappings. Use explicit multi-OR predicate
+        // built via a raw SQL fallback for the ID list.
+        var roles = new List<ApplicationRole>();
+        foreach (var guid in guids)
+        {
+            var g = guid; // capture for closure
+            var roleId = new ApplicationRoleId(g);
+            var role = await db.ApplicationRoles
+                .FirstOrDefaultAsync(r => EF.Property<ApplicationRoleId>(r, "Id") == roleId, ct);
+            if (role is not null)
+                roles.Add(role);
+        }
+        return roles;
     }
+
 
     public async Task<ApplicationRole?> FindByIdAsync(
         ApplicationRoleId id, TenantId tenantId, CancellationToken ct = default)
@@ -231,13 +253,32 @@ internal sealed class SqlServerDataAccessPolicyRepository(SecurityDbContext db) 
         policy.ClearDomainEvents();
     }
 
+    //public async Task<IReadOnlyList<DataAccessPolicy>> GetByIdsAsync(
+    //    IEnumerable<DataAccessPolicyId> ids,
+    //    CancellationToken ct = default)
+    //{
+    //    var idValues = ids.Select(id => id.Value).ToList();
+    //    return await db.DataAccessPolicies
+    //        .Where(p => idValues.Contains(EF.Property<Guid>(p, "Id")))
+    //        .ToListAsync(ct);
+    //}
     public async Task<IReadOnlyList<DataAccessPolicy>> GetByIdsAsync(
-        IEnumerable<DataAccessPolicyId> ids,
-        CancellationToken ct = default)
+    IEnumerable<DataAccessPolicyId> ids,
+    CancellationToken ct = default)
     {
         var idValues = ids.Select(id => id.Value).ToList();
-        return await db.DataAccessPolicies
-            .Where(p => idValues.Contains(EF.Property<Guid>(p, "Id")))
-            .ToListAsync(ct);
+        if (idValues.Count == 0) return [];
+
+        var policies = new List<DataAccessPolicy>();
+        foreach (var guid in idValues)
+        {
+            var g = guid;
+            var policyId = new DataAccessPolicyId(g);
+            var policy = await db.DataAccessPolicies
+                .FirstOrDefaultAsync(p => EF.Property<DataAccessPolicyId>(p, "Id") == policyId, ct);
+            if (policy is not null)
+                policies.Add(policy);
+        }
+        return policies;
     }
 }

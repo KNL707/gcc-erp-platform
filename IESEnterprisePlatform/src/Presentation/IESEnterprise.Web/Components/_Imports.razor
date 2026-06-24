@@ -16,4 +16,11 @@
 @using IESEnterprise.Web.Auth
 @using IESEnterprise.Web.Components.Shared
 @using IESEnterprise.Web.Components.Layout
+
+@* Apply [Authorize] to every page by default.
+   This means AuthorizeRouteView will trigger <NotAuthorized> → RedirectToLogin
+   for any unauthenticated user hitting any page — including Dashboard at "/".
+   Pages that should be public (none in Phase 1) can override with [AllowAnonymous]. *@
+@attribute [Authorize]
+
 @using static Microsoft.AspNetCore.Components.Web.RenderMode

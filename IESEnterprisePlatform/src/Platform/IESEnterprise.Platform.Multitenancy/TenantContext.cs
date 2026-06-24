@@ -38,7 +38,7 @@ public sealed class TenantContext : ITenantContext
     /// </summary>
     /// <param name="tenantId">The resolved TenantId.</param>
     /// <param name="tenantSlug">The resolved slug (e.g. "acme").</param>
-    internal void Resolve(TenantId tenantId, string tenantSlug)
+    public void Resolve(TenantId tenantId, string tenantSlug)
     {
         ArgumentNullException.ThrowIfNull(tenantId);
         ArgumentException.ThrowIfNullOrWhiteSpace(tenantSlug);

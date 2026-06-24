@@ -23,6 +23,12 @@ public sealed record ContactCreated(
     string Email,
     DateTimeOffset OccurredAt) : IDomainEvent;
 
+public sealed record ContactTagged(
+    Guid ContactId,
+    Guid TenantId,
+    string Tag,
+    DateTimeOffset OccurredAt) : IDomainEvent;
+
 public sealed record LeadCreated(
     Guid LeadId,
     Guid TenantId,

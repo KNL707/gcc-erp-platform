@@ -3,7 +3,6 @@
 @code {
     protected override void OnInitialized()
     {
-        var returnUrl = Uri.EscapeDataString(Nav.Uri);
-        Nav.NavigateTo($"/login?returnUrl={returnUrl}", forceLoad: true);
+        Nav.NavigateTo("/account/login", forceLoad: true);
     }
 }
