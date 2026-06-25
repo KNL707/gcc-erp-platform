@@ -358,6 +358,10 @@ else
 }
 
 @code {
+
+    [CascadingParameter(Name = "ActiveBusinessUnitId")]
+    private Guid ActiveBusinessUnitId { get; set; }
+
     [Parameter] public Guid CampaignId { get; set; }
 
     private IESEnterprise.Web.Services.WorkflowCampaignDetailDto? _campaign;
@@ -400,7 +404,7 @@ else
             await Api.ActivateWorkflowCampaignAsync(
                 new IESEnterprise.Web.Services.ActivateWorkflowCampaignRequest(
                     UserContext.TenantId.Value,
-                    UserContext.BusinessUnitId,
+                    ActiveBusinessUnitId,
                     CampaignId));
 
             Notifications.Notify(NotificationSeverity.Success, "Activated",

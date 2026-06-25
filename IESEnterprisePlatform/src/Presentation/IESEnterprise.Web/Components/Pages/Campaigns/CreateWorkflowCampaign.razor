@@ -328,6 +328,10 @@
 </RadzenStack>
 
 @code {
+
+    [CascadingParameter(Name = "ActiveBusinessUnitId")]
+    private Guid ActiveBusinessUnitId { get; set; }
+
     // ── Phase enum ───────────────────────────────────────────────────────────
     private enum Phase { Shell, Steps, Transitions, Review }
     private Phase _phase = Phase.Shell;
@@ -415,7 +419,7 @@
         try
         {
             var result = await Api.ListCampaignSegmentsAsync(
-                UserContext.TenantId.Value, UserContext.BusinessUnitId);
+                UserContext.TenantId.Value, ActiveBusinessUnitId);
             _segments = result?.Where(s => !s.IsArchived).ToList() ?? [];
         }
         catch (HttpRequestException) { }
@@ -450,7 +454,7 @@
             var id = await Api.CreateWorkflowCampaignAsync(
                 new IESEnterprise.Web.Services.CreateWorkflowCampaignRequest(
                     UserContext.TenantId.Value,
-                    UserContext.BusinessUnitId,
+                    ActiveBusinessUnitId,
                     _campaignName,
                     _description,
                     _segmentId,
@@ -494,7 +498,7 @@
             await Api.AddWorkflowStepAsync(
                 new IESEnterprise.Web.Services.AddWorkflowStepRequest(
                     UserContext.TenantId.Value,
-                    UserContext.BusinessUnitId,
+                    ActiveBusinessUnitId,
                     _createdCampaignId,
                     _newStepOrder,
                     _newStepLabel,
@@ -557,7 +561,7 @@
             await Api.AddWorkflowTransitionAsync(
                 new IESEnterprise.Web.Services.AddWorkflowTransitionRequest(
                     UserContext.TenantId.Value,
-                    UserContext.BusinessUnitId,
+                    ActiveBusinessUnitId,
                     _createdCampaignId,
                     _newTransFromStepId,
                     _newTransToStepId,
@@ -603,7 +607,7 @@
             await Api.ActivateWorkflowCampaignAsync(
                 new IESEnterprise.Web.Services.ActivateWorkflowCampaignRequest(
                     UserContext.TenantId.Value,
-                    UserContext.BusinessUnitId,
+                    ActiveBusinessUnitId,
                     _createdCampaignId));
 
             Notifications.Notify(NotificationSeverity.Success, "Activated",

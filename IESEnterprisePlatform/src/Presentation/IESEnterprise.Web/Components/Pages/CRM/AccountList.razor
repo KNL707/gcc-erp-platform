@@ -244,6 +244,11 @@
 </style>
 
 @code {
+    // Cascaded from MainLayout — fires OnParametersSetAsync when BU switches.
+    [CascadingParameter(Name = "ActiveBusinessUnitId")]
+    private Guid ActiveBusinessUnitId { get; set; }
+
+    private Guid   _loadedBuId = Guid.Empty;
     private bool   _loading    = true;
     private bool   _showCreate = false;
     private bool   _showImport = false;
@@ -270,6 +275,13 @@
     protected override async Task OnInitializedAsync()
     {
         await ((IESEnterprise.Web.Auth.BlazorCurrentUserContext)UserContext).InitialiseAsync();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (ActiveBusinessUnitId == Guid.Empty || ActiveBusinessUnitId == _loadedBuId) return;
+        if (!RendererInfo.IsInteractive) return;
+        _loadedBuId = ActiveBusinessUnitId;
         try { await LoadAsync(); } catch (HttpRequestException) { }
     }
 
@@ -280,7 +292,7 @@
         {
             var result = await Api.ListAccountsAsync(
                 UserContext.TenantId.Value,
-                UserContext.BusinessUnitId);
+                ActiveBusinessUnitId);
             _all = result?.ToList() ?? [];
             ApplyFilter();
         }
@@ -325,7 +337,7 @@
         {
             await Api.CreateAccountAsync(new IESEnterprise.Web.Services.CreateAccountApiRequest(
                 TenantId:       UserContext.TenantId.Value,
-                BusinessUnitId: UserContext.BusinessUnitId,
+                BusinessUnitId: ActiveBusinessUnitId,
                 Name:           _form.Name.Trim(),
                 AccountType:    _form.AccountType,
                 Industry:       _form.Industry ?? "Unknown",

@@ -174,6 +174,10 @@
 </RadzenStack>
 
 @code {
+
+    [CascadingParameter(Name = "ActiveBusinessUnitId")]
+    private Guid ActiveBusinessUnitId { get; set; }
+
     [Parameter] public Guid CampaignId { get; set; }
 
     // ── Local picker class ───────────────────────────────────────────────────
@@ -215,7 +219,7 @@
         try
         {
             var result = await Api.ListEnrollmentsAsync(
-                UserContext.TenantId.Value, UserContext.BusinessUnitId, CampaignId);
+                UserContext.TenantId.Value, ActiveBusinessUnitId, CampaignId);
             _enrollments = result ?? [];
         }
         catch (Exception ex)
@@ -231,7 +235,7 @@
         try
         {
             var result = await Api.ListContactsAsync(
-                UserContext.TenantId.Value, UserContext.BusinessUnitId);
+                UserContext.TenantId.Value, ActiveBusinessUnitId);
             _contactDisplays = result?
                 .Select(c => new ContactDisplay
                 {
@@ -270,7 +274,7 @@
             await Api.EnrollContactAsync(
                 new IESEnterprise.Web.Services.EnrollContactRequest(
                     UserContext.TenantId.Value,
-                    UserContext.BusinessUnitId,
+                    ActiveBusinessUnitId,
                     CampaignId,
                     _enrollContactId));
 
@@ -294,7 +298,7 @@
             await Api.ExitEnrollmentAsync(
                 new IESEnterprise.Web.Services.ExitEnrollmentRequest(
                     UserContext.TenantId.Value,
-                    UserContext.BusinessUnitId,
+                    ActiveBusinessUnitId,
                     enrollmentId,
                     "Manually exited by operator"));
 
@@ -324,7 +328,7 @@
             await Api.AdvanceEnrollmentStepAsync(
                 new IESEnterprise.Web.Services.AdvanceEnrollmentStepRequest(
                     UserContext.TenantId.Value,
-                    UserContext.BusinessUnitId,
+                    ActiveBusinessUnitId,
                     enrollmentId,
                     nextStepId));
 
@@ -360,7 +364,7 @@
             await Api.AdvanceEnrollmentStepAsync(
                 new IESEnterprise.Web.Services.AdvanceEnrollmentStepRequest(
                     UserContext.TenantId.Value,
-                    UserContext.BusinessUnitId,
+                    ActiveBusinessUnitId,
                     enrollmentId,
                     lastStep.StepId));
 

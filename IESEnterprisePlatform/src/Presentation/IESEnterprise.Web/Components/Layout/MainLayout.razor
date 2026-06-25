@@ -317,26 +317,41 @@
         // Wire up slug accessor so ApiClient sends the correct X-Tenant-Slug header.
         SlugAccessor.Slug = CurrentUser.TenantSlug;
 
-        // ── Phase 1: one BU per tenant ────────────────────────────────────────
-        // bu_id from the JWT is authoritative for Phase 1 (issue #44 pending).
-        // When AllowedBusinessUnitIds has entries (from DataAccessPolicy), use them
-        // for the BU dropdown; otherwise fall back to the single bu_id claim.
-        if (CurrentUser.AllowedBusinessUnitIds.Count > 1)
+        // ── Load real BU names from API ───────────────────────────────────────
+        // AllowedBusinessUnitIds from the JWT DAP claim gives us the GUIDs.
+        // We call ListBusinessUnitsForTenantAsync to resolve their display names.
+        // _activeBuId defaults to the first allowed BU so child pages get a
+        // valid BU immediately on load — user can switch via the dropdown.
+        try
         {
-            // Multiple BUs: populate the dropdown from the allowed list.
-            // Names are not in the JWT — show Guid as label until issue #44
-            // is resolved with a proper BU name lookup.
-            _businessUnits = CurrentUser.AllowedBusinessUnitIds
-                .Select(id => new BuItem(id, id.ToString("D")[..8] + "…"))
-                .ToList();
+            var allBus = await Api.ListBusinessUnitsForTenantAsync(
+                CurrentUser.TenantId.Value, CancellationToken.None);
+
+            if (allBus is not null && allBus.Count > 0)
+            {
+                // Filter to BUs the user is allowed to access, preserving DAP order.
+                var allowedSet = CurrentUser.AllowedBusinessUnitIds.ToHashSet();
+                var filtered = allowedSet.Count > 0
+                    ? allBus.Where(b => allowedSet.Contains(b.Id)).ToList()
+                    : allBus.ToList();
+
+                _businessUnits = filtered
+                    .Select(b => new BuItem(b.Id, b.Name))
+                    .ToList();
+            }
         }
-        else
+        catch
         {
-            // Single BU (Phase 1 standard) — use bu_id claim, label as "Default BU".
-            _businessUnits = [new BuItem(CurrentUser.BusinessUnitId, "Default BU")];
+            // API unavailable — fall back to JWT claim with placeholder name.
         }
 
-        _activeBuId = CurrentUser.BusinessUnitId;
+        // Ensure we always have at least one entry.
+        if (_businessUnits.Count == 0)
+            _businessUnits = [new BuItem(CurrentUser.BusinessUnitId, "Default BU")];
+
+        // Default active BU = first in the allowed list.
+        // User can switch via dropdown — all child pages receive the cascade.
+        _activeBuId = _businessUnits[0].Id;
     }
 
     private void OnBusinessUnitChanged(object _)

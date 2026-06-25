@@ -80,6 +80,11 @@
 </RadzenStack>
 
 @code {
+    // Cascaded from MainLayout — updates when user switches BU in the dropdown.
+    [CascadingParameter(Name = "ActiveBusinessUnitId")]
+    private Guid ActiveBusinessUnitId { get; set; }
+
+    private Guid _loadedBuId;
     private IReadOnlyList<IESEnterprise.Web.Services.CampaignSegmentDto> _segments = [];
     private bool _loading;
     private bool _saving;
@@ -98,6 +103,14 @@
     protected override async Task OnInitializedAsync()
     {
         await ((IESEnterprise.Web.Auth.BlazorCurrentUserContext)UserContext).InitialiseAsync();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        // Reload when the cascaded BU changes (user switches via MainLayout dropdown).
+        if (ActiveBusinessUnitId == Guid.Empty || ActiveBusinessUnitId == _loadedBuId) return;
+        if (!RendererInfo.IsInteractive) return;
+        _loadedBuId = ActiveBusinessUnitId;
         try { await LoadAsync(); } catch (HttpRequestException) { }
     }
 
@@ -108,7 +121,7 @@
         {
             var result = await Api.ListCampaignSegmentsAsync(
                 UserContext.TenantId.Value,
-                UserContext.BusinessUnitId);
+                ActiveBusinessUnitId);
             _segments = result ?? [];
         }
         catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message); }
@@ -125,7 +138,7 @@
         {
             await Api.CreateCampaignSegmentAsync(new IESEnterprise.Web.Services.CreateCampaignSegmentRequest(
                 UserContext.TenantId.Value,
-                UserContext.BusinessUnitId,
+                ActiveBusinessUnitId,
                 _newName, _newDescription, _newSourceType, _newExternalRef));
             Notifications.Notify(NotificationSeverity.Success, "Created", "Segment created.");
             _showCreate = false;

@@ -85,6 +85,10 @@
 </RadzenStack>
 
 @code {
+
+    [CascadingParameter(Name = "ActiveBusinessUnitId")]
+    private Guid ActiveBusinessUnitId { get; set; }
+
     private string _name = string.Empty;
     private Guid _segmentId = Guid.Empty;
     private bool _isAbTest;
@@ -112,7 +116,7 @@
         {
             var result = await Api.ListCampaignSegmentsAsync(
                 UserContext.TenantId.Value,
-                UserContext.BusinessUnitId);
+                ActiveBusinessUnitId);
             _segments = result?.Where(s => !s.IsArchived).ToList() ?? [];
         }
         catch (HttpRequestException) { }
@@ -145,14 +149,14 @@
             if (_isAbTest)
             {
                 await Api.CreateAbTestCampaignAsync(new IESEnterprise.Web.Services.CreateAbTestCampaignRequest(
-                    UserContext.TenantId.Value, UserContext.BusinessUnitId, _name, _segmentId,
+                    UserContext.TenantId.Value, ActiveBusinessUnitId, _name, _segmentId,
                     _variantATemplateId, _variantASplitRatio, _variantALabel,
                     _variantBTemplateId, _variantBSplitRatio, _variantBLabel));
             }
             else
             {
                 await Api.CreateSingleSendCampaignAsync(new IESEnterprise.Web.Services.CreateSingleSendCampaignRequest(
-                    UserContext.TenantId.Value, UserContext.BusinessUnitId, _name, _segmentId,
+                    UserContext.TenantId.Value, ActiveBusinessUnitId, _name, _segmentId,
                     _variantATemplateId, _variantASplitRatio, _variantALabel));
             }
 

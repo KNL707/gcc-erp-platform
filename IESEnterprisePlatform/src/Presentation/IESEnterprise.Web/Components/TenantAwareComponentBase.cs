@@ -5,25 +5,30 @@ using Microsoft.AspNetCore.Components.Authorization;
 namespace IESEnterprise.Web.Components;
 
 /// <summary>
-/// Base class for all Blazor pages that need TenantId and BusinessUnitId
-/// from the authenticated user's JWT claims.
+/// Base class for all Blazor pages that need TenantId and BusinessUnitId.
 ///
-/// Inherit from this instead of ComponentBase on any page that calls ApiClient
-/// with tenantId / businessUnitId parameters.
+/// FIX: Added [CascadingParameter(Name = "ActiveBusinessUnitId")] so that when
+/// the user switches BU via the MainLayout dropdown, all inheriting screens
+/// automatically reload their data for the new BU without any per-screen changes.
 ///
-/// Usage:
-///   @inherits TenantAwareComponentBase
-///
-/// Override OnTenantLoadAsync() instead of OnInitializedAsync().
-/// TenantId and BusinessUnitId are guaranteed non-empty before OnTenantLoadAsync fires.
-/// TenantSlugAccessor is also populated here so TenantHeaderHandler can attach
-/// X-Tenant-Slug to every outbound API request without touching AuthStateProvider
-/// outside the component scope.
+/// BusinessUnitId property now returns ActiveBusinessUnitId (from cascade) when
+/// non-empty, falling back to the bu_id JWT claim. This means:
+///   - On initial load: bu_id from JWT is used
+///   - After BU switch: cascade value overrides JWT value
+///   - All CRUD calls in inheriting screens automatically use the active BU
 /// </summary>
 public abstract class TenantAwareComponentBase : ComponentBase
 {
     [CascadingParameter]
     private Task<AuthenticationState>? AuthState { get; set; }
+
+    /// <summary>
+    /// Cascaded from MainLayout._activeBuId via CascadingValue Name="ActiveBusinessUnitId".
+    /// Updates whenever the user switches BU in the header dropdown.
+    /// OnParametersSetAsync fires after each cascade update — triggers reload.
+    /// </summary>
+    [CascadingParameter(Name = "ActiveBusinessUnitId")]
+    private Guid ActiveBusinessUnitId { get; set; }
 
     [Inject]
     private TenantSlugAccessor SlugAccessor { get; set; } = null!;
@@ -35,10 +40,16 @@ public abstract class TenantAwareComponentBase : ComponentBase
     protected Guid TenantId { get; private set; } = Guid.Empty;
 
     /// <summary>
-    /// The current user's default business unit ID, read from the "bu_id" JWT claim.
-    /// Guid.Empty in Phase 1 — real value from Sprint 11 onward.
+    /// The active business unit ID for this component.
+    /// Returns the cascade value from MainLayout when non-empty (user switched BU),
+    /// otherwise falls back to the bu_id JWT claim resolved at init.
+    /// All API calls and CRUD operations must use this property — never UserContext.BusinessUnitId.
     /// </summary>
-    protected Guid BusinessUnitId { get; private set; } = Guid.Empty;
+    protected Guid BusinessUnitId =>
+        ActiveBusinessUnitId != Guid.Empty ? ActiveBusinessUnitId : _buIdFromClaims;
+
+    private Guid _buIdFromClaims = Guid.Empty;
+    private Guid _lastLoadedBuId = Guid.Empty;
 
     /// <summary>True once claims have been resolved from AuthState.</summary>
     protected bool ClaimsResolved { get; private set; }
@@ -49,22 +60,37 @@ public abstract class TenantAwareComponentBase : ComponentBase
     /// <summary>
     /// Override this instead of OnInitializedAsync.
     /// Only called when TenantId is successfully resolved (non-empty).
+    /// Also called when ActiveBusinessUnitId changes (BU switch).
     /// </summary>
     protected virtual Task OnTenantLoadAsync() => Task.CompletedTask;
 
     protected override async Task OnInitializedAsync()
     {
-        // Skip during SSR pre-render — no SignalR circuit exists yet so
-        // BearerTokenAccessor.Token is null and all API calls return 401.
-        // Blazor Server calls OnInitializedAsync twice:
-        //   Pass 1: server-side pre-render (EndpointHtmlRenderer) — skip here
-        //   Pass 2: interactive circuit after client connects — run normally
         if (!RendererInfo.IsInteractive) return;
 
         await ResolveClaims();
 
         if (TenantId != Guid.Empty)
+        {
+            _lastLoadedBuId = BusinessUnitId;
             await OnTenantLoadAsync();
+        }
+    }
+
+    /// <summary>
+    /// Fires after every cascade parameter update — including when MainLayout
+    /// changes ActiveBusinessUnitId. Reloads data when the active BU changes.
+    /// </summary>
+    protected override async Task OnParametersSetAsync()
+    {
+        // Guard: only reload if interactive, claims resolved, and BU actually changed.
+        if (!RendererInfo.IsInteractive) return;
+        if (!ClaimsResolved) return;
+        if (ActiveBusinessUnitId == Guid.Empty) return;
+        if (ActiveBusinessUnitId == _lastLoadedBuId) return;
+
+        _lastLoadedBuId = ActiveBusinessUnitId;
+        await OnTenantLoadAsync();
     }
 
     private async Task ResolveClaims()
@@ -98,20 +124,13 @@ public abstract class TenantAwareComponentBase : ComponentBase
         Guid.TryParse(user.FindFirst("bu_id")?.Value, out var buId);
 
         TenantId = tenantId;
-        BusinessUnitId = buId;
+        _buIdFromClaims = buId;
         ClaimsResolved = true;
 
-        // Populate the scoped accessor so TenantHeaderHandler can attach
-        // X-Tenant-Slug without calling AuthenticationStateProvider from
-        // outside the Blazor component scope.
         SlugAccessor.Slug = tenantSlugClaim ?? string.Empty;
 
-        // Populate BearerTokenAccessor from the cookie principal claim.
-        // The access_token is stored as "urn:oidc:access_token" during /signin-oidc.
-        // This claim name avoids collision with any standard OIDC claim names.
         TokenAccessor.Token =
             user.FindFirst("urn:oidc:access_token")?.Value
-            // fallback for older sessions that used the plain name
             ?? user.FindFirst("access_token")?.Value;
     }
 }
