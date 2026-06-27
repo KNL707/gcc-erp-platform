@@ -1,6 +1,7 @@
 using IESEnterprise.Platform.Multitenancy;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using IESEnterprise.SalesManagement.Domain.Aggregates;
+using IESEnterprise.SalesManagement.Infrastructure.Persistence.Configurations;
 using Microsoft.EntityFrameworkCore;
 
 namespace IESEnterprise.SalesManagement.Infrastructure.Persistence;
@@ -25,30 +26,41 @@ public sealed class SalesDbContext : DbContext
         : base(options)
     {
         _schemaResolver = schemaResolver;
-        _tenantContext  = tenantContext;
+        _tenantContext = tenantContext;
     }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema(Schema);
-        modelBuilder.ApplyConfigurationsFromAssembly(typeof(SalesDbContext).Assembly);
 
-        // Global query filters — every query automatically scoped to current tenant.
-        // TenantId is stored as Guid (via HasConversion); compare VO to VO.
+        // Explicit registration — ApplyConfigurationsFromAssembly is broken at
+        // design-time for internal sealed classes in EF Core 10 (rule 5.13).
+        modelBuilder.ApplyConfiguration(new SalesMethodConfiguration());
+        modelBuilder.ApplyConfiguration(new SalesTerritoryConfiguration());
+        modelBuilder.ApplyConfiguration(new QuoteConfiguration());
+        modelBuilder.ApplyConfiguration(new PriceListConfiguration());
+        modelBuilder.ApplyConfiguration(new SalesPipelineEntryConfiguration());
+
+        // Global query filters.
+        // Using raw Guid comparison via EF.Property to avoid IConvertible crash
+        // that occurs when TenantId VO passes through ValueConverter.Sanitize
+        // in EF Core 10 (v9 rule 5.11 — use raw parameterised SQL or EF.Property).
+        var tenantId = _tenantContext.CurrentTenantId.Value;
+
         modelBuilder.Entity<SalesMethod>()
-            .HasQueryFilter(x => x.TenantId == _tenantContext.CurrentTenantId);
+            .HasQueryFilter(x => EF.Property<TenantId>(x, "TenantId") == _tenantContext.CurrentTenantId);
 
         modelBuilder.Entity<SalesTerritory>()
-            .HasQueryFilter(x => x.TenantId == _tenantContext.CurrentTenantId);
+            .HasQueryFilter(x => EF.Property<TenantId>(x, "TenantId") == _tenantContext.CurrentTenantId);
 
         modelBuilder.Entity<Quote>()
-            .HasQueryFilter(x => x.TenantId == _tenantContext.CurrentTenantId);
+            .HasQueryFilter(x => EF.Property<TenantId>(x, "TenantId") == _tenantContext.CurrentTenantId);
 
         modelBuilder.Entity<PriceList>()
-            .HasQueryFilter(x => x.TenantId == _tenantContext.CurrentTenantId);
+            .HasQueryFilter(x => EF.Property<TenantId>(x, "TenantId") == _tenantContext.CurrentTenantId);
 
         modelBuilder.Entity<SalesPipelineEntry>()
-            .HasQueryFilter(x => x.TenantId == _tenantContext.CurrentTenantId);
+            .HasQueryFilter(x => EF.Property<TenantId>(x, "TenantId") == _tenantContext.CurrentTenantId);
 
         base.OnModelCreating(modelBuilder);
     }

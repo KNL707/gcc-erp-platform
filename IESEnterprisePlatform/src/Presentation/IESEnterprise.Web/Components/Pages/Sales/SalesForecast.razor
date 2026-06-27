@@ -1,0 +1,106 @@
+@page "/sales/forecast"
+@using IESEnterprise.Web.Services
+@inject IESEnterprise.Web.Services.ApiClient Api
+@inject IESEnterprise.Web.Auth.ICurrentUserContext UserContext
+
+<PageTitle>Sales Forecast</PageTitle>
+
+<RadzenStack Gap="1rem">
+
+    <RadzenText TextStyle="TextStyle.H5">Sales Forecast</RadzenText>
+
+    @if (_loading)
+    {
+        <RadzenProgressBar Mode="ProgressBarMode.Indeterminate" />
+    }
+    else if (_error is not null)
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Danger" AllowClose="false">@_error</RadzenAlert>
+    }
+    else if (_rows.Count == 0)
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Info" AllowClose="false">
+            No open pipeline data for this Business Unit.
+        </RadzenAlert>
+    }
+    else
+    {
+        <RadzenCard>
+            <RadzenDataGrid Data="@_rows" TItem="ForecastDto"
+                            AllowSorting="true" AllowPaging="false"
+                            GridLines="DataGridGridLines.Horizontal">
+                <Columns>
+                    <RadzenDataGridColumn TItem="ForecastDto"
+                                          Property="Stage" Title="Stage" />
+                    <RadzenDataGridColumn TItem="ForecastDto"
+                                          Property="OpportunityCount" Title="Count"
+                                          Width="80px" TextAlign="TextAlign.Right" />
+                    <RadzenDataGridColumn TItem="ForecastDto"
+                                          Property="TotalWeightedValue" Title="Weighted Value"
+                                          Width="180px" TextAlign="TextAlign.Right">
+                        <Template Context="r">AED @r.TotalWeightedValue.ToString("N2")</Template>
+                    </RadzenDataGridColumn>
+                </Columns>
+            </RadzenDataGrid>
+        </RadzenCard>
+
+        <RadzenCard>
+            <RadzenStack Orientation="Orientation.Horizontal" Gap="2rem">
+                <div>
+                    <RadzenText TextStyle="TextStyle.Caption">Total Weighted Value</RadzenText>
+                    <RadzenText TextStyle="TextStyle.H6">
+                        AED @(_rows.Sum(r => r.TotalWeightedValue).ToString("N2"))
+                    </RadzenText>
+                </div>
+                <div>
+                    <RadzenText TextStyle="TextStyle.Caption">Total Opportunities</RadzenText>
+                    <RadzenText TextStyle="TextStyle.H6">@_rows.Sum(r => r.OpportunityCount)</RadzenText>
+                </div>
+            </RadzenStack>
+        </RadzenCard>
+    }
+
+</RadzenStack>
+
+@code {
+    [CascadingParameter(Name = "ActiveBusinessUnitId")]
+    private Guid ActiveBusinessUnitId { get; set; }
+
+    private List<ForecastDto> _rows      = [];
+    private bool              _loading   = false;
+    private string?           _error     = null;
+    private Guid              _loadedBuId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await ((IESEnterprise.Web.Auth.BlazorCurrentUserContext)UserContext).InitialiseAsync();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (ActiveBusinessUnitId == Guid.Empty || ActiveBusinessUnitId == _loadedBuId) return;
+        if (!RendererInfo.IsInteractive) return;
+        _loadedBuId = ActiveBusinessUnitId;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _error   = null;
+        try
+        {
+            var result = await Api.GetForecastAsync(
+                UserContext.TenantId.Value, ActiveBusinessUnitId);
+            _rows = result?.ToList() ?? [];
+        }
+        catch (Exception ex)
+        {
+            _error = $"Couldn't load forecast: {ex.Message}";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+}

@@ -8,6 +8,42 @@ using MediatR;
 
 namespace IESEnterprise.SalesManagement.Application.Commands;
 
+// ── Discount authority thresholds (Image 3 — Discount Authority Matrix) ───────
+// Enforced at application layer — the Quote domain aggregate has no discount
+// concept on QuoteLine, so authority is validated in ApproveQuoteHandler
+// using the MaxDiscountPercent the caller declares on the approve request.
+//
+// 0–10%   : SalesRepresentative       → auto-approve
+// 11–25%  : Sales Manager / Director  → approval required
+// 26–40%  : Financial Controller      → approval required
+// 40%+    : EnterpriseAdministrator   → approval required
+
+internal static class DiscountAuthority
+{
+    internal const string SalesRep = "SalesRepresentative";
+    internal const string SalesManager = "Sales Manager / Director";
+    internal const string RevenueOps = "Financial Controller";
+    internal const string Executive = "EnterpriseAdministrator";
+
+    // Ordered from lowest to highest authority
+    internal static readonly string[] RoleHierarchy =
+    [
+        SalesRep,
+        SalesManager,
+        RevenueOps,
+        Executive
+    ];
+
+    internal static string RequiredRoleForDiscount(decimal maxDiscountPercent) =>
+        maxDiscountPercent switch
+        {
+            <= 10m => SalesRep,
+            <= 25m => SalesManager,
+            <= 40m => RevenueOps,
+            _ => Executive
+        };
+}
+
 // ── CreateSalesMethodCommand ──────────────────────────────────────────────────
 
 [Permission("SalesMethod:Manage")]
@@ -26,9 +62,7 @@ internal sealed class CreateSalesMethodHandler(
     public async Task<Guid> Handle(CreateSalesMethodCommand command, CancellationToken ct)
     {
         var tenantId = new TenantId(command.TenantId);
-
         var method = SalesMethod.Create(tenantId, command.BusinessUnitId, command.Name, command.Description);
-
         await salesMethodRepository.AddAsync(method, ct);
         return method.Id.Value;
     }
@@ -65,6 +99,38 @@ internal sealed class CreateSalesTerritoryHandler(
     }
 }
 
+// ── AssignRepresentativeCommand ───────────────────────────────────────────────
+
+[Permission("SalesTerritory:Manage")]
+public sealed record AssignRepresentativeCommand(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid TerritoryId,
+    Guid UserId,
+    string FullName,
+    string? Email = null) : ICommand, IBusinessUnitScoped
+{
+    Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
+}
+
+internal sealed class AssignRepresentativeHandler(
+    ISalesTerritoryRepository salesTerritoryRepository) : IRequestHandler<AssignRepresentativeCommand, Unit>
+{
+    public async Task<Unit> Handle(AssignRepresentativeCommand command, CancellationToken ct)
+    {
+        var tenantId = new TenantId(command.TenantId);
+        var territoryId = new SalesTerritoryId(command.TerritoryId);
+
+        var territory = await salesTerritoryRepository.FindByIdAsync(territoryId, tenantId, ct)
+            ?? throw new SalesTerritoryNotFoundException(territoryId);
+
+        territory.AssignRepresentative(command.UserId, command.FullName, command.Email);
+        await salesTerritoryRepository.UpdateAsync(territory, ct);
+
+        return Unit.Value;
+    }
+}
+
 // ── CreateQuoteCommand ────────────────────────────────────────────────────────
 
 [Permission("Quote:Create")]
@@ -85,21 +151,17 @@ internal sealed class CreateQuoteHandler(
     public async Task<Guid> Handle(CreateQuoteCommand command, CancellationToken ct)
     {
         var tenantId = new TenantId(command.TenantId);
-
         var quote = Quote.Create(
-            tenantId,
-            command.OpportunityId,
-            command.BusinessUnitId,
-            command.QuoteNumber,
-            command.ValidUntil,
-            command.Notes);
-
+            tenantId, command.OpportunityId, command.BusinessUnitId,
+            command.QuoteNumber, command.ValidUntil, command.Notes);
         await quoteRepository.AddAsync(quote, ct);
         return quote.Id.Value;
     }
 }
 
 // ── AddQuoteLineCommand ───────────────────────────────────────────────────────
+// Domain AddLine takes (description, quantity, unitPrice) — no discount at domain level.
+// Discount is an application-layer concern enforced on approval (see ApproveQuoteCommand).
 
 [Permission("Quote:Create")]
 public sealed record AddQuoteLineCommand(
@@ -119,11 +181,12 @@ internal sealed class AddQuoteLineHandler(
     public async Task<Unit> Handle(AddQuoteLineCommand command, CancellationToken ct)
     {
         var tenantId = new TenantId(command.TenantId);
-        var quoteId  = new QuoteId(command.QuoteId);
+        var quoteId = new QuoteId(command.QuoteId);
 
         var quote = await quoteRepository.FindByIdAsync(quoteId, tenantId, ct)
             ?? throw new QuoteNotFoundException(quoteId);
 
+        // 3-arg signature matches the domain exactly
         quote.AddLine(command.Description, command.Quantity, command.UnitPrice);
         await quoteRepository.UpdateAsync(quote, ct);
 
@@ -148,7 +211,7 @@ internal sealed class IssueQuoteHandler(
     public async Task<Unit> Handle(IssueQuoteCommand command, CancellationToken ct)
     {
         var tenantId = new TenantId(command.TenantId);
-        var quoteId  = new QuoteId(command.QuoteId);
+        var quoteId = new QuoteId(command.QuoteId);
 
         var quote = await quoteRepository.FindByIdAsync(quoteId, tenantId, ct)
             ?? throw new QuoteNotFoundException(quoteId);
@@ -161,12 +224,22 @@ internal sealed class IssueQuoteHandler(
 }
 
 // ── ApproveQuoteCommand ───────────────────────────────────────────────────────
+// Enforces Image 3 — Discount Authority Matrix at the application layer.
+//
+// MaxDiscountPercent is declared by the caller (the API reads it from the
+// approve request body). ApproverRole is extracted from the JWT role claim
+// by the endpoint and injected here. The domain aggregate has no discount
+// concept — authority validation lives entirely in this handler.
 
 [Permission("Quote:Approve")]
 public sealed record ApproveQuoteCommand(
     Guid TenantId,
     Guid BusinessUnitId,
-    Guid QuoteId) : ICommand, IBusinessUnitScoped
+    Guid QuoteId,
+    Guid ApproverId,
+    string ApproverName,
+    string ApproverRole,
+    decimal MaxDiscountPercent = 0m) : ICommand, IBusinessUnitScoped
 {
     Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
 }
@@ -176,13 +249,35 @@ internal sealed class ApproveQuoteHandler(
 {
     public async Task<Unit> Handle(ApproveQuoteCommand command, CancellationToken ct)
     {
+        // ── Discount authority check (Image 3) ────────────────────────────────
+        var requiredRole = DiscountAuthority.RequiredRoleForDiscount(command.MaxDiscountPercent);
+        var approverIndex = Array.IndexOf(DiscountAuthority.RoleHierarchy, command.ApproverRole);
+        var requiredIndex = Array.IndexOf(DiscountAuthority.RoleHierarchy, requiredRole);
+
+        if (approverIndex < 0)
+            throw new SalesDomainException(
+                $"Approver role '{command.ApproverRole}' is not a recognised sales authority role.");
+
+        if (approverIndex < requiredIndex)
+            throw new SalesDomainException(
+                $"A discount of {command.MaxDiscountPercent:0.##}% requires approval by " +
+                $"'{requiredRole}' or above. Approver role is '{command.ApproverRole}'.");
+
+        // ── Domain state transition + audit record ────────────────────────────
         var tenantId = new TenantId(command.TenantId);
-        var quoteId  = new QuoteId(command.QuoteId);
+        var quoteId = new QuoteId(command.QuoteId);
 
         var quote = await quoteRepository.FindByIdAsync(quoteId, tenantId, ct)
             ?? throw new QuoteNotFoundException(quoteId);
 
-        quote.Approve();
+        // Passes all four audit fields into the domain — Quote.Approve() writes
+        // the immutable QuoteApprovalAudit owned entity before raising QuoteAccepted.
+        quote.Approve(
+            command.ApproverId,
+            command.ApproverName,
+            command.ApproverRole,
+            command.MaxDiscountPercent);
+
         await quoteRepository.UpdateAsync(quote, ct);
 
         return Unit.Value;
@@ -208,14 +303,9 @@ internal sealed class CreatePriceListHandler(
     public async Task<Guid> Handle(CreatePriceListCommand command, CancellationToken ct)
     {
         var tenantId = new TenantId(command.TenantId);
-
         var priceList = PriceList.Create(
-            tenantId,
-            command.BusinessUnitId,
-            command.Name,
-            command.EffectiveFrom,
-            command.EffectiveTo);
-
+            tenantId, command.BusinessUnitId, command.Name,
+            command.EffectiveFrom, command.EffectiveTo);
         await priceListRepository.AddAsync(priceList, ct);
         return priceList.Id.Value;
     }

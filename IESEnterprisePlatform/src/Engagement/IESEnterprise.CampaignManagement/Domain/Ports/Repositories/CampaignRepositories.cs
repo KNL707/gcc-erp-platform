@@ -20,6 +20,8 @@ public interface ISingleSendCampaignRepository
     Task<IReadOnlyList<SingleSendCampaign>> ListByBusinessUnitAsync(Guid businessUnitId, TenantId tenantId, CancellationToken ct);
     Task AddAsync(SingleSendCampaign campaign, CancellationToken ct);
     Task UpdateAsync(SingleSendCampaign campaign, CancellationToken ct);
+    /// <summary>Permanently removes a Draft campaign. Guard Status == Draft in handler before calling.</summary>
+    Task DeleteAsync(SingleSendCampaign campaign, CancellationToken ct);
 }
 
 public interface IWorkflowCampaignRepository
@@ -28,6 +30,8 @@ public interface IWorkflowCampaignRepository
     Task<IReadOnlyList<WorkflowCampaign>> ListByBusinessUnitAsync(Guid businessUnitId, TenantId tenantId, CancellationToken ct);
     Task AddAsync(WorkflowCampaign campaign, CancellationToken ct);
     Task UpdateAsync(WorkflowCampaign campaign, CancellationToken ct);
+    /// <summary>Permanently removes a Draft campaign. Guard Status == Draft in handler before calling.</summary>
+    Task DeleteAsync(WorkflowCampaign campaign, CancellationToken ct);
 }
 
 public interface ICampaignEnrollmentRepository

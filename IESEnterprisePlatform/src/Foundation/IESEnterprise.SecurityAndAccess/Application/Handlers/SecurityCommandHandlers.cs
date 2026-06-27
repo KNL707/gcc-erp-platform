@@ -8,10 +8,29 @@ using IESEnterprise.SecurityAndAccess.Domain.Ports.Repositories;
 using IESEnterprise.SecurityAndAccess.Domain.ValueObjects;
 using IESEnterprise.SecurityAndAccess.Infrastructure.Persistence;
 using MediatR;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace IESEnterprise.SecurityAndAccess.Application.Handlers;
+
+// ── SHA256 password helper ────────────────────────────────────────────────────
+// Single source of truth for password hashing in Phase 1 (ADR-006).
+// Must match GetLoginContextQuery.GetLoginContextHandler and AdminUserSeeder exactly.
+// NOT a public API — internal to the Handlers namespace.
+internal static class PasswordHelper
+{
+    internal static string Hash(string plainText)
+        => Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(plainText)));
+
+    /// <summary>
+    /// Constant-time comparison to avoid timing-based attacks.
+    /// </summary>
+    internal static bool Verify(string plainText, string storedHash)
+        => CryptographicOperations.FixedTimeEquals(
+               Encoding.UTF8.GetBytes(Hash(plainText)),
+               Encoding.UTF8.GetBytes(storedHash));
+}
 
 // ─── ISecurityQueryContext ────────────────────────────────────────────────────
 public interface ISecurityQueryContext
@@ -136,8 +155,8 @@ internal sealed class GetUserDetailQueryHandler(ISecurityQueryContext db)
         {
             roleMap.TryGetValue(ra.RoleId.Value, out var role);
             return new UserRoleAssignmentDto(
-                ra.Id.Value, // FIX: Added .Value
-                ra.RoleId.Value, // FIX: Added .Value
+                ra.Id.Value,
+                ra.RoleId.Value,
                 role?.Name ?? "Unknown",
                 role?.ContextName ?? string.Empty,
                 ra.AssignedAt,
@@ -235,15 +254,16 @@ internal sealed class GetDataAccessPolicyQueryHandler(IDataAccessPolicyRepositor
 // COMMAND HANDLERS
 // =============================================================================
 
-internal sealed class CreateUserHandler(IUserRepository userRepo, IPasswordHasher<User> hasher)
+internal sealed class CreateUserHandler(IUserRepository userRepo)
     : IRequestHandler<CreateUserCommand, Guid>
 {
     public async Task<Guid> Handle(CreateUserCommand cmd, CancellationToken ct)
     {
         var tenantId = new TenantId(cmd.TenantId);
-        var placeholder = Activator.CreateInstance<User>();
-        var hash = hasher.HashPassword(placeholder, cmd.Password);
-        var credential = HashedCredential.From(hash, PasswordHashAlgorithm.Pbkdf2);
+
+        // SHA256 — must match GetLoginContextQuery and AdminUserSeeder (ADR-006)
+        var hash = PasswordHelper.Hash(cmd.Password);
+        var credential = HashedCredential.From(hash, PasswordHashAlgorithm.Sha256);
 
         var user = User.Create(tenantId, cmd.Email, cmd.FullName, credential);
         await userRepo.AddAsync(user, ct);
@@ -299,9 +319,7 @@ internal sealed class ReactivateUserHandler(IUserRepository userRepo)
     }
 }
 
-internal sealed class ResetUserPasswordHandler(
-    IUserRepository userRepo,
-    IPasswordHasher<User> hasher)
+internal sealed class ResetUserPasswordHandler(IUserRepository userRepo)
     : IRequestHandler<ResetUserPasswordCommand, Unit>
 {
     public async Task<Unit> Handle(ResetUserPasswordCommand cmd, CancellationToken ct)
@@ -310,9 +328,9 @@ internal sealed class ResetUserPasswordHandler(
             new UserId(cmd.UserId), new TenantId(cmd.TenantId), ct)
             ?? throw new InvalidOperationException($"User {cmd.UserId} not found.");
 
-        var placeholder = Activator.CreateInstance<User>();
-        var hash = hasher.HashPassword(placeholder, cmd.NewPassword);
-        var credential = HashedCredential.From(hash, PasswordHashAlgorithm.Pbkdf2);
+        // SHA256 — must match GetLoginContextQuery and AdminUserSeeder (ADR-006)
+        var hash = PasswordHelper.Hash(cmd.NewPassword);
+        var credential = HashedCredential.From(hash, PasswordHashAlgorithm.Sha256);
 
         user.ResetPassword(credential);
         await userRepo.UpdateAsync(user, ct);
@@ -320,9 +338,7 @@ internal sealed class ResetUserPasswordHandler(
     }
 }
 
-internal sealed class ChangeUserPasswordHandler(
-    IUserRepository userRepo,
-    IPasswordHasher<User> hasher)
+internal sealed class ChangeUserPasswordHandler(IUserRepository userRepo)
     : IRequestHandler<ChangeUserPasswordCommand, Unit>
 {
     public async Task<Unit> Handle(ChangeUserPasswordCommand cmd, CancellationToken ct)
@@ -331,15 +347,12 @@ internal sealed class ChangeUserPasswordHandler(
             new UserId(cmd.UserId), new TenantId(cmd.TenantId), ct)
             ?? throw new InvalidOperationException($"User {cmd.UserId} not found.");
 
-        var result = hasher.VerifyHashedPassword(
-            user, user.PasswordCredential.Hash, cmd.CurrentPassword);
-
-        if (result == PasswordVerificationResult.Failed)
+        // Verify current password against stored SHA256 hash (ADR-006)
+        if (!PasswordHelper.Verify(cmd.CurrentPassword, user.PasswordCredential.Hash))
             throw new InvalidOperationException("Current password is incorrect.");
 
-        var placeholder = Activator.CreateInstance<User>();
-        var hash = hasher.HashPassword(placeholder, cmd.NewPassword);
-        var credential = HashedCredential.From(hash, PasswordHashAlgorithm.Pbkdf2);
+        var hash = PasswordHelper.Hash(cmd.NewPassword);
+        var credential = HashedCredential.From(hash, PasswordHashAlgorithm.Sha256);
 
         user.ChangePassword(credential);
         await userRepo.UpdateAsync(user, ct);

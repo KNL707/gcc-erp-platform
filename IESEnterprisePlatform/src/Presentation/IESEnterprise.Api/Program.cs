@@ -211,6 +211,7 @@ app.MapEnterpriseEndpoints();
 app.MapProvisioningEndpoints();
 app.MapCampaignEndpoints();
 app.MapCrmEndpoints();
+app.MapSalesEndpoints();
 app.MapSecurityEndpoints();
 
 // ── GET /connect/authorize ────────────────────────────────────────────────────
@@ -276,7 +277,13 @@ app.MapPost("/account/login", async (HttpContext ctx) =>
             "&error=" + Uri.EscapeDataString("Invalid email or password."));
     }
 
-    // Build cookie principal with full claim set
+    // Build cookie principal with full claim set.
+    // bu_id: emit empty string when user has no DataAccessPolicy assigned yet
+    // so BlazorCurrentUserContext does not misread Guid.Empty as a real BU ID.
+    var buIdClaim = loginCtx.PrimaryBusinessUnitId != Guid.Empty
+        ? loginCtx.PrimaryBusinessUnitId.ToString()
+        : string.Empty;
+
     var claims = new List<Claim>
     {
         new(OpenIddictConstants.Claims.Subject, loginCtx.UserId.ToString()),
@@ -284,7 +291,7 @@ app.MapPost("/account/login", async (HttpContext ctx) =>
         new(OpenIddictConstants.Claims.Name,    loginCtx.FullName),
         new("tenant_id",   tenantId.ToString()),
         new("tenant_slug", tenantSlug),
-        new("bu_id",       loginCtx.PrimaryBusinessUnitId.ToString()),
+        new("bu_id",       buIdClaim),
         new("allowed_bus", loginCtx.AllowedBusinessUnits),
     };
 

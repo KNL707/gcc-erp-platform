@@ -34,6 +34,9 @@ namespace IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset?>("CompletedAt")
                         .HasColumnType("datetimeoffset");
 
+                    b.Property<string>("ContactEmail")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<Guid>("ContactId")
                         .HasColumnType("uniqueidentifier");
 

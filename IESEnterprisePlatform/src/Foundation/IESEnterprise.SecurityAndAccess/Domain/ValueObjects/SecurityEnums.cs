@@ -5,5 +5,6 @@
 /// </summary>
 public enum PasswordHashAlgorithm
 {
-    Pbkdf2 = 1
+    Pbkdf2 = 1,
+    Sha256 = 2
 }

@@ -3,8 +3,27 @@ using IESEnterprise.SalesManagement.Domain.Aggregates;
 using IESEnterprise.SalesManagement.Domain.ValueObjects;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Configurations;
+
+// ── Value converters ──────────────────────────────────────────────────────────
+// Rule 5.19: ALL converters must use the explicit ValueConverter<TModel,TProvider>
+// form. Shorthand HasConversion<string>() generates Convert.ChangeType internally
+// which crashes with IConvertible in EF Core 10 during query SQL generation.
+
+internal static class SalesValueConverters
+{
+    public static readonly ValueConverter<QuoteStatus, string> QuoteStatusConverter =
+        new ValueConverter<QuoteStatus, string>(
+            v => v.ToString(),
+            v => Enum.Parse<QuoteStatus>(v));
+
+    public static readonly ValueConverter<TerritoryType, string> TerritoryTypeConverter =
+        new ValueConverter<TerritoryType, string>(
+            v => v.ToString(),
+            v => Enum.Parse<TerritoryType>(v));
+}
 
 // ── SalesMethod ───────────────────────────────────────────────────────────────
 
@@ -77,9 +96,11 @@ internal sealed class SalesTerritoryConfiguration : IEntityTypeConfiguration<Sal
 
         builder.Property(x => x.Name).IsRequired().HasMaxLength(200);
 
+        // Rule 5.19: explicit ValueConverter — HasConversion<string>() crashes
+        // in EF Core 10 with IConvertible during SQL literal generation.
         builder.Property(x => x.Type)
             .IsRequired()
-            .HasConversion<string>()
+            .HasConversion(SalesValueConverters.TerritoryTypeConverter)
             .HasMaxLength(50);
 
         builder.Property(x => x.Scope).HasMaxLength(500);
@@ -128,12 +149,13 @@ internal sealed class QuoteConfiguration : IEntityTypeConfiguration<Quote>
         builder.Property(x => x.OpportunityId).IsRequired();
 
         builder.Property(x => x.QuoteNumber).IsRequired().HasMaxLength(100);
-        // Unique per tenant
         builder.HasIndex(x => new { x.TenantId, x.QuoteNumber }).IsUnique();
 
+        // Rule 5.19: explicit ValueConverter — HasConversion<string>() crashes
+        // in EF Core 10 with IConvertible during SQL literal generation.
         builder.Property(x => x.Status)
             .IsRequired()
-            .HasConversion<string>()
+            .HasConversion(SalesValueConverters.QuoteStatusConverter)
             .HasMaxLength(50);
 
         builder.Property(x => x.ValidUntil).IsRequired();
@@ -157,6 +179,35 @@ internal sealed class QuoteConfiguration : IEntityTypeConfiguration<Quote>
 
         builder.Metadata.FindNavigation(nameof(Quote.Lines))!
             .SetPropertyAccessMode(PropertyAccessMode.Field);
+
+        builder.OwnsOne(x => x.ApprovalAudit, audit =>
+        {
+            audit.ToTable("QuoteApprovals");
+            audit.WithOwner().HasForeignKey("QuoteId");
+
+            audit.Property(a => a.ApproverId)
+                .IsRequired()
+                .HasColumnName("ApproverId");
+
+            audit.Property(a => a.ApproverName)
+                .IsRequired()
+                .HasMaxLength(300)
+                .HasColumnName("ApproverName");
+
+            audit.Property(a => a.ApproverRole)
+                .IsRequired()
+                .HasMaxLength(200)
+                .HasColumnName("ApproverRole");
+
+            audit.Property(a => a.MaxDiscountPercent)
+                .IsRequired()
+                .HasPrecision(5, 2)
+                .HasColumnName("MaxDiscountPercent");
+
+            audit.Property(a => a.ApprovedAt)
+                .IsRequired()
+                .HasColumnName("ApprovedAt");
+        });
     }
 }
 
@@ -223,12 +274,10 @@ internal sealed class SalesPipelineEntryConfiguration : IEntityTypeConfiguration
         builder.HasIndex(x => x.TenantId);
 
         builder.Property(x => x.OpportunityId).IsRequired();
-        // One entry per opportunity per tenant
         builder.HasIndex(x => new { x.TenantId, x.OpportunityId }).IsUnique();
 
         builder.Property(x => x.AccountId).IsRequired();
         builder.Property(x => x.BusinessUnitId).IsRequired();
-        // Primary read pattern: open pipeline for a BU
         builder.HasIndex(x => new { x.TenantId, x.BusinessUnitId, x.IsWon, x.IsLost });
 
         builder.Property(x => x.AccountName).IsRequired().HasMaxLength(300);

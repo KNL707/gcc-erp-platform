@@ -640,16 +640,7 @@ public sealed class ApiClient
 
     public Task<Guid> CreateWorkflowCampaignAsync(CreateWorkflowCampaignRequest request, CancellationToken ct = default) =>
         PostStructAsync<CreateWorkflowCampaignRequest, Guid>("/api/campaigns/workflows", request, ct);
-
-    //public Task<Guid> AddWorkflowStepAsync(Guid id, AddWorkflowStepRequest request, CancellationToken ct = default) =>
-    //    PostStructAsync<AddWorkflowStepRequest, Guid>($"/api/campaigns/workflows/{id}/steps", request, ct);
-
-    //public Task AddWorkflowTransitionAsync(Guid id, AddWorkflowTransitionRequest request, CancellationToken ct = default) =>
-    //    PostAsync($"/api/campaigns/workflows/{id}/transitions", request, ct);
-
-    //public Task ActivateWorkflowAsync(Guid id, ActivateWorkflowCampaignRequest request, CancellationToken ct = default) =>
-    //    PutAsync($"/api/campaigns/workflows/{id}/activate", request, ct);
-    // POST /api/campaigns/workflow/steps
+        
     public async Task AddWorkflowStepAsync(
         AddWorkflowStepRequest request, CancellationToken ct = default)
     {
@@ -671,8 +662,8 @@ public sealed class ApiClient
         await PostAsync("/api/campaigns/workflow/activate", request, ct);
     }
 
-    public Task PauseWorkflowAsync(Guid id, PauseWorkflowCampaignRequest request, CancellationToken ct = default) =>
-        PutAsync($"/api/campaigns/workflows/{id}/pause", request, ct);
+    //public Task PauseWorkflowAsync(Guid id, PauseWorkflowCampaignRequest request, CancellationToken ct = default) =>
+    //    PutAsync($"/api/campaigns/workflows/{id}/pause", request, ct);
     public Task<WorkflowCampaignDetailDto?> GetWorkflowCampaignAsync(
     Guid tenantId, Guid campaignId, CancellationToken ct = default)
     => GetAsync<WorkflowCampaignDetailDto>(
@@ -722,6 +713,105 @@ public sealed class ApiClient
     // Alias used by existing screens
     public Task<Guid> RecordCampaignResponseAsync(RecordCampaignResponseRequest request, CancellationToken ct = default)
         => RecordResponseAsync(request, ct);
+    
+    // =========================================================================
+    // CAMPAIGN — Single Send detail + actions
+    // =========================================================================
+
+    // GET /api/campaigns/single-send/{id}?tenantId=&businessUnitId=
+    public Task<SingleSendCampaignDetailDto?> GetSingleSendCampaignAsync(
+        Guid tenantId, Guid businessUnitId, Guid campaignId, CancellationToken ct = default)
+        => GetAsync<SingleSendCampaignDetailDto>(
+            $"/api/campaigns/single-send/{campaignId}?tenantId={tenantId}&businessUnitId={businessUnitId}", ct);
+
+    // PUT /api/campaigns/single-send/{id}/schedule
+    // ScheduledAt sent as DateTimeOffset to match ScheduleCampaignApiRequest on the server.
+    public Task ScheduleSingleSendCampaignAsync(
+        ScheduleSingleSendCampaignRequest req, CancellationToken ct = default)
+        => PutAsync(
+            $"/api/campaigns/single-send/{req.CampaignId}/schedule",
+            new { req.TenantId, req.BusinessUnitId, ScheduledAt = new DateTimeOffset(req.ScheduledAt, TimeSpan.Zero) },
+            ct);
+
+    // POST /api/campaigns/single-send/{id}/cancel
+    public Task CancelSingleSendCampaignAsync(
+        CancelSingleSendCampaignRequest req, CancellationToken ct = default)
+        => PostAsync(
+            $"/api/campaigns/single-send/{req.CampaignId}/cancel",
+            new { req.TenantId, req.BusinessUnitId },
+            ct);
+
+    // DELETE /api/campaigns/single-send/{id}  (Draft only)
+    public Task DeleteSingleSendCampaignAsync(
+        DeleteSingleSendCampaignRequest req, CancellationToken ct = default)
+        => PostAsync(
+            $"/api/campaigns/single-send/{req.CampaignId}/delete",
+            new { req.TenantId, req.BusinessUnitId },
+            ct);
+
+    // PUT /api/campaigns/single-send/{id}/update
+    public Task UpdateSingleSendCampaignAsync(
+        UpdateSingleSendCampaignRequest req, CancellationToken ct = default)
+        => PutAsync(
+            $"/api/campaigns/single-send/{req.CampaignId}/update",
+            new { req.TenantId, req.BusinessUnitId, req.Name, req.ScheduledAt },
+            ct);
+
+    // =========================================================================
+    // CAMPAIGN — Workflow actions
+    // =========================================================================
+
+    // PUT /api/campaigns/workflows/{id}/pause  (endpoint exists — method was missing)
+    public Task PauseWorkflowCampaignAsync(
+        PauseWorkflowCampaignRequest req, CancellationToken ct = default)
+        => PutAsync(
+            $"/api/campaigns/workflows/{req.CampaignId}/pause",
+            new { req.TenantId, req.BusinessUnitId },
+            ct);
+
+    // PUT /api/campaigns/workflows/{id}/resume  (new endpoint needed)
+    public Task ResumeWorkflowCampaignAsync(
+        ResumeWorkflowCampaignRequest req, CancellationToken ct = default)
+        => PutAsync(
+            $"/api/campaigns/workflows/{req.CampaignId}/resume",
+            new { req.TenantId, req.BusinessUnitId },
+            ct);
+
+    // POST /api/campaigns/workflows/{id}/delete  (new endpoint needed, Draft only)
+    public Task DeleteWorkflowCampaignAsync(
+        DeleteWorkflowCampaignRequest req, CancellationToken ct = default)
+        => PostAsync(
+            $"/api/campaigns/workflows/{req.CampaignId}/delete",
+            new { req.TenantId, req.BusinessUnitId },
+            ct);
+
+    // =========================================================================
+    // CAMPAIGN — Segment actions
+    // =========================================================================
+
+    // PUT /api/campaigns/segments/{id}/archive  (endpoint exists — method was missing)
+    public Task ArchiveCampaignSegmentAsync(
+        ArchiveCampaignSegmentRequest req, CancellationToken ct = default)
+        => PutAsync(
+            $"/api/campaigns/segments/{req.SegmentId}/archive",
+            new { req.TenantId, req.BusinessUnitId },
+            ct);
+
+    // PUT /api/campaigns/segments/{id}/unarchive  (new endpoint needed)
+    public Task UnarchiveCampaignSegmentAsync(
+        UnarchiveCampaignSegmentRequest req, CancellationToken ct = default)
+        => PutAsync(
+            $"/api/campaigns/segments/{req.SegmentId}/unarchive",
+            new { req.TenantId, req.BusinessUnitId },
+            ct);
+
+    // PUT /api/campaigns/segments/{id}/rename  (new endpoint needed)
+    public Task RenameCampaignSegmentAsync(
+        RenameCampaignSegmentRequest req, CancellationToken ct = default)
+        => PutAsync(
+            $"/api/campaigns/segments/{req.SegmentId}/rename",
+            new { req.TenantId, req.BusinessUnitId, req.Name },
+            ct);
 
     // =========================================================================
     // SECURITY — Users
@@ -887,7 +977,6 @@ public sealed class ApiClient
         return string.IsNullOrEmpty(qs) ? string.Empty : $"?{qs}";
     }
 
-
 }
 
 // =============================================================================
@@ -1037,34 +1126,6 @@ public sealed record SalesTerritoryDto(Guid Id, string Name, string TerritoryTyp
 public sealed record CreateTerritoryRequest(Guid TenantId, Guid BusinessUnitId, string Name, string TerritoryType);
 public sealed record AssignRepresentativeRequest(Guid TenantId, Guid BusinessUnitId, Guid UserId, string FullName, string? Email);
 
-// ── Campaign ──────────────────────────────────────────────────────────────────
-public sealed record CampaignSegmentDto(Guid Id, string Name, string Description, string SourceType, string ExternalReferenceId, bool IsArchived, DateTimeOffset CreatedAt);
-public sealed record CreateCampaignSegmentRequest(Guid TenantId, Guid BusinessUnitId, string Name, string Description, int SourceType, string ExternalReferenceId);
-public sealed record ArchiveCampaignSegmentRequest(Guid TenantId, Guid BusinessUnitId);
-public sealed record SingleSendCampaignDto(Guid Id, string Name, string Status, bool IsAbTest, Guid SegmentId, DateTimeOffset? ScheduledAt, string? WinningLabel, DateTimeOffset CreatedAt);
-public sealed record CreateSingleSendCampaignRequest(Guid TenantId, Guid BusinessUnitId, string Name, Guid SegmentId, string VariantATemplateId, decimal VariantASplitRatio, string VariantALabel);
-public sealed record CreateAbTestCampaignRequest(Guid TenantId, Guid BusinessUnitId, string Name, Guid SegmentId, string VariantATemplateId, decimal VariantASplitRatio, string VariantALabel, string VariantBTemplateId, decimal VariantBSplitRatio, string VariantBLabel);
-public sealed record ScheduleCampaignRequest(Guid TenantId, Guid BusinessUnitId, DateTimeOffset ScheduledAt);
-public sealed record SelectWinningVariantRequest(Guid TenantId, Guid BusinessUnitId, string WinningLabel);
-public sealed record WorkflowCampaignDto(Guid Id, string Name, string Description, string Status, Guid SegmentId, int StepCount, DateTimeOffset CreatedAt);
-public sealed record CreateWorkflowCampaignRequest(Guid TenantId, Guid BusinessUnitId, string Name, string Description, Guid SegmentId, decimal? BudgetAmount, string? BudgetCurrency);
-public sealed record AddWorkflowStepRequest(Guid TenantId,Guid BusinessUnitId,Guid CampaignId,int Order,string Label,int ActionType,
-    string? ActionData = null); public sealed record AddWorkflowTransitionRequest(Guid TenantId, Guid BusinessUnitId, Guid CampaignId, Guid FromStepId, Guid ToStepId, int ConditionType);
-public sealed record ActivateWorkflowCampaignRequest(Guid TenantId, Guid BusinessUnitId, Guid CampaignId);
-public sealed record PauseWorkflowCampaignRequest(Guid TenantId, Guid BusinessUnitId);
-public sealed record EnrollmentDto(Guid Id, Guid ContactId, string Status, DateTimeOffset EnrolledAt, DateTimeOffset? CompletedAt, Guid? CurrentStepId);
-public sealed record EnrollContactRequest(Guid TenantId, Guid BusinessUnitId, Guid WorkflowCampaignId, Guid ContactId);
-public sealed record ExitEnrollmentRequest(Guid TenantId, Guid BusinessUnitId, Guid CampaignEnrollmentId, string Reason);
-public sealed record CampaignResponseDto(Guid Id, Guid ContactId, Guid CampaignId, string ResponseType, string? Notes, DateTimeOffset RecordedAt);
-public sealed record RecordCampaignResponseRequest(Guid TenantId, Guid BusinessUnitId, Guid CampaignId, Guid ContactId, int ResponseType, string? Notes);
-public sealed record WorkflowStepDto(Guid StepId, int Order, string Label, string ActionType);
-public sealed record StepTransitionDto(Guid TransitionId, Guid FromStepId, Guid ToStepId, string ConditionType);
-public sealed record WorkflowCampaignDetailDto(Guid Id, string Name, string? Description, string Status,
-                                            int StepCount, DateTimeOffset CreatedAt, IReadOnlyList<WorkflowStepDto> Steps,
-                                            IReadOnlyList<StepTransitionDto> Transitions);
-public sealed record AdvanceEnrollmentStepRequest(Guid TenantId, Guid BusinessUnitId, Guid EnrollmentId, Guid NextStepId);
-
-
 // ── Security — paged result wrapper ──────────────────────────────────────────
 public sealed record PagedResultDto<T>(IReadOnlyList<T> Items, int TotalCount, int Page, int PageSize)
 {
@@ -1153,3 +1214,105 @@ public sealed record CreateApplicationRoleRequest(
     Guid TenantId, string Name, string ContextName,
     string? Description = null, bool IsSystemRole = false,
     List<string>? Permissions = null);
+
+// ── Campaign ──────────────────────────────────────────────────────────────────
+public sealed record CampaignSegmentDto(Guid Id, string Name, string Description, string SourceType, string ExternalReferenceId, bool IsArchived, DateTimeOffset CreatedAt);
+public sealed record CreateCampaignSegmentRequest(Guid TenantId, Guid BusinessUnitId, string Name, string Description, int SourceType, string ExternalReferenceId);
+public sealed record SingleSendCampaignDto(Guid Id, string Name, string Status, bool IsAbTest, Guid SegmentId, DateTimeOffset? ScheduledAt, string? WinningLabel, DateTimeOffset CreatedAt);
+public sealed record CreateSingleSendCampaignRequest(Guid TenantId, Guid BusinessUnitId, string Name, Guid SegmentId, string VariantATemplateId, decimal VariantASplitRatio, string VariantALabel);
+public sealed record CreateAbTestCampaignRequest(Guid TenantId, Guid BusinessUnitId, string Name, Guid SegmentId, string VariantATemplateId, decimal VariantASplitRatio, string VariantALabel, string VariantBTemplateId, decimal VariantBSplitRatio, string VariantBLabel);
+public sealed record ScheduleCampaignRequest(Guid TenantId, Guid BusinessUnitId, DateTimeOffset ScheduledAt);
+public sealed record SelectWinningVariantRequest(Guid TenantId, Guid BusinessUnitId, string WinningLabel);
+public sealed record WorkflowCampaignDto(Guid Id, string Name, string Description, string Status, Guid SegmentId, int StepCount, DateTimeOffset CreatedAt);
+public sealed record CreateWorkflowCampaignRequest(Guid TenantId, Guid BusinessUnitId, string Name, string Description, Guid SegmentId, decimal? BudgetAmount, string? BudgetCurrency);
+public sealed record AddWorkflowStepRequest(Guid TenantId, Guid BusinessUnitId, Guid CampaignId, int Order, 
+                                            string Label, int ActionType, string? ActionData = null); 
+public sealed record AddWorkflowTransitionRequest(Guid TenantId, Guid BusinessUnitId, Guid CampaignId, Guid FromStepId, Guid ToStepId, int ConditionType);
+public sealed record ActivateWorkflowCampaignRequest(Guid TenantId, Guid BusinessUnitId, Guid CampaignId);
+public sealed record EnrollmentDto(Guid Id, Guid ContactId, string Status, DateTimeOffset EnrolledAt, DateTimeOffset? CompletedAt, Guid? CurrentStepId);
+public sealed record EnrollContactRequest(Guid TenantId, Guid BusinessUnitId, Guid WorkflowCampaignId, Guid ContactId);
+public sealed record ExitEnrollmentRequest(Guid TenantId, Guid BusinessUnitId, Guid CampaignEnrollmentId, string Reason);
+public sealed record CampaignResponseDto(Guid Id, Guid ContactId, Guid CampaignId, string ResponseType, string? Notes, DateTimeOffset RecordedAt);
+public sealed record RecordCampaignResponseRequest(Guid TenantId, Guid BusinessUnitId, Guid CampaignId, Guid ContactId, int ResponseType, string? Notes);
+public sealed record WorkflowStepDto(Guid StepId, int Order, string Label, string ActionType);
+public sealed record StepTransitionDto(Guid TransitionId, Guid FromStepId, Guid ToStepId, string ConditionType);
+public sealed record WorkflowCampaignDetailDto(Guid Id, string Name, string? Description, string Status,
+                                            int StepCount, DateTimeOffset CreatedAt, IReadOnlyList<WorkflowStepDto> Steps,
+                                            IReadOnlyList<StepTransitionDto> Transitions);
+public sealed record AdvanceEnrollmentStepRequest(Guid TenantId, Guid BusinessUnitId, Guid EnrollmentId, Guid NextStepId);
+
+
+/// <summary>Full detail DTO for a single send campaign (used by detail screen).</summary>
+public sealed record SingleSendCampaignDetailDto(
+    Guid Id,
+    string Name,
+    string Status,
+    bool IsAbTest,
+    Guid SegmentId,
+    string? SegmentName,
+    DateTime? ScheduledAt,
+    DateTime CreatedAt,
+    // Variant A
+    string VariantATemplateId,
+    string VariantALabel,
+    decimal VariantASplitRatio,
+    // Variant B (null for Standard campaigns)
+    string? VariantBTemplateId,
+    string? VariantBLabel,
+    decimal? VariantBSplitRatio);
+
+// ── New request records ───────────────────────────────────────────────────────
+
+public sealed record ScheduleSingleSendCampaignRequest(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid CampaignId,
+    DateTime ScheduledAt);
+
+public sealed record CancelSingleSendCampaignRequest(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid CampaignId);
+
+public sealed record DeleteSingleSendCampaignRequest(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid CampaignId);
+
+public sealed record UpdateSingleSendCampaignRequest(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid CampaignId,
+    string Name,
+    DateTime? ScheduledAt);
+
+public sealed record PauseWorkflowCampaignRequest(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid CampaignId);
+
+public sealed record ResumeWorkflowCampaignRequest(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid CampaignId);
+
+public sealed record DeleteWorkflowCampaignRequest(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid CampaignId);
+
+public sealed record RenameCampaignSegmentRequest(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid SegmentId,
+    string Name);
+
+public sealed record ArchiveCampaignSegmentRequest(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid SegmentId);
+
+public sealed record UnarchiveCampaignSegmentRequest(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid SegmentId);

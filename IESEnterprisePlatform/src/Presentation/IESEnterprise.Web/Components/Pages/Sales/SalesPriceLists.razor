@@ -1,0 +1,150 @@
+@page "/sales/price-lists"
+@using IESEnterprise.Web.Services
+@inject IESEnterprise.Web.Services.ApiClient Api
+@inject IESEnterprise.Web.Auth.ICurrentUserContext UserContext
+@inject NotificationService Notifications
+
+<PageTitle>Price Lists</PageTitle>
+
+<RadzenStack Gap="1rem">
+
+    <RadzenStack Orientation="Orientation.Horizontal"
+                 AlignItems="AlignItems.Center"
+                 JustifyContent="JustifyContent.SpaceBetween">
+        <RadzenText TextStyle="TextStyle.H5">Price Lists</RadzenText>
+        <RadzenButton Text="New Price List" Icon="add" ButtonStyle="ButtonStyle.Primary"
+                      Click="@OpenCreatePanel" />
+    </RadzenStack>
+
+    @if (_loading)
+    {
+        <RadzenProgressBar Mode="ProgressBarMode.Indeterminate" />
+    }
+    else if (_error is not null)
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Danger" AllowClose="false">@_error</RadzenAlert>
+    }
+    else
+    {
+        <RadzenCard>
+            <RadzenDataGrid Data="@_lists" TItem="PriceListSummaryDto"
+                            AllowSorting="true" AllowPaging="true" PageSize="20"
+                            GridLines="DataGridGridLines.Horizontal">
+                <Columns>
+                    <RadzenDataGridColumn TItem="PriceListSummaryDto"
+                                          Property="Name" Title="Name" />
+                    <RadzenDataGridColumn TItem="PriceListSummaryDto"
+                                          Property="IsActive" Title="Active"
+                                          Width="90px" TextAlign="TextAlign.Center">
+                        <Template Context="p">
+                            <RadzenBadge BadgeStyle="@(p.IsActive ? BadgeStyle.Success : BadgeStyle.Secondary)"
+                                         Text="@(p.IsActive ? "Yes" : "No")" />
+                        </Template>
+                    </RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="PriceListSummaryDto"
+                                          Property="ItemCount" Title="Items"
+                                          Width="80px" TextAlign="TextAlign.Right" />
+                </Columns>
+            </RadzenDataGrid>
+        </RadzenCard>
+    }
+
+    @if (_showCreate)
+    {
+        <RadzenCard>
+            <RadzenStack Gap="1rem">
+                <RadzenText TextStyle="TextStyle.H6">New Price List</RadzenText>
+                <RadzenRow>
+                    <RadzenColumn Size="6">
+                        <RadzenLabel Text="Name" />
+                        <RadzenTextBox @bind-Value="_name" Style="width:100%" />
+                    </RadzenColumn>
+                    <RadzenColumn Size="6">
+                        <RadzenLabel Text="Currency" />
+                        <RadzenTextBox @bind-Value="_currency" Style="width:100%"
+                                       Placeholder="AED" />
+                    </RadzenColumn>
+                </RadzenRow>
+                <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem">
+                    <RadzenButton Text="Create" ButtonStyle="ButtonStyle.Primary"
+                                  Disabled="@string.IsNullOrWhiteSpace(_name)"
+                                  Click="@CreateAsync" />
+                    <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
+                                  Click="@(() => _showCreate = false)" />
+                </RadzenStack>
+            </RadzenStack>
+        </RadzenCard>
+    }
+
+</RadzenStack>
+
+@code {
+    [CascadingParameter(Name = "ActiveBusinessUnitId")]
+    private Guid ActiveBusinessUnitId { get; set; }
+
+    private List<PriceListSummaryDto> _lists      = [];
+    private bool                      _loading    = false;
+    private string?                   _error      = null;
+    private Guid                      _loadedBuId;
+    private bool                      _showCreate = false;
+    private string?                   _name;
+    private string                    _currency   = "AED";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await ((IESEnterprise.Web.Auth.BlazorCurrentUserContext)UserContext).InitialiseAsync();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (ActiveBusinessUnitId == Guid.Empty || ActiveBusinessUnitId == _loadedBuId) return;
+        if (!RendererInfo.IsInteractive) return;
+        _loadedBuId = ActiveBusinessUnitId;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _error   = null;
+        try
+        {
+            var result = await Api.ListPriceListsAsync(
+                UserContext.TenantId.Value, ActiveBusinessUnitId);
+            _lists = result?.ToList() ?? [];
+        }
+        catch (Exception ex)
+        {
+            _error = $"Couldn't load price lists: {ex.Message}";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void OpenCreatePanel()
+    {
+        _name       = null;
+        _currency   = "AED";
+        _showCreate = true;
+    }
+
+    private async Task CreateAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_name)) return;
+        try
+        {
+            await Api.CreatePriceListAsync(new CreatePriceListRequest(
+                UserContext.TenantId.Value, ActiveBusinessUnitId,
+                _name!, string.IsNullOrWhiteSpace(_currency) ? "AED" : _currency));
+            _showCreate = false;
+            Notifications.Notify(NotificationSeverity.Success, "Price list created");
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message);
+        }
+    }
+}

@@ -250,18 +250,18 @@ internal sealed class EnrollContactHandler(
         if (campaign.Status != WorkflowStatus.Active)
             throw new WorkflowCampaignNotActiveException(cmd.WorkflowCampaignId);
 
-        // Application layer resolves first step — aggregate cannot cross context boundaries
         var firstStep = campaign.Steps.OrderBy(s => s.StepOrder).FirstOrDefault()
                         ?? throw new WorkflowCampaignHasNoStepsException(cmd.WorkflowCampaignId);
 
+        // ContactEmail is denormalized at enroll time so downstream step
+        // executors (e.g. SmtpEmailDispatcher) can send without a
+        // cross-context lookup per step execution (ADR-004 compliance).
         var enrollment = CampaignEnrollment.Create(
             tenantId, cmd.BusinessUnitId, cmd.WorkflowCampaignId, cmd.ContactId, firstStep.Id, firstStep.StepOrder);
 
         await enrollmentRepo.AddAsync(enrollment, ct);
-        //await enrollmentRepo.UpdateAsync(enrollment, ct);
         return enrollment.Id.Value;
     }
-
 }
 
 internal sealed class AdvanceEnrollmentStepHandler(ICampaignEnrollmentRepository repo)
@@ -317,3 +317,151 @@ internal sealed class RecordCampaignResponseHandler(ICampaignResponseRepository 
         return response.Id.Value;
     }
 }
+// ── Workflow — Resume ─────────────────────────────────────────────────────────
+
+internal sealed class ResumeWorkflowCampaignHandler(IWorkflowCampaignRepository repo)
+    : IRequestHandler<ResumeWorkflowCampaignCommand, Unit>
+{
+    public async Task<Unit> Handle(ResumeWorkflowCampaignCommand cmd, CancellationToken ct)
+    {
+        var tenantId = new TenantId(cmd.TenantId);
+        var campaign = await repo.FindByIdAsync(new WorkflowCampaignId(cmd.WorkflowCampaignId), tenantId, ct)
+                       ?? throw new CampaignDomainException($"WorkflowCampaign '{cmd.WorkflowCampaignId}' not found.");
+
+        campaign.Resume();   // Add Resume() to WorkflowCampaign aggregate — see note below
+        await repo.UpdateAsync(campaign, ct);
+        return Unit.Value;
+    }
+}
+
+// ── Workflow — Delete (Draft only) ────────────────────────────────────────────
+
+internal sealed class DeleteWorkflowCampaignHandler(IWorkflowCampaignRepository repo)
+    : IRequestHandler<DeleteWorkflowCampaignCommand, Unit>
+{
+    public async Task<Unit> Handle(DeleteWorkflowCampaignCommand cmd, CancellationToken ct)
+    {
+        var tenantId = new TenantId(cmd.TenantId);
+        var campaign = await repo.FindByIdAsync(new WorkflowCampaignId(cmd.WorkflowCampaignId), tenantId, ct)
+                       ?? throw new CampaignDomainException($"WorkflowCampaign '{cmd.WorkflowCampaignId}' not found.");
+
+        if (campaign.Status != WorkflowStatus.Draft)
+            throw new CampaignDomainException("Only Draft campaigns can be deleted.");
+
+        await repo.DeleteAsync(campaign, ct);   // Add DeleteAsync to IWorkflowCampaignRepository — see note below
+        return Unit.Value;
+    }
+}
+
+// ── SingleSend — Cancel ───────────────────────────────────────────────────────
+
+internal sealed class CancelSingleSendCampaignHandler(ISingleSendCampaignRepository repo)
+    : IRequestHandler<CancelSingleSendCampaignCommand, Unit>
+{
+    public async Task<Unit> Handle(CancelSingleSendCampaignCommand cmd, CancellationToken ct)
+    {
+        var tenantId = new TenantId(cmd.TenantId);
+        var campaign = await repo.FindByIdAsync(new SingleSendCampaignId(cmd.SingleSendCampaignId), tenantId, ct)
+                       ?? throw new CampaignDomainException($"SingleSendCampaign '{cmd.SingleSendCampaignId}' not found.");
+
+        campaign.Cancel();   // Add Cancel() to SingleSendCampaign aggregate — see note below
+        await repo.UpdateAsync(campaign, ct);
+        return Unit.Value;
+    }
+}
+
+// ── SingleSend — Delete (Draft only) ─────────────────────────────────────────
+
+internal sealed class DeleteSingleSendCampaignHandler(ISingleSendCampaignRepository repo)
+    : IRequestHandler<DeleteSingleSendCampaignCommand, Unit>
+{
+    public async Task<Unit> Handle(DeleteSingleSendCampaignCommand cmd, CancellationToken ct)
+    {
+        var tenantId = new TenantId(cmd.TenantId);
+        var campaign = await repo.FindByIdAsync(new SingleSendCampaignId(cmd.SingleSendCampaignId), tenantId, ct)
+                       ?? throw new CampaignDomainException($"SingleSendCampaign '{cmd.SingleSendCampaignId}' not found.");
+
+        if (campaign.Status != SingleSendStatus.Draft)
+            throw new CampaignDomainException("Only Draft campaigns can be deleted.");
+
+        await repo.DeleteAsync(campaign, ct);   // Add DeleteAsync to ISingleSendCampaignRepository — see note below
+        return Unit.Value;
+    }
+}
+
+// ── SingleSend — Update (name + scheduledAt) ──────────────────────────────────
+
+internal sealed class UpdateSingleSendCampaignHandler(ISingleSendCampaignRepository repo)
+    : IRequestHandler<UpdateSingleSendCampaignCommand, Unit>
+{
+    public async Task<Unit> Handle(UpdateSingleSendCampaignCommand cmd, CancellationToken ct)
+    {
+        var tenantId = new TenantId(cmd.TenantId);
+        var campaign = await repo.FindByIdAsync(new SingleSendCampaignId(cmd.SingleSendCampaignId), tenantId, ct)
+                       ?? throw new CampaignDomainException($"SingleSendCampaign '{cmd.SingleSendCampaignId}' not found.");
+
+        campaign.UpdateDetails(cmd.Name, cmd.ScheduledAt);  // Add UpdateDetails() to SingleSendCampaign aggregate
+        await repo.UpdateAsync(campaign, ct);
+        return Unit.Value;
+    }
+}
+
+// ── Segment — Rename ──────────────────────────────────────────────────────────
+
+internal sealed class RenameCampaignSegmentHandler(ICampaignSegmentRepository repo)
+    : IRequestHandler<RenameCampaignSegmentCommand, Unit>
+{
+    public async Task<Unit> Handle(RenameCampaignSegmentCommand cmd, CancellationToken ct)
+    {
+        var tenantId = new TenantId(cmd.TenantId);
+        var segment = await repo.FindByIdAsync(new CampaignSegmentId(cmd.CampaignSegmentId), tenantId, ct)
+                      ?? throw new CampaignDomainException($"CampaignSegment '{cmd.CampaignSegmentId}' not found.");
+
+        segment.Rename(cmd.NewName);   // Add Rename() to CampaignSegment aggregate
+        await repo.UpdateAsync(segment, ct);
+        return Unit.Value;
+    }
+}
+
+// ── Segment — Unarchive ───────────────────────────────────────────────────────
+
+internal sealed class UnarchiveCampaignSegmentHandler(ICampaignSegmentRepository repo)
+    : IRequestHandler<UnarchiveCampaignSegmentCommand, Unit>
+{
+    public async Task<Unit> Handle(UnarchiveCampaignSegmentCommand cmd, CancellationToken ct)
+    {
+        var tenantId = new TenantId(cmd.TenantId);
+        var segment = await repo.FindByIdAsync(new CampaignSegmentId(cmd.CampaignSegmentId), tenantId, ct)
+                      ?? throw new CampaignDomainException($"CampaignSegment '{cmd.CampaignSegmentId}' not found.");
+
+        segment.Unarchive();   // Add Unarchive() to CampaignSegment aggregate
+        await repo.UpdateAsync(segment, ct);
+        return Unit.Value;
+    }
+}
+
+// =============================================================================
+// DOMAIN AGGREGATE CHANGES REQUIRED
+// These cannot be implemented from this layer — upload the aggregate file
+// and I will write the domain methods.
+//
+// WorkflowCampaign aggregate needs:
+//   public void Resume()   — validates Status == Paused, sets Status = Active
+//
+// SingleSendCampaign aggregate needs:
+//   public void Cancel()          — validates Status == Scheduled, sets Status = Draft
+//   public void UpdateDetails(string name, DateTimeOffset? scheduledAt)
+//                                 — validates Status is Draft or Scheduled
+//
+// CampaignSegment aggregate needs:
+//   public void Rename(string newName)   — validates name not empty
+//   public void Unarchive()              — validates IsArchived == true
+//
+// Repository interfaces need:
+//   IWorkflowCampaignRepository:   Task DeleteAsync(WorkflowCampaign campaign, CancellationToken ct)
+//   ISingleSendCampaignRepository: Task DeleteAsync(SingleSendCampaign campaign, CancellationToken ct)
+//
+// Query handler needed (new file or appended to CampaignQueryHandlers.cs):
+//   GetSingleSendCampaignHandler : IRequestHandler<GetSingleSendCampaignQuery, SingleSendCampaignDetailDto?>
+//   — loads SingleSendCampaign by Id, maps to SingleSendCampaignDetailDto
+//   — SegmentName requires a join to CampaignSegments or a second query

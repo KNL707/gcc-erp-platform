@@ -1,0 +1,399 @@
+@page "/campaigns/single/{CampaignId:guid}"
+@attribute [Authorize]
+@inject IESEnterprise.Web.Services.ApiClient Api
+@inject IESEnterprise.Web.Auth.ICurrentUserContext UserContext
+@inject NavigationManager Nav
+@inject NotificationService Notifications
+
+<PageTitle>Campaign Detail</PageTitle>
+
+@if (_loading)
+{
+    <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" AlignItems="AlignItems.Center" Class="rz-p-4">
+        <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate"
+                                   Size="ProgressBarCircularSize.Small" />
+        <RadzenText>Loading campaign...</RadzenText>
+    </RadzenStack>
+}
+else if (_campaign is null)
+{
+    <RadzenAlert AlertStyle="AlertStyle.Warning" ShowIcon="true" Variant="Variant.Flat">
+        Campaign not found or you do not have access.
+    </RadzenAlert>
+}
+else
+{
+    <RadzenStack Gap="1.5rem" Style="max-width:760px;">
+
+        @* ── Header ──────────────────────────────────────────────────────────── *@
+        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.75rem">
+            <RadzenButton Icon="arrow_back" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                          Click="@(() => Nav.NavigateTo("/campaigns"))" />
+            <RadzenText TextStyle="TextStyle.H4">@_campaign.Name</RadzenText>
+            <RadzenBadge BadgeStyle="@StatusBadge(_campaign.Status)" Text="@_campaign.Status" />
+        </RadzenStack>
+
+        @* ── Alert banner for errors ──────────────────────────────────────────── *@
+        @if (_errorMessage is not null)
+        {
+            <RadzenAlert AlertStyle="AlertStyle.Danger" ShowIcon="true" Variant="Variant.Flat">
+                @_errorMessage
+            </RadzenAlert>
+        }
+
+        @* ── Overview card ───────────────────────────────────────────────────── *@
+        <RadzenCard>
+            <RadzenStack Gap="0">
+                <RadzenText TextStyle="TextStyle.Subtitle2" style="color:var(--rz-text-secondary-color); margin-bottom:1rem;">
+                    Campaign Overview
+                </RadzenText>
+
+                @if (!_editing)
+                {
+                    @* Read-only view *@
+                    <RadzenStack Gap="0.75rem">
+                        <DetailRow Label="Type" Value="@(_campaign.IsAbTest ? "A/B Test" : "Standard")" />
+                        <DetailRow Label="Segment" Value="@(_campaign.SegmentName ?? _campaign.SegmentId.ToString())" />
+                        <DetailRow Label="Scheduled At"
+                                   Value="@(_campaign.ScheduledAt.HasValue
+                                             ? _campaign.ScheduledAt.Value.ToString("dd MMM yyyy HH:mm") + " UTC"
+                                             : "—")" />
+                        <DetailRow Label="Created" Value="@_campaign.CreatedAt.ToString("dd MMM yyyy")" />
+
+                        @* Action buttons *@
+                        <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem"
+                                     Style="margin-top:1rem;" JustifyContent="JustifyContent.End">
+                            @if (_campaign.Status is "Draft" or "Scheduled")
+                            {
+                                <RadzenButton Icon="edit" Text="Edit" ButtonStyle="ButtonStyle.Light"
+                                              Size="ButtonSize.Small"
+                                              Click="@OpenEdit" />
+                            }
+                            @if (_campaign.Status == "Draft")
+                            {
+                                <RadzenButton Icon="schedule" Text="Schedule" ButtonStyle="ButtonStyle.Warning"
+                                              Size="ButtonSize.Small"
+                                              Click="@(() => _showSchedulePicker = true)" />
+
+                                <RadzenButton Icon="send" Text="Send Now" ButtonStyle="ButtonStyle.Success"
+                                              Size="ButtonSize.Small"
+                                              IsBusy="_actioning"
+                                              Click="@SendNowAsync" />
+
+                                <RadzenButton Icon="delete" Text="Delete" ButtonStyle="ButtonStyle.Danger"
+                                              Size="ButtonSize.Small"
+                                              IsBusy="_actioning"
+                                              Click="@DeleteAsync" />
+                            }
+                            @if (_campaign.Status == "Scheduled")
+                            {
+                                <RadzenButton Icon="cancel" Text="Cancel Campaign" ButtonStyle="ButtonStyle.Danger"
+                                              Size="ButtonSize.Small"
+                                              IsBusy="_actioning"
+                                              Click="@CancelCampaignAsync" />
+                            }
+                        </RadzenStack>
+
+                        @* Inline schedule picker *@
+                        @if (_showSchedulePicker)
+                        {
+                            <RadzenCard Style="margin-top:0.5rem;">
+                                <RadzenStack Gap="0.75rem">
+                                    <RadzenText TextStyle="TextStyle.Subtitle1">Schedule Campaign</RadzenText>
+                                    <RadzenFormField Text="Send At" Variant="Variant.Outlined">
+                                        <RadzenDatePicker @bind-Value="_scheduleDate"
+                                                          ShowTime="true" HoursStep="1" MinutesStep="15"
+                                                          DateFormat="dd MMM yyyy HH:mm"
+                                                          Style="width:100%;" />
+                                    </RadzenFormField>
+                                    <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
+                                        <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
+                                                      Click="@(() => _showSchedulePicker = false)" />
+                                        <RadzenButton Text="Confirm" Icon="check" ButtonStyle="ButtonStyle.Primary"
+                                                      IsBusy="_actioning"
+                                                      Click="@ScheduleAsync" />
+                                    </RadzenStack>
+                                </RadzenStack>
+                            </RadzenCard>
+                        }
+                    </RadzenStack>
+                }
+                else
+                {
+                    @* Inline edit form — name + scheduledAt only *@
+                    <RadzenStack Gap="1rem">
+                        <RadzenFormField Text="Campaign Name" Variant="Variant.Outlined">
+                            <RadzenTextBox @bind-Value="_editName" Style="width:100%;" />
+                        </RadzenFormField>
+                        <RadzenFormField Text="Scheduled At (optional)" Variant="Variant.Outlined">
+                            <RadzenDatePicker @bind-Value="_editScheduledAt"
+                                              ShowTime="true" HoursStep="1" MinutesStep="15"
+                                              DateFormat="dd MMM yyyy HH:mm"
+                                              Style="width:100%;" />
+                        </RadzenFormField>
+                        <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
+                            <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
+                                          Click="@CancelEdit" />
+                            <RadzenButton Text="Save" Icon="check" ButtonStyle="ButtonStyle.Primary"
+                                          IsBusy="_saving"
+                                          Click="@SaveEditAsync" />
+                        </RadzenStack>
+                    </RadzenStack>
+                }
+            </RadzenStack>
+        </RadzenCard>
+
+        @* ── Variant A card ───────────────────────────────────────────────────── *@
+        <RadzenCard>
+            <RadzenText TextStyle="TextStyle.Subtitle2" style="color:var(--rz-text-secondary-color); margin-bottom:1rem;">
+                @(_campaign.IsAbTest ? "Variant A" : "Email Variant")
+            </RadzenText>
+            <RadzenStack Gap="0.75rem">
+                <DetailRow Label="Template ID" Value="@_campaign.VariantATemplateId" />
+                <DetailRow Label="Label"       Value="@_campaign.VariantALabel" />
+                @if (_campaign.IsAbTest)
+                {
+                    <DetailRow Label="Split Ratio"
+                               Value="@(_campaign.VariantASplitRatio.ToString("P0"))" />
+                }
+            </RadzenStack>
+        </RadzenCard>
+
+        @* ── Variant B card (A/B only) ────────────────────────────────────────── *@
+        @if (_campaign.IsAbTest)
+        {
+            <RadzenCard>
+                <RadzenText TextStyle="TextStyle.Subtitle2" style="color:var(--rz-text-secondary-color); margin-bottom:1rem;">
+                    Variant B
+                </RadzenText>
+                <RadzenStack Gap="0.75rem">
+                    <DetailRow Label="Template ID" Value="@(_campaign.VariantBTemplateId ?? "—")" />
+                    <DetailRow Label="Label"       Value="@(_campaign.VariantBLabel ?? "—")" />
+                    <DetailRow Label="Split Ratio"
+                               Value="@((_campaign.VariantBSplitRatio ?? 0m).ToString("P0"))" />
+                </RadzenStack>
+            </RadzenCard>
+        }
+
+    </RadzenStack>
+}
+
+@* ── Inline detail row helper component ──────────────────────────────────────── *@
+@* (declared inline as a local private component pattern) *@
+
+@code {
+
+    [Parameter] public Guid CampaignId { get; set; }
+
+    [CascadingParameter(Name = "ActiveBusinessUnitId")]
+    private Guid ActiveBusinessUnitId { get; set; }
+
+    private Guid _loadedBuId;
+
+    private IESEnterprise.Web.Services.SingleSendCampaignDetailDto? _campaign;
+    private bool   _loading;
+    private bool   _actioning;
+    private bool   _saving;
+    private string? _errorMessage;
+
+    // Edit state
+    private bool      _editing;
+    private string    _editName        = string.Empty;
+    private DateTime? _editScheduledAt;
+
+    // Schedule picker state
+    private bool      _showSchedulePicker;
+    private DateTime? _scheduleDate;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await ((IESEnterprise.Web.Auth.BlazorCurrentUserContext)UserContext).InitialiseAsync();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (ActiveBusinessUnitId == Guid.Empty || ActiveBusinessUnitId == _loadedBuId) return;
+        if (!RendererInfo.IsInteractive) return;
+        _loadedBuId = ActiveBusinessUnitId;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _errorMessage = null;
+        try
+        {
+            _campaign = await Api.GetSingleSendCampaignAsync(
+                UserContext.TenantId.Value,
+                ActiveBusinessUnitId,
+                CampaignId);
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = ex.Message;
+        }
+        finally { _loading = false; }
+    }
+
+    // ── Edit ──────────────────────────────────────────────────────────────────
+
+    private void OpenEdit()
+    {
+        _editName        = _campaign!.Name;
+        _editScheduledAt = _campaign.ScheduledAt;
+        _editing         = true;
+    }
+
+    private void CancelEdit()
+    {
+        _editing = false;
+    }
+
+    private async Task SaveEditAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_editName))
+        {
+            Notifications.Notify(NotificationSeverity.Warning, "Validation", "Name is required.");
+            return;
+        }
+
+        _saving = true;
+        try
+        {
+            await Api.UpdateSingleSendCampaignAsync(
+                new IESEnterprise.Web.Services.UpdateSingleSendCampaignRequest(
+                    UserContext.TenantId.Value,
+                    ActiveBusinessUnitId,
+                    CampaignId,
+                    _editName,
+                    _editScheduledAt));
+
+            Notifications.Notify(NotificationSeverity.Success, "Saved", "Campaign updated.");
+            _editing = false;
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Save failed", ex.Message);
+        }
+        finally { _saving = false; }
+    }
+
+    // ── Schedule ──────────────────────────────────────────────────────────────
+
+    private async Task ScheduleAsync()
+    {
+        if (_scheduleDate is null)
+        {
+            Notifications.Notify(NotificationSeverity.Warning, "Validation", "Please pick a date and time.");
+            return;
+        }
+
+        _actioning = true;
+        try
+        {
+            await Api.ScheduleSingleSendCampaignAsync(
+                new IESEnterprise.Web.Services.ScheduleSingleSendCampaignRequest(
+                    UserContext.TenantId.Value,
+                    ActiveBusinessUnitId,
+                    CampaignId,
+                    _scheduleDate.Value));
+
+            Notifications.Notify(NotificationSeverity.Success, "Scheduled",
+                $"Campaign scheduled for {_scheduleDate.Value:dd MMM yyyy HH:mm} UTC.");
+            _showSchedulePicker = false;
+            _scheduleDate = null;
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Schedule failed", ex.Message);
+        }
+        finally { _actioning = false; }
+    }
+
+    // ── Send Now ──────────────────────────────────────────────────────────────
+
+    private async Task SendNowAsync()
+    {
+        _actioning = true;
+        try
+        {
+            await Api.ScheduleSingleSendCampaignAsync(
+                new IESEnterprise.Web.Services.ScheduleSingleSendCampaignRequest(
+                    UserContext.TenantId.Value,
+                    ActiveBusinessUnitId,
+                    CampaignId,
+                    DateTime.UtcNow));
+
+            Notifications.Notify(NotificationSeverity.Success, "Queued", "Campaign queued for immediate send.");
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Send failed", ex.Message);
+        }
+        finally { _actioning = false; }
+    }
+
+    // ── Cancel ────────────────────────────────────────────────────────────────
+
+    private async Task CancelCampaignAsync()
+    {
+        _actioning = true;
+        try
+        {
+            await Api.CancelSingleSendCampaignAsync(
+                new IESEnterprise.Web.Services.CancelSingleSendCampaignRequest(
+                    UserContext.TenantId.Value,
+                    ActiveBusinessUnitId,
+                    CampaignId));
+
+            Notifications.Notify(NotificationSeverity.Info, "Cancelled", "Campaign has been cancelled.");
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Cancel failed", ex.Message);
+        }
+        finally { _actioning = false; }
+    }
+
+    // ── Delete ────────────────────────────────────────────────────────────────
+
+    private async Task DeleteAsync()
+    {
+        _actioning = true;
+        try
+        {
+            await Api.DeleteSingleSendCampaignAsync(
+                new IESEnterprise.Web.Services.DeleteSingleSendCampaignRequest(
+                    UserContext.TenantId.Value,
+                    ActiveBusinessUnitId,
+                    CampaignId));
+
+            Notifications.Notify(NotificationSeverity.Success, "Deleted", "Campaign deleted.");
+            Nav.NavigateTo("/campaigns");
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Delete failed", ex.Message);
+            _actioning = false;
+        }
+    }
+
+    // ── Badge helper ──────────────────────────────────────────────────────────
+
+    private static BadgeStyle StatusBadge(string s) => s switch
+    {
+        "Completed" => BadgeStyle.Success,
+        "Sent"      => BadgeStyle.Info,
+        "Scheduled" => BadgeStyle.Warning,
+        "Draft"     => BadgeStyle.Light,
+        _           => BadgeStyle.Light
+    };
+}
+
+@* ── DetailRow: inline label/value helper ────────────────────────────────────── *@
+@* Place this at the bottom of the file — it is a private helper component       *@

@@ -1,4 +1,5 @@
 ﻿using IESEnterprise.CampaignManagement.Application.Services;
+using IESEnterprise.CampaignManagement.Domain.Entities;          
 using IESEnterprise.CampaignManagement.Infrastructure.Persistence;
 using IESEnterprise.Platform.Multitenancy;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
@@ -12,17 +13,20 @@ internal sealed class SdrNotificationService(
     ITenantConnectionResolver connResolver,
     ILogger<SdrNotificationService> logger) : ISdrNotificationService
 {
-    public async Task AlertAsync(Guid contactId, Guid tenantId, string? actionData, CancellationToken ct = default)
+    public async Task AlertAsync(
+        Guid contactId, Guid tenantId, string? actionData, CancellationToken ct = default)
     {
         var tenant = await tenantStore.FindByIdAsync(new TenantId(tenantId), ct);
         if (tenant is null)
         {
             logger.LogWarning(
-                "SdrNotificationService: tenant {TenantId} not found — cannot persist alert", tenantId);
+                "SdrNotificationService: tenant {TenantId} not found — cannot persist alert",
+                tenantId);
             return;
         }
 
         var connString = connResolver.Resolve(tenant.Slug, "marketing");
+
         var optionsBuilder = new DbContextOptionsBuilder<MarketingDbContext>();
         optionsBuilder.UseSqlServer(connString);
 
@@ -31,12 +35,7 @@ internal sealed class SdrNotificationService(
             new FixedSchemaResolver("marketing"),
             new FixedTenantContext(tenantId));
 
-        // BusinessUnitId is not part of this interface's signature (confirmed
-        // against the real Iworkflowactionservices.cs). Persisted as
-        // Guid.Empty — acceptable since notifications are queried by
-        // ContactId/TenantId, not BusinessUnitId, for now. If a BU-scoped
-        // SDR dashboard is needed later, extend the interface signature.
-        var notification = IESEnterprise.CampaignManagement.Domain.Entities.SdrNotification.Create(
+        var notification = SdrNotification.Create(
             tenantId, Guid.Empty, contactId, actionData ?? "(no message)");
 
         db.SdrNotifications.Add(notification);

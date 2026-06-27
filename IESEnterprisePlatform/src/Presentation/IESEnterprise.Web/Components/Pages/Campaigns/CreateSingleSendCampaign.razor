@@ -38,8 +38,32 @@
                 </RadzenText>
             }
 
-            <RadzenCheckBox @bind-Value="_isAbTest" Name="abTest" />
-            <RadzenLabel Text="A/B Test Campaign" Component="abTest" />
+            @* ── Schedule ─────────────────────────────────────────────────────── *@
+            <RadzenFormField Text="Scheduled At (optional)" Variant="Variant.Outlined">
+                <RadzenDatePicker @bind-Value="_scheduledAt"
+                                  ShowTime="true"
+                                  HoursStep="1"
+                                  MinutesStep="15"
+                                  DateFormat="dd MMM yyyy HH:mm"
+                                  Placeholder="Leave blank to save as Draft"
+                                  Style="width:100%;" />
+            </RadzenFormField>
+
+            @* ── A/B toggle ───────────────────────────────────────────────────── *@
+            <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
+                <RadzenCheckBox @bind-Value="_isAbTest" Name="abTest"
+                                Change="@((bool v) => OnAbTestToggled(v))" />
+                <RadzenLabel Text="A/B Test Campaign" Component="abTest" />
+            </RadzenStack>
+
+            @* ── A/B ratio warning ────────────────────────────────────────────── *@
+            @if (_showRatioWarning)
+            {
+                <RadzenAlert AlertStyle="AlertStyle.Warning" ShowIcon="true" Variant="Variant.Flat">
+                    Variant A + Variant B split ratios must sum to exactly 1.0
+                    (currently @((_variantASplitRatio + _variantBSplitRatio).ToString("F2"))).
+                </RadzenAlert>
+            }
 
             <RadzenFieldset Text="Variant A">
                 <RadzenStack Gap="1rem">
@@ -49,9 +73,14 @@
                     <RadzenFormField Text="Label" Variant="Variant.Outlined">
                         <RadzenTextBox @bind-Value="_variantALabel" Placeholder="e.g. Variant A" Style="width:100%;" />
                     </RadzenFormField>
-                    <RadzenFormField Text="Split Ratio (0–1)" Variant="Variant.Outlined">
-                        <RadzenNumeric @bind-Value="_variantASplitRatio" Min="0" Max="1" Step="0.1" Style="width:100%;" />
-                    </RadzenFormField>
+                    @if (_isAbTest)
+                    {
+                        <RadzenFormField Text="Split Ratio (0–1)" Variant="Variant.Outlined">
+                            <RadzenNumeric @bind-Value="_variantASplitRatio" Min="0" Max="1" Step="0.05"
+                                           Style="width:100%;"
+                                           Change="@((decimal v) => _showRatioWarning = false)" />
+                        </RadzenFormField>
+                    }
                 </RadzenStack>
             </RadzenFieldset>
 
@@ -66,7 +95,9 @@
                             <RadzenTextBox @bind-Value="_variantBLabel" Placeholder="e.g. Variant B" Style="width:100%;" />
                         </RadzenFormField>
                         <RadzenFormField Text="Split Ratio (0–1)" Variant="Variant.Outlined">
-                            <RadzenNumeric @bind-Value="_variantBSplitRatio" Min="0" Max="1" Step="0.1" Style="width:100%;" />
+                            <RadzenNumeric @bind-Value="_variantBSplitRatio" Min="0" Max="1" Step="0.05"
+                                           Style="width:100%;"
+                                           Change="@((decimal v) => _showRatioWarning = false)" />
                         </RadzenFormField>
                     </RadzenStack>
                 </RadzenFieldset>
@@ -75,8 +106,18 @@
             <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
                 <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
                               Click="@(() => Nav.NavigateTo("/campaigns"))" />
-                <RadzenButton Text="Create Campaign" ButtonStyle="ButtonStyle.Primary"
-                              IsBusy="_saving" Click="@SaveAsync" />
+                <RadzenButton Text="Save as Draft" ButtonStyle="ButtonStyle.Secondary"
+                              IsBusy="_saving" Click="@(() => SaveAsync(schedule: false))" />
+                @if (_scheduledAt.HasValue)
+                {
+                    <RadzenButton Text="Schedule" Icon="schedule" ButtonStyle="ButtonStyle.Primary"
+                                  IsBusy="_saving" Click="@(() => SaveAsync(schedule: true))" />
+                }
+                else
+                {
+                    <RadzenButton Text="Send Now" Icon="send" ButtonStyle="ButtonStyle.Primary"
+                                  IsBusy="_saving" Click="@(() => SaveAsync(schedule: false, sendNow: true))" />
+                }
             </RadzenStack>
 
         </RadzenStack>
@@ -90,14 +131,19 @@
     private Guid ActiveBusinessUnitId { get; set; }
 
     private string _name = string.Empty;
-    private Guid _segmentId = Guid.Empty;
-    private bool _isAbTest;
-    private string _variantATemplateId = string.Empty;
-    private string _variantALabel = "Variant A";
-    private decimal _variantASplitRatio = 1.0m;
-    private string _variantBTemplateId = string.Empty;
-    private string _variantBLabel = "Variant B";
+    private Guid   _segmentId = Guid.Empty;
+    private DateTime? _scheduledAt;
+    private bool   _isAbTest;
+    private bool   _showRatioWarning;
+
+    private string  _variantATemplateId = string.Empty;
+    private string  _variantALabel      = "Variant A";
+    private decimal _variantASplitRatio = 0.5m;
+
+    private string  _variantBTemplateId = string.Empty;
+    private string  _variantBLabel      = "Variant B";
     private decimal _variantBSplitRatio = 0.5m;
+
     private bool _saving;
     private bool _loadingSegments;
 
@@ -107,6 +153,21 @@
     {
         await ((IESEnterprise.Web.Auth.BlazorCurrentUserContext)UserContext).InitialiseAsync();
         await LoadSegmentsAsync();
+    }
+
+    private void OnAbTestToggled(bool value)
+    {
+        _showRatioWarning = false;
+        // Reset to balanced split when switching to A/B
+        if (value)
+        {
+            _variantASplitRatio = 0.5m;
+            _variantBSplitRatio = 0.5m;
+        }
+        else
+        {
+            _variantASplitRatio = 1.0m;
+        }
     }
 
     private async Task LoadSegmentsAsync()
@@ -123,8 +184,9 @@
         finally { _loadingSegments = false; }
     }
 
-    private async Task SaveAsync()
+    private async Task SaveAsync(bool schedule = false, bool sendNow = false)
     {
+        // ── Validation ────────────────────────────────────────────────────────
         if (string.IsNullOrWhiteSpace(_name))
         {
             Notifications.Notify(NotificationSeverity.Warning, "Validation", "Campaign name is required.");
@@ -141,6 +203,23 @@
         {
             Notifications.Notify(NotificationSeverity.Warning, "Validation", "Variant A Template ID is required.");
             return;
+        }
+
+        // A/B ratio validation — ratios must sum to exactly 1.0
+        if (_isAbTest)
+        {
+            if (string.IsNullOrWhiteSpace(_variantBTemplateId))
+            {
+                Notifications.Notify(NotificationSeverity.Warning, "Validation", "Variant B Template ID is required for A/B tests.");
+                return;
+            }
+
+            var total = Math.Round(_variantASplitRatio + _variantBSplitRatio, 10);
+            if (total != 1.0m)
+            {
+                _showRatioWarning = true;
+                return;
+            }
         }
 
         _saving = true;

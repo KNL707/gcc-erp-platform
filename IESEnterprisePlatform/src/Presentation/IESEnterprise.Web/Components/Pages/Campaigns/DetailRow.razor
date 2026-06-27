@@ -1,0 +1,13 @@
+@* Reusable label/value row for detail cards.
+   Location: src\Presentation\IESEnterprise.Web\Components\Shared\DetailRow.razor *@
+
+<RadzenStack Orientation="Orientation.Horizontal" Gap="0" Style="border-bottom:1px solid var(--rz-border-disabled-color); padding:0.4rem 0;">
+    <RadzenText Style="width:140px; color:var(--rz-text-secondary-color); flex-shrink:0;"
+                TextStyle="TextStyle.Body2">@Label</RadzenText>
+    <RadzenText TextStyle="TextStyle.Body2">@Value</RadzenText>
+</RadzenStack>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = string.Empty;
+    [Parameter, EditorRequired] public string Value { get; set; } = string.Empty;
+}

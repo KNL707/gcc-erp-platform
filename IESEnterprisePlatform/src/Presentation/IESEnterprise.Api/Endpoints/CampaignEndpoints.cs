@@ -348,9 +348,9 @@ public static class CampaignEndpoints
         // Used by: CreateWorkflowCampaign.razor Phase 2 AddStepAsync()
 
         group.MapPost("/workflow/steps", async (
-    AddWorkflowStepRequest req,
-    IMediator mediator,
-    CancellationToken ct) =>
+            AddWorkflowStepRequest req,
+            IMediator mediator,
+            CancellationToken ct) =>
         {
             if (req.TenantId == Guid.Empty || req.CampaignId == Guid.Empty)
                 return Results.BadRequest("TenantId and CampaignId are required.");
@@ -551,6 +551,132 @@ public static class CampaignEndpoints
             return Results.Ok(responseId);
         }).WithName("RecordCampaignResponse");
 
+        // ── Single Send — GET detail ──────────────────────────────────────────
+        // GET /api/campaigns/single-send/{id}?tenantId=&businessUnitId=
+        group.MapGet("/single-send/{id:guid}", async (
+            Guid id,
+            [FromQuery] Guid tenantId,
+            [FromQuery] Guid businessUnitId,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            if (tenantId == Guid.Empty || businessUnitId == Guid.Empty)
+                return Results.BadRequest("tenantId and businessUnitId are required.");
+
+            var result = await mediator.Send(
+                new GetSingleSendCampaignQuery(tenantId, businessUnitId, id), ct);
+
+            return result is null ? Results.NotFound() : Results.Ok(result);
+        }).WithName("GetSingleSendCampaign");
+
+        // ── Single Send — Cancel (Scheduled → Draft) ──────────────────────────
+        // POST /api/campaigns/single-send/{id}/cancel
+        group.MapPost("/single-send/{id:guid}/cancel", async (
+            Guid id,
+            [FromBody] SimpleApiRequest request,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            await mediator.Send(new CancelSingleSendCampaignCommand(
+                request.TenantId,
+                request.BusinessUnitId,
+                id), ct);
+            return Results.NoContent();
+        }).WithName("CancelSingleSendCampaign");
+
+        // ── Single Send — Delete (Draft only) ────────────────────────────────
+        // POST /api/campaigns/single-send/{id}/delete
+        group.MapPost("/single-send/{id:guid}/delete", async (
+            Guid id,
+            [FromBody] SimpleApiRequest request,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            await mediator.Send(new DeleteSingleSendCampaignCommand(
+                request.TenantId,
+                request.BusinessUnitId,
+                id), ct);
+            return Results.NoContent();
+        }).WithName("DeleteSingleSendCampaign");
+
+        // ── Single Send — Update (name + scheduledAt) ─────────────────────────
+        // PUT /api/campaigns/single-send/{id}/update
+        group.MapPut("/single-send/{id:guid}/update", async (
+            Guid id,
+            [FromBody] UpdateSingleSendApiRequest request,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            await mediator.Send(new UpdateSingleSendCampaignCommand(
+                request.TenantId,
+                request.BusinessUnitId,
+                id,
+                request.Name,
+                request.ScheduledAt), ct);
+            return Results.NoContent();
+        }).WithName("UpdateSingleSendCampaign");
+
+        // ── Workflow — Resume (Paused → Active) ───────────────────────────────
+        // PUT /api/campaigns/workflows/{id}/resume
+        group.MapPut("/workflows/{id:guid}/resume", async (
+            Guid id,
+            [FromBody] SimpleApiRequest request,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            await mediator.Send(new ResumeWorkflowCampaignCommand(
+                request.TenantId,
+                request.BusinessUnitId,
+                id), ct);
+            return Results.NoContent();
+        }).WithName("ResumeWorkflowCampaign");
+
+        // ── Workflow — Delete (Draft only) ────────────────────────────────────
+        // POST /api/campaigns/workflows/{id}/delete
+        group.MapPost("/workflows/{id:guid}/delete", async (
+            Guid id,
+            [FromBody] SimpleApiRequest request,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            await mediator.Send(new DeleteWorkflowCampaignCommand(
+                request.TenantId,
+                request.BusinessUnitId,
+                id), ct);
+            return Results.NoContent();
+        }).WithName("DeleteWorkflowCampaign");
+
+        // ── Segment — Rename ──────────────────────────────────────────────────
+        // PUT /api/campaigns/segments/{id}/rename
+        group.MapPut("/segments/{id:guid}/rename", async (
+            Guid id,
+            [FromBody] RenameSegmentApiRequest request,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            await mediator.Send(new RenameCampaignSegmentCommand(
+                request.TenantId,
+                request.BusinessUnitId,
+                id,
+                request.Name), ct);
+            return Results.NoContent();
+        }).WithName("RenameCampaignSegment");
+
+        // ── Segment — Unarchive ───────────────────────────────────────────────
+        // PUT /api/campaigns/segments/{id}/unarchive
+        group.MapPut("/segments/{id:guid}/unarchive", async (
+            Guid id,
+            [FromBody] SimpleApiRequest request,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            await mediator.Send(new UnarchiveCampaignSegmentCommand(
+                request.TenantId,
+                request.BusinessUnitId,
+                id), ct);
+            return Results.NoContent();
+        }).WithName("UnarchiveCampaignSegment");
+
         return app;
     }
 }
@@ -654,7 +780,8 @@ public sealed record EnrollContactApiRequest(
     Guid TenantId,
     Guid BusinessUnitId,
     Guid WorkflowCampaignId,
-    Guid ContactId);
+    Guid ContactId,
+    string ContactEmail );
 
 public sealed record AdvanceEnrollmentApiRequest(
     Guid TenantId,
@@ -707,4 +834,20 @@ public sealed record ActivateWorkflowCampaignRequest(
     Guid TenantId,
     Guid BusinessUnitId,
     Guid CampaignId);
+// Shared minimal body for actions that only need TenantId + BusinessUnitId
+// (Cancel, Delete, Resume, Unarchive).
+// Check it doesn't already exist in the file before adding.
+public sealed record SimpleApiRequest(
+    Guid TenantId,
+    Guid BusinessUnitId);
 
+public sealed record UpdateSingleSendApiRequest(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    string Name,
+    DateTimeOffset? ScheduledAt);
+
+public sealed record RenameSegmentApiRequest(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    string Name);

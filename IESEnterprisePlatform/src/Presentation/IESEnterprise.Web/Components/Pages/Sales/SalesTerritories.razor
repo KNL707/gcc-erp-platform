@@ -1,0 +1,247 @@
+@page "/sales/territories"
+@using IESEnterprise.Web.Services
+@inject IESEnterprise.Web.Services.ApiClient Api
+@inject IESEnterprise.Web.Auth.ICurrentUserContext UserContext
+@inject NotificationService Notifications
+
+<PageTitle>Sales Territories</PageTitle>
+
+<RadzenStack Gap="1rem">
+
+    <RadzenStack Orientation="Orientation.Horizontal"
+                 AlignItems="AlignItems.Center"
+                 JustifyContent="JustifyContent.SpaceBetween">
+        <RadzenText TextStyle="TextStyle.H5">Sales Territories</RadzenText>
+        <RadzenButton Text="New Territory" Icon="add" ButtonStyle="ButtonStyle.Primary"
+                      Click="@OpenCreatePanel" />
+    </RadzenStack>
+
+    @if (_loading)
+    {
+        <RadzenProgressBar Mode="ProgressBarMode.Indeterminate" />
+    }
+    else if (_error is not null)
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Danger" AllowClose="false">@_error</RadzenAlert>
+    }
+    else if (_territories.Count == 0)
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Info" AllowClose="false">
+            No territories defined for this Business Unit yet.
+        </RadzenAlert>
+    }
+    else
+    {
+        <RadzenCard>
+            <RadzenDataGrid Data="@_territories" TItem="SalesTerritoryDto"
+                            AllowSorting="true" AllowPaging="true" PageSize="20"
+                            GridLines="DataGridGridLines.Horizontal">
+                <Columns>
+                    <RadzenDataGridColumn TItem="SalesTerritoryDto"
+                                          Property="Name" Title="Territory" />
+                    <RadzenDataGridColumn TItem="SalesTerritoryDto"
+                                          Property="TerritoryType" Title="Type" Width="130px">
+                        <Template Context="t">
+                            <RadzenBadge BadgeStyle="BadgeStyle.Info" Text="@t.TerritoryType" />
+                        </Template>
+                    </RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="SalesTerritoryDto"
+                                          Property="RepCount" Title="Reps"
+                                          Width="80px" TextAlign="TextAlign.Right" />
+                    <RadzenDataGridColumn TItem="SalesTerritoryDto"
+                                          Property="IsActive" Title="Active"
+                                          Width="90px" TextAlign="TextAlign.Center">
+                        <Template Context="t">
+                            <RadzenBadge BadgeStyle="@(t.IsActive ? BadgeStyle.Success : BadgeStyle.Secondary)"
+                                         Text="@(t.IsActive ? "Active" : "Inactive")" />
+                        </Template>
+                    </RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="SalesTerritoryDto" Width="120px" Title="Actions"
+                                          TextAlign="TextAlign.Center">
+                        <Template Context="t">
+                            <RadzenButton Icon="person_add" Size="ButtonSize.Small"
+                                          ButtonStyle="ButtonStyle.Info"
+                                          Click="@(() => OpenAssignRepPanel(t))"
+                                          title="Assign Rep" />
+                        </Template>
+                    </RadzenDataGridColumn>
+                </Columns>
+            </RadzenDataGrid>
+        </RadzenCard>
+    }
+
+    @* ── Create territory panel ────────────────────────────────────────────── *@
+    @if (_showCreate)
+    {
+        <RadzenCard>
+            <RadzenStack Gap="1rem">
+                <RadzenText TextStyle="TextStyle.H6">New Territory</RadzenText>
+                <RadzenRow>
+                    <RadzenColumn Size="6">
+                        <RadzenLabel Text="Name" />
+                        <RadzenTextBox @bind-Value="_createName" Style="width:100%"
+                                       Placeholder="e.g. UAE – North" />
+                    </RadzenColumn>
+                    <RadzenColumn Size="6">
+                        <RadzenLabel Text="Type" />
+                        <RadzenDropDown @bind-Value="_createType"
+                                        Data="@_territoryTypes" Style="width:100%" />
+                    </RadzenColumn>
+                </RadzenRow>
+                <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem">
+                    <RadzenButton Text="Create" ButtonStyle="ButtonStyle.Primary"
+                                  Disabled="@(!IsCreateFormValid)"
+                                  Click="@CreateAsync" />
+                    <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
+                                  Click="@(() => _showCreate = false)" />
+                </RadzenStack>
+            </RadzenStack>
+        </RadzenCard>
+    }
+
+    @* ── Assign rep panel ─────────────────────────────────────────────────── *@
+    @if (_showAssignRep && _selectedTerritory is not null)
+    {
+        <RadzenCard>
+            <RadzenStack Gap="1rem">
+                <RadzenText TextStyle="TextStyle.H6">
+                    Assign Representative — @_selectedTerritory.Name
+                </RadzenText>
+                <RadzenRow>
+                    <RadzenColumn Size="6">
+                        <RadzenLabel Text="Full Name" />
+                        <RadzenTextBox @bind-Value="_repFullName" Style="width:100%" />
+                    </RadzenColumn>
+                    <RadzenColumn Size="6">
+                        <RadzenLabel Text="Email (optional)" />
+                        <RadzenTextBox @bind-Value="_repEmail" Style="width:100%"
+                                       InputType="InputType.Email" />
+                    </RadzenColumn>
+                </RadzenRow>
+                <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem">
+                    <RadzenButton Text="Assign" ButtonStyle="ButtonStyle.Primary"
+                                  Disabled="@string.IsNullOrWhiteSpace(_repFullName)"
+                                  Click="@AssignRepAsync" />
+                    <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
+                                  Click="@(() => _showAssignRep = false)" />
+                </RadzenStack>
+            </RadzenStack>
+        </RadzenCard>
+    }
+
+</RadzenStack>
+
+@code {
+    [CascadingParameter(Name = "ActiveBusinessUnitId")]
+    private Guid ActiveBusinessUnitId { get; set; }
+
+    private List<SalesTerritoryDto> _territories    = [];
+    private bool                    _loading        = false;
+    private string?                 _error          = null;
+    private Guid                    _loadedBuId;
+
+    private bool                    _showCreate     = false;
+    private string?                 _createName;
+    private string?                 _createType;
+
+    private bool                    _showAssignRep  = false;
+    private SalesTerritoryDto?      _selectedTerritory;
+    private string?                 _repFullName;
+    private string?                 _repEmail;
+
+    private readonly List<string> _territoryTypes =
+        ["Geographic", "Industry", "Account", "Product"];
+
+    private bool IsCreateFormValid =>
+        !string.IsNullOrWhiteSpace(_createName) &&
+        !string.IsNullOrWhiteSpace(_createType);
+
+    protected override async Task OnInitializedAsync()
+    {
+        await ((IESEnterprise.Web.Auth.BlazorCurrentUserContext)UserContext).InitialiseAsync();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (ActiveBusinessUnitId == Guid.Empty || ActiveBusinessUnitId == _loadedBuId) return;
+        if (!RendererInfo.IsInteractive) return;
+        _loadedBuId = ActiveBusinessUnitId;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _error   = null;
+        try
+        {
+            var result = await Api.ListTerritoriesAsync(
+                UserContext.TenantId.Value, ActiveBusinessUnitId);
+            _territories = result?.ToList() ?? [];
+        }
+        catch (Exception ex)
+        {
+            _error = $"Couldn't load territories: {ex.Message}";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void OpenCreatePanel()
+    {
+        _createName    = null;
+        _createType    = null;
+        _showCreate    = true;
+        _showAssignRep = false;
+    }
+
+    private async Task CreateAsync()
+    {
+        if (!IsCreateFormValid) return;
+        try
+        {
+            // CreateTerritoryRequest: TenantId, BusinessUnitId, Name, TerritoryType (4 args)
+            await Api.CreateTerritoryAsync(new CreateTerritoryRequest(
+                UserContext.TenantId.Value, ActiveBusinessUnitId,
+                _createName!, _createType!));
+            _showCreate = false;
+            Notifications.Notify(NotificationSeverity.Success, "Territory created");
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message);
+        }
+    }
+
+    private void OpenAssignRepPanel(SalesTerritoryDto territory)
+    {
+        _selectedTerritory = territory;
+        _repFullName       = null;
+        _repEmail          = null;
+        _showAssignRep     = true;
+        _showCreate        = false;
+    }
+
+    private async Task AssignRepAsync()
+    {
+        if (_selectedTerritory is null || string.IsNullOrWhiteSpace(_repFullName)) return;
+        try
+        {
+            await Api.AssignRepresentativeAsync(
+                _selectedTerritory.Id,
+                new AssignRepresentativeRequest(
+                    UserContext.TenantId.Value, ActiveBusinessUnitId,
+                    Guid.NewGuid(), _repFullName!, _repEmail));
+            _showAssignRep = false;
+            Notifications.Notify(NotificationSeverity.Success, "Representative assigned");
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message);
+        }
+    }
+}

@@ -7,6 +7,7 @@ namespace IESEnterprise.SalesManagement.Domain.Ports.Repositories;
 public interface ISalesMethodRepository
 {
     Task<SalesMethod?> FindByIdAsync(SalesMethodId id, TenantId tenantId, CancellationToken ct = default);
+    Task<IReadOnlyList<SalesMethod>> FindByBusinessUnitAsync(Guid businessUnitId, TenantId tenantId, CancellationToken ct = default);
     Task AddAsync(SalesMethod method, CancellationToken ct = default);
     Task UpdateAsync(SalesMethod method, CancellationToken ct = default);
 }
@@ -14,6 +15,7 @@ public interface ISalesMethodRepository
 public interface ISalesTerritoryRepository
 {
     Task<SalesTerritory?> FindByIdAsync(SalesTerritoryId id, TenantId tenantId, CancellationToken ct = default);
+    Task<IReadOnlyList<SalesTerritory>> FindByBusinessUnitAsync(Guid businessUnitId, TenantId tenantId, CancellationToken ct = default);
     Task AddAsync(SalesTerritory territory, CancellationToken ct = default);
     Task UpdateAsync(SalesTerritory territory, CancellationToken ct = default);
 }
@@ -22,6 +24,7 @@ public interface IQuoteRepository
 {
     Task<Quote?> FindByIdAsync(QuoteId id, TenantId tenantId, CancellationToken ct = default);
     Task<IReadOnlyList<Quote>> FindByOpportunityAsync(Guid opportunityId, TenantId tenantId, CancellationToken ct = default);
+    Task<IReadOnlyList<Quote>> FindByBusinessUnitAsync(Guid businessUnitId, TenantId tenantId, CancellationToken ct = default);
     Task AddAsync(Quote quote, CancellationToken ct = default);
     Task UpdateAsync(Quote quote, CancellationToken ct = default);
 }

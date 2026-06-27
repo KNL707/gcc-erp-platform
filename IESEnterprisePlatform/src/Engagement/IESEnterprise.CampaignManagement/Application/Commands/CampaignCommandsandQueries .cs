@@ -169,3 +169,94 @@ public sealed record WorkflowCampaignDetailDto(
     DateTimeOffset CreatedAt,
     IReadOnlyList<WorkflowStepDto> Steps,
     IReadOnlyList<StepTransitionDto> Transitions);
+// Resume — symmetric to PauseWorkflowCampaignCommand(handler already exists
+// in CampaignCommandHandlers.cs as PauseWorkflowCampaignHandler — add Resume
+// handler alongside it, calling campaign.Resume()).
+[Permission("Campaign:Manage")]
+public sealed record ResumeWorkflowCampaignCommand(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid WorkflowCampaignId)
+    : ICommand, IBusinessUnitScoped;
+
+// Delete Draft workflow — only valid while Status == Draft.
+// Domain method: campaign.Delete() or simply remove from repo.
+[Permission("Campaign:Manage")]
+public sealed record DeleteWorkflowCampaignCommand(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid WorkflowCampaignId)
+    : ICommand, IBusinessUnitScoped;
+
+// ── Missing SingleSend Commands ───────────────────────────────────────────────
+
+// Cancel Scheduled campaign — returns it to Draft status.
+// Domain method: campaign.Cancel() — add to SingleSendCampaign aggregate.
+[Permission("Campaign:Manage")]
+public sealed record CancelSingleSendCampaignCommand(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid SingleSendCampaignId)
+    : ICommand, IBusinessUnitScoped;
+
+// Delete Draft campaign — only valid while Status == Draft.
+[Permission("Campaign:Manage")]
+public sealed record DeleteSingleSendCampaignCommand(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid SingleSendCampaignId)
+    : ICommand, IBusinessUnitScoped;
+
+// Update name and/or scheduled time (inline edit on detail screen).
+[Permission("Campaign:Manage")]
+public sealed record UpdateSingleSendCampaignCommand(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid SingleSendCampaignId,
+    string Name,
+    DateTimeOffset? ScheduledAt)
+    : ICommand, IBusinessUnitScoped;
+
+// ── Missing Segment Commands ──────────────────────────────────────────────────
+
+// Rename — updates Name only.
+[Permission("Segment:Manage")]
+public sealed record RenameCampaignSegmentCommand(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid CampaignSegmentId,
+    string NewName)
+    : ICommand, IBusinessUnitScoped;
+
+// Unarchive — reverses Archive(). Add segment.Unarchive() to domain aggregate.
+[Permission("Segment:Manage")]
+public sealed record UnarchiveCampaignSegmentCommand(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid CampaignSegmentId)
+    : ICommand, IBusinessUnitScoped;
+
+// ── Missing Query ─────────────────────────────────────────────────────────────
+
+// Full detail for a single send campaign — used by SingleSendCampaignDetail.razor.
+// Returns SingleSendCampaignDetailDto (already declared in ApiClient.cs —
+// add the same record to CampaignCommandsAndQueries.cs for the Application layer).
+[Permission("Campaign:Read")]
+public sealed record GetSingleSendCampaignQuery(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid SingleSendCampaignId)
+    : IQuery<SingleSendCampaignDetailDto?>, IBusinessUnitScoped;
+
+// NOTE: SingleSendCampaignDetailDto must also be declared here (Application layer)
+// to avoid a cross-layer reference to the ApiClient DTO.
+// Copy the record from ApiClient.cs into this file:
+
+public sealed record SingleSendCampaignDetailDto(
+    Guid Id, string Name, string Status, bool IsAbTest,
+    Guid SegmentId, string? SegmentName,
+    DateTimeOffset? ScheduledAt, DateTimeOffset CreatedAt,
+    string VariantATemplateId, string VariantALabel, decimal VariantASplitRatio,
+    string? VariantBTemplateId, string? VariantBLabel, decimal? VariantBSplitRatio);
+//
+// Then update ApiClient.cs to use DateTimeOffset? (not DateTime?) to match.

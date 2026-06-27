@@ -173,3 +173,46 @@ internal sealed class GetWorkflowCampaignHandler(MarketingDbContext db)
             transitions);
     }
 }
+
+internal sealed class GetSingleSendCampaignHandler(
+    ISingleSendCampaignRepository repo,
+    ICampaignSegmentRepository segmentRepo)
+    : IRequestHandler<GetSingleSendCampaignQuery, SingleSendCampaignDetailDto?>
+{
+    public async Task<SingleSendCampaignDetailDto?> Handle(
+        GetSingleSendCampaignQuery query, CancellationToken ct)
+    {
+        var tenantId = new TenantId(query.TenantId);
+
+        var campaign = await repo.FindByIdAsync(
+            new SingleSendCampaignId(query.SingleSendCampaignId), tenantId, ct);
+
+        if (campaign is null)
+            return null;
+
+        // BU scope guard — the repo global query filter enforces TenantId,
+        // but BusinessUnitId must be checked explicitly (no global filter for BU).
+        if (campaign.BusinessUnitId != query.BusinessUnitId)
+            return null;
+
+        // Resolve segment name — second query in same bounded context (not cross-context).
+        var segment = await segmentRepo.FindByIdAsync(
+            new CampaignSegmentId(campaign.SegmentId), tenantId, ct);
+
+        return new SingleSendCampaignDetailDto(
+            campaign.Id.Value,
+            campaign.Name,
+            campaign.Status.ToString(),
+            campaign.IsAbTest,
+            campaign.SegmentId,
+            segment?.Name,                          // null if segment was archived/deleted
+            campaign.ScheduledAt,
+            campaign.CreatedAt,
+            campaign.VariantA?.TemplateId ?? string.Empty,
+            campaign.VariantA?.Label ?? string.Empty,
+            campaign.VariantA?.SplitRatio ?? 0m,
+            campaign.VariantB?.TemplateId,
+            campaign.VariantB?.Label,
+            campaign.VariantB?.SplitRatio);
+    }
+}

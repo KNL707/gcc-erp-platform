@@ -60,6 +60,27 @@ public sealed class CampaignSegment : AggregateRoot<CampaignSegmentId>
         IsArchived = true;
         RaiseDomainEvent(new CampaignSegmentArchived(Id.Value, TenantId.Value, DateTimeOffset.UtcNow));
     }
+
+    /// <summary>Restores an archived segment to active.</summary>
+    public void Unarchive()
+    {
+        if (!IsArchived)
+            throw new CampaignDomainException(
+                $"CampaignSegment '{Id.Value}' is not archived.");
+
+        IsArchived = false;
+        RaiseDomainEvent(new CampaignSegmentUnarchived(Id.Value, TenantId.Value, DateTimeOffset.UtcNow));
+    }
+
+    /// <summary>Renames the segment. Valid at any lifecycle stage.</summary>
+    public void Rename(string newName)
+    {
+        if (string.IsNullOrWhiteSpace(newName))
+            throw new CampaignDomainException("Segment name cannot be empty.");
+
+        Name = newName;
+        RaiseDomainEvent(new CampaignSegmentRenamed(Id.Value, TenantId.Value, newName, DateTimeOffset.UtcNow));
+    }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -186,6 +207,41 @@ public sealed class SingleSendCampaign : AggregateRoot<SingleSendCampaignId>
         RaiseDomainEvent(new WinningVariantSelected(
             Id.Value, TenantId.Value, winningLabel, DateTimeOffset.UtcNow));
     }
+
+    /// <summary>
+    /// Cancels a Scheduled campaign, returning it to Draft.
+    /// A Draft campaign that was never scheduled cannot be cancelled — use delete instead.
+    /// </summary>
+    public void Cancel()
+    {
+        if (Status != SingleSendStatus.Scheduled)
+            throw new CampaignDomainException(
+                $"Only Scheduled campaigns can be cancelled. Current status: {Status}.");
+
+        Status = SingleSendStatus.Draft;
+        ScheduledAt = null;
+
+        RaiseDomainEvent(new SingleSendCampaignCancelled(Id.Value, TenantId.Value, DateTimeOffset.UtcNow));
+    }
+
+    /// <summary>
+    /// Updates the campaign name and/or scheduled time.
+    /// Only valid while Draft or Scheduled — not after sending.
+    /// </summary>
+    public void UpdateDetails(string name, DateTimeOffset? scheduledAt)
+    {
+        if (Status == SingleSendStatus.Sent || Status == SingleSendStatus.Completed)
+            throw new CampaignDomainException(
+                $"Cannot update a campaign that has already been sent. Current status: {Status}.");
+
+        if (string.IsNullOrWhiteSpace(name))
+            throw new CampaignDomainException("Campaign name cannot be empty.");
+
+        Name = name;
+        ScheduledAt = scheduledAt;
+
+        RaiseDomainEvent(new SingleSendCampaignUpdated(Id.Value, TenantId.Value, name, scheduledAt, DateTimeOffset.UtcNow));
+    }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -302,6 +358,17 @@ public sealed class WorkflowCampaign : AggregateRoot<WorkflowCampaignId>
             Id.Value, TenantId.Value, DateTimeOffset.UtcNow));
     }
 
+    /// <summary>Resumes a Paused campaign, returning it to Active.</summary>
+    public void Resume()
+    {
+        if (Status != WorkflowStatus.Paused)
+            throw new CampaignDomainException(
+                $"Only Paused campaigns can be resumed. Current status: {Status}.");
+
+        Status = WorkflowStatus.Active;
+        RaiseDomainEvent(new WorkflowCampaignResumed(Id.Value, TenantId.Value, DateTimeOffset.UtcNow));
+    }
+
     public void Complete()
     {
         if (Status != WorkflowStatus.Active && Status != WorkflowStatus.Paused)
@@ -338,7 +405,7 @@ public sealed class CampaignEnrollment : AggregateRoot<CampaignEnrollmentId>
 
     public static CampaignEnrollment Create(
         TenantId tenantId, Guid businessUnitId, Guid workflowCampaignId,
-        Guid contactId, StepId firstStepId, int order)
+        Guid contactId, StepId firstStepId, int order, string? contactEmail = null)
     {
         var enrollment = new CampaignEnrollment
         {

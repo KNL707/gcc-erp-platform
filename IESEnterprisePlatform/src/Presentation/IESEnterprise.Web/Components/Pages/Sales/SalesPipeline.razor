@@ -1,0 +1,153 @@
+@page "/sales/pipeline"
+@using IESEnterprise.Web.Services
+@inject IESEnterprise.Web.Services.ApiClient Api
+@inject IESEnterprise.Web.Auth.ICurrentUserContext UserContext
+
+<PageTitle>Sales Pipeline</PageTitle>
+
+<RadzenStack Gap="1rem">
+
+    <RadzenText TextStyle="TextStyle.H5">Sales Pipeline</RadzenText>
+
+    @if (_loading)
+    {
+        <RadzenProgressBar Mode="ProgressBarMode.Indeterminate" />
+    }
+    else if (_error is not null)
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Danger" AllowClose="false">@_error</RadzenAlert>
+    }
+    else if (_entries.Count == 0)
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Info" AllowClose="false">
+            No open pipeline entries for this Business Unit.
+        </RadzenAlert>
+    }
+    else
+    {
+        @foreach (var stage in _entries.GroupBy(e => e.Stage).OrderBy(g => g.Key))
+        {
+            <RadzenCard>
+                <RadzenStack Gap="0.5rem">
+                    <RadzenStack Orientation="Orientation.Horizontal"
+                                 AlignItems="AlignItems.Center"
+                                 JustifyContent="JustifyContent.SpaceBetween">
+                        <RadzenText TextStyle="TextStyle.H6">@stage.Key</RadzenText>
+                        <RadzenBadge BadgeStyle="BadgeStyle.Primary"
+                                     Text="@($"{stage.Count()} opportunities")" />
+                    </RadzenStack>
+
+                    <RadzenDataGrid Data="@stage.ToList()" TItem="PipelineEntryDto"
+                                    AllowSorting="true" AllowPaging="false"
+                                    GridLines="DataGridGridLines.Horizontal"
+                                    Density="Density.Compact">
+                        <Columns>
+                            <RadzenDataGridColumn TItem="PipelineEntryDto"
+                                                  Property="OpportunityId" Title="Opportunity"
+                                                  Width="280px">
+                                <Template Context="e">@e.OpportunityId</Template>
+                            </RadzenDataGridColumn>
+                            <RadzenDataGridColumn TItem="PipelineEntryDto"
+                                                  Property="EstimatedValue" Title="Est. Value"
+                                                  Width="160px" TextAlign="TextAlign.Right">
+                                <Template Context="e">
+                                    @(e.EstimatedValue.HasValue ? $"AED {e.EstimatedValue.Value:N2}" : "–")
+                                </Template>
+                            </RadzenDataGridColumn>
+                            <RadzenDataGridColumn TItem="PipelineEntryDto"
+                                                  Property="WeightedValue" Title="Weighted"
+                                                  Width="160px" TextAlign="TextAlign.Right">
+                                <Template Context="e">
+                                    @(e.WeightedValue.HasValue ? $"AED {e.WeightedValue.Value:N2}" : "–")
+                                </Template>
+                            </RadzenDataGridColumn>
+                            <RadzenDataGridColumn TItem="PipelineEntryDto"
+                                                  Property="IsWon" Title="Status"
+                                                  Width="100px" TextAlign="TextAlign.Center">
+                                <Template Context="e">
+                                    @if (e.IsWon)
+                                    {
+                                        <RadzenBadge BadgeStyle="BadgeStyle.Success" Text="Won" />
+                                    }
+                                    else if (e.IsLost)
+                                    {
+                                        <RadzenBadge BadgeStyle="BadgeStyle.Danger" Text="Lost" />
+                                    }
+                                    else
+                                    {
+                                        <RadzenBadge BadgeStyle="BadgeStyle.Info" Text="Open" />
+                                    }
+                                </Template>
+                            </RadzenDataGridColumn>
+                        </Columns>
+                    </RadzenDataGrid>
+                </RadzenStack>
+            </RadzenCard>
+        }
+
+        <RadzenCard>
+            <RadzenStack Orientation="Orientation.Horizontal" Gap="2rem">
+                <div>
+                    <RadzenText TextStyle="TextStyle.Caption">Total Pipeline</RadzenText>
+                    <RadzenText TextStyle="TextStyle.H6">
+                        AED @(_entries.Sum(e => e.EstimatedValue ?? 0).ToString("N2"))
+                    </RadzenText>
+                </div>
+                <div>
+                    <RadzenText TextStyle="TextStyle.Caption">Weighted Value</RadzenText>
+                    <RadzenText TextStyle="TextStyle.H6">
+                        AED @(_entries.Sum(e => e.WeightedValue ?? 0).ToString("N2"))
+                    </RadzenText>
+                </div>
+                <div>
+                    <RadzenText TextStyle="TextStyle.Caption">Open Opportunities</RadzenText>
+                    <RadzenText TextStyle="TextStyle.H6">@_entries.Count(e => e.IsOpen)</RadzenText>
+                </div>
+            </RadzenStack>
+        </RadzenCard>
+    }
+
+</RadzenStack>
+
+@code {
+    [CascadingParameter(Name = "ActiveBusinessUnitId")]
+    private Guid ActiveBusinessUnitId { get; set; }
+
+    private List<PipelineEntryDto> _entries = [];
+    private bool    _loading  = false;
+    private string? _error    = null;
+    private Guid    _loadedBuId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await ((IESEnterprise.Web.Auth.BlazorCurrentUserContext)UserContext).InitialiseAsync();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (ActiveBusinessUnitId == Guid.Empty || ActiveBusinessUnitId == _loadedBuId) return;
+        if (!RendererInfo.IsInteractive) return;
+        _loadedBuId = ActiveBusinessUnitId;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _error   = null;
+        try
+        {
+            var result = await Api.GetPipelineAsync(
+                UserContext.TenantId.Value, ActiveBusinessUnitId);
+            _entries = result?.ToList() ?? [];
+        }
+        catch (Exception ex)
+        {
+            _error = $"Couldn't load pipeline: {ex.Message}";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+}

@@ -1,0 +1,240 @@
+@page "/sales/quotes"
+@using IESEnterprise.Web.Services
+@inject IESEnterprise.Web.Services.ApiClient Api
+@inject IESEnterprise.Web.Auth.ICurrentUserContext UserContext
+@inject NotificationService Notifications
+@inject DialogService Dialogs
+
+<PageTitle>Quotes</PageTitle>
+
+<RadzenStack Gap="1rem">
+
+    <RadzenStack Orientation="Orientation.Horizontal"
+                 AlignItems="AlignItems.Center"
+                 JustifyContent="JustifyContent.SpaceBetween">
+        <RadzenText TextStyle="TextStyle.H5">Quotes</RadzenText>
+        <RadzenButton Text="New Quote" Icon="add" ButtonStyle="ButtonStyle.Primary"
+                      Click="@OpenCreatePanel" />
+    </RadzenStack>
+
+    @if (_loading)
+    {
+        <RadzenProgressBar Mode="ProgressBarMode.Indeterminate" />
+    }
+    else if (_error is not null)
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Danger" AllowClose="false">@_error</RadzenAlert>
+    }
+    else
+    {
+        <RadzenCard>
+            <RadzenDataGrid Data="@_quotes" TItem="QuoteSummaryDto"
+                            AllowSorting="true" AllowPaging="true" PageSize="20"
+                            GridLines="DataGridGridLines.Horizontal">
+                <Columns>
+                    <RadzenDataGridColumn TItem="QuoteSummaryDto"
+                                          Property="QuoteNumber" Title="Quote #" Width="160px" />
+                    <RadzenDataGridColumn TItem="QuoteSummaryDto"
+                                          Property="Status" Title="Status" Width="120px">
+                        <Template Context="q">
+                            <RadzenBadge BadgeStyle="@StatusStyle(q.Status)" Text="@q.Status" />
+                        </Template>
+                    </RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="QuoteSummaryDto"
+                                          Property="TotalAmount" Title="Total"
+                                          Width="160px" TextAlign="TextAlign.Right">
+                        <Template Context="q">AED @q.TotalAmount.ToString("N2")</Template>
+                    </RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="QuoteSummaryDto"
+                                          Property="CreatedAt" Title="Created" Width="160px">
+                        <Template Context="q">@q.CreatedAt.ToString("dd MMM yyyy")</Template>
+                    </RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="QuoteSummaryDto" Width="160px" Title="Actions"
+                                          TextAlign="TextAlign.Center">
+                        <Template Context="q">
+                            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.25rem">
+                                @if (q.Status == "Draft")
+                                {
+                                    <RadzenButton Icon="send" Size="ButtonSize.Small"
+                                                  ButtonStyle="ButtonStyle.Info"
+                                                  Click="@(() => IssueQuoteAsync(q.Id))"
+                                                  title="Issue to customer" />
+                                }
+                                @if (q.Status == "Issued")
+                                {
+                                    <RadzenButton Icon="check_circle" Size="ButtonSize.Small"
+                                                  ButtonStyle="ButtonStyle.Success"
+                                                  Click="@(() => ApproveQuoteAsync(q.Id))"
+                                                  title="Approve" />
+                                }
+                            </RadzenStack>
+                        </Template>
+                    </RadzenDataGridColumn>
+                </Columns>
+            </RadzenDataGrid>
+        </RadzenCard>
+    }
+
+    @* ── Create panel ──────────────────────────────────────────────────────── *@
+    @if (_showCreate)
+    {
+        <RadzenCard>
+            <RadzenStack Gap="1rem">
+                <RadzenText TextStyle="TextStyle.H6">New Quote</RadzenText>
+                <RadzenRow>
+                    <RadzenColumn Size="6">
+                        <RadzenLabel Text="Quote Number" />
+                        <RadzenTextBox @bind-Value="_quoteNumber" Style="width:100%" />
+                    </RadzenColumn>
+                </RadzenRow>
+                <RadzenRow>
+                    <RadzenColumn Size="12">
+                        <RadzenLabel Text="Notes (optional)" />
+                        <RadzenTextArea @bind-Value="_notes" Style="width:100%" Rows="2" />
+                    </RadzenColumn>
+                </RadzenRow>
+
+                @* ── Discount authority notice (Image 3) ────────────────── *@
+                <RadzenAlert AlertStyle="AlertStyle.Info" AllowClose="false">
+                    <strong>Discount Authority:</strong>
+                    0–10% auto-approved · 11–25% requires Sales Manager ·
+                    26–40% requires Financial Controller · 40%+ requires Administrator
+                </RadzenAlert>
+
+                <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem">
+                    <RadzenButton Text="Create" ButtonStyle="ButtonStyle.Primary"
+                                  Disabled="@string.IsNullOrWhiteSpace(_quoteNumber)"
+                                  Click="@CreateAsync" />
+                    <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
+                                  Click="@(() => _showCreate = false)" />
+                </RadzenStack>
+            </RadzenStack>
+        </RadzenCard>
+    }
+
+</RadzenStack>
+
+@code {
+    [CascadingParameter(Name = "ActiveBusinessUnitId")]
+    private Guid ActiveBusinessUnitId { get; set; }
+
+    private List<QuoteSummaryDto> _quotes     = [];
+    private bool                  _loading    = false;
+    private string?               _error      = null;
+    private Guid                  _loadedBuId;
+    private bool                  _showCreate = false;
+    private string?               _quoteNumber;
+    private string?               _notes;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await ((IESEnterprise.Web.Auth.BlazorCurrentUserContext)UserContext).InitialiseAsync();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (ActiveBusinessUnitId == Guid.Empty || ActiveBusinessUnitId == _loadedBuId) return;
+        if (!RendererInfo.IsInteractive) return;
+        _loadedBuId = ActiveBusinessUnitId;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _error   = null;
+        try
+        {
+            var result = await Api.ListQuotesAsync(
+                UserContext.TenantId.Value, ActiveBusinessUnitId);
+            _quotes = result?.ToList() ?? [];
+        }
+        catch (Exception ex)
+        {
+            _error = $"Couldn't load quotes: {ex.Message}";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void OpenCreatePanel()
+    {
+        _quoteNumber = null;
+        _notes       = null;
+        _showCreate  = true;
+    }
+
+    private async Task CreateAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_quoteNumber)) return;
+        try
+        {
+            await Api.CreateQuoteAsync(new CreateQuoteRequest(
+                UserContext.TenantId.Value, ActiveBusinessUnitId,
+                Guid.Empty, _quoteNumber!));
+            _showCreate = false;
+            Notifications.Notify(NotificationSeverity.Success, "Quote created");
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message);
+        }
+    }
+
+    private async Task IssueQuoteAsync(Guid quoteId)
+    {
+        var confirmed = await Dialogs.Confirm(
+            "Issue this quote to the customer?", "Issue Quote");
+        if (confirmed != true) return;
+        try
+        {
+            await Api.IssueQuoteAsync(quoteId,
+                new IssueQuoteRequest(UserContext.TenantId.Value, ActiveBusinessUnitId));
+            Notifications.Notify(NotificationSeverity.Success, "Quote issued");
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message);
+        }
+    }
+
+    private async Task ApproveQuoteAsync(Guid quoteId)
+    {
+        var confirmed = await Dialogs.Confirm(
+            "Approve this quote? Your role determines whether you have sufficient discount authority.",
+            "Approve Quote");
+        if (confirmed != true) return;
+        try
+        {
+            await Api.ApproveQuoteAsync(quoteId,
+                new ApproveQuoteRequest(UserContext.TenantId.Value, ActiveBusinessUnitId));
+            Notifications.Notify(NotificationSeverity.Success, "Quote approved");
+            await LoadAsync();
+        }
+        catch (HttpRequestException ex) when (ex.Message.Contains("403"))
+        {
+            // Discount authority violation returned as 403 from the API
+            Notifications.Notify(NotificationSeverity.Error,
+                "Insufficient Authority",
+                "Your role does not have authority to approve this discount level.");
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message);
+        }
+    }
+
+    private static BadgeStyle StatusStyle(string status) => status switch
+    {
+        "Draft"    => BadgeStyle.Secondary,
+        "Issued"   => BadgeStyle.Info,
+        "Approved" => BadgeStyle.Success,
+        "Rejected" => BadgeStyle.Danger,
+        "Expired"  => BadgeStyle.Warning,
+        _          => BadgeStyle.Light
+    };
+}

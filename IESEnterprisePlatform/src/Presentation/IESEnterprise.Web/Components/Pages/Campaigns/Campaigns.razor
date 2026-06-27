@@ -53,29 +53,111 @@ else
                                         AllowPaging="true" PageSize="15" AllowSorting="true"
                                         EmptyText="No single send campaigns found.">
                             <Columns>
+
                                 <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.SingleSendCampaignDto"
-                                                      Property="Name" Title="Name" Width="240px" />
+                                                      Property="Name" Title="Name" Width="200px">
+                                    <Template Context="row">
+                                        <RadzenLink Text="@row.Name"
+                                                    Path="@($"/campaigns/single/{row.Id}")" />
+                                    </Template>
+                                </RadzenDataGridColumn>
+
                                 <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.SingleSendCampaignDto"
-                                                      Property="Status" Title="Status" Width="120px">
+                                                      Property="Status" Title="Status" Width="110px">
                                     <Template Context="row">
                                         <RadzenBadge BadgeStyle="@CampaignBadge(row.Status)"
                                                      Text="@row.Status" />
                                     </Template>
                                 </RadzenDataGridColumn>
+
                                 <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.SingleSendCampaignDto"
-                                                      Property="IsAbTest" Title="Type" Width="100px">
+                                                      Property="IsAbTest" Title="Type" Width="90px">
                                     <Template Context="row">
                                         <RadzenText>@(row.IsAbTest ? "A/B Test" : "Standard")</RadzenText>
                                     </Template>
                                 </RadzenDataGridColumn>
+
                                 <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.SingleSendCampaignDto"
-                                                      Property="ScheduledAt" Title="Scheduled" Width="160px"
+                                                      Property="ScheduledAt" Title="Scheduled" Width="155px"
                                                       FormatString="{0:dd MMM yyyy HH:mm}" />
+
                                 <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.SingleSendCampaignDto"
-                                                      Property="CreatedAt" Title="Created" Width="140px"
+                                                      Property="CreatedAt" Title="Created" Width="125px"
                                                       FormatString="{0:dd MMM yyyy}" />
+
+                                @* ── Single Send action column ──────────────────── *@
+                                <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.SingleSendCampaignDto"
+                                                      Title="" Width="240px" Sortable="false">
+                                    <Template Context="row">
+                                        <RadzenStack Orientation="Orientation.Horizontal" Gap="0.3rem" AlignItems="AlignItems.Center">
+
+                                            @* View detail — always visible *@
+                                            <RadzenButton Icon="open_in_new" Text="View"
+                                                          Size="ButtonSize.ExtraSmall"
+                                                          ButtonStyle="ButtonStyle.Light"
+                                                          Click="@(() => Nav.NavigateTo($"/campaigns/single/{row.Id}"))" />
+
+                                            @* Draft: Schedule + Send Now + Delete *@
+                                            @if (row.Status == "Draft")
+                                            {
+                                                <RadzenButton Icon="schedule" Text="Schedule"
+                                                              Size="ButtonSize.ExtraSmall"
+                                                              ButtonStyle="ButtonStyle.Warning"
+                                                              IsBusy="@(_schedulingId == row.Id)"
+                                                              Click="@(() => OpenScheduleDialog(row.Id))" />
+
+                                                <RadzenButton Icon="send" Text="Send"
+                                                              Size="ButtonSize.ExtraSmall"
+                                                              ButtonStyle="ButtonStyle.Success"
+                                                              IsBusy="@(_sendingNowId == row.Id)"
+                                                              Click="@(() => SendNowAsync(row.Id))" />
+
+                                                <RadzenButton Icon="delete" Text="Delete"
+                                                              Size="ButtonSize.ExtraSmall"
+                                                              ButtonStyle="ButtonStyle.Danger"
+                                                              IsBusy="@(_deletingId == row.Id)"
+                                                              Click="@(() => DeleteSingleSendAsync(row.Id))" />
+                                            }
+
+                                            @* Scheduled: Cancel *@
+                                            @if (row.Status == "Scheduled")
+                                            {
+                                                <RadzenButton Icon="cancel" Text="Cancel"
+                                                              Size="ButtonSize.ExtraSmall"
+                                                              ButtonStyle="ButtonStyle.Danger"
+                                                              IsBusy="@(_cancellingId == row.Id)"
+                                                              Click="@(() => CancelSingleSendAsync(row.Id))" />
+                                            }
+
+                                        </RadzenStack>
+                                    </Template>
+                                </RadzenDataGridColumn>
+
                             </Columns>
                         </RadzenDataGrid>
+                    }
+
+                    @* ── Inline schedule picker ─────────────────────────────── *@
+                    @if (_scheduleTargetId != Guid.Empty)
+                    {
+                        <RadzenCard Style="margin-top:1rem; max-width:380px;">
+                            <RadzenStack Gap="0.75rem">
+                                <RadzenText TextStyle="TextStyle.Subtitle1">Schedule Campaign</RadzenText>
+                                <RadzenFormField Text="Send At" Variant="Variant.Outlined">
+                                    <RadzenDatePicker @bind-Value="_scheduleDate"
+                                                      ShowTime="true" HoursStep="1" MinutesStep="15"
+                                                      DateFormat="dd MMM yyyy HH:mm"
+                                                      Style="width:100%;" />
+                                </RadzenFormField>
+                                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
+                                    <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
+                                                  Click="@CancelScheduleDialog" />
+                                    <RadzenButton Text="Confirm" Icon="check" ButtonStyle="ButtonStyle.Primary"
+                                                  IsBusy="_schedulingId != Guid.Empty"
+                                                  Click="@ConfirmScheduleAsync" />
+                                </RadzenStack>
+                            </RadzenStack>
+                        </RadzenCard>
                     }
                 </RadzenTabsItem>
 
@@ -100,10 +182,9 @@ else
                             <Columns>
 
                                 <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.WorkflowCampaignDto"
-                                                      Property="Name" Title="Name" Width="220px">
+                                                      Property="Name" Title="Name" Width="200px">
                                     <Template Context="row">
-                                        @* Only Active campaigns link to enrollments *@
-                                        @if (row.Status == "Active")
+                                        @if (row.Status == "Active" || row.Status == "Paused")
                                         {
                                             <RadzenLink Text="@row.Name"
                                                         Path="@($"/campaigns/{row.Id}/enrollments")" />
@@ -116,7 +197,7 @@ else
                                 </RadzenDataGridColumn>
 
                                 <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.WorkflowCampaignDto"
-                                                      Property="Status" Title="Status" Width="120px">
+                                                      Property="Status" Title="Status" Width="110px">
                                     <Template Context="row">
                                         <RadzenBadge BadgeStyle="@WorkflowBadge(row.Status)"
                                                      Text="@row.Status" />
@@ -124,26 +205,28 @@ else
                                 </RadzenDataGridColumn>
 
                                 <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.WorkflowCampaignDto"
-                                                      Property="StepCount" Title="Steps" Width="70px" />
+                                                      Property="StepCount" Title="Steps" Width="65px" />
 
                                 <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.WorkflowCampaignDto"
                                                       Property="Description" Title="Description" />
 
                                 <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.WorkflowCampaignDto"
-                                                      Property="CreatedAt" Title="Created" Width="130px"
+                                                      Property="CreatedAt" Title="Created" Width="125px"
                                                       FormatString="{0:dd MMM yyyy}" />
 
-                                @* Action column *@
+                                @* ── Workflow action column ───────────────────── *@
                                 <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.WorkflowCampaignDto"
-                                                      Title="" Width="210px" Sortable="false">
+                                                      Title="" Width="260px" Sortable="false">
                                     <Template Context="row">
-                                        <RadzenStack Orientation="Orientation.Horizontal" Gap="0.35rem">
-                                            @* View Steps — always visible *@
+                                        <RadzenStack Orientation="Orientation.Horizontal" Gap="0.3rem">
+
+                                            @* Steps — always visible *@
                                             <RadzenButton Text="Steps" Icon="account_tree"
                                                           Size="ButtonSize.ExtraSmall"
                                                           ButtonStyle="ButtonStyle.Secondary"
                                                           Click="@(() => Nav.NavigateTo($"/campaigns/workflow/{row.Id}"))" />
-                                            @* Draft — show Activate *@
+
+                                            @* Draft — Activate + Delete *@
                                             @if (row.Status == "Draft")
                                             {
                                                 <RadzenButton Text="Activate" Icon="play_arrow"
@@ -151,15 +234,39 @@ else
                                                               ButtonStyle="ButtonStyle.Success"
                                                               IsBusy="@(_activatingId == row.Id)"
                                                               Click="@(() => ActivateCampaignAsync(row.Id))" />
+
+                                                <RadzenButton Icon="delete" Text="Delete"
+                                                              Size="ButtonSize.ExtraSmall"
+                                                              ButtonStyle="ButtonStyle.Danger"
+                                                              IsBusy="@(_deletingId == row.Id)"
+                                                              Click="@(() => DeleteWorkflowAsync(row.Id))" />
                                             }
-                                            @* Active — show Enrollments *@
-                                            else if (row.Status == "Active")
+
+                                            @* Active — Enroll + Pause *@
+                                            @if (row.Status == "Active")
                                             {
                                                 <RadzenButton Text="Enroll" Icon="group"
                                                               Size="ButtonSize.ExtraSmall"
                                                               ButtonStyle="ButtonStyle.Info"
                                                               Click="@(() => Nav.NavigateTo($"/campaigns/{row.Id}/enrollments"))" />
+
+                                                <RadzenButton Text="Pause" Icon="pause"
+                                                              Size="ButtonSize.ExtraSmall"
+                                                              ButtonStyle="ButtonStyle.Warning"
+                                                              IsBusy="@(_pausingId == row.Id)"
+                                                              Click="@(() => PauseCampaignAsync(row.Id))" />
                                             }
+
+                                            @* Paused — Resume *@
+                                            @if (row.Status == "Paused")
+                                            {
+                                                <RadzenButton Text="Resume" Icon="play_arrow"
+                                                              Size="ButtonSize.ExtraSmall"
+                                                              ButtonStyle="ButtonStyle.Success"
+                                                              IsBusy="@(_resumingId == row.Id)"
+                                                              Click="@(() => ResumeCampaignAsync(row.Id))" />
+                                            }
+
                                         </RadzenStack>
                                     </Template>
                                 </RadzenDataGridColumn>
@@ -180,7 +287,21 @@ else
     private IReadOnlyList<IESEnterprise.Web.Services.WorkflowCampaignDto>   _workflowCampaigns   = [];
     private bool _loadingSingle;
     private bool _loadingWorkflow;
-    private Guid _activatingId = Guid.Empty;  // tracks which row is mid-activation
+
+    // Workflow action trackers
+    private Guid _activatingId  = Guid.Empty;
+    private Guid _pausingId     = Guid.Empty;
+    private Guid _resumingId    = Guid.Empty;
+    private Guid _deletingId    = Guid.Empty;
+
+    // Single Send action trackers
+    private Guid _schedulingId  = Guid.Empty;
+    private Guid _sendingNowId  = Guid.Empty;
+    private Guid _cancellingId  = Guid.Empty;
+
+    // Inline schedule picker state
+    private Guid      _scheduleTargetId = Guid.Empty;
+    private DateTime? _scheduleDate;
 
     // TenantId and BusinessUnitId are inherited from TenantAwareComponentBase.
     protected override async Task OnTenantLoadAsync()
@@ -216,6 +337,30 @@ else
         finally { _loadingWorkflow = false; }
     }
 
+    private async Task ReloadSingleSendAsync()
+    {
+        _loadingSingle = true;
+        try
+        {
+            var single = await Api.ListSingleSendCampaignsAsync(TenantId, BusinessUnitId);
+            _singleSendCampaigns = single ?? [];
+        }
+        finally { _loadingSingle = false; }
+    }
+
+    private async Task ReloadWorkflowAsync()
+    {
+        _loadingWorkflow = true;
+        try
+        {
+            var workflow = await Api.ListWorkflowCampaignsAsync(TenantId, BusinessUnitId);
+            _workflowCampaigns = workflow ?? [];
+        }
+        finally { _loadingWorkflow = false; }
+    }
+
+    // ── Workflow actions ──────────────────────────────────────────────────────
+
     private async Task ActivateCampaignAsync(Guid campaignId)
     {
         _activatingId = campaignId;
@@ -227,15 +372,7 @@ else
 
             Notifications.Notify(NotificationSeverity.Success, "Activated",
                 "Campaign is now active and accepting enrollments.");
-
-            // Reload the workflow list to reflect the status change
-            _loadingWorkflow = true;
-            try
-            {
-                var workflow = await Api.ListWorkflowCampaignsAsync(TenantId, BusinessUnitId);
-                _workflowCampaigns = workflow ?? [];
-            }
-            finally { _loadingWorkflow = false; }
+            await ReloadWorkflowAsync();
         }
         catch (Exception ex)
         {
@@ -243,6 +380,163 @@ else
         }
         finally { _activatingId = Guid.Empty; }
     }
+
+    private async Task PauseCampaignAsync(Guid campaignId)
+    {
+        _pausingId = campaignId;
+        try
+        {
+            await Api.PauseWorkflowCampaignAsync(
+                new IESEnterprise.Web.Services.PauseWorkflowCampaignRequest(
+                    TenantId, BusinessUnitId, campaignId));
+
+            Notifications.Notify(NotificationSeverity.Info, "Paused", "Campaign paused.");
+            await ReloadWorkflowAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Pause failed", ex.Message);
+        }
+        finally { _pausingId = Guid.Empty; }
+    }
+
+    private async Task ResumeCampaignAsync(Guid campaignId)
+    {
+        _resumingId = campaignId;
+        try
+        {
+            await Api.ResumeWorkflowCampaignAsync(
+                new IESEnterprise.Web.Services.ResumeWorkflowCampaignRequest(
+                    TenantId, BusinessUnitId, campaignId));
+
+            Notifications.Notify(NotificationSeverity.Success, "Resumed", "Campaign is active again.");
+            await ReloadWorkflowAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Resume failed", ex.Message);
+        }
+        finally { _resumingId = Guid.Empty; }
+    }
+
+    private async Task DeleteWorkflowAsync(Guid campaignId)
+    {
+        _deletingId = campaignId;
+        try
+        {
+            await Api.DeleteWorkflowCampaignAsync(
+                new IESEnterprise.Web.Services.DeleteWorkflowCampaignRequest(
+                    TenantId, BusinessUnitId, campaignId));
+
+            Notifications.Notify(NotificationSeverity.Success, "Deleted", "Campaign deleted.");
+            await ReloadWorkflowAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Delete failed", ex.Message);
+        }
+        finally { _deletingId = Guid.Empty; }
+    }
+
+    // ── Single Send actions ───────────────────────────────────────────────────
+
+    private void OpenScheduleDialog(Guid campaignId)
+    {
+        _scheduleTargetId = campaignId;
+        _scheduleDate     = DateTime.UtcNow.AddHours(1);
+    }
+
+    private void CancelScheduleDialog()
+    {
+        _scheduleTargetId = Guid.Empty;
+        _scheduleDate     = null;
+    }
+
+    private async Task ConfirmScheduleAsync()
+    {
+        if (_scheduleDate is null)
+        {
+            Notifications.Notify(NotificationSeverity.Warning, "Validation", "Please pick a date and time.");
+            return;
+        }
+
+        _schedulingId = _scheduleTargetId;
+        try
+        {
+            await Api.ScheduleSingleSendCampaignAsync(
+                new IESEnterprise.Web.Services.ScheduleSingleSendCampaignRequest(
+                    TenantId, BusinessUnitId, _scheduleTargetId, _scheduleDate.Value));
+
+            Notifications.Notify(NotificationSeverity.Success, "Scheduled",
+                $"Campaign scheduled for {_scheduleDate.Value:dd MMM yyyy HH:mm} UTC.");
+            CancelScheduleDialog();
+            await ReloadSingleSendAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Schedule failed", ex.Message);
+        }
+        finally { _schedulingId = Guid.Empty; }
+    }
+
+    private async Task SendNowAsync(Guid campaignId)
+    {
+        _sendingNowId = campaignId;
+        try
+        {
+            await Api.ScheduleSingleSendCampaignAsync(
+                new IESEnterprise.Web.Services.ScheduleSingleSendCampaignRequest(
+                    TenantId, BusinessUnitId, campaignId, DateTime.UtcNow));
+
+            Notifications.Notify(NotificationSeverity.Success, "Queued", "Campaign queued for immediate send.");
+            await ReloadSingleSendAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Send failed", ex.Message);
+        }
+        finally { _sendingNowId = Guid.Empty; }
+    }
+
+    private async Task CancelSingleSendAsync(Guid campaignId)
+    {
+        _cancellingId = campaignId;
+        try
+        {
+            await Api.CancelSingleSendCampaignAsync(
+                new IESEnterprise.Web.Services.CancelSingleSendCampaignRequest(
+                    TenantId, BusinessUnitId, campaignId));
+
+            Notifications.Notify(NotificationSeverity.Info, "Cancelled", "Campaign cancelled.");
+            await ReloadSingleSendAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Cancel failed", ex.Message);
+        }
+        finally { _cancellingId = Guid.Empty; }
+    }
+
+    private async Task DeleteSingleSendAsync(Guid campaignId)
+    {
+        _deletingId = campaignId;
+        try
+        {
+            await Api.DeleteSingleSendCampaignAsync(
+                new IESEnterprise.Web.Services.DeleteSingleSendCampaignRequest(
+                    TenantId, BusinessUnitId, campaignId));
+
+            Notifications.Notify(NotificationSeverity.Success, "Deleted", "Campaign deleted.");
+            await ReloadSingleSendAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Delete failed", ex.Message);
+        }
+        finally { _deletingId = Guid.Empty; }
+    }
+
+    // ── Badge helpers ─────────────────────────────────────────────────────────
 
     private static BadgeStyle CampaignBadge(string s) => s switch
     {

@@ -1,0 +1,155 @@
+@page "/sales/methods"
+@using IESEnterprise.Web.Services
+@inject IESEnterprise.Web.Services.ApiClient Api
+@inject IESEnterprise.Web.Auth.ICurrentUserContext UserContext
+@inject NotificationService Notifications
+
+<PageTitle>Sales Methods</PageTitle>
+
+<RadzenStack Gap="1rem">
+
+    <RadzenStack Orientation="Orientation.Horizontal"
+                 AlignItems="AlignItems.Center"
+                 JustifyContent="JustifyContent.SpaceBetween">
+        <RadzenText TextStyle="TextStyle.H5">Sales Methods</RadzenText>
+        <RadzenButton Text="New Method" Icon="add" ButtonStyle="ButtonStyle.Primary"
+                      Click="@OpenCreatePanel" />
+    </RadzenStack>
+
+    <RadzenAlert AlertStyle="AlertStyle.Info" AllowClose="false" Style="margin-bottom:0">
+        Sales methods define the pipeline stages used in your opportunity tracking.
+    </RadzenAlert>
+
+    @if (_loading)
+    {
+        <RadzenProgressBar Mode="ProgressBarMode.Indeterminate" />
+    }
+    else if (_error is not null)
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Danger" AllowClose="false">@_error</RadzenAlert>
+    }
+    else if (_methods.Count == 0)
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Info" AllowClose="false">
+            No sales methods defined for this Business Unit yet.
+        </RadzenAlert>
+    }
+    else
+    {
+        <RadzenCard>
+            <RadzenDataGrid Data="@_methods" TItem="SalesMethodDto"
+                            AllowSorting="true" AllowPaging="false"
+                            GridLines="DataGridGridLines.Horizontal">
+                <Columns>
+                    <RadzenDataGridColumn TItem="SalesMethodDto"
+                                          Property="Name" Title="Method Name" />
+                    <RadzenDataGridColumn TItem="SalesMethodDto"
+                                          Property="StageCount" Title="Stages"
+                                          Width="90px" TextAlign="TextAlign.Right" />
+                    <RadzenDataGridColumn TItem="SalesMethodDto"
+                                          Property="IsActive" Title="Active"
+                                          Width="90px" TextAlign="TextAlign.Center">
+                        <Template Context="m">
+                            <RadzenBadge BadgeStyle="@(m.IsActive ? BadgeStyle.Success : BadgeStyle.Secondary)"
+                                         Text="@(m.IsActive ? "Active" : "Inactive")" />
+                        </Template>
+                    </RadzenDataGridColumn>
+                </Columns>
+            </RadzenDataGrid>
+        </RadzenCard>
+    }
+
+    @* ── Create panel ──────────────────────────────────────────────────────── *@
+    @if (_showCreate)
+    {
+        <RadzenCard>
+            <RadzenStack Gap="1rem">
+                <RadzenText TextStyle="TextStyle.H6">New Sales Method</RadzenText>
+                <RadzenRow>
+                    <RadzenColumn Size="12">
+                        <RadzenLabel Text="Name" />
+                        <RadzenTextBox @bind-Value="_name" Style="width:100%"
+                                       Placeholder="e.g. Enterprise Sales Process" />
+                    </RadzenColumn>
+                </RadzenRow>
+                <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem">
+                    <RadzenButton Text="Create" ButtonStyle="ButtonStyle.Primary"
+                                  Disabled="@string.IsNullOrWhiteSpace(_name)"
+                                  Click="@CreateAsync" />
+                    <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
+                                  Click="@(() => _showCreate = false)" />
+                </RadzenStack>
+            </RadzenStack>
+        </RadzenCard>
+    }
+
+</RadzenStack>
+
+@code {
+    [CascadingParameter(Name = "ActiveBusinessUnitId")]
+    private Guid ActiveBusinessUnitId { get; set; }
+
+    private List<SalesMethodDto> _methods    = [];
+    private bool                 _loading    = false;
+    private string?              _error      = null;
+    private Guid                 _loadedBuId;
+    private bool                 _showCreate = false;
+    private string?              _name;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await ((IESEnterprise.Web.Auth.BlazorCurrentUserContext)UserContext).InitialiseAsync();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (ActiveBusinessUnitId == Guid.Empty || ActiveBusinessUnitId == _loadedBuId) return;
+        if (!RendererInfo.IsInteractive) return;
+        _loadedBuId = ActiveBusinessUnitId;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _error   = null;
+        try
+        {
+            var result = await Api.ListSalesMethodsAsync(
+                UserContext.TenantId.Value, ActiveBusinessUnitId);
+            _methods = result?.ToList() ?? [];
+        }
+        catch (Exception ex)
+        {
+            _error = $"Couldn't load sales methods: {ex.Message}";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void OpenCreatePanel()
+    {
+        _name       = null;
+        _showCreate = true;
+    }
+
+    private async Task CreateAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_name)) return;
+        try
+        {
+            // CreateSalesMethodRequest: TenantId, BusinessUnitId, Name (3 args — no Description)
+            await Api.CreateSalesMethodAsync(new CreateSalesMethodRequest(
+                UserContext.TenantId.Value, ActiveBusinessUnitId, _name!));
+            _showCreate = false;
+            Notifications.Notify(NotificationSeverity.Success, "Sales method created");
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message);
+        }
+    }
+}

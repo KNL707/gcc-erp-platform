@@ -76,6 +76,18 @@ internal sealed class SqlServerSingleSendCampaignRepository(
         await db.SaveChangesAsync(ct);
         campaign.ClearDomainEvents();
     }
+
+    public async Task DeleteAsync(SingleSendCampaign campaign, CancellationToken ct = default)
+    {
+        db.SingleSendCampaigns.Remove(campaign);
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task DeleteAsync(WorkflowCampaign campaign, CancellationToken ct = default)
+    {
+        db.WorkflowCampaigns.Remove(campaign);
+        await db.SaveChangesAsync(ct);
+    }
 }
 
 // ── WorkflowCampaign ──────────────────────────────────────────────────────────
@@ -111,6 +123,13 @@ internal sealed class SqlServerWorkflowCampaignRepository(
     public async Task UpdateAsync(WorkflowCampaign campaign, CancellationToken ct)
     {
         db.WorkflowCampaigns.Update(campaign);
+        dispatcher.Stage(campaign.DomainEvents);
+        await db.SaveChangesAsync(ct);
+        campaign.ClearDomainEvents();
+    }
+    public async Task DeleteAsync(WorkflowCampaign campaign, CancellationToken ct)
+    {
+        db.WorkflowCampaigns.Remove(campaign);
         dispatcher.Stage(campaign.DomainEvents);
         await db.SaveChangesAsync(ct);
         campaign.ClearDomainEvents();

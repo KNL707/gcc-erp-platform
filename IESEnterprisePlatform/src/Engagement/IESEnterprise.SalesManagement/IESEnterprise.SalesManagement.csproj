@@ -38,6 +38,7 @@
     <Folder Include="Application\Behaviours\" />
     <Folder Include="Application\DTOs\" />
     <Folder Include="Application\Ports\" />
+    <Folder Include="Domain\Aggregates\" />
     <Folder Include="Domain\Entities\" />
     <Folder Include="Infrastructure\Persistence\Migrations\" />
   </ItemGroup>

@@ -15,6 +15,7 @@
                       Size="ButtonSize.Small" Click="@(() => _showCreate = true)" />
     </RadzenStack>
 
+    @* ── Create form ─────────────────────────────────────────────────────────── *@
     @if (_showCreate)
     {
         <RadzenCard>
@@ -35,9 +36,28 @@
                 </RadzenFormField>
                 <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
                     <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
-                                  Click="@(() => _showCreate = false)" />
+                                  Click="@CancelCreate" />
                     <RadzenButton Text="Create" ButtonStyle="ButtonStyle.Primary"
                                   IsBusy="_saving" Click="@CreateAsync" />
+                </RadzenStack>
+            </RadzenStack>
+        </RadzenCard>
+    }
+
+    @* ── Inline rename form ───────────────────────────────────────────────────── *@
+    @if (_editingSegmentId != Guid.Empty)
+    {
+        <RadzenCard Style="max-width:480px;">
+            <RadzenStack Gap="0.75rem">
+                <RadzenText TextStyle="TextStyle.Subtitle1">Rename Segment</RadzenText>
+                <RadzenFormField Text="New Name" Variant="Variant.Outlined">
+                    <RadzenTextBox @bind-Value="_editName" Style="width:100%;" />
+                </RadzenFormField>
+                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
+                    <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
+                                  Click="@CancelEdit" />
+                    <RadzenButton Text="Save" Icon="check" ButtonStyle="ButtonStyle.Primary"
+                                  IsBusy="_savingEdit" Click="@SaveEditAsync" />
                 </RadzenStack>
             </RadzenStack>
         </RadzenCard>
@@ -47,7 +67,8 @@
         @if (_loading)
         {
             <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" AlignItems="AlignItems.Center">
-                <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate" Size="ProgressBarCircularSize.Small" />
+                <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate"
+                                          Size="ProgressBarCircularSize.Small" />
                 <RadzenText>Loading segments...</RadzenText>
             </RadzenStack>
         }
@@ -57,22 +78,62 @@
                             AllowPaging="true" PageSize="15" AllowSorting="true"
                             EmptyText="No segments found.">
                 <Columns>
+
                     <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.CampaignSegmentDto"
                                           Property="Name" Title="Name" Width="200px" />
+
                     <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.CampaignSegmentDto"
                                           Property="SourceType" Title="Source" Width="130px" />
+
                     <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.CampaignSegmentDto"
                                           Property="ExternalReferenceId" Title="Reference" />
+
                     <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.CampaignSegmentDto"
-                                          Property="IsArchived" Title="Status" Width="100px">
+                                          Property="IsArchived" Title="Status" Width="110px">
                         <Template Context="row">
                             <RadzenBadge BadgeStyle="@(row.IsArchived ? BadgeStyle.Danger : BadgeStyle.Success)"
                                          Text="@(row.IsArchived ? "Archived" : "Active")" />
                         </Template>
                     </RadzenDataGridColumn>
+
                     <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.CampaignSegmentDto"
-                                          Property="CreatedAt" Title="Created" Width="140px"
+                                          Property="CreatedAt" Title="Created" Width="130px"
                                           FormatString="{0:dd MMM yyyy}" />
+
+                    @* ── Actions column ──────────────────────────────────────── *@
+                    <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.CampaignSegmentDto"
+                                          Title="" Width="175px" Sortable="false">
+                        <Template Context="row">
+                            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.35rem" AlignItems="AlignItems.Center">
+
+                                @* Rename — always available *@
+                                <RadzenButton Icon="edit" Text="Rename"
+                                              Size="ButtonSize.ExtraSmall"
+                                              ButtonStyle="ButtonStyle.Light"
+                                              Click="@(() => OpenEdit(row))" />
+
+                                @* Archive / Unarchive toggle *@
+                                @if (!row.IsArchived)
+                                {
+                                    <RadzenButton Icon="archive" Text="Archive"
+                                                  Size="ButtonSize.ExtraSmall"
+                                                  ButtonStyle="ButtonStyle.Warning"
+                                                  IsBusy="@(_archivingId == row.Id)"
+                                                  Click="@(() => ArchiveAsync(row.Id))" />
+                                }
+                                else
+                                {
+                                    <RadzenButton Icon="unarchive" Text="Restore"
+                                                  Size="ButtonSize.ExtraSmall"
+                                                  ButtonStyle="ButtonStyle.Info"
+                                                  IsBusy="@(_archivingId == row.Id)"
+                                                  Click="@(() => UnarchiveAsync(row.Id))" />
+                                }
+
+                            </RadzenStack>
+                        </Template>
+                    </RadzenDataGridColumn>
+
                 </Columns>
             </RadzenDataGrid>
         }
@@ -80,7 +141,6 @@
 </RadzenStack>
 
 @code {
-    // Cascaded from MainLayout — updates when user switches BU in the dropdown.
     [CascadingParameter(Name = "ActiveBusinessUnitId")]
     private Guid ActiveBusinessUnitId { get; set; }
 
@@ -88,11 +148,21 @@
     private IReadOnlyList<IESEnterprise.Web.Services.CampaignSegmentDto> _segments = [];
     private bool _loading;
     private bool _saving;
-    private bool _showCreate;
-    private string _newName = string.Empty;
+
+    // Create form state
+    private bool   _showCreate;
+    private string _newName        = string.Empty;
     private string _newDescription = string.Empty;
-    private int _newSourceType = 1;
+    private int    _newSourceType  = 1;
     private string _newExternalRef = string.Empty;
+
+    // Inline rename state
+    private Guid   _editingSegmentId = Guid.Empty;
+    private string _editName         = string.Empty;
+    private bool   _savingEdit;
+
+    // Archive action tracker
+    private Guid _archivingId = Guid.Empty;
 
     private readonly List<object> _sourceTypes =
     [
@@ -107,7 +177,6 @@
 
     protected override async Task OnParametersSetAsync()
     {
-        // Reload when the cascaded BU changes (user switches via MainLayout dropdown).
         if (ActiveBusinessUnitId == Guid.Empty || ActiveBusinessUnitId == _loadedBuId) return;
         if (!RendererInfo.IsInteractive) return;
         _loadedBuId = ActiveBusinessUnitId;
@@ -128,6 +197,15 @@
         finally { _loading = false; }
     }
 
+    // ── Create ────────────────────────────────────────────────────────────────
+
+    private void CancelCreate()
+    {
+        _showCreate = false;
+        _newName = _newDescription = _newExternalRef = string.Empty;
+        _newSourceType = 1;
+    }
+
     private async Task CreateAsync()
     {
         if (string.IsNullOrWhiteSpace(_newName))
@@ -141,11 +219,79 @@
                 ActiveBusinessUnitId,
                 _newName, _newDescription, _newSourceType, _newExternalRef));
             Notifications.Notify(NotificationSeverity.Success, "Created", "Segment created.");
-            _showCreate = false;
-            _newName = _newDescription = _newExternalRef = string.Empty;
+            CancelCreate();
             await LoadAsync();
         }
         catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message); }
         finally { _saving = false; }
+    }
+
+    // ── Inline rename ─────────────────────────────────────────────────────────
+
+    private void OpenEdit(IESEnterprise.Web.Services.CampaignSegmentDto segment)
+    {
+        _editingSegmentId = segment.Id;
+        _editName         = segment.Name;
+    }
+
+    private void CancelEdit()
+    {
+        _editingSegmentId = Guid.Empty;
+        _editName         = string.Empty;
+    }
+
+    private async Task SaveEditAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_editName))
+        { Notifications.Notify(NotificationSeverity.Warning, "Validation", "Name cannot be empty."); return; }
+
+        _savingEdit = true;
+        try
+        {
+            await Api.RenameCampaignSegmentAsync(new IESEnterprise.Web.Services.RenameCampaignSegmentRequest(
+                UserContext.TenantId.Value,
+                ActiveBusinessUnitId,
+                _editingSegmentId,
+                _editName));
+            Notifications.Notify(NotificationSeverity.Success, "Saved", "Segment renamed.");
+            CancelEdit();
+            await LoadAsync();
+        }
+        catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message); }
+        finally { _savingEdit = false; }
+    }
+
+    // ── Archive / Unarchive ───────────────────────────────────────────────────
+
+    private async Task ArchiveAsync(Guid segmentId)
+    {
+        _archivingId = segmentId;
+        try
+        {
+            await Api.ArchiveCampaignSegmentAsync(new IESEnterprise.Web.Services.ArchiveCampaignSegmentRequest(
+                UserContext.TenantId.Value,
+                ActiveBusinessUnitId,
+                segmentId));
+            Notifications.Notify(NotificationSeverity.Info, "Archived", "Segment archived.");
+            await LoadAsync();
+        }
+        catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message); }
+        finally { _archivingId = Guid.Empty; }
+    }
+
+    private async Task UnarchiveAsync(Guid segmentId)
+    {
+        _archivingId = segmentId;
+        try
+        {
+            await Api.UnarchiveCampaignSegmentAsync(new IESEnterprise.Web.Services.UnarchiveCampaignSegmentRequest(
+                UserContext.TenantId.Value,
+                ActiveBusinessUnitId,
+                segmentId));
+            Notifications.Notify(NotificationSeverity.Info, "Restored", "Segment restored to active.");
+            await LoadAsync();
+        }
+        catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message); }
+        finally { _archivingId = Guid.Empty; }
     }
 }

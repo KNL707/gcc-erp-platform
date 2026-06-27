@@ -277,6 +277,44 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("IESEnterprise.SalesManagement.Domain.Aggregates.Quote", b =>
                 {
+                    b.OwnsOne("IESEnterprise.SalesManagement.Domain.Aggregates.QuoteApprovalAudit", "ApprovalAudit", b1 =>
+                        {
+                            b1.Property<Guid>("QuoteId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<DateTimeOffset>("ApprovedAt")
+                                .HasColumnType("datetimeoffset")
+                                .HasColumnName("ApprovedAt");
+
+                            b1.Property<Guid>("ApproverId")
+                                .HasColumnType("uniqueidentifier")
+                                .HasColumnName("ApproverId");
+
+                            b1.Property<string>("ApproverName")
+                                .IsRequired()
+                                .HasMaxLength(300)
+                                .HasColumnType("nvarchar(300)")
+                                .HasColumnName("ApproverName");
+
+                            b1.Property<string>("ApproverRole")
+                                .IsRequired()
+                                .HasMaxLength(200)
+                                .HasColumnType("nvarchar(200)")
+                                .HasColumnName("ApproverRole");
+
+                            b1.Property<decimal>("MaxDiscountPercent")
+                                .HasPrecision(5, 2)
+                                .HasColumnType("decimal(5,2)")
+                                .HasColumnName("MaxDiscountPercent");
+
+                            b1.HasKey("QuoteId");
+
+                            b1.ToTable("QuoteApprovals", "sales");
+
+                            b1.WithOwner()
+                                .HasForeignKey("QuoteId");
+                        });
+
                     b.OwnsMany("IESEnterprise.SalesManagement.Domain.Aggregates.QuoteLine", "Lines", b1 =>
                         {
                             b1.Property<Guid>("Id")
@@ -306,6 +344,8 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
                             b1.WithOwner()
                                 .HasForeignKey("QuoteId");
                         });
+
+                    b.Navigation("ApprovalAudit");
 
                     b.Navigation("Lines");
                 });

@@ -142,3 +142,35 @@ public sealed record ContactTagRequested(
     Guid BusinessUnitId,
     string Tag,
     DateTimeOffset OccurredAt) : IDomainEvent;
+// Raised by CampaignSegment.Unarchive()
+public sealed record CampaignSegmentUnarchived(
+    Guid SegmentId,
+    Guid TenantId,
+    DateTimeOffset OccurredAt) : IDomainEvent;
+
+// Raised by CampaignSegment.Rename()
+public sealed record CampaignSegmentRenamed(
+    Guid SegmentId,
+    Guid TenantId,
+    string NewName,
+    DateTimeOffset OccurredAt) : IDomainEvent;
+
+// Raised by SingleSendCampaign.Cancel()
+public sealed record SingleSendCampaignCancelled(
+    Guid CampaignId,
+    Guid TenantId,
+    DateTimeOffset OccurredAt) : IDomainEvent;
+
+// Raised by SingleSendCampaign.UpdateDetails()
+public sealed record SingleSendCampaignUpdated(
+    Guid CampaignId,
+    Guid TenantId,
+    string NewName,
+    DateTimeOffset? NewScheduledAt,
+    DateTimeOffset OccurredAt) : IDomainEvent;
+
+// Raised by WorkflowCampaign.Resume()
+public sealed record WorkflowCampaignResumed(
+    Guid CampaignId,
+    Guid TenantId,
+    DateTimeOffset OccurredAt) : IDomainEvent;

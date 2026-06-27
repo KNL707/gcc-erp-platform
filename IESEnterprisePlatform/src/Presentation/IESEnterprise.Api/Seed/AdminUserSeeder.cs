@@ -116,7 +116,7 @@ public static class AdminUserSeeder
         // Only insert roles that do not already exist by name
         var existingNames = await db.ApplicationRoles
             .IgnoreQueryFilters()
-            .Where(r => EF.Property<Guid>(r, "TenantId") == DemoTenantId.Value)
+            .Where(r => EF.Property<TenantId>(r, "TenantId") == DemoTenantId)
             .Select(r => r.Name)
             .ToListAsync();
 
@@ -159,7 +159,7 @@ public static class AdminUserSeeder
                 .Include(u => u.RoleAssignments)
                 .Include(u => u.DataAccessPolicies)
                 .FirstOrDefaultAsync(u =>
-                    EF.Property<Guid>(u, "TenantId") == DemoTenantId.Value &&
+                    EF.Property<TenantId>(u, "TenantId") == DemoTenantId &&
                     u.Email == AdminEmail);
         }
 
@@ -191,7 +191,7 @@ public static class AdminUserSeeder
             .IgnoreQueryFilters()
             .Include(u => u.RoleAssignments)
             .FirstOrDefaultAsync(u =>
-                EF.Property<Guid>(u, "TenantId") == DemoTenantId.Value &&
+                EF.Property<TenantId>(u, "TenantId") == DemoTenantId &&
                 u.Email == AdminEmail);
 
         if (trackedUser is null)
@@ -204,7 +204,7 @@ public static class AdminUserSeeder
         // Load role IDs by name — one query, all needed roles
         var roleMap = await db.ApplicationRoles
             .IgnoreQueryFilters()
-            .Where(r => EF.Property<Guid>(r, "TenantId") == DemoTenantId.Value
+            .Where(r => EF.Property<TenantId>(r, "TenantId") == DemoTenantId
                      && AdminRoleNames.Contains(r.Name))
             .ToDictionaryAsync(r => r.Name, r => r.Id);
 
@@ -257,7 +257,7 @@ public static class AdminUserSeeder
         var existingPolicy = await db.DataAccessPolicies
             .IgnoreQueryFilters()
             .FirstOrDefaultAsync(p =>
-                EF.Property<Guid>(p, "TenantId") == DemoTenantId.Value);
+                EF.Property<TenantId>(p, "TenantId") == DemoTenantId);
 
         if (existingPolicy is not null)
         {
@@ -298,7 +298,7 @@ public static class AdminUserSeeder
             .IgnoreQueryFilters()
             .Include(u => u.DataAccessPolicies)
             .FirstOrDefaultAsync(u =>
-                EF.Property<Guid>(u, "TenantId") == DemoTenantId.Value &&
+                EF.Property<TenantId>(u, "TenantId") == DemoTenantId &&
                 u.Email == AdminEmail);
 
         if (trackedUser is null) return;
