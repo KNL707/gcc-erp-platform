@@ -474,8 +474,9 @@ public sealed class ApiClient
         return GetAsync<IReadOnlyList<OpportunitySummaryDto>>($"/api/crm/opportunities{qs}", ct);
     }
 
-    public Task<Guid> CreateOpportunityAsync(CreateOpportunityRequest request, CancellationToken ct = default) =>
-        PostStructAsync<CreateOpportunityRequest, Guid>("/api/crm/opportunities", request, ct);
+    public Task<Guid> CreateOpportunityAsync(
+    CreateOpportunityRequest request, CancellationToken ct = default) =>
+    PostStructAsync<CreateOpportunityRequest, Guid>("/api/crm/opportunities", request, ct);
 
     public Task AdvanceOpportunityStageAsync(Guid opportunityId, AdvanceStageRequest request, CancellationToken ct = default) =>
         PutAsync($"/api/crm/opportunities/{opportunityId}/advance-stage", request, ct);
@@ -1104,7 +1105,7 @@ public sealed record CreateLeadRequest(Guid TenantId, Guid BusinessUnitId, strin
 public sealed record QualifyLeadRequest(Guid TenantId, Guid BusinessUnitId, Guid UserId, Guid? AccountId);
 public sealed record DisqualifyLeadRequest(Guid TenantId, Guid BusinessUnitId, string Reason);
 public sealed record OpportunitySummaryDto(Guid OpportunityId, string Title, string Status, decimal? EstimatedValue, string? Currency, DateTimeOffset? ExpectedCloseDate);
-public sealed record CreateOpportunityRequest(Guid TenantId, Guid BusinessUnitId, Guid AccountId, string Title, decimal? EstimatedValue, string? Currency);
+public sealed record CreateOpportunityRequest(Guid TenantId, Guid BusinessUnitId, Guid LeadId,Guid AccountId, string Title);
 public sealed record AdvanceStageRequest(Guid TenantId, Guid BusinessUnitId, string NewStage);
 public sealed record MarkWonRequest(Guid TenantId, Guid BusinessUnitId, string CloseReason = "RelationshipWon", string? CloseNotes = null);
 public sealed record MarkLostRequest(Guid TenantId, Guid BusinessUnitId, string CloseReason = "Other", string? CloseNotes = null);

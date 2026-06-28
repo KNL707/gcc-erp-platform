@@ -5,6 +5,7 @@ using IESEnterprise.CustomerRelationship.Domain.Ports.Repositories;
 using IESEnterprise.CustomerRelationship.Domain.ValueObjects;
 using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
+using MassTransit;
 using MediatR;
 
 namespace IESEnterprise.CustomerRelationship.Application.Commands;
@@ -217,27 +218,28 @@ public sealed record ConvertLeadCommand(
     Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
 }
 
+
 internal sealed class ConvertLeadHandler(
     ILeadRepository leadRepository,
-    IOpportunityRepository opportunityRepository) : ICommandHandler<ConvertLeadCommand, Guid>
+    IOpportunityRepository opportunityRepository,
+    IBus bus) : ICommandHandler<ConvertLeadCommand, Guid>
 {
     public async Task<Guid> Handle(ConvertLeadCommand command, CancellationToken ct)
     {
         var tenantId = new TenantId(command.TenantId);
-        var leadId   = new LeadId(command.LeadId);
+        var leadId = new LeadId(command.LeadId);
 
         var lead = await leadRepository.FindByIdAsync(leadId, tenantId, ct)
             ?? throw new LeadNotFoundException(leadId);
 
         if (lead.Status != LeadStatus.Qualified)
             throw new CrmDomainException(
-                $"Lead '{leadId}' must be Qualified before conversion to Opportunity. Current status: {lead.Status}");
+                $"Lead '{leadId}' must be Qualified before conversion. Current: {lead.Status}");
 
         if (lead.AccountId is null)
             throw new CrmDomainException(
-                $"Lead '{leadId}' must have an associated Account to convert to Opportunity.");
+                $"Lead '{leadId}' must have an associated Account to convert.");
 
-        // Create the Opportunity from the Qualified Lead
         var opportunity = Opportunity.CreateFromLead(
             leadId,
             tenantId,
@@ -246,11 +248,26 @@ internal sealed class ConvertLeadHandler(
             lead.ContactId,
             command.OpportunityTitle);
 
-        // Notify the Lead that it has been converted to an Opportunity
-        // This raises LeadConverted event to cross-context boundary
+        // Raises LeadConverted on the lead aggregate
         lead.ConvertToOpportunity(opportunity.Id.Value, command.OpportunityTitle);
 
+        // Save both aggregates — lead status → Converted, opportunity → Prospecting
         await opportunityRepository.AddAsync(opportunity, ct);
+        await leadRepository.UpdateAsync(lead, ct);
+
+        // Publish cross-context event to SalesManagement.
+        // LeadConvertedConsumer creates SalesPipelineEntry.
+        // Phase 1: publish after save (at-least-once gap acceptable).
+        // Phase 2: replace with CrmOutboxDispatcher + CrmOutboxMessages table.
+        var domainEvent = lead.DomainEvents
+            .OfType<LeadConverted>()
+            .FirstOrDefault();
+
+        if (domainEvent is not null)
+            await bus.Publish(domainEvent, ct);
+
+        lead.ClearDomainEvents();
+        opportunity.ClearDomainEvents();
 
         return opportunity.Id.Value;
     }

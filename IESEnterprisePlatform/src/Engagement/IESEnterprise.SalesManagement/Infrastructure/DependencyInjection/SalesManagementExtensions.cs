@@ -1,7 +1,9 @@
+using IESEnterprise.Platform.Multitenancy;
 using IESEnterprise.SalesManagement.Domain.Ports.Repositories;
+using IESEnterprise.SalesManagement.Infrastructure.Messaging;
 using IESEnterprise.SalesManagement.Infrastructure.Persistence;
 using IESEnterprise.SalesManagement.Infrastructure.Persistence.Repositories;
-using IESEnterprise.Platform.Multitenancy;
+using MassTransit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -38,5 +40,13 @@ public static class SalesManagementExtensions
             cfg.RegisterServicesFromAssembly(typeof(SalesManagementExtensions).Assembly));
 
         return services;
+    }
+
+    public static IBusRegistrationConfigurator AddSalesManagementConsumers(
+    this IBusRegistrationConfigurator configurator)
+    {
+        configurator.AddConsumer<LeadConvertedConsumer>();
+        configurator.AddConsumer<OpportunityWonConsumer>();
+        return configurator;
     }
 }

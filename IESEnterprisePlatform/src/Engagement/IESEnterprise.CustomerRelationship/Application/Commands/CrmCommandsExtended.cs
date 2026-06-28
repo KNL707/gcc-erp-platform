@@ -1,9 +1,11 @@
 using IESEnterprise.CustomerRelationship.Domain.Aggregates;
+using IESEnterprise.CustomerRelationship.Domain.DomainEvents;
 using IESEnterprise.CustomerRelationship.Domain.Exceptions;
 using IESEnterprise.CustomerRelationship.Domain.Ports.Repositories;
 using IESEnterprise.CustomerRelationship.Domain.ValueObjects;
 using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
+using MassTransit;
 using MediatR;
 
 namespace IESEnterprise.CustomerRelationship.Application.Commands;
@@ -173,8 +175,10 @@ public sealed record MarkOpportunityWonCommand(
     Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
 }
 
+
 internal sealed class MarkOpportunityWonHandler(
-    IOpportunityRepository opportunityRepository) : ICommandHandler<MarkOpportunityWonCommand>
+    IOpportunityRepository opportunityRepository,
+    IBus bus) : ICommandHandler<MarkOpportunityWonCommand>
 {
     public async Task<Unit> Handle(MarkOpportunityWonCommand command, CancellationToken ct)
     {
@@ -190,6 +194,18 @@ internal sealed class MarkOpportunityWonHandler(
         opportunity.MarkWon(reason, command.CloseNotes, command.ClosedByUserId);
 
         await opportunityRepository.UpdateAsync(opportunity, ct);
+
+        // Publish cross-context event to SalesManagement.
+        // OpportunityWonConsumer calls SalesPipelineEntry.MarkWon().
+        var domainEvent = opportunity.DomainEvents
+            .OfType<OpportunityWon>()
+            .FirstOrDefault();
+
+        if (domainEvent is not null)
+            await bus.Publish(domainEvent, ct);
+
+        opportunity.ClearDomainEvents();
+
         return Unit.Value;
     }
 }

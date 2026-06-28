@@ -1,3 +1,4 @@
+using DocumentFormat.OpenXml.Spreadsheet;
 using IESEnterprise.CustomerRelationship.Domain.Aggregates;
 using IESEnterprise.CustomerRelationship.Domain.Exceptions;
 using IESEnterprise.CustomerRelationship.Domain.Ports.Repositories;
@@ -159,14 +160,23 @@ internal sealed class ListLeadsQueryHandler(ILeadRepository repo)
 }
 
 // Add OpportunityResponse DTO and queries
+
 public sealed record OpportunityResponse(
     Guid OpportunityId,
     Guid BusinessUnitId,
     Guid? AccountId,
     Guid? ContactId,
+    Guid LeadId,
     string Title,
     string Status,
-    DateTimeOffset CreatedAt);
+    string? CloseReason,
+    string? CloseNotes,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset? ClosedAt,
+    decimal? EstimatedValue = null,
+    string? Currency = null,
+    DateTimeOffset? ExpectedCloseDate = null);
+
 
 [Permission("Opportunity:Read")]
 public sealed record GetOpportunityQuery(Guid TenantId, Guid OpportunityId)
@@ -177,18 +187,28 @@ internal sealed class GetOpportunityQueryHandler(IOpportunityRepository repo)
 {
     public async Task<OpportunityResponse> Handle(GetOpportunityQuery q, CancellationToken ct)
     {
-        var opp = await repo.FindByIdAsync(new OpportunityId(q.OpportunityId), new TenantId(q.TenantId), ct)
+        var opp = await repo.FindByIdAsync(
+            new OpportunityId(q.OpportunityId), new TenantId(q.TenantId), ct)
             ?? throw new OpportunityNotFoundException(new OpportunityId(q.OpportunityId));
 
-        return new OpportunityResponse(
-            opp.Id.Value,
-            opp.BusinessUnitId,
-            opp.AccountId?.Value,
-            opp.ContactId?.Value,
-            opp.Title,
-            opp.Status.ToString(),
-            opp.CreatedAt);
+        return MapToResponse(opp);
     }
+
+    internal static OpportunityResponse MapToResponse(Opportunity opp) => new(
+        opp.Id.Value,
+        opp.BusinessUnitId,
+        opp.AccountId?.Value,
+        opp.ContactId?.Value,
+        opp.LeadId.Value,
+        opp.Title,
+        opp.Status.ToString(),
+        opp.CloseReason?.ToString(),
+        opp.CloseNotes,
+        opp.CreatedAt,
+        opp.ClosedAt,
+        null,   // EstimatedValue — Phase 1: not on aggregate
+        null,   // Currency — Phase 1: not on aggregate
+        null);  // ExpectedCloseDate — Phase 1: not on aggregate
 }
 
 [Permission("Opportunity:Read")]
@@ -198,30 +218,31 @@ public sealed record ListOpportunitiesQuery(Guid TenantId, Guid BusinessUnitId, 
     Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
 }
 
+
+
 internal sealed class ListOpportunitiesQueryHandler(IOpportunityRepository repo)
     : IQueryHandler<ListOpportunitiesQuery, IReadOnlyList<OpportunityResponse>>
 {
-    public async Task<IReadOnlyList<OpportunityResponse>> Handle(ListOpportunitiesQuery q, CancellationToken ct)
+    public async Task<IReadOnlyList<OpportunityResponse>> Handle(
+        ListOpportunitiesQuery q, CancellationToken ct)
     {
         IReadOnlyList<Opportunity> opportunities;
 
         if (!string.IsNullOrWhiteSpace(q.Status) &&
             Enum.TryParse<OpportunityStatus>(q.Status, ignoreCase: true, out var status))
         {
-            opportunities = await repo.GetByStatusAsync(status, q.BusinessUnitId, new TenantId(q.TenantId), ct);
+            opportunities = await repo.GetByStatusAsync(
+                status, q.BusinessUnitId, new TenantId(q.TenantId), ct);
         }
         else
         {
-            opportunities = await repo.GetByBusinessUnitAsync(q.BusinessUnitId, new TenantId(q.TenantId), ct);
+            opportunities = await repo.GetByBusinessUnitAsync(
+                q.BusinessUnitId, new TenantId(q.TenantId), ct);
         }
 
-        return opportunities.Select(o => new OpportunityResponse(
-            o.Id.Value,
-            o.BusinessUnitId,
-            o.AccountId?.Value,
-            o.ContactId?.Value,
-            o.Title,
-            o.Status.ToString(),
-            o.CreatedAt)).ToList().AsReadOnly();
+        return opportunities
+            .Select(GetOpportunityQueryHandler.MapToResponse)
+            .ToList()
+            .AsReadOnly();
     }
 }

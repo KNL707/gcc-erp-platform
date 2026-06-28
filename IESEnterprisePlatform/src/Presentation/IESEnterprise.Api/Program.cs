@@ -4,6 +4,7 @@ using IESEnterprise.Api.Seed;
 using IESEnterprise.CampaignManagement.Infrastructure.DependencyInjection;
 using IESEnterprise.CustomerRelationship.Infrastructure.DependencyInjection;
 using IESEnterprise.CustomerRelationship.Infrastructure.Messaging;
+using IESEnterprise.SalesManagement.Infrastructure.Messaging;
 using IESEnterprise.EnterpriseStructure.Infrastructure.Extensions;
 using IESEnterprise.FinancialLedger.Infrastructure.DependencyInjection;
 using IESEnterprise.Platform.Multitenancy;
@@ -67,6 +68,8 @@ builder.Services.AddCampaignManagement(builder.Configuration);
 builder.Services.AddMassTransit(x =>
 {
     x.AddConsumer<CampaignResponseRecordedConsumer>();
+    x.AddConsumer<LeadConvertedConsumer>();        
+    x.AddConsumer<OpportunityWonConsumer>();       
     x.AddCampaignManagementConsumers();
 
     x.AddEntityFrameworkOutbox<PlatformDbContext>(o =>
