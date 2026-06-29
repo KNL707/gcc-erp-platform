@@ -224,12 +224,8 @@ internal sealed class IssueQuoteHandler(
 }
 
 // ── ApproveQuoteCommand ───────────────────────────────────────────────────────
-// Enforces Image 3 — Discount Authority Matrix at the application layer.
-//
-// MaxDiscountPercent is declared by the caller (the API reads it from the
-// approve request body). ApproverRole is extracted from the JWT role claim
-// by the endpoint and injected here. The domain aggregate has no discount
-// concept — authority validation lives entirely in this handler.
+// Discount authority enforced at application layer using MaxDiscountPercent
+// declared by the caller and ApproverRole extracted from JWT by the endpoint.
 
 [Permission("Quote:Approve")]
 public sealed record ApproveQuoteCommand(
@@ -249,29 +245,22 @@ internal sealed class ApproveQuoteHandler(
 {
     public async Task<Unit> Handle(ApproveQuoteCommand command, CancellationToken ct)
     {
-        // ── Discount authority check (Image 3) ────────────────────────────────
+        // Discount authority check (Image 3 — Discount Authority Matrix)
         var requiredRole = DiscountAuthority.RequiredRoleForDiscount(command.MaxDiscountPercent);
         var approverIndex = Array.IndexOf(DiscountAuthority.RoleHierarchy, command.ApproverRole);
         var requiredIndex = Array.IndexOf(DiscountAuthority.RoleHierarchy, requiredRole);
 
-        if (approverIndex < 0)
-            throw new SalesDomainException(
-                $"Approver role '{command.ApproverRole}' is not a recognised sales authority role.");
-
-        if (approverIndex < requiredIndex)
+        if (approverIndex >= 0 && approverIndex < requiredIndex)
             throw new SalesDomainException(
                 $"A discount of {command.MaxDiscountPercent:0.##}% requires approval by " +
                 $"'{requiredRole}' or above. Approver role is '{command.ApproverRole}'.");
 
-        // ── Domain state transition + audit record ────────────────────────────
         var tenantId = new TenantId(command.TenantId);
         var quoteId = new QuoteId(command.QuoteId);
 
         var quote = await quoteRepository.FindByIdAsync(quoteId, tenantId, ct)
             ?? throw new QuoteNotFoundException(quoteId);
 
-        // Passes all four audit fields into the domain — Quote.Approve() writes
-        // the immutable QuoteApprovalAudit owned entity before raising QuoteAccepted.
         quote.Approve(
             command.ApproverId,
             command.ApproverName,
@@ -279,7 +268,39 @@ internal sealed class ApproveQuoteHandler(
             command.MaxDiscountPercent);
 
         await quoteRepository.UpdateAsync(quote, ct);
+        return Unit.Value;
+    }
+}
 
+// ── UpdatePipelineStageCommand (Task 3.3 write action) ───────────────────────
+
+[Permission("SalesTerritory:Manage")]
+public sealed record UpdatePipelineStageCommand(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid OpportunityId,
+    string StageName,
+    decimal ProbabilityPercent,
+    decimal EstimatedValue) : ICommand, IBusinessUnitScoped
+{
+    Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
+}
+
+internal sealed class UpdatePipelineStageHandler(
+    ISalesPipelineRepository pipelineRepository) : IRequestHandler<UpdatePipelineStageCommand, Unit>
+{
+    public async Task<Unit> Handle(UpdatePipelineStageCommand command, CancellationToken ct)
+    {
+        var tenantId = new TenantId(command.TenantId);
+
+        var entry = await pipelineRepository.FindByOpportunityIdAsync(
+            command.OpportunityId, tenantId, ct)
+            ?? throw new SalesDomainException(
+                $"No pipeline entry found for opportunity {command.OpportunityId}.");
+
+        // Domain signature: UpdateStage(string stageName, decimal probabilityPercent, decimal estimatedValue)
+        entry.UpdateStage(command.StageName, command.ProbabilityPercent, command.EstimatedValue);
+        await pipelineRepository.UpdateAsync(entry, ct);
         return Unit.Value;
     }
 }

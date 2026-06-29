@@ -172,10 +172,10 @@ public static class CrmEndpoints
             return result is null ? Results.NotFound() : Results.Ok(result);
         }).WithName("GetLead");
 
-        // CreateLeadCommand(TenantId, BusinessUnitId, Description, Source, AccountId?, ContactId?)
-        // Web sends: FirstName, LastName, Company, LeadSource
-        // Map: Description = FirstName + " " + LastName (+ Company if present)
-        //      Source = LeadSource ?? "Other"
+        // Session 3 — CreateLead now forwards all contact fields to CreateLeadCommand.
+        // Description is still built from FirstName + LastName (+ Company) for backward
+        // compat with the Lead.Description invariant. The individual fields are also
+        // stored on the aggregate for display, filtering, and conversion use.
         group.MapPost("/leads", async (
             [FromBody] CreateLeadApiRequest req,
             IMediator mediator, CancellationToken ct) =>
@@ -188,13 +188,22 @@ public static class CrmEndpoints
                 req.TenantId,
                 req.BusinessUnitId,
                 description,
-                req.LeadSource ?? "Other"), ct);
+                req.LeadSource ?? "Other",
+                FirstName: req.FirstName,
+                LastName: req.LastName,
+                Email: req.Email,
+                Phone: req.Phone,
+                Company: req.Company,
+                JobTitle: req.JobTitle,
+                Country: req.Country,
+                City: req.City,
+                Priority: req.Priority ?? "Medium",
+                EstimatedBudget: req.EstimatedBudget), ct);
 
             return Results.Created($"/api/crm/leads/{id}", id);
         }).WithName("CreateLead");
 
         // QualifyLeadCommand(TenantId, BusinessUnitId, LeadId, AccountId, QualifiedByUserId)
-        // AccountId is Guid (non-nullable) — default to Guid.Empty if not supplied
         group.MapPut("/leads/{id:guid}/qualify", async (
             Guid id, [FromBody] QualifyLeadApiRequest req,
             IMediator mediator, CancellationToken ct) =>
@@ -203,7 +212,7 @@ public static class CrmEndpoints
                 req.TenantId,
                 req.BusinessUnitId,
                 id,
-                req.AccountId ?? Guid.Empty,        // Guid (non-nullable) in command
+                req.AccountId ?? Guid.Empty,
                 req.UserId), ct);
             return Results.NoContent();
         }).WithName("QualifyLead");
@@ -218,8 +227,8 @@ public static class CrmEndpoints
             return Results.NoContent();
         }).WithName("DisqualifyLead");
 
-        // ConvertLeadCommand(TenantId, BusinessUnitId, LeadId, OpportunityTitle) — 4 args only
-        // The command derives AccountId from the Lead aggregate itself
+        // Session 3 — ConvertLead now supports optional account/contact creation at
+        // conversion time. Returns the new OpportunityId in the response body.
         group.MapPut("/leads/{id:guid}/convert", async (
             Guid id, [FromBody] ConvertLeadApiRequest req,
             IMediator mediator, CancellationToken ct) =>
@@ -228,7 +237,18 @@ public static class CrmEndpoints
                 req.TenantId,
                 req.BusinessUnitId,
                 id,
-                req.OpportunityTitle), ct);
+                req.OpportunityTitle,
+                req.EstimatedValue,
+                req.Currency,
+                req.ExpectedCloseDate,
+                req.CreateAccount,
+                req.NewAccountName,
+                req.NewAccountType,
+                req.CreateContact,
+                req.ContactFirstName,
+                req.ContactLastName,
+                req.ContactEmail,
+                req.ContactPhone), ct);
             return Results.Ok(opportunityId);
         }).WithName("ConvertLead");
 
@@ -330,8 +350,34 @@ public sealed record UpdateContactApiRequest(
 public sealed record CreateLeadApiRequest(
     Guid TenantId, Guid BusinessUnitId,
     string FirstName, string LastName,
-    string? Email = null, string? Phone = null,
-    string? Company = null, string? LeadSource = null);
+    string? Email = null,
+    string? Phone = null,
+    string? Company = null,
+    string? LeadSource = null,
+    string? JobTitle = null,
+    string? Country = null,
+    string? City = null,
+    string? Priority = null,
+    decimal? EstimatedBudget = null);
+
+public sealed record ConvertLeadApiRequest(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    string OpportunityTitle,
+    // Track B — opportunity value
+    decimal? EstimatedValue = null,
+    string? Currency = null,
+    DateTimeOffset? ExpectedCloseDate = null,
+    // Inline account creation
+    bool CreateAccount = false,
+    string? NewAccountName = null,
+    string? NewAccountType = "Prospect",
+    // Inline contact creation
+    bool CreateContact = false,
+    string? ContactFirstName = null,
+    string? ContactLastName = null,
+    string? ContactEmail = null,
+    string? ContactPhone = null);
 
 // QualifyLeadCommand.AccountId is Guid (non-nullable) — UserId maps to QualifiedByUserId
 public sealed record QualifyLeadApiRequest(
@@ -342,11 +388,11 @@ public sealed record DisqualifyLeadApiRequest(
     Guid TenantId, Guid BusinessUnitId, string Reason);
 
 // ConvertLeadCommand takes only 4 args — AccountId is on the Lead aggregate
-public sealed record ConvertLeadApiRequest(
-    Guid TenantId, Guid BusinessUnitId, string OpportunityTitle,
-    Guid? AccountId = null,                 // ignored — kept for Web ApiClient compat
-    decimal? EstimatedValue = null,         // ignored — not in command
-    string? Currency = null);              // ignored — not in command
+//public sealed record ConvertLeadApiRequest(
+//    Guid TenantId, Guid BusinessUnitId, string OpportunityTitle,
+//    Guid? AccountId = null,                 // ignored — kept for Web ApiClient compat
+//    decimal? EstimatedValue = null,         // ignored — not in command
+//    string? Currency = null);              // ignored — not in command
 
 public sealed record CreateOpportunityApiRequest(
     Guid TenantId, Guid BusinessUnitId, Guid LeadId, Guid AccountId, string Title);

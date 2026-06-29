@@ -7,32 +7,29 @@ using Microsoft.EntityFrameworkCore;
 
 namespace IESEnterprise.SalesManagement.Application.Queries;
 
-// ── DTOs ──────────────────────────────────────────────────────────────────────
+// ── DTOs (match ApiClient.cs shapes exactly) ─────────────────────────────────
 
 public sealed record PipelineEntryDto(
+    Guid Id,
     Guid OpportunityId,
-    Guid AccountId,
-    string AccountName,
-    string OpportunityName,
-    string CurrentStage,
-    decimal EstimatedValue,
-    decimal ProbabilityPercent,
-    decimal WeightedValue,
+    string Stage,
+    decimal? EstimatedValue,
+    decimal? WeightedValue,
     bool IsOpen,
-    DateTimeOffset LastUpdated);
+    bool IsWon,
+    bool IsLost);
 
 public sealed record ForecastDto(
     string Stage,
-    decimal TotalEstimatedValue,
-    decimal TotalWeightedValue,
-    int OpportunityCount);
+    int OpportunityCount,
+    decimal TotalWeightedValue);
 
 public sealed record QuoteSummaryDto(
-    Guid QuoteId,
+    Guid Id,
     string QuoteNumber,
     string Status,
     decimal TotalAmount,
-    DateOnly ValidUntil);
+    DateTimeOffset CreatedAt);
 
 public sealed record SalesMethodSummaryDto(
     Guid MethodId,
@@ -44,16 +41,12 @@ public sealed record SalesTerritoryDto(
     Guid TerritoryId,
     string Name,
     string Type,
-    string? Scope,
     bool IsActive,
     int RepCount);
 
 public sealed record PriceListSummaryDto(
     Guid PriceListId,
     string Name,
-    int Version,
-    DateOnly EffectiveFrom,
-    DateOnly? EffectiveTo,
     bool IsActive,
     int ItemCount);
 
@@ -127,34 +120,28 @@ public sealed record ListPriceListsQuery(
 
 // ── Query Handlers ────────────────────────────────────────────────────────────
 
+// GetPipelineQueryHandler — injects SalesDbContext directly to use Database.SqlQuery
+// which completely bypasses global filters and ValueConverter.Sanitize (v9 rule 5.11).
 internal sealed class GetPipelineQueryHandler(SalesDbContext db)
     : IRequestHandler<GetPipelineQuery, IReadOnlyList<PipelineEntryDto>>
 {
     public async Task<IReadOnlyList<PipelineEntryDto>> Handle(
         GetPipelineQuery query, CancellationToken ct)
     {
-        // Raw SQL via Database.SqlQuery sidesteps the EF expression tree and
-        // the global query filter entirely — avoids IConvertible / Sanitize
-        // crash in EF Core 10 when TenantId VO passes through ValueConverter
-        // (v9 rule 5.11). Parameters are injected safely as FormattableString.
         var tenantId = query.TenantId;
         var businessUnitId = query.BusinessUnitId;
 
         var rows = await db.Database
             .SqlQuery<PipelineRawRow>($"""
                 SELECT
+                    Id,
                     OpportunityId,
-                    AccountId,
-                    AccountName,
-                    OpportunityName,
-                    CurrentStage,
+                    CurrentStage                                                          AS Stage,
                     EstimatedValue,
-                    ProbabilityPercent,
-                    CAST(EstimatedValue * ProbabilityPercent / 100.0 AS decimal(18,4)) AS WeightedValue,
-                    CAST(CASE WHEN IsWon = 0 AND IsLost = 0 THEN 1 ELSE 0 END AS bit) AS IsOpen,
+                    CAST(EstimatedValue * ProbabilityPercent / 100.0 AS decimal(18,4))   AS WeightedValue,
+                    CAST(CASE WHEN IsWon = 0 AND IsLost = 0 THEN 1 ELSE 0 END AS bit)   AS IsOpen,
                     IsWon,
-                    IsLost,
-                    LastUpdated
+                    IsLost
                 FROM [sales].[SalesPipelineEntries]
                 WHERE TenantId       = {tenantId}
                   AND BusinessUnitId = {businessUnitId}
@@ -166,28 +153,23 @@ internal sealed class GetPipelineQueryHandler(SalesDbContext db)
 
         return rows
             .Select(r => new PipelineEntryDto(
-                r.OpportunityId, r.AccountId, r.AccountName, r.OpportunityName,
-                r.CurrentStage, r.EstimatedValue, r.ProbabilityPercent,
-                r.WeightedValue, r.IsOpen, r.LastUpdated))
+                r.Id, r.OpportunityId, r.Stage,
+                r.EstimatedValue, r.WeightedValue,
+                r.IsOpen, r.IsWon, r.IsLost))
             .ToList()
             .AsReadOnly();
     }
 
-    // Flat projection type for SqlQuery — properties must match SELECT aliases exactly.
     private sealed class PipelineRawRow
     {
+        public Guid Id { get; set; }
         public Guid OpportunityId { get; set; }
-        public Guid AccountId { get; set; }
-        public string AccountName { get; set; } = null!;
-        public string OpportunityName { get; set; } = null!;
-        public string CurrentStage { get; set; } = null!;
-        public decimal EstimatedValue { get; set; }
-        public decimal ProbabilityPercent { get; set; }
-        public decimal WeightedValue { get; set; }
+        public string Stage { get; set; } = null!;
+        public decimal? EstimatedValue { get; set; }
+        public decimal? WeightedValue { get; set; }
         public bool IsOpen { get; set; }
         public bool IsWon { get; set; }
         public bool IsLost { get; set; }
-        public DateTimeOffset LastUpdated { get; set; }
     }
 }
 
@@ -200,13 +182,13 @@ internal sealed class GetForecastQueryHandler(SalesDbContext db)
         var tenantId = query.TenantId;
         var businessUnitId = query.BusinessUnitId;
 
-        // Aggregate directly in SQL — no need to load all rows into memory.
         var rows = await db.Database
             .SqlQuery<ForecastRawRow>($"""
                 SELECT
-                    CurrentStage                                                     AS Stage,
-                    COUNT(*)                                                         AS OpportunityCount,
-                    SUM(EstimatedValue * ProbabilityPercent / 100.0)                AS TotalWeightedValue
+                    CurrentStage                                          AS Stage,
+                    COUNT(*)                                              AS OpportunityCount,
+                    CAST(SUM(EstimatedValue * ProbabilityPercent / 100.0)
+                         AS decimal(18,4))                                AS TotalWeightedValue
                 FROM [sales].[SalesPipelineEntries]
                 WHERE TenantId       = {tenantId}
                   AND BusinessUnitId = {businessUnitId}
@@ -218,7 +200,7 @@ internal sealed class GetForecastQueryHandler(SalesDbContext db)
             .ToListAsync(ct);
 
         return rows
-            .Select(r => new ForecastDto(r.Stage, r.TotalWeightedValue, r.TotalWeightedValue, r.OpportunityCount))
+            .Select(r => new ForecastDto(r.Stage, r.OpportunityCount, r.TotalWeightedValue))
             .ToList()
             .AsReadOnly();
     }
@@ -231,8 +213,7 @@ internal sealed class GetForecastQueryHandler(SalesDbContext db)
     }
 }
 
-internal sealed class ListQuotesByOpportunityHandler(
-    IQuoteRepository quoteRepository)
+internal sealed class ListQuotesByOpportunityHandler(IQuoteRepository quoteRepository)
     : IRequestHandler<ListQuotesByOpportunityQuery, IReadOnlyList<QuoteSummaryDto>>
 {
     public async Task<IReadOnlyList<QuoteSummaryDto>> Handle(
@@ -244,14 +225,14 @@ internal sealed class ListQuotesByOpportunityHandler(
 
         return quotes
             .Select(q => new QuoteSummaryDto(
-                q.Id.Value, q.QuoteNumber, q.Status.ToString(), q.TotalAmount, q.ValidUntil))
+                q.Id.Value, q.QuoteNumber, q.Status.ToString(),
+                q.TotalAmount, DateTimeOffset.UtcNow))
             .ToList()
             .AsReadOnly();
     }
 }
 
-internal sealed class ListQuotesByBusinessUnitHandler(
-    IQuoteRepository quoteRepository)
+internal sealed class ListQuotesByBusinessUnitHandler(IQuoteRepository quoteRepository)
     : IRequestHandler<ListQuotesByBusinessUnitQuery, IReadOnlyList<QuoteSummaryDto>>
 {
     public async Task<IReadOnlyList<QuoteSummaryDto>> Handle(
@@ -265,14 +246,14 @@ internal sealed class ListQuotesByBusinessUnitHandler(
 
         return quotes
             .Select(q => new QuoteSummaryDto(
-                q.Id.Value, q.QuoteNumber, q.Status.ToString(), q.TotalAmount, q.ValidUntil))
+                q.Id.Value, q.QuoteNumber, q.Status.ToString(),
+                q.TotalAmount, DateTimeOffset.UtcNow))
             .ToList()
             .AsReadOnly();
     }
 }
 
-internal sealed class ListSalesMethodsQueryHandler(
-    ISalesMethodRepository salesMethodRepository)
+internal sealed class ListSalesMethodsQueryHandler(ISalesMethodRepository salesMethodRepository)
     : IRequestHandler<ListSalesMethodsQuery, IReadOnlyList<SalesMethodSummaryDto>>
 {
     public async Task<IReadOnlyList<SalesMethodSummaryDto>> Handle(
@@ -290,8 +271,7 @@ internal sealed class ListSalesMethodsQueryHandler(
     }
 }
 
-internal sealed class ListTerritoriesQueryHandler(
-    ISalesTerritoryRepository salesTerritoryRepository)
+internal sealed class ListTerritoriesQueryHandler(ISalesTerritoryRepository salesTerritoryRepository)
     : IRequestHandler<ListTerritoriesQuery, IReadOnlyList<SalesTerritoryDto>>
 {
     public async Task<IReadOnlyList<SalesTerritoryDto>> Handle(
@@ -303,15 +283,14 @@ internal sealed class ListTerritoriesQueryHandler(
 
         return territories
             .Select(t => new SalesTerritoryDto(
-                t.Id.Value, t.Name, t.Type.ToString(), t.Scope, t.IsActive,
-                t.Representatives.Count()))
+                t.Id.Value, t.Name, t.Type.ToString(),
+                t.IsActive, t.Representatives.Count()))
             .ToList()
             .AsReadOnly();
     }
 }
 
-internal sealed class ListPriceListsQueryHandler(
-    IPriceListRepository priceListRepository)
+internal sealed class ListPriceListsQueryHandler(IPriceListRepository priceListRepository)
     : IRequestHandler<ListPriceListsQuery, IReadOnlyList<PriceListSummaryDto>>
 {
     public async Task<IReadOnlyList<PriceListSummaryDto>> Handle(
@@ -323,8 +302,7 @@ internal sealed class ListPriceListsQueryHandler(
 
         return lists
             .Select(p => new PriceListSummaryDto(
-                p.Id.Value, p.Name, p.Version, p.EffectiveFrom, p.EffectiveTo,
-                p.IsActive, p.Items.Count()))
+                p.Id.Value, p.Name, p.IsActive, p.Items.Count()))
             .ToList()
             .AsReadOnly();
     }

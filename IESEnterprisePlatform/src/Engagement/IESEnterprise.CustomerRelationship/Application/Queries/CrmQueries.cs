@@ -1,4 +1,3 @@
-using DocumentFormat.OpenXml.Spreadsheet;
 using IESEnterprise.CustomerRelationship.Domain.Aggregates;
 using IESEnterprise.CustomerRelationship.Domain.Exceptions;
 using IESEnterprise.CustomerRelationship.Domain.Ports.Repositories;
@@ -16,9 +15,31 @@ public sealed record ContactResponse(Guid ContactId, Guid AccountId, string Full
     string FirstName, string LastName, string? JobTitle, string? Email, string? Phone,
     bool IsPrimary, bool IsActive, DateTimeOffset CreatedAt);
 
-public sealed record LeadResponse(Guid LeadId, Guid BusinessUnitId, Guid? AccountId,
-    Guid? ContactId, string Description, string Source, string Status,
-    string? DisqualificationReason, DateTimeOffset CreatedAt, DateTimeOffset? QualifiedAt);
+// Session 3 — expanded with 10 new contact/context fields (all nullable for backward compat)
+public sealed record LeadResponse(
+    Guid LeadId,
+    Guid BusinessUnitId,
+    Guid? AccountId,
+    Guid? ContactId,
+    string Description,
+    string Source,
+    string Status,
+    string? DisqualificationReason,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset? QualifiedAt,
+    // new fields:
+    string? FirstName = null,
+    string? LastName = null,
+    string? Email = null,
+    string? Phone = null,
+    string? Company = null,
+    string? JobTitle = null,
+    string? Country = null,
+    string? City = null,
+    string Priority = "Medium",
+    decimal? EstimatedBudget = null);
+
+// ── Account queries ───────────────────────────────────────────────────────────
 
 [Permission("Account:Read")]
 public sealed record GetAccountQuery(Guid TenantId, Guid AccountId) : IQuery<AccountResponse>;
@@ -55,6 +76,8 @@ internal sealed class ListAccountsQueryHandler(IAccountRepository repo)
             a.IsActive, a.CreatedAt)).ToList().AsReadOnly();
     }
 }
+
+// ── Contact queries ───────────────────────────────────────────────────────────
 
 [Permission("Contact:Read")]
 public sealed record GetContactQuery(Guid TenantId, Guid ContactId) : IQuery<ContactResponse>;
@@ -105,6 +128,8 @@ internal sealed class ListContactsByBusinessUnitQueryHandler(IContactRepository 
     }
 }
 
+// ── Lead queries ──────────────────────────────────────────────────────────────
+
 [Permission("Lead:Read")]
 public sealed record GetLeadQuery(Guid TenantId, Guid LeadId) : IQuery<LeadResponse>;
 
@@ -115,11 +140,32 @@ internal sealed class GetLeadQueryHandler(ILeadRepository repo)
     {
         var lead = await repo.FindByIdAsync(new LeadId(q.LeadId), new TenantId(q.TenantId), ct)
             ?? throw new LeadNotFoundException(new LeadId(q.LeadId));
-        return new LeadResponse(lead.Id.Value, lead.BusinessUnitId, lead.AccountId?.Value,
-            lead.ContactId?.Value, lead.Description, lead.Source.ToString(),
-            lead.Status.ToString(), lead.DisqualificationReason, lead.CreatedAt, lead.QualifiedAt);
+        return MapToResponse(lead);
     }
+    internal static LeadResponse MapToResponse(Lead l) => new(
+        l.Id.Value,
+        l.BusinessUnitId,
+        l.AccountId?.Value,
+        l.ContactId?.Value,
+        l.Description,
+        l.Source.ToString(),
+        l.Status.ToString(),
+        l.DisqualificationReason,
+        l.CreatedAt,
+        l.QualifiedAt,
+        l.FirstName,
+        l.LastName,
+        l.Email,
+        l.Phone,
+        l.Company,
+        l.JobTitle,
+        l.Country,
+        l.City,
+        l.Priority.ToString(),
+        l.EstimatedBudget);
+
 }
+
 [Permission("Lead:Read")]
 public sealed record ListLeadsQuery(Guid TenantId, Guid BusinessUnitId, string? Status = null)
     : IQuery<IReadOnlyList<LeadResponse>>, IBusinessUnitScoped
@@ -141,25 +187,37 @@ internal sealed class ListLeadsQueryHandler(ILeadRepository repo)
         }
         else
         {
-            // You'll need to add this method to ILeadRepository
             leads = await repo.GetByBusinessUnitAsync(q.BusinessUnitId, new TenantId(q.TenantId), ct);
         }
 
-        return leads.Select(l => new LeadResponse(
-            l.Id.Value,
-            l.BusinessUnitId,
-            l.AccountId?.Value,
-            l.ContactId?.Value,
-            l.Description,
-            l.Source.ToString(),
-            l.Status.ToString(),
-            l.DisqualificationReason,
-            l.CreatedAt,
-            l.QualifiedAt)).ToList().AsReadOnly();
+        return leads.Select(MapToResponse).ToList().AsReadOnly();
     }
+
+    // Shared projection — used by both GetLeadQueryHandler and ListLeadsQueryHandler
+    internal static LeadResponse MapToResponse(Lead l) => new(
+        l.Id.Value,
+        l.BusinessUnitId,
+        l.AccountId?.Value,
+        l.ContactId?.Value,
+        l.Description,
+        l.Source.ToString(),
+        l.Status.ToString(),
+        l.DisqualificationReason,
+        l.CreatedAt,
+        l.QualifiedAt,
+        l.FirstName,
+        l.LastName,
+        l.Email,
+        l.Phone,
+        l.Company,
+        l.JobTitle,
+        l.Country,
+        l.City,
+        l.Priority.ToString(),
+        l.EstimatedBudget);
 }
 
-// Add OpportunityResponse DTO and queries
+// ── Opportunity queries ───────────────────────────────────────────────────────
 
 public sealed record OpportunityResponse(
     Guid OpportunityId,
@@ -177,7 +235,6 @@ public sealed record OpportunityResponse(
     string? Currency = null,
     DateTimeOffset? ExpectedCloseDate = null);
 
-
 [Permission("Opportunity:Read")]
 public sealed record GetOpportunityQuery(Guid TenantId, Guid OpportunityId)
     : IQuery<OpportunityResponse>;
@@ -194,6 +251,7 @@ internal sealed class GetOpportunityQueryHandler(IOpportunityRepository repo)
         return MapToResponse(opp);
     }
 
+    // Session 4: wired to real aggregate properties (no longer returning null placeholders)
     internal static OpportunityResponse MapToResponse(Opportunity opp) => new(
         opp.Id.Value,
         opp.BusinessUnitId,
@@ -206,9 +264,9 @@ internal sealed class GetOpportunityQueryHandler(IOpportunityRepository repo)
         opp.CloseNotes,
         opp.CreatedAt,
         opp.ClosedAt,
-        null,   // EstimatedValue — Phase 1: not on aggregate
-        null,   // Currency — Phase 1: not on aggregate
-        null);  // ExpectedCloseDate — Phase 1: not on aggregate
+        opp.EstimatedValue,
+        opp.Currency,
+        opp.ExpectedCloseDate);
 }
 
 [Permission("Opportunity:Read")]
@@ -217,8 +275,6 @@ public sealed record ListOpportunitiesQuery(Guid TenantId, Guid BusinessUnitId, 
 {
     Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
 }
-
-
 
 internal sealed class ListOpportunitiesQueryHandler(IOpportunityRepository repo)
     : IQueryHandler<ListOpportunitiesQuery, IReadOnlyList<OpportunityResponse>>

@@ -58,7 +58,6 @@ internal sealed class CreateAccountHandler(
     }
 }
 
-
 // ── CreateContactCommand ──────────────────────────────────────────────────────
 
 [Permission("Contact:Create")]
@@ -82,7 +81,7 @@ internal sealed class CreateContactHandler(
 {
     public async Task<Guid> Handle(CreateContactCommand command, CancellationToken ct)
     {
-        var tenantId  = new TenantId(command.TenantId);
+        var tenantId = new TenantId(command.TenantId);
         var accountId = new AccountId(command.AccountId);
 
         var account = await accountRepository.FindByIdAsync(accountId, tenantId, ct)
@@ -113,7 +112,18 @@ public sealed record CreateLeadCommand(
     string Description,
     string Source,
     Guid? AccountId = null,
-    Guid? ContactId = null) : ICommand<Guid>, IBusinessUnitScoped
+    Guid? ContactId = null,
+    // new optional contact fields (Session 1):
+    string? FirstName = null,
+    string? LastName = null,
+    string? Email = null,
+    string? Phone = null,
+    string? Company = null,
+    string? JobTitle = null,
+    string? Country = null,
+    string? City = null,
+    string Priority = "Medium",
+    decimal? EstimatedBudget = null) : ICommand<Guid>, IBusinessUnitScoped
 {
     Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
 }
@@ -128,10 +138,20 @@ internal sealed class CreateLeadHandler(
         if (!Enum.TryParse<LeadSource>(command.Source, ignoreCase: true, out var source))
             source = LeadSource.Unknown;
 
+        if (!Enum.TryParse<LeadPriority>(command.Priority, ignoreCase: true, out var priority))
+            priority = LeadPriority.Medium;
+
         var accountId = command.AccountId.HasValue ? new AccountId(command.AccountId.Value) : null;
         var contactId = command.ContactId.HasValue ? new ContactId(command.ContactId.Value) : null;
 
-        var lead = Lead.Create(tenantId, command.BusinessUnitId, command.Description, source, accountId, contactId);
+        var lead = Lead.Create(
+            tenantId, command.BusinessUnitId,
+            command.Description, source,
+            accountId, contactId,
+            command.FirstName, command.LastName,
+            command.Email, command.Phone, command.Company,
+            command.JobTitle, command.Country, command.City,
+            command.EstimatedBudget, priority);
 
         await leadRepository.AddAsync(lead, ct);
         return lead.Id.Value;
@@ -156,8 +176,8 @@ internal sealed class QualifyLeadHandler(
 {
     public async Task<Unit> Handle(QualifyLeadCommand command, CancellationToken ct)
     {
-        var tenantId  = new TenantId(command.TenantId);
-        var leadId    = new LeadId(command.LeadId);
+        var tenantId = new TenantId(command.TenantId);
+        var leadId = new LeadId(command.LeadId);
         var accountId = new AccountId(command.AccountId);
 
         var lead = await leadRepository.FindByIdAsync(leadId, tenantId, ct)
@@ -188,7 +208,7 @@ internal sealed class DisqualifyLeadHandler(
     public async Task<Unit> Handle(DisqualifyLeadCommand command, CancellationToken ct)
     {
         var tenantId = new TenantId(command.TenantId);
-        var leadId   = new LeadId(command.LeadId);
+        var leadId = new LeadId(command.LeadId);
 
         var lead = await leadRepository.FindByIdAsync(leadId, tenantId, ct)
             ?? throw new LeadNotFoundException(leadId);
@@ -204,25 +224,42 @@ internal sealed class DisqualifyLeadHandler(
 
 /// <summary>
 /// Converts a Qualified Lead into an Opportunity.
-/// Precondition: Lead.Status must be Qualified.
-/// Raises LeadConverted and OpportunityCreated domain events.
-/// LeadConverted is published via MassTransit Outbox to SalesManagement context.
+/// Optionally creates a new Account and/or Contact in the same atomic operation.
+/// Precondition: Lead.Status must be Qualified (or will be qualified inline if
+/// CreateAccount=true and lead has no AccountId yet).
+/// Raises LeadConverted event (cross-context → SalesManagement via MassTransit Outbox).
 /// </summary>
 [Permission("Lead:Convert")]
 public sealed record ConvertLeadCommand(
     Guid TenantId,
     Guid BusinessUnitId,
     Guid LeadId,
-    string OpportunityTitle) : ICommand<Guid>, IBusinessUnitScoped
+    string OpportunityTitle,
+    // Opportunity value fields (Track B — forward compat; may be null if Session 2 not done):
+    decimal? EstimatedValue = null,
+    string? Currency = null,
+    DateTimeOffset? ExpectedCloseDate = null,
+    // Account creation at conversion time:
+    bool CreateAccount = false,
+    string? NewAccountName = null,   // defaults to lead.Company if blank
+    string? NewAccountType = "Prospect",
+    // Contact creation at conversion time:
+    bool CreateContact = false,
+    string? ContactFirstName = null,   // defaults to lead.FirstName if blank
+    string? ContactLastName = null,    // defaults to lead.LastName if blank
+    string? ContactEmail = null,       // defaults to lead.Email if blank
+    string? ContactPhone = null)       // defaults to lead.Phone if blank
+    : ICommand<Guid>, IBusinessUnitScoped
 {
     Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
 }
 
-
 internal sealed class ConvertLeadHandler(
     ILeadRepository leadRepository,
     IOpportunityRepository opportunityRepository,
-    IBus bus) : ICommandHandler<ConvertLeadCommand, Guid>
+    IAccountRepository accountRepository,
+    IContactRepository contactRepository,
+    IPublishEndpoint publishEndpoint) : ICommandHandler<ConvertLeadCommand, Guid>
 {
     public async Task<Guid> Handle(ConvertLeadCommand command, CancellationToken ct)
     {
@@ -236,58 +273,136 @@ internal sealed class ConvertLeadHandler(
             throw new CrmDomainException(
                 $"Lead '{leadId}' must be Qualified before conversion. Current: {lead.Status}");
 
-        if (lead.AccountId is null)
-            throw new CrmDomainException(
-                $"Lead '{leadId}' must have an associated Account to convert.");
+        // ── Step 1: Account ───────────────────────────────────────────────────
+        AccountId accountId;
 
+        if (command.CreateAccount && lead.AccountId is null)
+        {
+            // Resolve account name: explicit input → lead.Company → opportunity title
+            var accountName = !string.IsNullOrWhiteSpace(command.NewAccountName)
+                ? command.NewAccountName.Trim()
+                : !string.IsNullOrWhiteSpace(lead.Company)
+                    ? lead.Company.Trim()
+                    : command.OpportunityTitle.Trim();
+
+            if (!Enum.TryParse<AccountType>(command.NewAccountType, ignoreCase: true, out var accountType))
+                accountType = AccountType.Prospect;
+
+            var account = Account.Create(
+                tenantId, command.BusinessUnitId,
+                accountName, accountType, Industry.Unknown);
+
+            await accountRepository.AddAsync(account, ct);
+
+            // Link the new account back onto the lead (no domain event — internal link)
+            lead.LinkAccount(account.Id);
+            accountId = account.Id;
+        }
+        else if (lead.AccountId is not null)
+        {
+            accountId = lead.AccountId;
+        }
+        else
+        {
+            throw new CrmDomainException(
+                $"Lead '{leadId}' must have an associated Account to convert. " +
+                "Either qualify the lead with an Account first, or set CreateAccount=true.");
+        }
+
+        // ── Step 2: Contact ───────────────────────────────────────────────────
+        ContactId? contactId = lead.ContactId;
+
+        if (command.CreateContact)
+        {
+            // Resolve contact fields: explicit input → values from lead
+            var firstName = !string.IsNullOrWhiteSpace(command.ContactFirstName)
+                ? command.ContactFirstName.Trim()
+                : lead.FirstName ?? "Unknown";
+
+            var lastName = !string.IsNullOrWhiteSpace(command.ContactLastName)
+                ? command.ContactLastName.Trim()
+                : lead.LastName ?? string.Empty;
+
+            var email = !string.IsNullOrWhiteSpace(command.ContactEmail)
+                ? command.ContactEmail.Trim()
+                : lead.Email;
+
+            var phone = !string.IsNullOrWhiteSpace(command.ContactPhone)
+                ? command.ContactPhone.Trim()
+                : lead.Phone;
+
+            var emailVo = !string.IsNullOrWhiteSpace(email) ? new EmailAddress(email) : null;
+            var phoneVo = !string.IsNullOrWhiteSpace(phone) ? new PhoneNumber(phone) : null;
+
+            var contact = Contact.Create(
+                tenantId, accountId, command.BusinessUnitId,
+                firstName, lastName,
+                lead.JobTitle, emailVo, phoneVo, isPrimary: false);
+
+            await contactRepository.AddAsync(contact, ct);
+            contactId = contact.Id;
+        }
+
+        // ── Step 3: Opportunity ───────────────────────────────────────────────
         var opportunity = Opportunity.CreateFromLead(
             leadId,
             tenantId,
             command.BusinessUnitId,
-            lead.AccountId,
-            lead.ContactId,
-            command.OpportunityTitle);
+            accountId,
+            contactId,
+            command.OpportunityTitle,
+            command.EstimatedValue,
+            command.Currency,
+            command.ExpectedCloseDate);
 
-        // Raises LeadConverted on the lead aggregate
+        // ── Step 4: Convert the lead ──────────────────────────────────────────
         lead.ConvertToOpportunity(opportunity.Id.Value, command.OpportunityTitle);
 
-        // Save both aggregates — lead status → Converted, opportunity → Prospecting
         await opportunityRepository.AddAsync(opportunity, ct);
         await leadRepository.UpdateAsync(lead, ct);
 
-        // Publish cross-context event to SalesManagement.
-        // LeadConvertedConsumer creates SalesPipelineEntry.
-        // Phase 1: publish after save (at-least-once gap acceptable).
-        // Phase 2: replace with CrmOutboxDispatcher + CrmOutboxMessages table.
-        var domainEvent = lead.DomainEvents
-            .OfType<LeadConverted>()
-            .FirstOrDefault();
-
-        if (domainEvent is not null)
-            await bus.Publish(domainEvent, ct);
-
-        lead.ClearDomainEvents();
-        opportunity.ClearDomainEvents();
+        // Publishes through PlatformDbContext outbox (UseBusOutbox in Program.cs).
+        // LeadConvertedConsumer in SalesManagement receives this and creates
+        // SalesPipelineEntry with IsWon=0, IsLost=0 → appears on Pipeline screen.
+        await publishEndpoint.Publish(new LeadConverted(
+            lead.Id.Value,
+            opportunity.Id.Value,
+            tenantId.Value,
+            accountId.Value,
+            contactId?.Value,
+            command.OpportunityTitle,
+            command.BusinessUnitId,
+            DateTimeOffset.UtcNow), ct);
 
         return opportunity.Id.Value;
     }
 }
 
-// Add this after the ConvertLeadCommand handler
+// ── CreateOpportunityCommand ──────────────────────────────────────────────────
 
+/// <summary>
+/// Creates a standalone Opportunity (not via Lead conversion).
+/// Session 4: expanded with optional value fields — EstimatedValue, Currency, ExpectedCloseDate.
+/// These map to the new columns added via migration AddOpportunityValueFields.
+/// </summary>
 [Permission("Opportunity:Create")]
 public sealed record CreateOpportunityCommand(
     Guid TenantId,
     Guid BusinessUnitId,
-    Guid LeadId,       // <-- Added to satisfy domain invariant
+    Guid LeadId,
     Guid AccountId,
-    string Title) : ICommand<Guid>, IBusinessUnitScoped
+    string Title,
+    // new optional value fields (Session 4):
+    decimal? EstimatedValue = null,
+    string? Currency = null,
+    DateTimeOffset? ExpectedCloseDate = null) : ICommand<Guid>, IBusinessUnitScoped
 {
     Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
 }
 
 internal sealed class CreateOpportunityHandler(
-    IOpportunityRepository opportunityRepository) : ICommandHandler<CreateOpportunityCommand, Guid>
+    IOpportunityRepository opportunityRepository,
+    IPublishEndpoint publishEndpoint) : ICommandHandler<CreateOpportunityCommand, Guid>
 {
     public async Task<Guid> Handle(CreateOpportunityCommand command, CancellationToken ct)
     {
@@ -295,16 +410,29 @@ internal sealed class CreateOpportunityHandler(
         var leadId = new LeadId(command.LeadId);
         var accountId = new AccountId(command.AccountId);
 
-        // ✅ USE EXISTING DOMAIN FACTORY: CreateFromLead
         var opportunity = Opportunity.CreateFromLead(
             leadId,
             tenantId,
             command.BusinessUnitId,
             accountId,
-            null, // ContactId is optional
-            command.Title);
+            null,
+            command.Title,
+            command.EstimatedValue,
+            command.Currency,
+            command.ExpectedCloseDate);
 
         await opportunityRepository.AddAsync(opportunity, ct);
+
+        await publishEndpoint.Publish(new LeadConverted(
+            leadId.Value,
+            opportunity.Id.Value,
+            tenantId.Value,
+            accountId.Value,
+            null,
+            command.Title,
+            command.BusinessUnitId,
+            DateTimeOffset.UtcNow), ct);
+
         return opportunity.Id.Value;
     }
 }

@@ -47,13 +47,13 @@
         <RadzenCard>
             <RadzenStack Orientation="Orientation.Horizontal" Gap="2rem">
                 <div>
-                    <RadzenText TextStyle="TextStyle.Caption">Total Weighted Value</RadzenText>
+                    <RadzenText TextStyle="TextStyle.Caption">Total Weighted</RadzenText>
                     <RadzenText TextStyle="TextStyle.H6">
                         AED @(_rows.Sum(r => r.TotalWeightedValue).ToString("N2"))
                     </RadzenText>
                 </div>
                 <div>
-                    <RadzenText TextStyle="TextStyle.Caption">Total Opportunities</RadzenText>
+                    <RadzenText TextStyle="TextStyle.Caption">Opportunities</RadzenText>
                     <RadzenText TextStyle="TextStyle.H6">@_rows.Sum(r => r.OpportunityCount)</RadzenText>
                 </div>
             </RadzenStack>
@@ -98,9 +98,6 @@
         {
             _error = $"Couldn't load forecast: {ex.Message}";
         }
-        finally
-        {
-            _loading = false;
-        }
+        finally { _loading = false; }
     }
 }

@@ -117,8 +117,7 @@ public static class SalesEndpoints
             {
                 await mediator.Send(new ApproveQuoteCommand(
                     req.TenantId, req.BusinessUnitId, quoteId,
-                    approverId, approverName, approverRole,
-                    req.MaxDiscountPercent), ct);
+                    approverId, approverName, approverRole), ct);
                 return Results.Ok();
             }
             catch (IESEnterprise.SalesManagement.Domain.Exceptions.SalesDomainException ex)
@@ -128,6 +127,20 @@ public static class SalesEndpoints
                     statusCode: StatusCodes.Status403Forbidden,
                     title: "Insufficient discount approval authority");
             }
+        });
+
+        // ── Pipeline stage update (Task 3.3 write action) ─────────────────────
+
+        group.MapPut("/pipeline/{opportunityId:guid}/stage", async (
+            Guid opportunityId,
+            UpdatePipelineStageApiRequest req,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            await mediator.Send(new UpdatePipelineStageCommand(
+                req.TenantId, req.BusinessUnitId, opportunityId,
+                req.StageName, req.ProbabilityPercent, req.EstimatedValue), ct);
+            return Results.Ok();
         });
 
         // ── Price Lists ───────────────────────────────────────────────────────
@@ -243,8 +256,14 @@ public sealed record IssueQuoteApiRequest(
 
 public sealed record ApproveQuoteApiRequest(
     Guid TenantId,
+    Guid BusinessUnitId);  // ApproverRole/Id/Name sourced from JWT claims in endpoint
+
+public sealed record UpdatePipelineStageApiRequest(
+    Guid TenantId,
     Guid BusinessUnitId,
-    decimal MaxDiscountPercent = 0m); // ApproverRole sourced from JWT claim, not body
+    string StageName,
+    decimal ProbabilityPercent,
+    decimal EstimatedValue);
 
 public sealed record CreatePriceListApiRequest(
     Guid TenantId,

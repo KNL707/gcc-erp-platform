@@ -43,6 +43,12 @@ public sealed class Opportunity : AggregateRoot<OpportunityId>
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset? ClosedAt { get; private set; }
 
+    // New value fields (Session 2) — all nullable for backward compat with existing DB rows
+    public decimal? EstimatedValue { get; private set; }
+    public string? Currency { get; private set; }  // "AED", "SAR", "BHD", "USD"
+    public DateTimeOffset? ExpectedCloseDate { get; private set; }
+    public Guid? AssignedToUserId { get; private set; }
+
     // EF Core constructor
     private Opportunity() : base(new OpportunityId(Guid.NewGuid())) { }
 
@@ -54,17 +60,23 @@ public sealed class Opportunity : AggregateRoot<OpportunityId>
         AccountId accountId,
         ContactId? contactId,
         string title,
-        string description) : base(id)
+        string description,
+        decimal? estimatedValue,
+        string? currency,
+        DateTimeOffset? expectedCloseDate) : base(id)
     {
-        TenantId       = tenantId;
+        TenantId = tenantId;
         BusinessUnitId = businessUnitId;
-        LeadId         = leadId;
-        AccountId      = accountId;
-        ContactId      = contactId;
-        Title          = title;
-        Description    = description;
-        Status         = OpportunityStatus.Prospecting;
-        CreatedAt      = DateTimeOffset.UtcNow;
+        LeadId = leadId;
+        AccountId = accountId;
+        ContactId = contactId;
+        Title = title;
+        Description = description;
+        Status = OpportunityStatus.Prospecting;
+        CreatedAt = DateTimeOffset.UtcNow;
+        EstimatedValue = estimatedValue;
+        Currency = string.IsNullOrWhiteSpace(currency) ? null : currency.ToUpperInvariant();
+        ExpectedCloseDate = expectedCloseDate;
     }
 
     /// <summary>
@@ -77,7 +89,11 @@ public sealed class Opportunity : AggregateRoot<OpportunityId>
         Guid businessUnitId,
         AccountId accountId,
         ContactId? contactId,
-        string title)
+        string title,
+        // new optional value fields:
+        decimal? estimatedValue = null,
+        string? currency = null,
+        DateTimeOffset? expectedCloseDate = null)
     {
         if (string.IsNullOrWhiteSpace(title))
             throw new CrmDomainException("Opportunity title is required.");
@@ -90,8 +106,10 @@ public sealed class Opportunity : AggregateRoot<OpportunityId>
             accountId,
             contactId,
             title.Trim(),
-            title.Trim() // Description mirrors title initially
-        );
+            title.Trim(), // Description mirrors title initially
+            estimatedValue,
+            currency,
+            expectedCloseDate);
 
         opportunity.RaiseDomainEvent(new OpportunityCreated(
             opportunity.Id.Value,
@@ -101,9 +119,25 @@ public sealed class Opportunity : AggregateRoot<OpportunityId>
             contactId?.Value,
             title,
             businessUnitId,
-            DateTimeOffset.UtcNow));
+            DateTimeOffset.UtcNow,
+            estimatedValue,
+            string.IsNullOrWhiteSpace(currency) ? null : currency.ToUpperInvariant()));
 
         return opportunity;
+    }
+
+    /// <summary>
+    /// Updates the financial value fields on the Opportunity.
+    /// Informational VO fields only — no lifecycle change, no domain event raised.
+    /// </summary>
+    public void UpdateValue(
+        decimal? estimatedValue,
+        string? currency,
+        DateTimeOffset? expectedCloseDate)
+    {
+        EstimatedValue = estimatedValue;
+        Currency = string.IsNullOrWhiteSpace(currency) ? null : currency.ToUpperInvariant();
+        ExpectedCloseDate = expectedCloseDate;
     }
 
     /// <summary>
@@ -141,11 +175,11 @@ public sealed class Opportunity : AggregateRoot<OpportunityId>
             throw new CrmDomainException(
                 $"Opportunity '{Id}' is already closed and cannot be marked as won.");
 
-        Status         = OpportunityStatus.ClosedWon;
-        CloseReason    = reason;
-        CloseNotes     = notes?.Trim();
+        Status = OpportunityStatus.ClosedWon;
+        CloseReason = reason;
+        CloseNotes = notes?.Trim();
         ClosedByUserId = closedByUserId;
-        ClosedAt       = DateTimeOffset.UtcNow;
+        ClosedAt = DateTimeOffset.UtcNow;
 
         RaiseDomainEvent(new OpportunityWon(
             Id.Value,
@@ -168,11 +202,11 @@ public sealed class Opportunity : AggregateRoot<OpportunityId>
             throw new CrmDomainException(
                 $"Opportunity '{Id}' is already closed and cannot be marked as lost.");
 
-        Status         = OpportunityStatus.ClosedLost;
-        CloseReason    = reason;
-        CloseNotes     = notes?.Trim();
+        Status = OpportunityStatus.ClosedLost;
+        CloseReason = reason;
+        CloseNotes = notes?.Trim();
         ClosedByUserId = closedByUserId;
-        ClosedAt       = DateTimeOffset.UtcNow;
+        ClosedAt = DateTimeOffset.UtcNow;
 
         RaiseDomainEvent(new OpportunityLost(
             Id.Value,

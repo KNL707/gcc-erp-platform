@@ -29,13 +29,19 @@ public sealed record ContactTagged(
     string Tag,
     DateTimeOffset OccurredAt) : IDomainEvent;
 
+// Session 1 — expanded with optional contact fields at end
 public sealed record LeadCreated(
     Guid LeadId,
     Guid TenantId,
     Guid? AccountId,
     string Description,
     string Source,
-    DateTimeOffset OccurredAt) : IDomainEvent;
+    DateTimeOffset OccurredAt,
+    // new optional contact fields — positional defaults keep existing callers compiling:
+    string? FirstName = null,
+    string? LastName = null,
+    string? Email = null,
+    string? Company = null) : IDomainEvent;
 
 /// <summary>
 /// Published when a Lead is qualified and ready to become an Opportunity.
@@ -73,6 +79,7 @@ public sealed record LeadConverted(
     Guid BusinessUnitId,
     DateTimeOffset OccurredAt) : IDomainEvent;
 
+// Session 2 — expanded with optional value fields at end
 public sealed record OpportunityCreated(
     Guid OpportunityId,
     Guid TenantId,
@@ -81,7 +88,10 @@ public sealed record OpportunityCreated(
     Guid? ContactId,
     string Title,
     Guid BusinessUnitId,
-    DateTimeOffset OccurredAt) : IDomainEvent;
+    DateTimeOffset OccurredAt,
+    // new optional value fields — positional defaults keep existing callers compiling:
+    decimal? EstimatedValue = null,
+    string? Currency = null) : IDomainEvent;
 
 public sealed record OpportunityStageAdvanced(
     Guid OpportunityId,

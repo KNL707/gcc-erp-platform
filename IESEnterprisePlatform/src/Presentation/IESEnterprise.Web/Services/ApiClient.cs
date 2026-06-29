@@ -99,7 +99,19 @@ public sealed class ApiClient
         var response = await _http.SendAsync(request, ct);
         response.EnsureSuccessStatusCode();
     }
-
+    private async Task<TResult> PutStructAsync<TCommand, TResult>(
+       string url, TCommand command, CancellationToken ct = default)
+       where TResult : struct
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Put, url)
+        {
+            Content = JsonContent.Create(command, options: _json)
+        };
+        AddTenantHeader(request);
+        var response = await _http.SendAsync(request, ct);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<TResult>(_json, ct);
+    }
     private async Task DeleteAsync(string url, CancellationToken ct = default)
     {
         using var request = new HttpRequestMessage(HttpMethod.Delete, url);
@@ -441,9 +453,8 @@ public sealed class ApiClient
     // =========================================================================
     // CRM — Leads
     // =========================================================================
-
     public Task<IReadOnlyList<LeadSummaryDto>?> ListLeadsAsync(
-        Guid tenantId, Guid businessUnitId, CancellationToken ct = default)
+       Guid tenantId, Guid businessUnitId, CancellationToken ct = default)
     {
         var qs = BuildQueryString(
             ("tenantId", tenantId.ToString()), ("businessUnitId", businessUnitId.ToString()));
@@ -459,8 +470,8 @@ public sealed class ApiClient
     public Task DisqualifyLeadAsync(Guid id, DisqualifyLeadRequest request, CancellationToken ct = default) =>
         PutAsync($"/api/crm/leads/{id}/disqualify", request, ct);
 
-    public Task ConvertLeadAsync(Guid id, ConvertLeadRequest request, CancellationToken ct = default) =>
-        PutAsync($"/api/crm/leads/{id}/convert", request, ct);
+    public Task<Guid> ConvertLeadAsync(Guid id, ConvertLeadRequest request, CancellationToken ct = default) =>
+        PutStructAsync<ConvertLeadRequest, Guid>($"/api/crm/leads/{id}/convert", request, ct);
 
     // =========================================================================
     // CRM — Opportunities
@@ -506,6 +517,7 @@ public sealed class ApiClient
             ("tenantId", tenantId.ToString()), ("businessUnitId", businessUnitId.ToString()));
         return GetAsync<IReadOnlyList<ForecastDto>>($"/api/sales/forecast{qs}", ct);
     }
+
 
     // =========================================================================
     // SALES — Quotes
@@ -575,7 +587,9 @@ public sealed class ApiClient
 
     public Task AssignRepresentativeAsync(Guid id, AssignRepresentativeRequest request, CancellationToken ct = default) =>
         PostAsync($"/api/sales/territories/{id}/representatives", request, ct);
-
+    public Task UpdatePipelineStageAsync(
+    Guid opportunityId, UpdatePipelineStageRequest request, CancellationToken ct = default) =>
+    PutAsync($"/api/sales/pipeline/{opportunityId}/stage", request, ct);
     // =========================================================================
     // CAMPAIGN — Segments
     // =========================================================================
@@ -641,7 +655,7 @@ public sealed class ApiClient
 
     public Task<Guid> CreateWorkflowCampaignAsync(CreateWorkflowCampaignRequest request, CancellationToken ct = default) =>
         PostStructAsync<CreateWorkflowCampaignRequest, Guid>("/api/campaigns/workflows", request, ct);
-        
+
     public async Task AddWorkflowStepAsync(
         AddWorkflowStepRequest request, CancellationToken ct = default)
     {
@@ -714,7 +728,7 @@ public sealed class ApiClient
     // Alias used by existing screens
     public Task<Guid> RecordCampaignResponseAsync(RecordCampaignResponseRequest request, CancellationToken ct = default)
         => RecordResponseAsync(request, ct);
-    
+
     // =========================================================================
     // CAMPAIGN — Single Send detail + actions
     // =========================================================================
@@ -1090,6 +1104,7 @@ public sealed record CreateContactRequest(Guid TenantId, Guid BusinessUnitId, Gu
 public sealed record UpdateContactRequest(Guid TenantId, Guid BusinessUnitId, string FirstName, string LastName, string? Email, string? Phone);
 // Matches LeadResponse from CrmQueries.cs -- field names map via [JsonPropertyName]
 // where the API's record component name (LeadId) differs from the Web DTO (Id).
+// Session 3/4: expanded with new contact/context fields (all nullable for backward compat).
 public sealed record LeadSummaryDto(
     [property: JsonPropertyName("leadId")] Guid Id,
     Guid BusinessUnitId,
@@ -1100,16 +1115,72 @@ public sealed record LeadSummaryDto(
     string Status,
     string? DisqualificationReason,
     DateTimeOffset CreatedAt,
-    DateTimeOffset? QualifiedAt);
-public sealed record CreateLeadRequest(Guid TenantId, Guid BusinessUnitId, string FirstName, string LastName, string? Email, string? Company, string LeadSource);
+    DateTimeOffset? QualifiedAt,
+    // new fields (Sessions 1 + 3):
+    string? FirstName = null,
+    string? LastName = null,
+    string? Email = null,
+    string? Phone = null,
+    string? Company = null,
+    string? JobTitle = null,
+    string? Country = null,
+    string? City = null,
+    string Priority = "Medium",
+    decimal? EstimatedBudget = null);
+// Session 3/4: full contact + context fields. Description is constructed server-side
+// from FirstName + LastName; existing callers that passed all positional args must update.
+public sealed record CreateLeadRequest(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    string FirstName,
+    string LastName,
+    string? Email,
+    string? Company,
+    string LeadSource,
+    // new optional fields:
+    string? Phone = null,
+    string? JobTitle = null,
+    string? Country = null,
+    string? City = null,
+    decimal? EstimatedBudget = null,
+    string Priority = "Medium");
 public sealed record QualifyLeadRequest(Guid TenantId, Guid BusinessUnitId, Guid UserId, Guid? AccountId);
 public sealed record DisqualifyLeadRequest(Guid TenantId, Guid BusinessUnitId, string Reason);
-public sealed record OpportunitySummaryDto(Guid OpportunityId, string Title, string Status, decimal? EstimatedValue, string? Currency, DateTimeOffset? ExpectedCloseDate);
-public sealed record CreateOpportunityRequest(Guid TenantId, Guid BusinessUnitId, Guid LeadId,Guid AccountId, string Title);
+public sealed record OpportunitySummaryDto(Guid OpportunityId, string Title, string Status,
+                                         DateTimeOffset? CreatedAt, decimal? EstimatedValue, string? Currency);
+// Session 4: expanded with optional value fields.
+public sealed record CreateOpportunityRequest(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid LeadId,
+    Guid AccountId,
+    string Title,
+    decimal? EstimatedValue = null,
+    string? Currency = null,
+    DateTimeOffset? ExpectedCloseDate = null);
 public sealed record AdvanceStageRequest(Guid TenantId, Guid BusinessUnitId, string NewStage);
 public sealed record MarkWonRequest(Guid TenantId, Guid BusinessUnitId, string CloseReason = "RelationshipWon", string? CloseNotes = null);
 public sealed record MarkLostRequest(Guid TenantId, Guid BusinessUnitId, string CloseReason = "Other", string? CloseNotes = null);
-public sealed record ConvertLeadRequest(Guid TenantId, Guid BusinessUnitId, string OpportunityTitle, Guid? AccountId = null, string? Currency = null);
+// Session 3/4: full conversion request — account/contact creation + opportunity value fields.
+public sealed record ConvertLeadRequest(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    string OpportunityTitle,
+    Guid? AccountId = null,
+    string? Currency = null,
+    // opportunity value fields (Session 4):
+    decimal? EstimatedValue = null,
+    DateTimeOffset? ExpectedCloseDate = null,
+    // account creation at conversion time (Session 3):
+    bool CreateAccount = false,
+    string? NewAccountName = null,
+    string? NewAccountType = "Prospect",
+    // contact creation at conversion time (Session 3):
+    bool CreateContact = false,
+    string? ContactFirstName = null,
+    string? ContactLastName = null,
+    string? ContactEmail = null,
+    string? ContactPhone = null);
 
 // ── Sales ─────────────────────────────────────────────────────────────────────
 public sealed record PipelineEntryDto(Guid Id, Guid OpportunityId, string Stage, decimal? EstimatedValue, decimal? WeightedValue, bool IsOpen, bool IsWon, bool IsLost);
@@ -1126,7 +1197,8 @@ public sealed record CreateSalesMethodRequest(Guid TenantId, Guid BusinessUnitId
 public sealed record SalesTerritoryDto(Guid Id, string Name, string TerritoryType, bool IsActive, int RepCount);
 public sealed record CreateTerritoryRequest(Guid TenantId, Guid BusinessUnitId, string Name, string TerritoryType);
 public sealed record AssignRepresentativeRequest(Guid TenantId, Guid BusinessUnitId, Guid UserId, string FullName, string? Email);
-
+public sealed record UpdatePipelineStageRequest(Guid TenantId, Guid BusinessUnitId, string StageName,
+                                                         decimal ProbabilityPercent, decimal EstimatedValue);
 // ── Security — paged result wrapper ──────────────────────────────────────────
 public sealed record PagedResultDto<T>(IReadOnlyList<T> Items, int TotalCount, int Page, int PageSize)
 {
@@ -1226,8 +1298,8 @@ public sealed record ScheduleCampaignRequest(Guid TenantId, Guid BusinessUnitId,
 public sealed record SelectWinningVariantRequest(Guid TenantId, Guid BusinessUnitId, string WinningLabel);
 public sealed record WorkflowCampaignDto(Guid Id, string Name, string Description, string Status, Guid SegmentId, int StepCount, DateTimeOffset CreatedAt);
 public sealed record CreateWorkflowCampaignRequest(Guid TenantId, Guid BusinessUnitId, string Name, string Description, Guid SegmentId, decimal? BudgetAmount, string? BudgetCurrency);
-public sealed record AddWorkflowStepRequest(Guid TenantId, Guid BusinessUnitId, Guid CampaignId, int Order, 
-                                            string Label, int ActionType, string? ActionData = null); 
+public sealed record AddWorkflowStepRequest(Guid TenantId, Guid BusinessUnitId, Guid CampaignId, int Order,
+                                            string Label, int ActionType, string? ActionData = null);
 public sealed record AddWorkflowTransitionRequest(Guid TenantId, Guid BusinessUnitId, Guid CampaignId, Guid FromStepId, Guid ToStepId, int ConditionType);
 public sealed record ActivateWorkflowCampaignRequest(Guid TenantId, Guid BusinessUnitId, Guid CampaignId);
 public sealed record EnrollmentDto(Guid Id, Guid ContactId, string Status, DateTimeOffset EnrolledAt, DateTimeOffset? CompletedAt, Guid? CurrentStepId);

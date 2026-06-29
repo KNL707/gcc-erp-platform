@@ -36,6 +36,18 @@ public sealed class Lead : AggregateRoot<LeadId>
     public DateTimeOffset? QualifiedAt { get; private set; }
     public DateTimeOffset? DisqualifiedAt { get; private set; }
 
+    // New contact fields (Session 1) — all nullable for backward compat with existing DB rows
+    public string? FirstName { get; private set; }
+    public string? LastName { get; private set; }
+    public string? Email { get; private set; }
+    public string? Phone { get; private set; }
+    public string? Company { get; private set; }
+    public string? JobTitle { get; private set; }
+    public string? Country { get; private set; }
+    public string? City { get; private set; }
+    public decimal? EstimatedBudget { get; private set; }
+    public LeadPriority Priority { get; private set; }
+
     // EF Core constructor
     private Lead() : base(new LeadId(Guid.NewGuid())) { }
 
@@ -46,16 +58,36 @@ public sealed class Lead : AggregateRoot<LeadId>
         AccountId? accountId,
         ContactId? contactId,
         string description,
-        LeadSource source) : base(id)
+        LeadSource source,
+        string? firstName,
+        string? lastName,
+        string? email,
+        string? phone,
+        string? company,
+        string? jobTitle,
+        string? country,
+        string? city,
+        decimal? estimatedBudget,
+        LeadPriority priority) : base(id)
     {
-        TenantId       = tenantId;
+        TenantId = tenantId;
         BusinessUnitId = businessUnitId;
-        AccountId      = accountId;
-        ContactId      = contactId;
-        Description    = description;
-        Source         = source;
-        Status         = LeadStatus.New;
-        CreatedAt      = DateTimeOffset.UtcNow;
+        AccountId = accountId;
+        ContactId = contactId;
+        Description = description;
+        Source = source;
+        Status = LeadStatus.New;
+        CreatedAt = DateTimeOffset.UtcNow;
+        FirstName = firstName;
+        LastName = lastName;
+        Email = email;
+        Phone = phone;
+        Company = company;
+        JobTitle = jobTitle;
+        Country = country;
+        City = city;
+        EstimatedBudget = estimatedBudget;
+        Priority = priority;
     }
 
     public static Lead Create(
@@ -64,20 +96,55 @@ public sealed class Lead : AggregateRoot<LeadId>
         string description,
         LeadSource source,
         AccountId? accountId = null,
-        ContactId? contactId = null)
+        ContactId? contactId = null,
+        // new optional contact fields:
+        string? firstName = null,
+        string? lastName = null,
+        string? email = null,
+        string? phone = null,
+        string? company = null,
+        string? jobTitle = null,
+        string? country = null,
+        string? city = null,
+        decimal? estimatedBudget = null,
+        LeadPriority priority = LeadPriority.Medium)
     {
         if (string.IsNullOrWhiteSpace(description))
             throw new CrmDomainException("Lead description is required.");
 
         var lead = new Lead(
             LeadId.New(), tenantId, businessUnitId,
-            accountId, contactId, description.Trim(), source);
+            accountId, contactId, description.Trim(), source,
+            string.IsNullOrWhiteSpace(firstName) ? null : firstName.Trim(),
+            string.IsNullOrWhiteSpace(lastName) ? null : lastName.Trim(),
+            string.IsNullOrWhiteSpace(email) ? null : email.Trim(),
+            string.IsNullOrWhiteSpace(phone) ? null : phone.Trim(),
+            string.IsNullOrWhiteSpace(company) ? null : company.Trim(),
+            string.IsNullOrWhiteSpace(jobTitle) ? null : jobTitle.Trim(),
+            string.IsNullOrWhiteSpace(country) ? null : country.Trim(),
+            string.IsNullOrWhiteSpace(city) ? null : city.Trim(),
+            estimatedBudget,
+            priority);
 
         lead.RaiseDomainEvent(new LeadCreated(
             lead.Id.Value, tenantId.Value, accountId?.Value,
-            description, source.ToString(), DateTimeOffset.UtcNow));
+            description, source.ToString(), DateTimeOffset.UtcNow,
+            firstName, lastName, email, company));
 
         return lead;
+    }
+
+    /// <summary>
+    /// Links an Account to this Lead without requiring qualification.
+    /// Used by ConvertLeadHandler when a new Account is created at conversion time.
+    /// No domain event — internal state link only.
+    /// </summary>
+    public void LinkAccount(AccountId accountId)
+    {
+        if (AccountId is not null)
+            throw new CrmDomainException($"Lead '{Id}' already has an Account linked.");
+
+        AccountId = accountId;
     }
 
     /// <summary>
@@ -94,10 +161,10 @@ public sealed class Lead : AggregateRoot<LeadId>
             throw new CrmDomainException(
                 $"Lead '{Id}' is disqualified and cannot be qualified.");
 
-        AccountId         = accountId;
-        Status            = LeadStatus.Qualified;
+        AccountId = accountId;
+        Status = LeadStatus.Qualified;
         QualifiedByUserId = qualifiedByUserId;
-        QualifiedAt       = DateTimeOffset.UtcNow;
+        QualifiedAt = DateTimeOffset.UtcNow;
 
         RaiseDomainEvent(new LeadQualified(
             Id.Value, TenantId.Value, accountId.Value,
@@ -118,9 +185,9 @@ public sealed class Lead : AggregateRoot<LeadId>
         if (string.IsNullOrWhiteSpace(reason))
             throw new CrmDomainException("Disqualification reason is required.");
 
-        Status                  = LeadStatus.Disqualified;
-        DisqualificationReason  = reason.Trim();
-        DisqualifiedAt          = DateTimeOffset.UtcNow;
+        Status = LeadStatus.Disqualified;
+        DisqualificationReason = reason.Trim();
+        DisqualifiedAt = DateTimeOffset.UtcNow;
 
         RaiseDomainEvent(new LeadDisqualified(
             Id.Value, TenantId.Value, reason, DateTimeOffset.UtcNow));
@@ -155,7 +222,14 @@ public sealed class Lead : AggregateRoot<LeadId>
 
 public enum LeadStatus
 {
-    New           = 1,
-    Qualified     = 2,
-    Disqualified  = 3,
+    New = 1,
+    Qualified = 2,
+    Disqualified = 3,
+}
+
+public enum LeadPriority
+{
+    Low = 1,
+    Medium = 2,
+    High = 3,
 }

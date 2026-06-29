@@ -1,6 +1,6 @@
+using IESEnterprise.CustomerRelationship.Domain.DomainEvents;
 using IESEnterprise.Platform.Multitenancy;
 using IESEnterprise.SalesManagement.Domain.Ports.Repositories;
-using IESEnterprise.SalesManagement.Infrastructure.Messaging;
 using IESEnterprise.SalesManagement.Infrastructure.Persistence;
 using IESEnterprise.SalesManagement.Infrastructure.Persistence.Repositories;
 using MassTransit;
@@ -16,11 +16,22 @@ public static class SalesManagementExtensions
         this IServiceCollection services,
         IConfiguration configuration)
     {
+        // ── DbContext ──────────────────────────────────────────────────────────
         services.AddDbContext<SalesDbContext>((sp, opts) =>
         {
-            var resolver   = sp.GetRequiredService<ITenantConnectionResolver>();
-            var tenantCtx  = sp.GetRequiredService<ITenantContext>();
-            var connString = resolver.Resolve(tenantCtx.CurrentTenantSlug, "sales");
+            var resolver = sp.GetRequiredService<ITenantConnectionResolver>();
+            var tenantCtx = sp.GetRequiredService<ITenantContext>();
+
+            // Guard: MassTransit consumers run on background threads with no HTTP
+            // context — ITenantContext.IsResolved is false in that scope.
+            // This is the same guard applied in CustomerRelationshipExtensions.cs.
+            // Fall back to the platform connection string so SalesDbContext can be
+            // instantiated for the consumer scope. The consumer supplies TenantId
+            // directly from the message payload, so queries remain tenant-scoped.
+            var connString = tenantCtx.IsResolved
+                ? resolver.Resolve(tenantCtx.CurrentTenantSlug, "sales")
+                : configuration.GetConnectionString("Platform")
+                  ?? "Server=THUNDER-BIRD\\SQLML;Database=IES_Enterprise_Model;User Id=sa;Password=sa@2026;TrustServerCertificate=True;";
 
             opts.UseSqlServer(connString, sql =>
             {
@@ -30,23 +41,25 @@ public static class SalesManagementExtensions
             });
         });
 
-        services.AddScoped<ISalesPipelineRepository, SqlServerSalesPipelineRepository>();
-        services.AddScoped<IQuoteRepository, SqlServerQuoteRepository>();
+        // ── Repositories ───────────────────────────────────────────────────────
         services.AddScoped<ISalesMethodRepository, SqlServerSalesMethodRepository>();
         services.AddScoped<ISalesTerritoryRepository, SqlServerSalesTerritoryRepository>();
+        services.AddScoped<IQuoteRepository, SqlServerQuoteRepository>();
         services.AddScoped<IPriceListRepository, SqlServerPriceListRepository>();
-
-        services.AddMediatR(cfg =>
-            cfg.RegisterServicesFromAssembly(typeof(SalesManagementExtensions).Assembly));
+        services.AddScoped<ISalesPipelineRepository, SqlServerSalesPipelineRepository>();
 
         return services;
     }
 
-    public static IBusRegistrationConfigurator AddSalesManagementConsumers(
-    this IBusRegistrationConfigurator configurator)
-    {
-        configurator.AddConsumer<LeadConvertedConsumer>();
-        configurator.AddConsumer<OpportunityWonConsumer>();
-        return configurator;
-    }
+    /// <summary>
+    /// Registers the Sales MassTransit consumers into the bus configurator.
+    /// Called from Api/Program.cs inside AddMassTransit.
+    /// </summary>
+    //public static IBusRegistrationConfigurator AddSalesManagementConsumers(
+    //    this IBusRegistrationConfigurator configurator)
+    //{
+    //    configurator.AddConsumer<LeadConvertedConsumer>();
+    //    configurator.AddConsumer<OpportunityWonConsumer>();
+    //    return configurator;
+    //}
 }

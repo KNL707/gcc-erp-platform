@@ -33,6 +33,11 @@
                     <span class="pkpi-num">@_all.Count(o => o.Status == "ClosedLost")</span>
                     <span class="pkpi-lbl">Lost</span>
                 </div>
+                <div class="pkpi-divider"></div>
+                <div class="pkpi pkpi-value">
+                    <span class="pkpi-num">@PipelineValueDisplay</span>
+                    <span class="pkpi-lbl">Pipeline</span>
+                </div>
             </div>
         }
     </div>
@@ -84,8 +89,13 @@
 
                                 <div class="k-card-title">@opp.Title</div>
 
+                                @* ── Value line (Session 5) — shown for all cards ── *@
+                                <div class="k-card-value @(opp.EstimatedValue.HasValue ? "k-value-set" : "k-value-empty")">
+                                    @opp.ValueDisplay
+                                </div>
+
                                 <div class="k-card-meta">
-                                    <span class="k-card-date">@opp.LoadedAt.ToString("dd MMM yyyy")</span>
+                                    <span class="k-card-date">@opp.DateDisplay</span>
                                     @if (opp.IsClosed)
                                     {
                                         <span class="k-closed-badge @(opp.Status == "ClosedWon" ? "k-won-badge" : "k-lost-badge")">
@@ -251,8 +261,9 @@
     .pkpi-num       { font-size: 1.3rem; font-weight: 900; line-height: 1; letter-spacing: -.03em; }
     .pkpi-lbl       { font-size: .62rem; font-weight: 700; text-transform: uppercase; letter-spacing: .07em; color: var(--rz-text-secondary-color); margin-top: .1rem; }
     .pkpi-divider   { width: 1px; height: 28px; background: var(--rz-border-disabled-color); }
-    .pkpi-won .pkpi-num  { color: #16a34a; }
-    .pkpi-lost .pkpi-num { color: #dc2626; }
+    .pkpi-won .pkpi-num   { color: #16a34a; }
+    .pkpi-lost .pkpi-num  { color: #dc2626; }
+    .pkpi-value .pkpi-num { color: #7c3aed; font-size: 1.05rem; }
 
     /* ── Board ── */
     .kanban-board {
@@ -291,9 +302,15 @@
     }
     .k-card-closed { opacity: .5; }
 
-    .k-card-title { font-size: .82rem; font-weight: 700; color: var(--rz-text-color); line-height: 1.35; margin-bottom: .4rem; }
-    .k-card-meta  { display: flex; align-items: center; justify-content: space-between; margin-bottom: .5rem; }
-    .k-card-date  { font-size: .67rem; color: var(--rz-text-secondary-color); }
+    .k-card-title  { font-size: .82rem; font-weight: 700; color: var(--rz-text-color); line-height: 1.35; margin-bottom: .3rem; }
+
+    /* ── Value line (Session 5) ── */
+    .k-card-value  { font-size: .78rem; font-weight: 700; margin-bottom: .35rem; }
+    .k-value-set   { color: #16a34a; }
+    .k-value-empty { color: var(--rz-text-disabled-color, #9ca3af); font-style: italic; }
+
+    .k-card-meta   { display: flex; align-items: center; justify-content: space-between; margin-bottom: .5rem; }
+    .k-card-date   { font-size: .67rem; color: var(--rz-text-secondary-color); }
 
     .k-closed-badge  { font-size: .6rem; font-weight: 800; padding: .1rem .42rem; border-radius: 999px; text-transform: uppercase; letter-spacing: .06em; }
     .k-won-badge     { background: #dcfce7; color: #15803d; }
@@ -374,6 +391,14 @@
          "PriceTooHigh","ProductNotCompetitive", "RequirementsNotMet", "RepeatedContactsUnwilling", "TimingNotRight",
          "Other"];
 
+    // ── Pipeline KPI — total value of open opportunities ────────────────────
+
+    private string PipelineValueDisplay =>
+        _all.Where(o => !o.IsClosed && o.EstimatedValue.HasValue)
+            .Sum(o => o.EstimatedValue!.Value) is var total && total > 0
+        ? $"AED {total:N0}"
+        : "—";
+
     // ── Lifecycle ────────────────────────────────────────────────────────────
 
     protected override async Task OnTenantLoadAsync() => await LoadAsync();
@@ -386,7 +411,6 @@
         StateHasChanged();
         try
         {
-            // Pre-populate every bucket so empty columns always render
             _byStage = Stages.ToDictionary(s => s.Key, _ => new List<OppItem>());
             _all     = [];
 
@@ -395,12 +419,16 @@
 
             foreach (var o in opps)
             {
-                // OpportunitySummaryDto.OpportunityId — matches JSON key 'opportunityId' from the API
-                // This was the root cause of all 404s — every action was sending Guid.Empty
-                var item = new OppItem(o.OpportunityId, o.Title, o.Status);
+                var item = new OppItem(
+                    o.OpportunityId,
+                    o.Title,
+                    o.Status,
+                    o.CreatedAt,        // from DB via Session 4 wire-up; nullable
+                    o.EstimatedValue,
+                    o.Currency);
+
                 _all.Add(item);
 
-                // Exact-match bucket resolution — fixes ClosedWon/ClosedLost falling into Prospecting
                 var bucket = Stages
                     .Select(s => s.Key)
                     .FirstOrDefault(k => string.Equals(k, o.Status, StringComparison.OrdinalIgnoreCase))
@@ -517,14 +545,25 @@
 
     // ── Records ──────────────────────────────────────────────────────────────
 
-    // LoadedAt uses UtcNow — OpportunitySummaryDto does not currently carry CreatedAt.
-    // Add CreatedAt to the DTO + ListOpportunitiesQueryHandler projection when needed.
+    // Session 5: OppItem expanded with value fields and real CreatedAt from DB.
+    // CreatedAt is nullable for backward compat with any pre-migration records
+    // that don't carry the field yet — falls back to a safe display.
     private sealed record OppItem(
-        Guid   OpportunityId,
-        string Title,
-        string Status)
+        Guid            OpportunityId,
+        string          Title,
+        string          Status,
+        DateTimeOffset? CreatedAt,
+        decimal?        EstimatedValue,
+        string?         Currency)
     {
-        public DateTimeOffset LoadedAt  { get; } = DateTimeOffset.UtcNow;
-        public bool           IsClosed  => Status is "ClosedWon" or "ClosedLost";
+        public bool   IsClosed     => Status is "ClosedWon" or "ClosedLost";
+        public string ValueDisplay =>
+            EstimatedValue.HasValue
+            ? $"{Currency ?? "AED"} {EstimatedValue.Value:N0}"
+            : "—";
+        public string DateDisplay  =>
+            CreatedAt.HasValue
+            ? CreatedAt.Value.ToString("dd MMM yyyy")
+            : "—";
     }
 }

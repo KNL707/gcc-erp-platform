@@ -1,6 +1,7 @@
 using System.Reflection;
 using NetArchTest.Rules;
 using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
+using Xunit;
 
 namespace IESEnterprise.Architecture.Tests;
 

@@ -2,6 +2,8 @@
 @using IESEnterprise.Web.Services
 @inject IESEnterprise.Web.Services.ApiClient Api
 @inject IESEnterprise.Web.Auth.ICurrentUserContext UserContext
+@inject NotificationService Notifications
+@inject DialogService Dialogs
 
 <PageTitle>Sales Pipeline</PageTitle>
 
@@ -44,8 +46,10 @@
                         <Columns>
                             <RadzenDataGridColumn TItem="PipelineEntryDto"
                                                   Property="OpportunityId" Title="Opportunity"
-                                                  Width="280px">
-                                <Template Context="e">@e.OpportunityId</Template>
+                                                  Width="310px">
+                                <Template Context="e">
+                                    <code style="font-size:0.8em">@e.OpportunityId</code>
+                                </Template>
                             </RadzenDataGridColumn>
                             <RadzenDataGridColumn TItem="PipelineEntryDto"
                                                   Property="EstimatedValue" Title="Est. Value"
@@ -62,8 +66,8 @@
                                 </Template>
                             </RadzenDataGridColumn>
                             <RadzenDataGridColumn TItem="PipelineEntryDto"
-                                                  Property="IsWon" Title="Status"
-                                                  Width="100px" TextAlign="TextAlign.Center">
+                                                  Title="Status" Width="100px"
+                                                  TextAlign="TextAlign.Center">
                                 <Template Context="e">
                                     @if (e.IsWon)
                                     {
@@ -77,6 +81,16 @@
                                     {
                                         <RadzenBadge BadgeStyle="BadgeStyle.Info" Text="Open" />
                                     }
+                                </Template>
+                            </RadzenDataGridColumn>
+                            <RadzenDataGridColumn TItem="PipelineEntryDto"
+                                                  Title="Move Stage" Width="130px"
+                                                  TextAlign="TextAlign.Center">
+                                <Template Context="e">
+                                    <RadzenButton Icon="swap_horiz" Size="ButtonSize.Small"
+                                                  ButtonStyle="ButtonStyle.Secondary"
+                                                  Click="@(() => OpenMoveStagePanel(e))"
+                                                  title="Update stage" />
                                 </Template>
                             </RadzenDataGridColumn>
                         </Columns>
@@ -100,9 +114,43 @@
                     </RadzenText>
                 </div>
                 <div>
-                    <RadzenText TextStyle="TextStyle.Caption">Open Opportunities</RadzenText>
+                    <RadzenText TextStyle="TextStyle.Caption">Open</RadzenText>
                     <RadzenText TextStyle="TextStyle.H6">@_entries.Count(e => e.IsOpen)</RadzenText>
                 </div>
+            </RadzenStack>
+        </RadzenCard>
+    }
+
+    @* ── Move stage panel ─────────────────────────────────────────────────── *@
+    @if (_showMoveStage && _selectedEntry is not null)
+    {
+        <RadzenCard>
+            <RadzenStack Gap="1rem">
+                <RadzenText TextStyle="TextStyle.H6">Update Pipeline Stage</RadzenText>
+                <RadzenRow>
+                    <RadzenColumn Size="6">
+                        <RadzenLabel Text="Stage Name" />
+                        <RadzenTextBox @bind-Value="_newStage" Style="width:100%"
+                                       Placeholder="e.g. Proposal, Negotiation, Closing" />
+                    </RadzenColumn>
+                    <RadzenColumn Size="3">
+                        <RadzenLabel Text="Probability %" />
+                        <RadzenNumeric @bind-Value="_newProbability" Style="width:100%"
+                                       Min="0" Max="100" Format="0.##" />
+                    </RadzenColumn>
+                    <RadzenColumn Size="3">
+                        <RadzenLabel Text="Estimated Value" />
+                        <RadzenNumeric @bind-Value="_newEstimatedValue" Style="width:100%"
+                                       Min="0" Format="0.00" />
+                    </RadzenColumn>
+                </RadzenRow>
+                <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem">
+                    <RadzenButton Text="Update" ButtonStyle="ButtonStyle.Primary"
+                                  Disabled="@string.IsNullOrWhiteSpace(_newStage)"
+                                  Click="@MoveStageAsync" />
+                    <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
+                                  Click="@(() => _showMoveStage = false)" />
+                </RadzenStack>
             </RadzenStack>
         </RadzenCard>
     }
@@ -113,10 +161,16 @@
     [CascadingParameter(Name = "ActiveBusinessUnitId")]
     private Guid ActiveBusinessUnitId { get; set; }
 
-    private List<PipelineEntryDto> _entries = [];
-    private bool    _loading  = false;
-    private string? _error    = null;
-    private Guid    _loadedBuId;
+    private List<PipelineEntryDto> _entries       = [];
+    private bool                   _loading       = false;
+    private string?                _error         = null;
+    private Guid                   _loadedBuId;
+
+    private bool               _showMoveStage      = false;
+    private PipelineEntryDto?  _selectedEntry;
+    private string?            _newStage;
+    private decimal            _newProbability     = 0m;
+    private decimal            _newEstimatedValue  = 0m;
 
     protected override async Task OnInitializedAsync()
     {
@@ -135,6 +189,7 @@
     {
         _loading = true;
         _error   = null;
+        _showMoveStage = false;
         try
         {
             var result = await Api.GetPipelineAsync(
@@ -145,9 +200,37 @@
         {
             _error = $"Couldn't load pipeline: {ex.Message}";
         }
-        finally
+        finally { _loading = false; }
+    }
+
+    private void OpenMoveStagePanel(PipelineEntryDto entry)
+    {
+        _selectedEntry     = entry;
+        _newStage          = entry.Stage;
+        _newProbability    = entry.WeightedValue.HasValue && entry.EstimatedValue.HasValue && entry.EstimatedValue.Value > 0
+                                ? Math.Round((entry.WeightedValue.Value / entry.EstimatedValue.Value) * 100, 2)
+                                : 0m;
+        _newEstimatedValue = entry.EstimatedValue ?? 0m;
+        _showMoveStage     = true;
+    }
+
+    private async Task MoveStageAsync()
+    {
+        if (_selectedEntry is null || string.IsNullOrWhiteSpace(_newStage)) return;
+        try
         {
-            _loading = false;
+            await Api.UpdatePipelineStageAsync(
+                _selectedEntry.OpportunityId,
+                new UpdatePipelineStageRequest(
+                    UserContext.TenantId.Value, ActiveBusinessUnitId,
+                    _newStage!, _newProbability, _newEstimatedValue));
+            _showMoveStage = false;
+            Notifications.Notify(NotificationSeverity.Success, "Stage updated");
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message);
         }
     }
 }

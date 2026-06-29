@@ -1,5 +1,4 @@
 using IESEnterprise.Platform.Multitenancy;
-using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using IESEnterprise.SalesManagement.Domain.Aggregates;
 using IESEnterprise.SalesManagement.Infrastructure.Persistence.Configurations;
 using Microsoft.EntityFrameworkCore;
@@ -9,7 +8,10 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence;
 public sealed class SalesDbContext : DbContext
 {
     private readonly ITenantSchemaResolver _schemaResolver;
-    private readonly ITenantContext _tenantContext;
+
+    // ITenantContext deliberately NOT stored — global query filters using the
+    // TenantId VO trigger IConvertible / Sanitize crash in EF Core 10 (v9 rule 5.11).
+    // Tenant isolation is enforced at repository level via EF.Property<Guid> comparisons.
 
     private string Schema => _schemaResolver.Resolve("sales");
 
@@ -21,12 +23,10 @@ public sealed class SalesDbContext : DbContext
 
     public SalesDbContext(
         DbContextOptions<SalesDbContext> options,
-        ITenantSchemaResolver schemaResolver,
-        ITenantContext tenantContext)
+        ITenantSchemaResolver schemaResolver)
         : base(options)
     {
         _schemaResolver = schemaResolver;
-        _tenantContext = tenantContext;
     }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -41,26 +41,10 @@ public sealed class SalesDbContext : DbContext
         modelBuilder.ApplyConfiguration(new PriceListConfiguration());
         modelBuilder.ApplyConfiguration(new SalesPipelineEntryConfiguration());
 
-        // Global query filters.
-        // Using raw Guid comparison via EF.Property to avoid IConvertible crash
-        // that occurs when TenantId VO passes through ValueConverter.Sanitize
-        // in EF Core 10 (v9 rule 5.11 — use raw parameterised SQL or EF.Property).
-        var tenantId = _tenantContext.CurrentTenantId.Value;
-
-        modelBuilder.Entity<SalesMethod>()
-            .HasQueryFilter(x => EF.Property<TenantId>(x, "TenantId") == _tenantContext.CurrentTenantId);
-
-        modelBuilder.Entity<SalesTerritory>()
-            .HasQueryFilter(x => EF.Property<TenantId>(x, "TenantId") == _tenantContext.CurrentTenantId);
-
-        modelBuilder.Entity<Quote>()
-            .HasQueryFilter(x => EF.Property<TenantId>(x, "TenantId") == _tenantContext.CurrentTenantId);
-
-        modelBuilder.Entity<PriceList>()
-            .HasQueryFilter(x => EF.Property<TenantId>(x, "TenantId") == _tenantContext.CurrentTenantId);
-
-        modelBuilder.Entity<SalesPipelineEntry>()
-            .HasQueryFilter(x => EF.Property<TenantId>(x, "TenantId") == _tenantContext.CurrentTenantId);
+        // No global query filters — removed to prevent IConvertible / Sanitize
+        // crash in EF Core 10 when TenantId VO passes through ValueConverter.
+        // Every repository method includes explicit TenantId + BusinessUnitId
+        // WHERE clauses using EF.Property<Guid> for defence-in-depth.
 
         base.OnModelCreating(modelBuilder);
     }

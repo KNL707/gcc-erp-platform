@@ -176,9 +176,10 @@ public sealed record MarkOpportunityWonCommand(
 }
 
 
+
 internal sealed class MarkOpportunityWonHandler(
     IOpportunityRepository opportunityRepository,
-    IBus bus) : ICommandHandler<MarkOpportunityWonCommand>
+    IPublishEndpoint publishEndpoint) : ICommandHandler<MarkOpportunityWonCommand>
 {
     public async Task<Unit> Handle(MarkOpportunityWonCommand command, CancellationToken ct)
     {
@@ -195,16 +196,16 @@ internal sealed class MarkOpportunityWonHandler(
 
         await opportunityRepository.UpdateAsync(opportunity, ct);
 
-        // Publish cross-context event to SalesManagement.
-        // OpportunityWonConsumer calls SalesPipelineEntry.MarkWon().
-        var domainEvent = opportunity.DomainEvents
-            .OfType<OpportunityWon>()
-            .FirstOrDefault();
-
-        if (domainEvent is not null)
-            await bus.Publish(domainEvent, ct);
-
-        opportunity.ClearDomainEvents();
+        await publishEndpoint.Publish(new OpportunityWon(
+            opportunity.Id.Value,
+            tenantId.Value,
+            opportunity.AccountId.Value,
+            opportunity.LeadId.Value,
+            opportunity.ContactId?.Value,
+            reason.ToString(),
+            command.CloseNotes,
+            command.ClosedByUserId,
+            DateTimeOffset.UtcNow), ct);
 
         return Unit.Value;
     }

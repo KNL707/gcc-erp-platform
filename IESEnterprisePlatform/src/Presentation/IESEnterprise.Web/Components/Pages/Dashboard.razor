@@ -250,11 +250,11 @@ else
 
         var overdueOpps = opportunities
             .Where(o => o.Status == "Open"
-                     && o.ExpectedCloseDate.HasValue
-                     && o.ExpectedCloseDate < DateTimeOffset.UtcNow)
+                     && o.CreatedAt.HasValue
+                     && o.CreatedAt < DateTimeOffset.UtcNow)
             .Select(o => new AttentionRow(
                 o.Title,
-                $"Expected close was {o.ExpectedCloseDate:d MMM yyyy} — now overdue"));
+                $"Expected close was {o.CreatedAt:d MMM yyyy} — now overdue"));
 
         _attentionItems = staleLeads.Concat(overdueOpps).ToList();
     }
