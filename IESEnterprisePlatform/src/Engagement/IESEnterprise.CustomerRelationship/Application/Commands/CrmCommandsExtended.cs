@@ -1,3 +1,4 @@
+using IESEnterprise.CustomerRelationship.Application;
 using IESEnterprise.CustomerRelationship.Domain.Aggregates;
 using IESEnterprise.CustomerRelationship.Domain.DomainEvents;
 using IESEnterprise.CustomerRelationship.Domain.Exceptions;
@@ -135,13 +136,31 @@ public sealed record AdvanceOpportunityStageCommand(
     Guid TenantId,
     Guid BusinessUnitId,
     Guid OpportunityId,
-    string NextStatus) : ICommand, IBusinessUnitScoped
+    string NextStatus,
+    Guid? ChangedByUserId = null) : ICommand, IBusinessUnitScoped
 {
     Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
 }
 
+/// <summary>
+/// Handler amended in Session 3 (Opportunity Stage Attachments plan) to enforce
+/// the stage-gate document requirement before advancing.
+///
+/// Gate logic:
+///   1. Look up the required Stage tag for the requested target stage via
+///      StageDocumentRequirements (static config — Phase 1).
+///   2. If a tag is required, call ExistsForOpportunityAndStageAsync — a
+///      lightweight AnyAsync() that does NOT load FileData bytes.
+///   3. If the requirement is unmet, throw CrmDomainException (→ HTTP 400).
+///   4. Only then advance the stage on the aggregate.
+///
+/// ClosedLost transitions are not gated (see StageDocumentRequirements XML doc).
+/// </summary>
 internal sealed class AdvanceOpportunityStageHandler(
-    IOpportunityRepository opportunityRepository) : ICommandHandler<AdvanceOpportunityStageCommand>
+                            IOpportunityRepository opportunityRepository,
+                            IOpportunityStageAttachmentRepository attachmentRepository,
+                            IOpportunityStageHistoryRepository historyRepository)
+                                                        : ICommandHandler<AdvanceOpportunityStageCommand>
 {
     public async Task<Unit> Handle(AdvanceOpportunityStageCommand command, CancellationToken ct)
     {
@@ -153,10 +172,29 @@ internal sealed class AdvanceOpportunityStageHandler(
 
         if (!Enum.TryParse<OpportunityStatus>(command.NextStatus, ignoreCase: true, out var nextStatus))
             throw new CrmDomainException($"Unknown OpportunityStatus '{command.NextStatus}'.");
+        var previousStatus = opportunity.Status;
+        // ── Stage-gate document check ─────────────────────────────────────────
+        var requiredTag = StageDocumentRequirements.RequiredStageTagFor(nextStatus.ToString());
+        if (requiredTag is not null)
+        {
+            var hasRequiredDoc = await attachmentRepository.ExistsForOpportunityAndStageAsync(
+                opportunityId, requiredTag, tenantId, ct);
+
+            if (!hasRequiredDoc)
+                throw new CrmDomainException(
+                    $"Cannot advance to '{nextStatus}': at least one document tagged " +
+                    $"'{requiredTag}' must be uploaded for this opportunity first.");
+        }
+        // ─────────────────────────────────────────────────────────────────────
 
         opportunity.AdvanceStage(nextStatus);
-
         await opportunityRepository.UpdateAsync(opportunity, ct);
+
+        await historyRepository.AddAsync(OpportunityStageHistory.Create(
+                    tenantId, command.BusinessUnitId, opportunityId,
+                    previousStatus.ToString(), nextStatus.ToString(),
+                    reason: null, notes: null, changedByUserId: command.ChangedByUserId), ct);
+                          
         return Unit.Value;
     }
 }
@@ -175,10 +213,15 @@ public sealed record MarkOpportunityWonCommand(
     Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
 }
 
-
-
+/// <summary>
+/// Handler amended in Session 3 to enforce the "Negotiation" document gate
+/// before allowing a ClosedWon close. MarkLost is deliberately NOT gated —
+/// see StageDocumentRequirements for the policy rationale.
+/// </summary>
 internal sealed class MarkOpportunityWonHandler(
     IOpportunityRepository opportunityRepository,
+    IOpportunityStageAttachmentRepository attachmentRepository,
+    IOpportunityStageHistoryRepository historyRepository,
     IPublishEndpoint publishEndpoint) : ICommandHandler<MarkOpportunityWonCommand>
 {
     public async Task<Unit> Handle(MarkOpportunityWonCommand command, CancellationToken ct)
@@ -191,11 +234,28 @@ internal sealed class MarkOpportunityWonHandler(
 
         if (!Enum.TryParse<CloseReason>(command.CloseReason, ignoreCase: true, out var reason))
             throw new CrmDomainException($"Unknown CloseReason '{command.CloseReason}'.");
+            var previousStatus = opportunity.Status;
+        // ── Stage-gate: ClosedWon requires a "Negotiation"-tagged document ───
+        var requiredTag = StageDocumentRequirements.RequiredStageTagFor("ClosedWon");
+        if (requiredTag is not null)
+        {
+            var hasRequiredDoc = await attachmentRepository.ExistsForOpportunityAndStageAsync(
+                opportunityId, requiredTag, tenantId, ct);
+
+            if (!hasRequiredDoc)
+                throw new CrmDomainException(
+                    $"Cannot mark as Closed Won: at least one document tagged " +
+                    $"'{requiredTag}' must be uploaded for this opportunity first.");
+        }
+        // ─────────────────────────────────────────────────────────────────────
 
         opportunity.MarkWon(reason, command.CloseNotes, command.ClosedByUserId);
-
         await opportunityRepository.UpdateAsync(opportunity, ct);
-
+        await historyRepository.AddAsync(OpportunityStageHistory.Create(
+            tenantId, command.BusinessUnitId, opportunityId,
+            previousStatus.ToString(), "ClosedWon",
+            reason: reason.ToString(), notes: command.CloseNotes,
+            changedByUserId: command.ClosedByUserId), ct);
         await publishEndpoint.Publish(new OpportunityWon(
             opportunity.Id.Value,
             tenantId.Value,
@@ -206,6 +266,7 @@ internal sealed class MarkOpportunityWonHandler(
             command.CloseNotes,
             command.ClosedByUserId,
             DateTimeOffset.UtcNow), ct);
+
 
         return Unit.Value;
     }
@@ -225,8 +286,13 @@ public sealed record MarkOpportunityLostCommand(
     Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
 }
 
-internal sealed class MarkOpportunityLostHandler(
-    IOpportunityRepository opportunityRepository) : ICommandHandler<MarkOpportunityLostCommand>
+// MarkLost is intentionally NOT gated on document requirements.
+// Requiring a document to record a loss would penalise the CRM user at the
+// worst moment in a deal's lifecycle. See StageDocumentRequirements policy.
+internal sealed class MarkOpportunityLostHandler( 
+                    IOpportunityRepository opportunityRepository,
+                    IOpportunityStageHistoryRepository historyRepository) : ICommandHandler<MarkOpportunityLostCommand>
+
 {
     public async Task<Unit> Handle(MarkOpportunityLostCommand command, CancellationToken ct)
     {
@@ -238,10 +304,14 @@ internal sealed class MarkOpportunityLostHandler(
 
         if (!Enum.TryParse<CloseReason>(command.CloseReason, ignoreCase: true, out var reason))
             throw new CrmDomainException($"Unknown CloseReason '{command.CloseReason}'.");
-
+        var previousStatus = opportunity.Status;
         opportunity.MarkLost(reason, command.CloseNotes, command.ClosedByUserId);
-
         await opportunityRepository.UpdateAsync(opportunity, ct);
+        await historyRepository.AddAsync(OpportunityStageHistory.Create(
+            tenantId, command.BusinessUnitId, opportunityId,
+            previousStatus.ToString(), "ClosedLost",
+            reason: reason.ToString(), notes: command.CloseNotes,
+            changedByUserId: command.ClosedByUserId), ct);
         return Unit.Value;
     }
 }
@@ -283,8 +353,6 @@ internal sealed class BulkImportAccountsHandler(
     {
         var tenantId = new TenantId(command.TenantId);
 
-        // Pre-load existing names once — avoids N round-trips, and the same
-        // HashSet catches duplicates *within* the uploaded file too.
         var existingNames = (await accountRepository.GetByBusinessUnitAsync(command.BusinessUnitId, tenantId, ct))
             .Select(a => a.Name)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -306,7 +374,8 @@ internal sealed class BulkImportAccountsHandler(
 
                 if (!Enum.TryParse<AccountType>(row.AccountType, ignoreCase: true, out var accountType))
                     throw new CrmDomainException(
-                        $"'{row.AccountType}' is not a valid Account Type. Use {string.Join(", ", Enum.GetNames<AccountType>())}.");
+                        $"'{row.AccountType}' is not a valid Account Type. " +
+                        $"Use {string.Join(", ", Enum.GetNames<AccountType>())}.");
 
                 if (!Enum.TryParse<Industry>(row.Industry, ignoreCase: true, out var industry))
                     industry = Industry.Unknown;
@@ -316,9 +385,6 @@ internal sealed class BulkImportAccountsHandler(
                 if (row.Website is not null || row.BillingCity is not null || row.BillingCountry is not null)
                     account.UpdateDetails(account.Name, industry, row.Website, row.BillingCity, row.BillingCountry);
 
-                // Email and Phone are optional. If the CSV has a placeholder like "Empty",
-                // "N/A", "-", or any other non-valid value, skip that field rather than
-                // failing the entire row — only Name and AccountType are required.
                 EmailAddress? emailVo = null;
                 PhoneNumber? phoneVo = null;
                 if (row.Email is not null)
@@ -334,7 +400,9 @@ internal sealed class BulkImportAccountsHandler(
             catch (Exception ex)
             {
                 errors.Add(new BulkImportRowError(
-                    row.RowNumber, string.IsNullOrWhiteSpace(row.Name) ? "(blank)" : row.Name, ex.Message));
+                    row.RowNumber,
+                    string.IsNullOrWhiteSpace(row.Name) ? "(blank)" : row.Name,
+                    ex.Message));
             }
         }
 

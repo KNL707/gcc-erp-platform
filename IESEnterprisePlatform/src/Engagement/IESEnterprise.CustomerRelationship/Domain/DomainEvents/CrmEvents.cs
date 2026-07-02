@@ -159,3 +159,45 @@ public sealed record AccountContactInfoUpdated(
     string? Email,
     string? Phone,
     DateTimeOffset OccurredAt) : IDomainEvent;
+
+// ── Session 1 (Opportunity Stage Attachments plan) ─────────────────────────
+// Raised by OpportunityStageAttachment.Create(). No cross-context consumer
+// exists yet — these stay CRM-internal (e.g. for an in-app activity feed)
+// unless a future session wires a MassTransit consumer for notifications.
+
+/// <summary>
+/// Raised when a document is uploaded and attached to an Opportunity at a
+/// specific pipeline stage.
+/// </summary>
+public sealed record OpportunityStageAttachmentUploaded(
+    Guid AttachmentId,
+    Guid TenantId,
+    Guid OpportunityId,
+    Guid BusinessUnitId,
+    string Stage,
+    string FileName,
+    long FileSizeBytes,
+    Guid UploadedByUserId,
+    DateTimeOffset OccurredAt) : IDomainEvent;
+
+/// <summary>
+/// Raised when a previously uploaded attachment is soft-deleted.
+/// </summary>
+public sealed record OpportunityStageAttachmentDeleted(
+    Guid AttachmentId,
+    Guid TenantId,
+    Guid OpportunityId,
+    Guid DeletedByUserId,
+    DateTimeOffset OccurredAt) : IDomainEvent;
+
+public sealed record OpportunityStatusChanged(
+    Guid HistoryId,
+    Guid TenantId,
+    Guid OpportunityId,
+    Guid BusinessUnitId,
+    string FromStage,
+    string ToStage,
+    string? Reason,
+    string? Notes,
+    Guid? ChangedByUserId,
+    DateTimeOffset OccurredAt) : IDomainEvent;

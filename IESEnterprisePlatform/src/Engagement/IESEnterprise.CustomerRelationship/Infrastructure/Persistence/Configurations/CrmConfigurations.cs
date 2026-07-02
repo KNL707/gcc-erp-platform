@@ -172,6 +172,12 @@ internal sealed class LeadConfiguration : IEntityTypeConfiguration<Lead>
             .HasMaxLength(20)
             .IsRequired();    // non-nullable — always has a value (default: Medium)
 
+        // Session 6 — qualification-stage fields (all nullable)
+        builder.Property(l => l.ReadinessScore);
+        builder.Property(l => l.PurchaseLikelihood)
+            .HasConversion<string>()
+            .HasMaxLength(20);
+
         builder.HasIndex(l => new { l.TenantId, l.Status }).HasDatabaseName("IX_Leads_Tenant_Status");
         builder.HasIndex(l => l.AccountId).HasDatabaseName("IX_Leads_AccountId");
     }
@@ -242,5 +248,68 @@ internal sealed class OpportunityConfiguration : IEntityTypeConfiguration<Opport
         builder.HasIndex(o => o.AccountId).HasDatabaseName("IX_Opportunities_AccountId");
         builder.HasIndex(o => o.LeadId).HasDatabaseName("IX_Opportunities_LeadId");
         builder.HasIndex(o => new { o.TenantId, o.BusinessUnitId }).HasDatabaseName("IX_Opportunities_Tenant_BU");
+    }
+}
+
+// ── Opportunity Pipeline Stage Attachments enhancement — Session 2 ─────────
+
+internal sealed class OpportunityStageAttachmentConfiguration : IEntityTypeConfiguration<OpportunityStageAttachment>
+{
+    public void Configure(EntityTypeBuilder<OpportunityStageAttachment> builder)
+    {
+        builder.ToTable("OpportunityStageAttachments");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id)
+            .HasConversion(id => id.Value, v => new OpportunityStageAttachmentId(v))
+            .HasColumnName("AttachmentId");
+        builder.Property(x => x.TenantId)
+            .HasConversion(id => id.Value, v => new TenantId(v))
+            .HasColumnName("TenantId")
+            .IsRequired();
+        builder.Property(x => x.BusinessUnitId)
+            .IsRequired();
+        builder.Property(x => x.OpportunityId)
+            .HasConversion(id => id.Value, v => new OpportunityId(v))
+            .HasColumnName("OpportunityId")
+            .IsRequired();
+        builder.Property(x => x.Stage)
+            .HasMaxLength(50)
+            .IsRequired();
+        builder.Property(x => x.FileName)
+            .HasMaxLength(255)
+            .IsRequired();
+        builder.Property(x => x.FileType)
+            .HasConversion<string>()
+            .HasMaxLength(10)
+            .IsRequired();
+        builder.Property(x => x.FileSizeBytes)
+            .IsRequired();
+
+        // Permanent CRM document store — SQL Server only (Q2 confirmed),
+        // no Azure Blob / on-prem equivalent abstraction needed here. This is
+        // a deliberately different storage decision from the Mobile Extension's
+        // IBlobStagingService, which is transient 5-minute staging, not a
+        // durable document trail.
+        builder.Property(x => x.FileData)
+            .HasColumnType("varbinary(max)")
+            .IsRequired();
+
+        builder.Property(x => x.Description)
+            .HasMaxLength(500);
+        builder.Property(x => x.UploadedByUserId)
+            .IsRequired();
+        builder.Property(x => x.UploadedAt)
+            .IsRequired();
+        builder.Property(x => x.IsDeleted)
+            .IsRequired();
+        builder.Property(x => x.DeletedAt);
+        builder.Property(x => x.DeletedByUserId);
+
+        // Composite index supports the Session 3 stage-gate query
+        // (GetByOpportunityAndStageAsync) — the hottest read path for this table.
+        builder.HasIndex(x => new { x.OpportunityId, x.Stage })
+            .HasDatabaseName("IX_OpportunityStageAttachments_Opp_Stage");
+        builder.HasIndex(x => new { x.TenantId, x.BusinessUnitId })
+            .HasDatabaseName("IX_OpportunityStageAttachments_Tenant_BU");
     }
 }

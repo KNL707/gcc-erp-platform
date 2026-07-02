@@ -155,3 +155,74 @@ public sealed class SqlServerOpportunityRepository(CrmDbContext db) : IOpportuni
         await db.SaveChangesAsync(ct);
     }
 }
+
+// ── Opportunity Pipeline Stage Attachments enhancement — Session 2 ─────────
+//
+// Same simple convention as the four repositories above: no dispatcher, just
+// db operation + SaveChangesAsync. The two new domain events raised by
+// OpportunityStageAttachment.Create()/SoftDelete() are not dispatched anywhere
+// from this repository — consistent with how OpportunityCreated/LeadCreated
+// already behave today in this context (cross-context events are published
+// explicitly from command handlers via IBus, not picked up here).
+//
+// IMPORTANT — read before Session 3: GetByOpportunityAndStageAsync is the
+// query the stage-advancement gate (AdvanceOpportunityStageHandler) will call
+// on every single "Advance Stage" attempt to check whether a required document
+// exists. As written below it loads full OpportunityStageAttachment rows,
+// including the varbinary(max) FileData column, just to answer a yes/no
+// existence question. For a 10MB PDF that is a wasteful round-trip on a path
+// that may run frequently. I've added ExistsForOpportunityAndStageAsync as a
+// lightweight addition to the repository interface (an amendment to the
+// Session 1 file — flagged separately) that does an AnyAsync() without
+// projecting FileData at all. Session 3's gate handler should use that
+// method, not GetByOpportunityAndStageAsync, for the gate check itself.
+// GetByOpportunityAndStageAsync remains useful for the "existing documents
+// for current stage" list shown in the Advance Stage dialog (Session 5) —
+// even there, consider whether the UI needs FileData at all (it doesn't —
+// Session 3 should add a metadata-only projection method too, see note below).
+
+public sealed class SqlServerOpportunityStageAttachmentRepository(CrmDbContext db)
+    : IOpportunityStageAttachmentRepository
+{
+    public async Task<OpportunityStageAttachment?> FindByIdAsync(
+        OpportunityStageAttachmentId id, TenantId tenantId, CancellationToken ct = default) =>
+        await db.OpportunityStageAttachments
+            .FirstOrDefaultAsync(x => x.Id == id && x.TenantId == tenantId && !x.IsDeleted, ct);
+
+    public async Task<IReadOnlyList<OpportunityStageAttachment>> GetByOpportunityIdAsync(
+        OpportunityId opportunityId, TenantId tenantId, CancellationToken ct = default) =>
+        await db.OpportunityStageAttachments
+            .Where(x => x.OpportunityId == opportunityId && x.TenantId == tenantId && !x.IsDeleted)
+            .OrderByDescending(x => x.UploadedAt)
+            .ToListAsync(ct);
+
+    public async Task<IReadOnlyList<OpportunityStageAttachment>> GetByOpportunityAndStageAsync(
+        OpportunityId opportunityId, string stage, TenantId tenantId, CancellationToken ct = default) =>
+        await db.OpportunityStageAttachments
+            .Where(x => x.OpportunityId == opportunityId
+                     && x.Stage == stage
+                     && x.TenantId == tenantId
+                     && !x.IsDeleted)
+            .OrderByDescending(x => x.UploadedAt)
+            .ToListAsync(ct);
+
+    public async Task<bool> ExistsForOpportunityAndStageAsync(
+        OpportunityId opportunityId, string stage, TenantId tenantId, CancellationToken ct = default) =>
+        await db.OpportunityStageAttachments
+            .AnyAsync(x => x.OpportunityId == opportunityId
+                        && x.Stage == stage
+                        && x.TenantId == tenantId
+                        && !x.IsDeleted, ct);
+
+    public async Task AddAsync(OpportunityStageAttachment attachment, CancellationToken ct = default)
+    {
+        await db.OpportunityStageAttachments.AddAsync(attachment, ct);
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task UpdateAsync(OpportunityStageAttachment attachment, CancellationToken ct = default)
+    {
+        db.OpportunityStageAttachments.Update(attachment);
+        await db.SaveChangesAsync(ct);
+    }
+}

@@ -19,6 +19,10 @@ public sealed class CrmDbContext : DbContext
     public DbSet<Contact> Contacts => Set<Contact>();
     public DbSet<Lead> Leads => Set<Lead>();
     public DbSet<Opportunity> Opportunities => Set<Opportunity>();
+    public DbSet<OpportunityStageHistory> OpportunityStageHistories { get; set; } = null!;
+
+    // Opportunity Pipeline Stage Attachments enhancement — Session 2
+    public DbSet<OpportunityStageAttachment> OpportunityStageAttachments => Set<OpportunityStageAttachment>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -27,5 +31,7 @@ public sealed class CrmDbContext : DbContext
         modelBuilder.ApplyConfiguration(new ContactConfiguration());
         modelBuilder.ApplyConfiguration(new LeadConfiguration());
         modelBuilder.ApplyConfiguration(new OpportunityConfiguration());
+        modelBuilder.ApplyConfiguration(new OpportunityStageAttachmentConfiguration());
+        modelBuilder.ApplyConfiguration(new OpportunityStageHistoryConfiguration());
     }
 }

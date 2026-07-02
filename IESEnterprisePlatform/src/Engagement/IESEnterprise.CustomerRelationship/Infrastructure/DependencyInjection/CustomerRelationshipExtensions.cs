@@ -47,6 +47,8 @@ public static class CustomerRelationshipExtensions
         services.AddScoped<IContactRepository, SqlServerContactRepository>();
         services.AddScoped<ILeadRepository, SqlServerLeadRepository>();
         services.AddScoped<IOpportunityRepository, SqlServerOpportunityRepository>();
+        services.AddScoped<IOpportunityStageAttachmentRepository, SqlServerOpportunityStageAttachmentRepository>();
+        services.AddScoped<IOpportunityStageHistoryRepository, SqlServerOpportunityStageHistoryRepository>();
 
         // ── MediatR ────────────────────────────────────────────────────────────
         services.AddMediatR(cfg =>

@@ -15,6 +15,7 @@ public sealed record ContactResponse(Guid ContactId, Guid AccountId, string Full
     string FirstName, string LastName, string? JobTitle, string? Email, string? Phone,
     bool IsPrimary, bool IsActive, DateTimeOffset CreatedAt);
 
+
 // Session 3 — expanded with 10 new contact/context fields (all nullable for backward compat)
 public sealed record LeadResponse(
     Guid LeadId,
@@ -37,7 +38,11 @@ public sealed record LeadResponse(
     string? Country = null,
     string? City = null,
     string Priority = "Medium",
-    decimal? EstimatedBudget = null);
+    decimal? EstimatedBudget = null,
+    // Session 6 — qualification-stage fields:
+    int? ReadinessScore = null,
+    string? PurchaseLikelihood = null);
+
 
 // ── Account queries ───────────────────────────────────────────────────────────
 
@@ -143,26 +148,28 @@ internal sealed class GetLeadQueryHandler(ILeadRepository repo)
         return MapToResponse(lead);
     }
     internal static LeadResponse MapToResponse(Lead l) => new(
-        l.Id.Value,
-        l.BusinessUnitId,
-        l.AccountId?.Value,
-        l.ContactId?.Value,
-        l.Description,
-        l.Source.ToString(),
-        l.Status.ToString(),
-        l.DisqualificationReason,
-        l.CreatedAt,
-        l.QualifiedAt,
-        l.FirstName,
-        l.LastName,
-        l.Email,
-        l.Phone,
-        l.Company,
-        l.JobTitle,
-        l.Country,
-        l.City,
-        l.Priority.ToString(),
-        l.EstimatedBudget);
+       l.Id.Value,
+       l.BusinessUnitId,
+       l.AccountId?.Value,
+       l.ContactId?.Value,
+       l.Description,
+       l.Source.ToString(),
+       l.Status.ToString(),
+       l.DisqualificationReason,
+       l.CreatedAt,
+       l.QualifiedAt,
+       l.FirstName,
+       l.LastName,
+       l.Email,
+       l.Phone,
+       l.Company,
+       l.JobTitle,
+       l.Country,
+       l.City,
+       l.Priority.ToString(),
+       l.EstimatedBudget,
+       l.ReadinessScore,
+       l.PurchaseLikelihood?.ToString());
 
 }
 
@@ -214,8 +221,177 @@ internal sealed class ListLeadsQueryHandler(ILeadRepository repo)
         l.Country,
         l.City,
         l.Priority.ToString(),
-        l.EstimatedBudget);
+        l.EstimatedBudget,
+        l.ReadinessScore,
+        l.PurchaseLikelihood?.ToString());
 }
+
+// ── Lead detail (Session 6) ───────────────────────────────────────────────────
+// Flattened, single-call projection for the Lead detail/qualify screen (Session 7).
+// Joins Account and Contact server-side rather than requiring the UI to fan out
+// to GetAccountQuery / GetContactQuery separately.
+
+public sealed record LeadDetailResponse(
+    Guid LeadId,
+    Guid BusinessUnitId,
+    string? FirstName,
+    string? LastName,
+    string? Email,
+    string? Phone,
+    string? Company,
+    string? JobTitle,
+    string? Country,
+    string? City,
+    string Source,
+    string Status,
+    string Priority,
+    int? ReadinessScore,
+    string? PurchaseLikelihood,
+    decimal? EstimatedBudget,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset? QualifiedAt,
+    Guid? AccountId,
+    string? AccountName,
+    string? AccountType,
+    string? AccountWebsite,
+    string? AccountBillingCity,
+    string? AccountBillingCountry,
+    Guid? ContactId,
+    string? ContactFullName,
+    string? ContactJobTitle,
+    string? ContactEmail,
+    string? ContactPhone);
+
+[Permission("Lead:Read")]
+public sealed record GetLeadDetailQuery(Guid TenantId, Guid LeadId) : IQuery<LeadDetailResponse>;
+
+internal sealed class GetLeadDetailQueryHandler(
+    ILeadRepository leadRepository,
+    IAccountRepository accountRepository,
+    IContactRepository contactRepository) : IQueryHandler<GetLeadDetailQuery, LeadDetailResponse>
+{
+    public async Task<LeadDetailResponse> Handle(GetLeadDetailQuery q, CancellationToken ct)
+    {
+        var tenantId = new TenantId(q.TenantId);
+        var lead = await leadRepository.FindByIdAsync(new LeadId(q.LeadId), tenantId, ct)
+            ?? throw new LeadNotFoundException(new LeadId(q.LeadId));
+
+        string? accountName = null, accountType = null, accountWebsite = null,
+            accountBillingCity = null, accountBillingCountry = null;
+
+        if (lead.AccountId is not null)
+        {
+            var account = await accountRepository.FindByIdAsync(lead.AccountId, tenantId, ct);
+            if (account is not null)
+            {
+                accountName = account.Name;
+                accountType = account.AccountType.ToString();
+                accountWebsite = account.Website;
+                accountBillingCity = account.BillingCity;
+                accountBillingCountry = account.BillingCountry;
+            }
+        }
+
+        string? contactFullName = null, contactJobTitle = null, contactEmail = null, contactPhone = null;
+
+        if (lead.ContactId is not null)
+        {
+            var contact = await contactRepository.FindByIdAsync(lead.ContactId, tenantId, ct);
+            if (contact is not null)
+            {
+                contactFullName = contact.FullName;
+                contactJobTitle = contact.JobTitle;
+                contactEmail = contact.Email?.Value;
+                contactPhone = contact.Phone?.Value;
+            }
+        }
+
+        return new LeadDetailResponse(
+            lead.Id.Value,
+            lead.BusinessUnitId,
+            lead.FirstName,
+            lead.LastName,
+            lead.Email,
+            lead.Phone,
+            lead.Company,
+            lead.JobTitle,
+            lead.Country,
+            lead.City,
+            lead.Source.ToString(),
+            lead.Status.ToString(),
+            lead.Priority.ToString(),
+            lead.ReadinessScore,
+            lead.PurchaseLikelihood?.ToString(),
+            lead.EstimatedBudget,
+            lead.CreatedAt,
+            lead.QualifiedAt,
+            lead.AccountId?.Value,
+            accountName,
+            accountType,
+            accountWebsite,
+            accountBillingCity,
+            accountBillingCountry,
+            lead.ContactId?.Value,
+            contactFullName,
+            contactJobTitle,
+            contactEmail,
+            contactPhone);
+    }
+}
+
+// ── Contact picker (Session 6) ────────────────────────────────────────────────
+// Flattened Contact + Account.Name projection for the "Existing Contact" picker
+// in the Create Lead dialog (Session 7). Added because no existing ApiClient
+// method returns AccountName alongside Contact fields — ContactResponse carries
+// AccountId only, and ContactSummaryDto carries neither AccountId nor
+// AccountName. A server-side join here is cheaper than the UI fanning out to
+// ListAccountsAsync + ListContactsByBusinessUnitAsync and joining client-side.
+
+public sealed record ContactPickerResponse(
+    Guid ContactId,
+    string FullName,
+    Guid AccountId,
+    string AccountName,
+    string? Email,
+    string? Phone,
+    string? JobTitle);
+
+[Permission("Contact:Read")]
+public sealed record ListContactsForPickerQuery(Guid TenantId, Guid BusinessUnitId)
+    : IQuery<IReadOnlyList<ContactPickerResponse>>, IBusinessUnitScoped
+{
+    Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
+}
+
+internal sealed class ListContactsForPickerQueryHandler(
+    IContactRepository contactRepository,
+    IAccountRepository accountRepository)
+    : IQueryHandler<ListContactsForPickerQuery, IReadOnlyList<ContactPickerResponse>>
+{
+    public async Task<IReadOnlyList<ContactPickerResponse>> Handle(
+        ListContactsForPickerQuery q, CancellationToken ct)
+    {
+        var tenantId = new TenantId(q.TenantId);
+
+        var contacts = await contactRepository.GetByBusinessUnitAsync(q.BusinessUnitId, tenantId, ct);
+        var accounts = await accountRepository.GetByBusinessUnitAsync(q.BusinessUnitId, tenantId, ct);
+        var accountNames = accounts.ToDictionary(a => a.Id.Value, a => a.Name);
+
+        return contacts
+            .Where(c => c.IsActive)
+            .Select(c => new ContactPickerResponse(
+                c.Id.Value,
+                c.FullName,
+                c.AccountId.Value,
+                accountNames.TryGetValue(c.AccountId.Value, out var name) ? name : "Unknown Account",
+                c.Email?.Value,
+                c.Phone?.Value,
+                c.JobTitle))
+            .ToList()
+            .AsReadOnly();
+    }
+}
+
 
 // ── Opportunity queries ───────────────────────────────────────────────────────
 
@@ -251,7 +427,6 @@ internal sealed class GetOpportunityQueryHandler(IOpportunityRepository repo)
         return MapToResponse(opp);
     }
 
-    // Session 4: wired to real aggregate properties (no longer returning null placeholders)
     internal static OpportunityResponse MapToResponse(Opportunity opp) => new(
         opp.Id.Value,
         opp.BusinessUnitId,
@@ -298,6 +473,152 @@ internal sealed class ListOpportunitiesQueryHandler(IOpportunityRepository repo)
 
         return opportunities
             .Select(GetOpportunityQueryHandler.MapToResponse)
+            .ToList()
+            .AsReadOnly();
+    }
+}
+
+// ── Opportunity Stage Attachment queries — Session 3 ─────────────────────────
+
+/// <summary>
+/// Metadata-only summary of an attachment — no FileData bytes.
+/// Used by the Advance Stage dialog and the Documents tab to list
+/// existing uploads without pulling varbinary(max) columns.
+///
+/// NOTE: The repository methods (GetByOpportunityIdAsync, GetByOpportunityAndStageAsync)
+/// return full entity rows including FileData. For Phase 1 attachment volumes
+/// (a handful of docs per opportunity) this is acceptable. A Phase 2 optimisation
+/// would add an EF projection query directly against the DbContext to avoid
+/// loading FileData in list paths at all.
+/// </summary>
+public sealed record AttachmentSummaryResponse(
+    Guid AttachmentId,
+    Guid OpportunityId,
+    string Stage,
+    string FileName,
+    string FileType,
+    long FileSizeBytes,
+    string? Description,
+    Guid UploadedByUserId,
+    DateTimeOffset UploadedAt);
+
+/// <summary>
+/// Used only by the download endpoint — carries the raw bytes plus metadata
+/// the API layer needs to build a correct file-download HTTP response.
+/// </summary>
+public sealed record AttachmentFileResponse(
+    string FileName,
+    string ContentType,
+    byte[] FileData);
+
+[Permission("Opportunity:ViewAttachments")]
+public sealed record ListOpportunityAttachmentsQuery(
+    Guid TenantId,
+    Guid OpportunityId,
+    string? Stage = null)
+    : IQuery<IReadOnlyList<AttachmentSummaryResponse>>;
+
+internal sealed class ListOpportunityAttachmentsQueryHandler(
+    IOpportunityStageAttachmentRepository attachmentRepository)
+    : IQueryHandler<ListOpportunityAttachmentsQuery, IReadOnlyList<AttachmentSummaryResponse>>
+{
+    public async Task<IReadOnlyList<AttachmentSummaryResponse>> Handle(
+        ListOpportunityAttachmentsQuery q, CancellationToken ct)
+    {
+        var tenantId = new TenantId(q.TenantId);
+        var opportunityId = new OpportunityId(q.OpportunityId);
+
+        IReadOnlyList<OpportunityStageAttachment> attachments;
+
+        if (!string.IsNullOrWhiteSpace(q.Stage))
+        {
+            attachments = await attachmentRepository.GetByOpportunityAndStageAsync(
+                opportunityId, q.Stage, tenantId, ct);
+        }
+        else
+        {
+            attachments = await attachmentRepository.GetByOpportunityIdAsync(
+                opportunityId, tenantId, ct);
+        }
+
+        // Project to summary DTO — FileData bytes are present in the entity
+        // objects returned by the repo but are NOT included in the response.
+        return attachments
+            .Select(a => new AttachmentSummaryResponse(
+                a.Id.Value,
+                a.OpportunityId.Value,
+                a.Stage,
+                a.FileName,
+                a.FileType.ToString(),
+                a.FileSizeBytes,
+                a.Description,
+                a.UploadedByUserId,
+                a.UploadedAt))
+            .ToList()
+            .AsReadOnly();
+    }
+}
+
+[Permission("Opportunity:ViewAttachments")]
+public sealed record DownloadOpportunityAttachmentQuery(
+    Guid TenantId,
+    Guid AttachmentId)
+    : IQuery<AttachmentFileResponse>;
+
+internal sealed class DownloadOpportunityAttachmentQueryHandler(
+    IOpportunityStageAttachmentRepository attachmentRepository)
+    : IQueryHandler<DownloadOpportunityAttachmentQuery, AttachmentFileResponse>
+{
+    public async Task<AttachmentFileResponse> Handle(
+        DownloadOpportunityAttachmentQuery q, CancellationToken ct)
+    {
+        var tenantId = new TenantId(q.TenantId);
+        var attachmentId = new OpportunityStageAttachmentId(q.AttachmentId);
+
+        var attachment = await attachmentRepository.FindByIdAsync(attachmentId, tenantId, ct)
+            ?? throw new CrmDomainException($"Attachment '{q.AttachmentId}' was not found.");
+
+        var contentType = attachment.FileType switch
+        {
+            AttachmentFileType.Pdf => "application/pdf",
+            AttachmentFileType.Doc => "application/msword",
+            AttachmentFileType.Docx => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            _ => "application/octet-stream"
+        };
+
+        return new AttachmentFileResponse(attachment.FileName, contentType, attachment.FileData);
+    }
+}
+
+// ── Opportunity Stage History — Session 6 ────────────────────────────────────
+
+public sealed record OpportunityStageHistoryDto(
+    Guid HistoryId,
+    string FromStage,
+    string ToStage,
+    string? Reason,
+    string? Notes,
+    Guid? ChangedByUserId,
+    DateTimeOffset ChangedAt);
+
+[Permission("Opportunity:Read")]
+public sealed record GetOpportunityStageHistoryQuery(Guid TenantId, Guid OpportunityId)
+    : IQuery<IReadOnlyList<OpportunityStageHistoryDto>>;
+
+internal sealed class GetOpportunityStageHistoryQueryHandler(
+    IOpportunityStageHistoryRepository historyRepository)
+    : IQueryHandler<GetOpportunityStageHistoryQuery, IReadOnlyList<OpportunityStageHistoryDto>>
+{
+    public async Task<IReadOnlyList<OpportunityStageHistoryDto>> Handle(
+        GetOpportunityStageHistoryQuery q, CancellationToken ct)
+    {
+        var history = await historyRepository.GetByOpportunityIdAsync(
+            new OpportunityId(q.OpportunityId), new TenantId(q.TenantId), ct);
+
+        return history
+            .Select(h => new OpportunityStageHistoryDto(
+                h.Id.Value, h.FromStage, h.ToStage, h.Reason, h.Notes,
+                h.ChangedByUserId, h.ChangedAt))
             .ToList()
             .AsReadOnly();
     }

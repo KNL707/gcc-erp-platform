@@ -1,5 +1,7 @@
 using IESEnterprise.CustomerRelationship.Application.Commands;
 using IESEnterprise.CustomerRelationship.Application.Queries;
+using IESEnterprise.CustomerRelationship.Domain.Aggregates;   // OpportunityStageAttachment.MaxFileSizeBytes
+using IESEnterprise.CustomerRelationship.Domain.Exceptions;   // CrmDomainException → 400
 using IESEnterprise.CustomerRelationship.Infrastructure.Import;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
@@ -180,6 +182,9 @@ public static class CrmEndpoints
             [FromBody] CreateLeadApiRequest req,
             IMediator mediator, CancellationToken ct) =>
         {
+            // Description fallback now handled in CreateLeadHandler (Application layer):
+            // - New Contact mode: built from FirstName + LastName here as before
+            // - Existing Contact mode: handler loads contact.FullName when description is blank
             var description = string.IsNullOrWhiteSpace(req.Company)
                 ? $"{req.FirstName} {req.LastName}".Trim()
                 : $"{req.FirstName} {req.LastName} — {req.Company}".Trim();
@@ -188,7 +193,9 @@ public static class CrmEndpoints
                 req.TenantId,
                 req.BusinessUnitId,
                 description,
-                req.LeadSource ?? "Other",
+                req.Source ?? "Other",
+                AccountId: req.AccountId,
+                ContactId: req.ContactId,
                 FirstName: req.FirstName,
                 LastName: req.LastName,
                 Email: req.Email,
@@ -252,6 +259,50 @@ public static class CrmEndpoints
             return Results.Ok(opportunityId);
         }).WithName("ConvertLead");
 
+        // GET /api/crm/leads/{id}/detail — flattened lead + account + contact projection
+        // for the Lead detail/qualify screen. Single call avoids three separate fan-outs
+        // from the Blazor component.
+        group.MapGet("/leads/{id:guid}/detail", async (
+            Guid id,
+            [FromQuery] Guid tenantId,
+            IMediator mediator, CancellationToken ct) =>
+        {
+            if (tenantId == Guid.Empty) return Results.BadRequest("tenantId is required.");
+            var result = await mediator.Send(new GetLeadDetailQuery(tenantId, id), ct);
+            return Results.Ok(result);
+        });
+
+        // PUT /api/crm/leads/{id}/qualification — sets ReadinessScore, PurchaseLikelihood,
+        // and optionally links an Account to the Lead. Separate from /qualify (which is the
+        // formal state transition to LeadStatus.Qualified and raises LeadQualified event).
+        group.MapPut("/leads/{id:guid}/qualification", async (
+            Guid id,
+            SetLeadQualificationDetailsRequest req,
+            [FromQuery] Guid tenantId,
+            IMediator mediator, CancellationToken ct) =>
+        {
+            if (tenantId == Guid.Empty) return Results.BadRequest("tenantId is required.");
+            await mediator.Send(new SetLeadQualificationDetailsCommand(
+                tenantId, req.BusinessUnitId, id,
+                req.ReadinessScore, req.PurchaseLikelihood,
+                req.AccountId), ct);
+            return Results.NoContent();
+        });
+
+        // GET /api/crm/contacts/picker — flattened Contact + AccountName projection for
+        // the "Existing Contact" picker in the Create Lead dialog. Returns active contacts
+        // only; AccountName joined server-side so the UI needs no second request.
+        group.MapGet("/contacts/picker", async (
+            [FromQuery] Guid tenantId, [FromQuery] Guid businessUnitId,
+            IMediator mediator, CancellationToken ct) =>
+        {
+            if (tenantId == Guid.Empty || businessUnitId == Guid.Empty)
+                return Results.BadRequest("tenantId and businessUnitId are required.");
+            var result = await mediator.Send(
+                new ListContactsForPickerQuery(tenantId, businessUnitId), ct);
+            return Results.Ok(result);
+        });
+
         // =====================================================================
         // OPPORTUNITIES
         // =====================================================================
@@ -281,13 +332,26 @@ public static class CrmEndpoints
         }).WithName("CreateOpportunity");
 
         // AdvanceOpportunityStageCommand(TenantId, BusinessUnitId, OpportunityId, NextStatus)
+        // Session 3 — handler now enforces stage-document gate and throws CrmDomainException
+        // when a required attachment is missing. Wrapped in try/catch here so the gate
+        // surfaces as HTTP 400 (not 500) to the Blazor UI — consistent with validation errors.
+        // NOTE: A global exception middleware for CrmDomainException → 400 should also be
+        // added to Program.cs (before app.MapDefaultEndpoints()) to cover all other CRM
+        // endpoints and bounded contexts. Tracked as follow-up issue.
         group.MapPut("/opportunities/{id:guid}/advance-stage", async (
             Guid id, [FromBody] AdvanceStageApiRequest req,
             IMediator mediator, CancellationToken ct) =>
         {
-            await mediator.Send(new AdvanceOpportunityStageCommand(
-                req.TenantId, req.BusinessUnitId, id, req.NewStage), ct);
-            return Results.NoContent();
+            try
+            {
+                await mediator.Send(new AdvanceOpportunityStageCommand(
+                    req.TenantId, req.BusinessUnitId, id, req.NewStage, req.ChangedByUserId), ct);
+                return Results.NoContent();
+            }
+            catch (CrmDomainException ex)
+            {
+                return Results.BadRequest(new { errors = new[] { ex.Message } });
+            }
         }).WithName("AdvanceOpportunityStage");
 
         // MarkOpportunityWonCommand(TenantId, BusinessUnitId, OpportunityId,
@@ -298,7 +362,7 @@ public static class CrmEndpoints
         {
             await mediator.Send(new MarkOpportunityWonCommand(
                 req.TenantId, req.BusinessUnitId, id,
-                req.CloseReason, req.CloseNotes), ct);
+                req.CloseReason, req.CloseNotes, req.UserId), ct);
             return Results.NoContent();
         }).WithName("MarkOpportunityWon");
 
@@ -310,9 +374,197 @@ public static class CrmEndpoints
         {
             await mediator.Send(new MarkOpportunityLostCommand(
                 req.TenantId, req.BusinessUnitId, id,
-                req.CloseReason, req.CloseNotes), ct);
+                req.CloseReason, req.CloseNotes, req.UserId), ct);
             return Results.NoContent();
         }).WithName("MarkOpportunityLost");
+
+        // =====================================================================
+        // OPPORTUNITY STAGE ATTACHMENTS  (Session 4)
+        // =====================================================================
+
+        // POST /api/crm/opportunities/{id}/attachments
+        // Accepts multipart/form-data. File bytes, stage tag, and identity fields
+        // are all form fields — no JSON body — consistent with the bulk-import
+        // endpoint pattern already in this file. DisableAntiforgery() required
+        // for all multipart endpoints under AllowAnonymous (Blazor circuit auth
+        // is not wired to the antiforgery token in Phase 1).
+        //
+        // Form fields:
+        //   file             — the file (PDF, DOC, DOCX, max 10 MB)
+        //   tenantId         — Guid (required)
+        //   businessUnitId   — Guid (required)
+        //   uploadedByUserId — Guid (required, sourced from JWT sub claim in the UI)
+        //   stage            — string, e.g. "Proposal" or "Negotiation" (required)
+        //   description      — string (optional)
+        group.MapPost("/opportunities/{id:guid}/attachments", async (
+            Guid id,
+            HttpRequest request,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            if (!request.HasFormContentType)
+                return Results.BadRequest(new { errors = new[] { "Expected multipart/form-data." } });
+
+            var form = await request.ReadFormAsync(ct);
+
+            var file = form.Files.GetFile("file");
+            if (file is null || file.Length == 0)
+                return Results.BadRequest(new { errors = new[] { "No file uploaded." } });
+
+            // Size check at endpoint level before reading bytes — avoids loading a
+            // large payload into memory just to reject it at the domain layer.
+            if (file.Length > OpportunityStageAttachment.MaxFileSizeBytes)
+                return Results.BadRequest(new { errors = new[] { "File exceeds the 10 MB limit." } });
+
+            var ext = Path.GetExtension(file.FileName).TrimStart('.').ToLowerInvariant();
+            if (ext is not ("pdf" or "doc" or "docx"))
+                return Results.BadRequest(new { errors = new[] { "Only PDF, DOC, and DOCX files are accepted." } });
+
+            if (!Guid.TryParse(form["tenantId"], out var tenantId) || tenantId == Guid.Empty)
+                return Results.BadRequest(new { errors = new[] { "tenantId is required." } });
+
+            if (!Guid.TryParse(form["businessUnitId"], out var businessUnitId) || businessUnitId == Guid.Empty)
+                return Results.BadRequest(new { errors = new[] { "businessUnitId is required." } });
+
+            if (!Guid.TryParse(form["uploadedByUserId"], out var uploadedByUserId) || uploadedByUserId == Guid.Empty)
+                return Results.BadRequest(new { errors = new[] { "uploadedByUserId is required." } });
+
+            var stage = form["stage"].ToString();
+            if (string.IsNullOrWhiteSpace(stage))
+                return Results.BadRequest(new { errors = new[] { "stage is required (e.g. Proposal, Negotiation)." } });
+
+            var description = form["description"].ToString();
+
+            using var ms = new MemoryStream();
+            await file.CopyToAsync(ms, ct);
+
+            try
+            {
+                var attachmentId = await mediator.Send(
+                    new UploadOpportunityStageAttachmentCommand(
+                        tenantId,
+                        businessUnitId,
+                        id,
+                        stage,
+                        file.FileName,
+                        ext,
+                        ms.ToArray(),
+                        uploadedByUserId,
+                        string.IsNullOrWhiteSpace(description) ? null : description.Trim()),
+                    ct);
+
+                return Results.Created(
+                    $"/api/crm/opportunities/{id}/attachments/{attachmentId}",
+                    attachmentId);
+            }
+            catch (CrmDomainException ex)
+            {
+                return Results.BadRequest(new { errors = new[] { ex.Message } });
+            }
+        })
+        .WithName("UploadOpportunityAttachment")
+        .DisableAntiforgery();
+
+        // GET /api/crm/opportunities/{id}/attachments
+        // Returns metadata list for all non-deleted attachments on this opportunity.
+        // Optional ?stage= filter narrows to a specific pipeline stage tag
+        // (used by the Advance Stage dialog in Session 5 to show existing documents
+        // for the stage the user is leaving).
+        // FileData bytes are NOT included in the list response — use the download
+        // endpoint for the binary. This keeps the list fast even when many large
+        // files are attached.
+        group.MapGet("/opportunities/{id:guid}/attachments", async (
+            Guid id,
+            [FromQuery] Guid tenantId,
+            [FromQuery] string? stage,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            if (tenantId == Guid.Empty)
+                return Results.BadRequest(new { errors = new[] { "tenantId is required." } });
+
+            var result = await mediator.Send(
+                new ListOpportunityAttachmentsQuery(tenantId, id, stage), ct);
+
+            return Results.Ok(result);
+        }).WithName("ListOpportunityAttachments");
+
+        // GET /api/crm/opportunities/attachments/{attachmentId}/download
+        // Returns the raw file bytes with the correct Content-Disposition header.
+        // Route note: the literal segment "attachments" sits in position 3 of the
+        // URL path. ASP.NET Core will NOT confuse this with GET /opportunities/{id:guid}
+        // because the :guid constraint rejects the non-GUID string "attachments".
+        group.MapGet("/opportunities/attachments/{attachmentId:guid}/download", async (
+            Guid attachmentId,
+            [FromQuery] Guid tenantId,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            if (tenantId == Guid.Empty)
+                return Results.BadRequest(new { errors = new[] { "tenantId is required." } });
+
+            try
+            {
+                var download = await mediator.Send(
+                    new DownloadOpportunityAttachmentQuery(tenantId, attachmentId), ct);
+
+                return Results.File(download.FileData, download.ContentType, download.FileName);
+            }
+            catch (CrmDomainException ex)
+            {
+                return Results.BadRequest(new { errors = new[] { ex.Message } });
+            }
+        }).WithName("DownloadOpportunityAttachment");
+
+        // DELETE /api/crm/opportunities/attachments/{attachmentId}
+        // Soft-deletes the attachment. Permission enforced by AuthorisationBehaviour
+        // via [Permission("Opportunity:DeleteAttachments")] on the command record —
+        // any holder of that permission may delete regardless of who uploaded.
+        // requestingUserId is passed as [FromQuery] — DELETE with a request body is
+        // non-standard and inconsistent with existing delete patterns in this codebase.
+        group.MapDelete("/opportunities/attachments/{attachmentId:guid}", async (
+            Guid attachmentId,
+            [FromQuery] Guid tenantId,
+            [FromQuery] Guid businessUnitId,
+            [FromQuery] Guid requestingUserId,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            if (tenantId == Guid.Empty)
+                return Results.BadRequest(new { errors = new[] { "tenantId is required." } });
+
+            if (requestingUserId == Guid.Empty)
+                return Results.BadRequest(new { errors = new[] { "requestingUserId is required." } });
+
+            try
+            {
+                await mediator.Send(
+                    new DeleteOpportunityStageAttachmentCommand(
+                        tenantId,
+                        businessUnitId,
+                        attachmentId,
+                        requestingUserId),
+                    ct);
+
+                return Results.NoContent();
+            }
+            catch (CrmDomainException ex)
+            {
+                return Results.BadRequest(new { errors = new[] { ex.Message } });
+            }
+        }).WithName("DeleteOpportunityAttachment");
+
+        // GET /api/crm/opportunities/{id}/history — Session 6
+        group.MapGet("/opportunities/{id:guid}/history", async (
+            Guid id, [FromQuery] Guid tenantId,
+            IMediator mediator, CancellationToken ct) =>
+        {
+            if (tenantId == Guid.Empty)
+                return Results.BadRequest(new { errors = new[] { "tenantId is required." } });
+
+            var result = await mediator.Send(new GetOpportunityStageHistoryQuery(tenantId, id), ct);
+            return Results.Ok(result);
+        }).WithName("GetOpportunityStageHistory");
 
         return app;
     }
@@ -348,16 +600,21 @@ public sealed record UpdateContactApiRequest(
 
 // Lead — Description+Source model (matches CreateLeadCommand signature)
 public sealed record CreateLeadApiRequest(
-    Guid TenantId, Guid BusinessUnitId,
-    string FirstName, string LastName,
+    Guid TenantId,
+    Guid BusinessUnitId,
+    string Description,
+    string Source,
+    Guid? AccountId = null,
+    Guid? ContactId = null,
+    string? FirstName = null,
+    string? LastName = null,
     string? Email = null,
     string? Phone = null,
     string? Company = null,
-    string? LeadSource = null,
     string? JobTitle = null,
     string? Country = null,
     string? City = null,
-    string? Priority = null,
+    string Priority = "Medium",
     decimal? EstimatedBudget = null);
 
 public sealed record ConvertLeadApiRequest(
@@ -387,28 +644,31 @@ public sealed record QualifyLeadApiRequest(
 public sealed record DisqualifyLeadApiRequest(
     Guid TenantId, Guid BusinessUnitId, string Reason);
 
-// ConvertLeadCommand takes only 4 args — AccountId is on the Lead aggregate
-//public sealed record ConvertLeadApiRequest(
-//    Guid TenantId, Guid BusinessUnitId, string OpportunityTitle,
-//    Guid? AccountId = null,                 // ignored — kept for Web ApiClient compat
-//    decimal? EstimatedValue = null,         // ignored — not in command
-//    string? Currency = null);              // ignored — not in command
+
+// Session 6 — qualification assessment fields (separate from /qualify state transition)
+public sealed record SetLeadQualificationDetailsRequest(
+    Guid BusinessUnitId,
+    int? ReadinessScore,
+    string? PurchaseLikelihood,
+    Guid? AccountId = null);
 
 public sealed record CreateOpportunityApiRequest(
     Guid TenantId, Guid BusinessUnitId, Guid LeadId, Guid AccountId, string Title);
 
 // AdvanceOpportunityStageCommand uses NextStatus (string enum name)
 public sealed record AdvanceStageApiRequest(
-    Guid TenantId, Guid BusinessUnitId, string NewStage);
+   Guid TenantId, Guid BusinessUnitId, string NewStage, Guid? ChangedByUserId = null);
 
 // MarkOpportunityWonCommand uses CloseReason (string), not FinalValue
 public sealed record MarkWonApiRequest(
     Guid TenantId, Guid BusinessUnitId,
     string CloseReason = "RelationshipWon",
-    string? CloseNotes = null);
+    string? CloseNotes = null,
+    Guid? UserId = null);
 
 // MarkOpportunityLostCommand uses CloseReason (string), not just Reason
 public sealed record MarkLostApiRequest(
     Guid TenantId, Guid BusinessUnitId,
     string CloseReason = "Other",
-    string? CloseNotes = null);
+    string? CloseNotes = null,
+    Guid? UserId = null);

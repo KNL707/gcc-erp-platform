@@ -48,6 +48,11 @@ public sealed class Lead : AggregateRoot<LeadId>
     public decimal? EstimatedBudget { get; private set; }
     public LeadPriority Priority { get; private set; }
 
+    // Qualification-stage fields (Phase 2, Session 6) — set via SetQualificationDetails(),
+    // not at Create() time. See Lead.SetQualificationDetails() for rationale.
+    public int? ReadinessScore { get; private set; }
+    public LeadPurchaseLikelihood? PurchaseLikelihood { get; private set; }
+
     // EF Core constructor
     private Lead() : base(new LeadId(Guid.NewGuid())) { }
 
@@ -148,6 +153,37 @@ public sealed class Lead : AggregateRoot<LeadId>
     }
 
     /// <summary>
+    /// Links a Contact to this Lead without requiring qualification.
+    /// Mirrors LinkAccount — used when an existing Contact is associated with a
+    /// Lead after creation (e.g. a rep matches the lead to a known person later).
+    /// No domain event — internal state link only.
+    /// </summary>
+    public void LinkContact(ContactId contactId)
+    {
+        if (ContactId is not null)
+            throw new CrmDomainException($"Lead '{Id}' already has a Contact linked.");
+
+        ContactId = contactId;
+    }
+
+    /// <summary>
+    /// Sets the qualification-stage readiness score and purchase likelihood for this Lead.
+    /// Deliberately separate from Lead.Create() and from Qualify() — these are working
+    /// fields a rep sets while assessing the lead, not part of intake or the formal
+    /// Qualify state transition. Idempotent — can be called repeatedly as the rep
+    /// updates their assessment. No domain event raised — same pattern as
+    /// Opportunity.UpdateValue(): informational fields, not state-transition events.
+    /// </summary>
+    public void SetQualificationDetails(int? readinessScore, LeadPurchaseLikelihood? purchaseLikelihood)
+    {
+        if (readinessScore is < 0 or > 100)
+            throw new CrmDomainException("Readiness score must be between 0 and 100.");
+
+        ReadinessScore = readinessScore;
+        PurchaseLikelihood = purchaseLikelihood;
+    }
+
+    /// <summary>
     /// Qualifies the Lead — marks it ready to become an Opportunity.
     /// Raises LeadQualified which is consumed by SalesManagement via Outbox.
     /// AccountId is required for qualification.
@@ -228,6 +264,19 @@ public enum LeadStatus
 }
 
 public enum LeadPriority
+{
+    Low = 1,
+    Medium = 2,
+    High = 3,
+}
+
+/// <summary>
+/// Sales rep's assessed likelihood that a qualifying Lead will result in a purchase.
+/// Deliberately a separate enum from LeadPriority even though same shape (Low/Medium/High) —
+/// different concept (urgency-to-work vs. likelihood-to-close), kept independently
+/// extensible so adding e.g. a "VeryHigh" likelihood value doesn't affect Priority.
+/// </summary>
+public enum LeadPurchaseLikelihood
 {
     Low = 1,
     Medium = 2,

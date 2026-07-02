@@ -129,7 +129,8 @@ public sealed record CreateLeadCommand(
 }
 
 internal sealed class CreateLeadHandler(
-    ILeadRepository leadRepository) : ICommandHandler<CreateLeadCommand, Guid>
+    ILeadRepository leadRepository,
+    IContactRepository contactRepository) : ICommandHandler<CreateLeadCommand, Guid>
 {
     public async Task<Guid> Handle(CreateLeadCommand command, CancellationToken ct)
     {
@@ -143,10 +144,28 @@ internal sealed class CreateLeadHandler(
 
         var accountId = command.AccountId.HasValue ? new AccountId(command.AccountId.Value) : null;
         var contactId = command.ContactId.HasValue ? new ContactId(command.ContactId.Value) : null;
+        var description = command.Description;
+
+        // Existing Contact picker (Phase 2, Session 7 UI): when a Contact is supplied,
+        // its Account is authoritative — it overrides any AccountId passed separately,
+        // since a Contact can only ever belong to one Account. We also build a
+        // fallback Description from the Contact's name when the caller didn't supply
+        // one (the Existing Contact UI mode hides the name fields entirely, so the
+        // endpoint may forward an empty string here).
+        if (contactId is not null)
+        {
+            var contact = await contactRepository.FindByIdAsync(contactId, tenantId, ct)
+                ?? throw new ContactNotFoundException(contactId);
+
+            accountId = contact.AccountId;
+
+            if (string.IsNullOrWhiteSpace(description))
+                description = contact.FullName;
+        }
 
         var lead = Lead.Create(
             tenantId, command.BusinessUnitId,
-            command.Description, source,
+            description, source,
             accountId, contactId,
             command.FirstName, command.LastName,
             command.Email, command.Phone, command.Company,
@@ -157,6 +176,57 @@ internal sealed class CreateLeadHandler(
         return lead.Id.Value;
     }
 }
+
+// ── SetLeadQualificationDetailsCommand ────────────────────────────────────────
+
+/// <summary>
+/// Sets a Lead's qualification-stage assessment fields — ReadinessScore and
+/// PurchaseLikelihood — and optionally links an Account if the Lead doesn't
+/// already have one. Deliberately separate from CreateLeadCommand: these are
+/// working fields a rep sets while assessing the lead, not intake fields.
+/// See Lead.SetQualificationDetails() for full rationale.
+/// </summary>
+[Permission("Lead:Update")]
+public sealed record SetLeadQualificationDetailsCommand(
+    Guid TenantId, Guid BusinessUnitId, Guid LeadId,
+    int? ReadinessScore, string? PurchaseLikelihood,
+    Guid? AccountId = null) : ICommand, IBusinessUnitScoped
+{
+    Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
+}
+
+internal sealed class SetLeadQualificationDetailsHandler(
+    ILeadRepository leadRepository) : ICommandHandler<SetLeadQualificationDetailsCommand>
+{
+    public async Task<Unit> Handle(SetLeadQualificationDetailsCommand command, CancellationToken ct)
+    {
+        var tenantId = new TenantId(command.TenantId);
+        var leadId = new LeadId(command.LeadId);
+
+        var lead = await leadRepository.FindByIdAsync(leadId, tenantId, ct)
+            ?? throw new LeadNotFoundException(leadId);
+
+        LeadPurchaseLikelihood? purchaseLikelihood = null;
+        if (!string.IsNullOrWhiteSpace(command.PurchaseLikelihood) &&
+            Enum.TryParse<LeadPurchaseLikelihood>(command.PurchaseLikelihood, ignoreCase: true, out var parsed))
+        {
+            purchaseLikelihood = parsed;
+        }
+
+        lead.SetQualificationDetails(command.ReadinessScore, purchaseLikelihood);
+
+        // "Link to Account" control on the Qualify page — only applies when the
+        // Lead has no AccountId yet (rule enforced again here, not just in UI,
+        // since Lead.LinkAccount() itself also guards against re-linking).
+        if (command.AccountId.HasValue && lead.AccountId is null)
+            lead.LinkAccount(new AccountId(command.AccountId.Value));
+
+        await leadRepository.UpdateAsync(lead, ct);
+
+        return Unit.Value;
+    }
+}
+
 
 // ── QualifyLeadCommand ────────────────────────────────────────────────────────
 
@@ -377,7 +447,6 @@ internal sealed class ConvertLeadHandler(
         return opportunity.Id.Value;
     }
 }
-
 // ── CreateOpportunityCommand ──────────────────────────────────────────────────
 
 /// <summary>

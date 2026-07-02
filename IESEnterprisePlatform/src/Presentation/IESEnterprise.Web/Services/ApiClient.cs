@@ -473,10 +473,21 @@ public sealed class ApiClient
     public Task<Guid> ConvertLeadAsync(Guid id, ConvertLeadRequest request, CancellationToken ct = default) =>
         PutStructAsync<ConvertLeadRequest, Guid>($"/api/crm/leads/{id}/convert", request, ct);
 
+    // Session 6 — flattened lead detail (account + contact joined server-side)
+    public Task<LeadDetailDto?> GetLeadDetailAsync(Guid tenantId, Guid leadId, CancellationToken ct = default) =>
+        GetAsync<LeadDetailDto>($"/api/crm/leads/{leadId}/detail?tenantId={tenantId}", ct);
+
+    // Session 6 — qualification assessment (ReadinessScore + PurchaseLikelihood)
+    public Task SetLeadQualificationDetailsAsync(Guid tenantId, Guid id, SetLeadQualificationDetailsRequest request, CancellationToken ct = default) =>
+        PutAsync($"/api/crm/leads/{id}/qualification?tenantId={tenantId}", request, ct);
+
+    // Session 6 — contact picker (active contacts + AccountName, server-side join)
+    public Task<IReadOnlyList<ContactPickerDto>?> ListContactsForPickerAsync(Guid tenantId, Guid businessUnitId, CancellationToken ct = default) =>
+        GetAsync<IReadOnlyList<ContactPickerDto>>($"/api/crm/contacts/picker?tenantId={tenantId}&businessUnitId={businessUnitId}", ct);
+
     // =========================================================================
     // CRM — Opportunities
     // =========================================================================
-
     public Task<IReadOnlyList<OpportunitySummaryDto>?> ListOpportunitiesAsync(
         Guid tenantId, Guid businessUnitId, CancellationToken ct = default)
     {
@@ -484,7 +495,7 @@ public sealed class ApiClient
             ("tenantId", tenantId.ToString()), ("businessUnitId", businessUnitId.ToString()));
         return GetAsync<IReadOnlyList<OpportunitySummaryDto>>($"/api/crm/opportunities{qs}", ct);
     }
-
+    
     public Task<Guid> CreateOpportunityAsync(
     CreateOpportunityRequest request, CancellationToken ct = default) =>
     PostStructAsync<CreateOpportunityRequest, Guid>("/api/crm/opportunities", request, ct);
@@ -497,6 +508,106 @@ public sealed class ApiClient
 
     public Task MarkOpportunityLostAsync(Guid opportunityId, MarkLostRequest request, CancellationToken ct = default) =>
         PutAsync($"/api/crm/opportunities/{opportunityId}/mark-lost", request, ct);
+
+    // ── Opportunity Stage Attachments (Session 5) ────────────────────────────
+
+    /// <summary>
+    /// Lists attachment metadata for an opportunity. No FileData bytes returned.
+    /// Optional stage filter — omit to get all stages.
+    /// Signature: (tenantId, opportunityId, stage?) — tenantId first to match
+    /// all other CRM query methods in this file.
+    /// </summary>
+    public Task<IReadOnlyList<AttachmentSummaryDto>?> ListOpportunityAttachmentsAsync(
+        Guid tenantId,
+        Guid opportunityId,
+        string? stage = null,
+        CancellationToken ct = default)
+    {
+        var qs = BuildQueryString(
+            ("tenantId", tenantId.ToString()),
+            ("stage", stage));
+        return GetAsync<IReadOnlyList<AttachmentSummaryDto>>(
+            $"/api/crm/opportunities/{opportunityId}/attachments{qs}", ct);
+    }
+
+    /// <summary>
+    /// Uploads a file as a stage document for an Opportunity.
+    /// Uses multipart/form-data via HttpRequestMessage — same pattern as
+    /// BulkImportAccountsAsync, which is the confirmed working approach for
+    /// multipart in this Minimal API setup.
+    /// Returns the new AttachmentId (Guid).
+    /// </summary>
+    public async Task<Guid> UploadOpportunityAttachmentAsync(
+        Guid opportunityId,
+        Guid tenantId,
+        Guid businessUnitId,
+        string stage,
+        string fileName,
+        byte[] fileData,
+        Guid uploadedByUserId,
+        string? description = null,
+        CancellationToken ct = default)
+    {
+        using var content = new MultipartFormDataContent();
+        var fileContent = new ByteArrayContent(fileData);
+        content.Add(fileContent, "file", fileName);
+        content.Add(new StringContent(tenantId.ToString()), "tenantId");
+        content.Add(new StringContent(businessUnitId.ToString()), "businessUnitId");
+        content.Add(new StringContent(uploadedByUserId.ToString()), "uploadedByUserId");
+        content.Add(new StringContent(stage), "stage");
+        if (!string.IsNullOrWhiteSpace(description))
+            content.Add(new StringContent(description.Trim()), "description");
+
+        using var request = new HttpRequestMessage(
+            HttpMethod.Post, $"/api/crm/opportunities/{opportunityId}/attachments")
+        {
+            Content = content
+        };
+        AddTenantHeader(request);
+        var response = await _http.SendAsync(request, ct);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<Guid>(_json, ct);
+    }
+
+    /// <summary>
+    /// Soft-deletes an attachment.
+    /// </summary>
+    public Task DeleteOpportunityAttachmentAsync(
+        Guid tenantId, Guid businessUnitId, Guid attachmentId, Guid requestingUserId,
+        CancellationToken ct = default)
+    {
+        var qs = BuildQueryString(
+            ("tenantId", tenantId.ToString()),
+            ("businessUnitId", businessUnitId.ToString()),
+            ("requestingUserId", requestingUserId.ToString()));
+        return DeleteAsync(
+            $"/api/crm/opportunities/attachments/{attachmentId}{qs}", ct);
+    }
+
+    /// <summary>
+    /// Builds a direct download URL. AllowAnonymous (Phase 1 rule 5.23) means
+    /// a plain &lt;a href&gt; works without a bearer token in the browser.
+    /// </summary>
+    public string GetAttachmentDownloadUrl(Guid attachmentId, Guid tenantId) =>
+        $"{_http.BaseAddress?.ToString().TrimEnd('/')}" +
+        $"/api/crm/opportunities/attachments/{attachmentId}/download" +
+        $"?tenantId={tenantId}";
+
+    /// <summary>
+    /// Fetches a single opportunity by ID. Session 6 — powers OpportunityDetail.razor.
+    /// </summary>
+    public Task<OpportunityDetailDto?> GetOpportunityAsync(
+        Guid tenantId, Guid opportunityId, CancellationToken ct = default) =>
+        GetAsync<OpportunityDetailDto>(
+            $"/api/crm/opportunities/{opportunityId}?tenantId={tenantId}", ct);
+
+    /// <summary>
+    /// Fetches the stage-transition timeline for an opportunity. Session 6.
+    /// </summary>
+    public Task<IReadOnlyList<OpportunityStageHistoryDto>?> GetOpportunityStageHistoryAsync(
+        Guid tenantId, Guid opportunityId, CancellationToken ct = default) =>
+        GetAsync<IReadOnlyList<OpportunityStageHistoryDto>>(
+            $"/api/crm/opportunities/{opportunityId}/history?tenantId={tenantId}", ct);
 
     // =========================================================================
     // SALES — Pipeline & Forecast
@@ -1126,28 +1237,97 @@ public sealed record LeadSummaryDto(
     string? Country = null,
     string? City = null,
     string Priority = "Medium",
-    decimal? EstimatedBudget = null);
+    decimal? EstimatedBudget = null,
+    // Session 6 — qualification-stage fields:
+    int? ReadinessScore = null,
+    string? PurchaseLikelihood = null);
+
+// Session 6 — flattened lead detail with joined Account + Contact fields.
+// Used by the Lead detail/qualify screen (Session 7) in a single API call.
+public sealed record LeadDetailDto(
+    Guid LeadId,
+    Guid BusinessUnitId,
+    string? FirstName,
+    string? LastName,
+    string? Email,
+    string? Phone,
+    string? Company,
+    string? JobTitle,
+    string? Country,
+    string? City,
+    string Source,
+    string Status,
+    string Priority,
+    int? ReadinessScore,
+    string? PurchaseLikelihood,
+    decimal? EstimatedBudget,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset? QualifiedAt,
+    Guid? AccountId,
+    string? AccountName,
+    string? AccountType,
+    string? AccountWebsite,
+    string? AccountBillingCity,
+    string? AccountBillingCountry,
+    Guid? ContactId,
+    string? ContactFullName,
+    string? ContactJobTitle,
+    string? ContactEmail,
+    string? ContactPhone);
+
+// Session 6 — contact picker DTO. Active contacts with AccountName flattened
+// server-side for the "Existing Contact" picker in the Create Lead dialog.
+public sealed record ContactPickerDto(
+    Guid ContactId,
+    string FullName,
+    Guid AccountId,
+    string AccountName,
+    string? Email,
+    string? Phone,
+    string? JobTitle);
+
+// Session 6 — request body for PUT /api/crm/leads/{id}/qualification.
+// tenantId is passed as [FromQuery] (matches rule 5.18 — non-route Guid).
+public sealed record SetLeadQualificationDetailsRequest(
+    Guid BusinessUnitId,
+    int? ReadinessScore,
+    string? PurchaseLikelihood,
+    Guid? AccountId = null);
+
 // Session 3/4: full contact + context fields. Description is constructed server-side
 // from FirstName + LastName; existing callers that passed all positional args must update.
+// Session 6: FirstName/LastName are nullable — in Existing Contact mode the UI sends
+// a ContactId instead of name fields; the handler builds description from contact.FullName.
 public sealed record CreateLeadRequest(
     Guid TenantId,
     Guid BusinessUnitId,
-    string FirstName,
-    string LastName,
-    string? Email,
-    string? Company,
-    string LeadSource,
-    // new optional fields:
+    string Description,
+    string Source,
+    Guid? AccountId = null,
+    Guid? ContactId = null,
+    string? FirstName = null,
+    string? LastName = null,
+    string? Email = null,
     string? Phone = null,
+    string? Company = null,
     string? JobTitle = null,
     string? Country = null,
     string? City = null,
-    decimal? EstimatedBudget = null,
-    string Priority = "Medium");
+    string Priority = "Medium",
+    decimal? EstimatedBudget = null);
 public sealed record QualifyLeadRequest(Guid TenantId, Guid BusinessUnitId, Guid UserId, Guid? AccountId);
 public sealed record DisqualifyLeadRequest(Guid TenantId, Guid BusinessUnitId, string Reason);
-public sealed record OpportunitySummaryDto(Guid OpportunityId, string Title, string Status,
-                                         DateTimeOffset? CreatedAt, decimal? EstimatedValue, string? Currency);
+public sealed record OpportunitySummaryDto(
+    Guid OpportunityId,
+    string Title,
+    string Status,
+    DateTimeOffset? CreatedAt,
+    decimal? EstimatedValue,
+    string? Currency,
+    Guid? AccountId = null,
+    Guid? ContactId = null,
+    DateTimeOffset? ExpectedCloseDate = null);
+
 // Session 4: expanded with optional value fields.
 public sealed record CreateOpportunityRequest(
     Guid TenantId,
@@ -1158,10 +1338,23 @@ public sealed record CreateOpportunityRequest(
     decimal? EstimatedValue = null,
     string? Currency = null,
     DateTimeOffset? ExpectedCloseDate = null);
-public sealed record AdvanceStageRequest(Guid TenantId, Guid BusinessUnitId, string NewStage);
-public sealed record MarkWonRequest(Guid TenantId, Guid BusinessUnitId, string CloseReason = "RelationshipWon", string? CloseNotes = null);
-public sealed record MarkLostRequest(Guid TenantId, Guid BusinessUnitId, string CloseReason = "Other", string? CloseNotes = null);
-// Session 3/4: full conversion request — account/contact creation + opportunity value fields.
+public sealed record AdvanceStageRequest(
+    Guid TenantId, 
+    Guid BusinessUnitId, 
+    string NewStage, 
+    Guid? ChangedByUserId = null);
+public sealed record MarkWonRequest(
+    Guid TenantId, 
+    Guid BusinessUnitId, 
+    string CloseReason = "RelationshipWon", 
+    string? CloseNotes = null, 
+    Guid? UserId = null);
+public sealed record MarkLostRequest(
+    Guid TenantId, 
+    Guid BusinessUnitId, 
+    string CloseReason = "Other", 
+    string? CloseNotes = null, 
+    Guid? UserId = null);
 public sealed record ConvertLeadRequest(
     Guid TenantId,
     Guid BusinessUnitId,
@@ -1181,6 +1374,45 @@ public sealed record ConvertLeadRequest(
     string? ContactLastName = null,
     string? ContactEmail = null,
     string? ContactPhone = null);
+
+// ── CRM — Opportunity Stage Attachments ──────────────────────────────────────
+// Mirrors AttachmentSummaryResponse from CrmQueries.cs.
+// FileData bytes are intentionally absent — the list endpoint never returns them.
+public sealed record AttachmentSummaryDto(
+    Guid AttachmentId,
+    Guid OpportunityId,
+    string Stage,
+    string FileName,
+    string FileType,
+    long FileSizeBytes,
+    string? Description,
+    Guid UploadedByUserId,
+    DateTimeOffset UploadedAt);
+
+public sealed record OpportunityDetailDto(
+    Guid OpportunityId,
+    Guid BusinessUnitId,
+    Guid? AccountId,
+    Guid? ContactId,
+    Guid LeadId,
+    string Title,
+    string Status,
+    string? CloseReason,
+    string? CloseNotes,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset? ClosedAt,
+    decimal? EstimatedValue = null,
+    string? Currency = null,
+    DateTimeOffset? ExpectedCloseDate = null);
+
+public sealed record OpportunityStageHistoryDto(
+    Guid HistoryId,
+    string FromStage,
+    string ToStage,
+    string? Reason,
+    string? Notes,
+    Guid? ChangedByUserId,
+    DateTimeOffset ChangedAt);
 
 // ── Sales ─────────────────────────────────────────────────────────────────────
 public sealed record PipelineEntryDto(Guid Id, Guid OpportunityId, string Stage, decimal? EstimatedValue, decimal? WeightedValue, bool IsOpen, bool IsWon, bool IsLost);
@@ -1389,3 +1621,4 @@ public sealed record UnarchiveCampaignSegmentRequest(
     Guid TenantId,
     Guid BusinessUnitId,
     Guid SegmentId);
+

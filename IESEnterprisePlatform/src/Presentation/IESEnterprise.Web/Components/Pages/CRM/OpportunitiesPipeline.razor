@@ -2,6 +2,8 @@
 @attribute [Authorize]
 @inherits IESEnterprise.Web.Components.TenantAwareComponentBase
 @using IESEnterprise.Web.Services
+@using Microsoft.AspNetCore.Components.Forms
+@inject ICurrentUserContext UserContext
 @inject IESEnterprise.Web.Services.ApiClient Api
 @inject NotificationService Notifications
 @inject NavigationManager Nav
@@ -87,9 +89,9 @@
                         {
                             <div class="k-card @(opp.IsClosed ? "k-card-closed" : "")">
 
-                                <div class="k-card-title">@opp.Title</div>
+                                <div class="k-card-title" @onclick:stopPropagation="true"
+                                      @onclick="@(() => Nav.NavigateTo($"/crm/opportunities/{opp.OpportunityId}"))">                        @opp.Title                    </div>
 
-                                @* ── Value line (Session 5) — shown for all cards ── *@
                                 <div class="k-card-value @(opp.EstimatedValue.HasValue ? "k-value-set" : "k-value-empty")">
                                     @opp.ValueDisplay
                                 </div>
@@ -104,7 +106,6 @@
                                     }
                                 </div>
 
-                                @* Quick-action row — open cards only *@
                                 @if (!opp.IsClosed)
                                 {
                                     <div class="k-card-actions">
@@ -113,13 +114,13 @@
                                             var n = next;
                                             <button class="k-btn k-btn-advance"
                                                     @onclick:stopPropagation="true"
-                                                    @onclick="@(() => OpenAdvance(opp, n))">
+                                                    @onclick="@(async () => await OpenAdvance(opp, n))">
                                                 → @StageLabel(n)
                                             </button>
                                         }
                                         <button class="k-btn k-btn-won"
                                                 @onclick:stopPropagation="true"
-                                                @onclick="@(() => OpenWon(opp))">Won</button>
+                                                @onclick="@(async () => await OpenWon(opp))">Won</button>
                                         <button class="k-btn k-btn-lost"
                                                 @onclick:stopPropagation="true"
                                                 @onclick="@(() => OpenLost(opp))">Lost</button>
@@ -137,15 +138,18 @@
 
 @* ════════════════ DIALOGS ════════════════ *@
 
+@* ── ADVANCE STAGE — enhanced with document gate (Session 5) ── *@
 @if (_showAdvance && _selected is not null)
 {
-    <div class="dlg-overlay" @onclick="@(() => { _showAdvance = false; _formError = ""; })">
-        <div class="dlg-box" @onclick:stopPropagation="true">
+    <div class="dlg-overlay" @onclick="@CloseAdvance">
+        <div class="dlg-box dlg-box-wide" @onclick:stopPropagation="true">
             <div class="dlg-header">
                 <h2 class="dlg-title">Advance Stage</h2>
-                <button class="dlg-close" @onclick="@(() => { _showAdvance = false; _formError = ""; })">✕</button>
+                <button class="dlg-close" @onclick="@CloseAdvance">✕</button>
             </div>
             <div class="dlg-body">
+
+                @* Context block *@
                 <div class="opp-context-block">
                     <div class="ocb-icon advance-icon">→</div>
                     <div>
@@ -157,20 +161,114 @@
                         </div>
                     </div>
                 </div>
+
+                @* Gate requirement banner — only shown when this transition has a rule *@
+                @if (_requiredTag is not null)
+                {
+                    <div class="attach-requirement @(_hasRequiredDoc ? "req-met" : "req-unmet")">
+                        <span class="req-icon">@(_hasRequiredDoc ? "✓" : "!")</span>
+                        <span>
+                            @if (_hasRequiredDoc)
+                            {
+                                <span>A <strong>@StageLabel(_requiredTag)</strong> document is already attached — you can advance.</span>
+                            }
+                            else
+                            {
+                                <span>A <strong>@StageLabel(_requiredTag)</strong> document is required before advancing to @StageLabel(_advanceTo).</span>
+                            }
+                        </span>
+                    </div>
+                }
+
+                @* Existing docs for the CURRENT stage — informational *@
+                @if (_loadingAttachments)
+                {
+                    <div class="attach-loading">
+                        <RadzenProgressBarCircular ShowValue="false"
+                            Mode="ProgressBarMode.Indeterminate"
+                            Size="ProgressBarCircularSize.ExtraSmall" />
+                        <span>Checking documents…</span>
+                    </div>
+                }
+                else if (_existingDocs.Count > 0)
+                {
+                    <div class="field-group">
+                        <label>Documents — @StageLabel(_selected.Status)</label>
+                        @foreach (var doc in _existingDocs)
+                        {
+                            <div class="doc-row">
+                                <span class="doc-name" title="@doc.FileName">
+                                    @FileTypeIcon(doc.FileType) @doc.FileName
+                                </span>
+                                <span class="doc-size">@FileSizeDisplay(doc.FileSizeBytes)</span>
+                                <a class="doc-download"
+                                   href="@Api.GetAttachmentDownloadUrl(doc.AttachmentId, TenantId)"
+                                   target="_blank">↓</a>
+                            </div>
+                        }
+                    </div>
+                }
+
+                @* File upload zone *@
+                <div class="field-group">
+                    <label>
+                        Upload Document for @StageLabel(_advanceTo)
+                        @if (_requiredTag is not null && !_hasRequiredDoc)
+                        {
+                            <span class="req"> *required</span>
+                        }
+                        else
+                        {
+                            <span class="opt"> (optional)</span>
+                        }
+                    </label>
+                    <div class="upload-zone @(_selectedFileName is not null ? "upload-zone-filled" : "")">
+                        <InputFile OnChange="@OnFileSelected"
+                                   accept=".pdf,.doc,.docx"
+                                   class="upload-input" />
+                        @if (_selectedFileName is not null)
+                        {
+                            <div class="file-chip">
+                                @FileTypeIcon(_selectedFileExt) @_selectedFileName
+                                <span class="file-chip-size">(@_selectedFileSizeDisplay)</span>
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="upload-hint">PDF, DOC, DOCX — max 10MB</div>
+                        }
+                    </div>
+                </div>
+
+                @if (_selectedFileName is not null)
+                {
+                    <div class="field-group">
+                        <label>Document Note <span class="opt">(optional)</span></label>
+                        <RadzenTextBox @bind-Value="_uploadDescription"
+                                       class="rz-w-full"
+                                       Placeholder="e.g. Proposal v2 — client approved" />
+                    </div>
+                }
+
                 @if (!string.IsNullOrEmpty(_formError))
-                { <div class="form-error">@_formError</div> }
+                {
+                    <div class="form-error">@_formError</div>
+                }
             </div>
+
             <div class="dlg-footer">
                 <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
-                              Click="@(() => { _showAdvance = false; _formError = ""; })"
-                              Disabled="@_saving" />
+                              Click="@CloseAdvance" Disabled="@_saving" />
+                @* Disabled when: gate not met AND no new file staged *@
                 <RadzenButton Text="Advance Stage" ButtonStyle="ButtonStyle.Primary"
-                              Click="@AdvanceStage" IsBusy="@_saving" BusyText="Saving…" />
+                              Click="@AdvanceStage" IsBusy="@_saving" BusyText="Saving…"
+                              Disabled="@(_requiredTag is not null && !_hasRequiredDoc && _selectedFile is null)" />
             </div>
         </div>
     </div>
 }
 
+@* ── MARK WON — shows gate status; server-side gate is still authoritative ── *@
 @if (_showWon && _selected is not null)
 {
     <div class="dlg-overlay" @onclick="@(() => { _showWon = false; _formError = ""; })">
@@ -187,6 +285,34 @@
                         <div class="ocb-sub">Closing as Won</div>
                     </div>
                 </div>
+
+                @* Gate check banner for ClosedWon (requires Negotiation doc) *@
+                @if (_loadingAttachments)
+                {
+                    <div class="attach-loading">
+                        <RadzenProgressBarCircular ShowValue="false"
+                            Mode="ProgressBarMode.Indeterminate"
+                            Size="ProgressBarCircularSize.ExtraSmall" />
+                        <span>Checking requirements…</span>
+                    </div>
+                }
+                else if (_requiredTag is not null)
+                {
+                    <div class="attach-requirement @(_hasRequiredDoc ? "req-met" : "req-unmet") rz-mb-3">
+                        <span class="req-icon">@(_hasRequiredDoc ? "✓" : "!")</span>
+                        <span>
+                            @if (_hasRequiredDoc)
+                            {
+                                <span>A <strong>Negotiation</strong> document is attached.</span>
+                            }
+                            else
+                            {
+                                <span>A <strong>Negotiation</strong> document is required to close as Won. Use → Negotiation to upload it first.</span>
+                            }
+                        </span>
+                    </div>
+                }
+
                 <div class="field-group">
                     <label>Close Reason <span class="req">*</span></label>
                     <RadzenDropDown @bind-Value="_closeReason" Data="@WonReasons" class="rz-w-full" />
@@ -277,7 +403,6 @@
 
     /* ── Column ── */
     .k-col { background: var(--rz-card-background-color, #fff); border: 1px solid var(--rz-border-disabled-color); border-radius: 12px; overflow: hidden; min-width: 160px; }
-
     .k-col-header { display: flex; align-items: center; justify-content: space-between; padding: .7rem .9rem; border-bottom: 1px solid var(--rz-border-disabled-color); }
     .k-col-left   { display: flex; align-items: center; gap: .4rem; }
     .k-dot        { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
@@ -301,17 +426,15 @@
         border-color: #94a3b8;
     }
     .k-card-closed { opacity: .5; }
-
     .k-card-title  { font-size: .82rem; font-weight: 700; color: var(--rz-text-color); line-height: 1.35; margin-bottom: .3rem; }
 
-    /* ── Value line (Session 5) ── */
+    /* ── Value line ── */
     .k-card-value  { font-size: .78rem; font-weight: 700; margin-bottom: .35rem; }
     .k-value-set   { color: #16a34a; }
     .k-value-empty { color: var(--rz-text-disabled-color, #9ca3af); font-style: italic; }
 
     .k-card-meta   { display: flex; align-items: center; justify-content: space-between; margin-bottom: .5rem; }
     .k-card-date   { font-size: .67rem; color: var(--rz-text-secondary-color); }
-
     .k-closed-badge  { font-size: .6rem; font-weight: 800; padding: .1rem .42rem; border-radius: 999px; text-transform: uppercase; letter-spacing: .06em; }
     .k-won-badge     { background: #dcfce7; color: #15803d; }
     .k-lost-badge    { background: #fee2e2; color: #991b1b; }
@@ -326,7 +449,8 @@
 
     /* ── Dialogs ── */
     .dlg-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 1rem; }
-    .dlg-box     { background: var(--rz-card-background-color, #fff); border-radius: 14px; width: 100%; max-width: 480px; box-shadow: 0 24px 64px rgba(0,0,0,.22); display: flex; flex-direction: column; overflow: hidden; }
+    .dlg-box     { background: var(--rz-card-background-color, #fff); border-radius: 14px; width: 100%; max-width: 480px; box-shadow: 0 24px 64px rgba(0,0,0,.22); display: flex; flex-direction: column; overflow: hidden; max-height: 90vh; overflow-y: auto; }
+    .dlg-box-wide { max-width: 560px; }
     .dlg-header  { display: flex; align-items: center; justify-content: space-between; padding: 1rem 1.3rem .85rem; border-bottom: 1px solid var(--rz-border-disabled-color); }
     .dlg-title   { font-size: 1rem; font-weight: 800; margin: 0; letter-spacing: -.01em; }
     .dlg-close   { border: none; background: none; cursor: pointer; font-size: 1rem; color: var(--rz-text-secondary-color); padding: .2rem .4rem; border-radius: 6px; line-height: 1; }
@@ -349,30 +473,80 @@
     .field-group       { display: flex; flex-direction: column; gap: .3rem; margin-bottom: .9rem; }
     .field-group:last-child { margin-bottom: 0; }
     .field-group label { font-size: .7rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--rz-text-secondary-color); }
-    .req         { color: #ef4444; }
-    .form-error  { background: #fef2f2; border: 1px solid #fecaca; border-radius: 8px; color: #991b1b; font-size: .82rem; padding: .65rem .9rem; margin-top: .5rem; }
+    .req  { color: #ef4444; }
+    .opt  { color: var(--rz-text-disabled-color); font-weight: 400; text-transform: none; }
+    .form-error { background: #fef2f2; border: 1px solid #fecaca; border-radius: 8px; color: #991b1b; font-size: .82rem; padding: .65rem .9rem; margin-top: .5rem; }
+
+    /* ── Attachment requirement banner ── */
+    .attach-requirement {
+        display: flex; align-items: flex-start; gap: .6rem;
+        padding: .6rem .85rem; border-radius: 8px;
+        font-size: .8rem; margin-bottom: .9rem;
+        line-height: 1.45;
+    }
+    .req-met   { background: #f0fdf4; color: #15803d; border: 1px solid #bbf7d0; }
+    .req-unmet { background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
+    .req-icon  { font-size: .95rem; flex-shrink: 0; margin-top: .05rem; }
+
+    /* ── Attachment loading spinner row ── */
+    .attach-loading { display: flex; align-items: center; gap: .5rem; font-size: .78rem; color: var(--rz-text-secondary-color); margin-bottom: .9rem; }
+
+    /* ── Existing doc rows ── */
+    .doc-row      { display: flex; align-items: center; gap: .5rem; padding: .35rem .5rem; background: var(--rz-base-background-color); border: 1px solid var(--rz-border-disabled-color); border-radius: 6px; margin-bottom: .3rem; font-size: .75rem; }
+    .doc-name     { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .doc-size     { color: var(--rz-text-secondary-color); flex-shrink: 0; }
+    .doc-download { color: #3730a3; font-weight: 700; text-decoration: none; flex-shrink: 0; padding: .1rem .3rem; border-radius: 4px; }
+    .doc-download:hover { background: #e0e7ff; }
+
+    /* ── Upload zone ── */
+    .upload-zone {
+        position: relative; border: 2px dashed var(--rz-border-disabled-color);
+        border-radius: 8px; padding: .75rem 1rem;
+        background: var(--rz-base-background-color);
+        transition: border-color .15s;
+        min-height: 56px;
+    }
+    .upload-zone:hover, .upload-zone-filled { border-color: #818cf8; }
+    .upload-input {
+        position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%;
+    }
+    .upload-hint  { font-size: .75rem; color: var(--rz-text-disabled-color); text-align: center; padding: .2rem 0; }
+    .file-chip    { font-size: .75rem; color: var(--rz-text-color); display: flex; align-items: center; gap: .35rem; }
+    .file-chip-size { color: var(--rz-text-secondary-color); font-size: .7rem; }
 
     @@media (max-width: 1200px) { .kanban-board { grid-template-columns: repeat(3, 1fr); } }
     @@media (max-width: 700px)  { .kanban-board { grid-template-columns: repeat(2, 1fr); } }
 </style>
 
 @code {
-    private bool _loading     = true;
-    private bool _saving      = false;
-    private bool _showAdvance = false;
-    private bool _showWon     = false;
-    private bool _showLost    = false;
+    private bool _loading           = true;
+    private bool _saving            = false;
+    private bool _loadingAttachments = false;
+    private bool _showAdvance       = false;
+    private bool _showWon           = false;
+    private bool _showLost          = false;
 
-    private string _formError   = string.Empty;
-    private string _advanceTo   = string.Empty;
-    private string _closeReason = string.Empty;
-    private string _closeNotes  = string.Empty;
+    private string _formError        = string.Empty;
+    private string _advanceTo        = string.Empty;
+    private string _closeReason      = string.Empty;
+    private string _closeNotes       = string.Empty;
+    private string _uploadDescription = string.Empty;
+
+    // Stage-gate state
+    private string?                  _requiredTag   = null;  // null = no gate for this transition
+    private bool                     _hasRequiredDoc = true;
+    private List<AttachmentSummaryDto> _existingDocs = [];
+
+    // File upload state
+    private IBrowserFile? _selectedFile;
+    private string?       _selectedFileName;
+    private string        _selectedFileExt  = string.Empty;
+    private string        _selectedFileSizeDisplay = string.Empty;
 
     private OppItem? _selected;
-    private List<OppItem> _all = [];
+    private List<OppItem> _all      = [];
     private Dictionary<string, List<OppItem>> _byStage = new();
 
-    // Stage key = domain Status value; Value = accent colour
     private static readonly IReadOnlyList<KeyValuePair<string, string>> Stages =
     [
         new("Prospecting",   "#60a5fa"),
@@ -387,11 +561,9 @@
         ["BudgetApproved", "DesperatelyWanted", "ProductFit", "PriceTooLow", "RelationshipWon", "Other"];
 
     private static readonly string[] LostReasons =
-        ["CompetitorSelected", "LostToCompetitor","NoDecision", "NoResponseFromCustomer", "NotEnoughBudget",
-         "PriceTooHigh","ProductNotCompetitive", "RequirementsNotMet", "RepeatedContactsUnwilling", "TimingNotRight",
+        ["CompetitorSelected", "LostToCompetitor", "NoDecision", "NoResponseFromCustomer", "NotEnoughBudget",
+         "PriceTooHigh", "ProductNotCompetitive", "RequirementsNotMet", "RepeatedContactsUnwilling", "TimingNotRight",
          "Other"];
-
-    // ── Pipeline KPI — total value of open opportunities ────────────────────
 
     private string PipelineValueDisplay =>
         _all.Where(o => !o.IsClosed && o.EstimatedValue.HasValue)
@@ -423,7 +595,7 @@
                     o.OpportunityId,
                     o.Title,
                     o.Status,
-                    o.CreatedAt,        // from DB via Session 4 wire-up; nullable
+                    o.CreatedAt,
                     o.EstimatedValue,
                     o.Currency);
 
@@ -446,18 +618,39 @@
 
     // ── Dialog openers ───────────────────────────────────────────────────────
 
-    private void OpenAdvance(OppItem opp, string to)
+    private async Task OpenAdvance(OppItem opp, string to)
     {
-        _selected = opp; _advanceTo = to; _formError = string.Empty; _showAdvance = true;
+        _selected          = opp;
+        _advanceTo         = to;
+        _formError         = string.Empty;
+        _uploadDescription = string.Empty;
+        _selectedFile      = null;
+        _selectedFileName  = null;
+        _selectedFileExt   = string.Empty;
+        _selectedFileSizeDisplay = string.Empty;
+        _existingDocs      = [];
+        _requiredTag       = RequiredTagForStage(to);
+        _hasRequiredDoc    = _requiredTag is null; // optimistic: true when no gate
+        _showAdvance       = true;
+
+        // Load existing docs for the CURRENT stage (informational display)
+        // and check whether the gate requirement is already satisfied.
+        await LoadAttachmentsForGate(opp.OpportunityId);
     }
 
-    private void OpenWon(OppItem opp)
+    private async Task OpenWon(OppItem opp)
     {
         _selected    = opp;
         _closeReason = string.Empty;
         _closeNotes  = string.Empty;
         _formError   = string.Empty;
+        _requiredTag = RequiredTagForStage("ClosedWon");
+        _hasRequiredDoc = _requiredTag is null;
         _showWon     = true;
+
+        // Check whether the Negotiation doc gate is satisfied
+        if (_requiredTag is not null)
+            await LoadAttachmentsForGate(opp.OpportunityId);
     }
 
     private void OpenLost(OppItem opp)
@@ -467,21 +660,135 @@
         _closeNotes  = string.Empty;
         _formError   = string.Empty;
         _showLost    = true;
+        // MarkLost is ungated — no attachment check needed
+    }
+
+    private void CloseAdvance()
+    {
+        _showAdvance      = false;
+        _formError        = string.Empty;
+        _selectedFile     = null;
+        _selectedFileName = null;
+        _existingDocs     = [];
+    }
+
+    // ── Attachment gate check ────────────────────────────────────────────────
+
+    /// <summary>
+    /// Loads existing docs for the opportunity's CURRENT stage (for display in the
+    /// Advance dialog) and checks whether the gate requirement for the target stage
+    /// is already met. Sets _hasRequiredDoc based on whether any attachment is tagged
+    /// with _requiredTag.
+    /// </summary>
+    private async Task LoadAttachmentsForGate(Guid opportunityId)
+    {
+        _loadingAttachments = true;
+        StateHasChanged();
+        try
+        {
+            if (_requiredTag is not null)
+            {
+                // Lightweight existence check: list docs tagged with the required stage.
+                // Uses the same list endpoint with a stage filter — no separate EXISTS
+                // endpoint on the client side; the response count tells us what we need.
+                var gateDocs = await Api.ListOpportunityAttachmentsAsync(
+                    TenantId, opportunityId, _requiredTag);
+                _hasRequiredDoc = gateDocs is { Count: > 0 };
+            }
+
+            // Load current-stage docs for informational display in the Advance dialog.
+            // Only needed when the Advance dialog is open (not Won dialog).
+            if (_showAdvance && _selected is not null)
+            {
+                var currentStageDocs = await Api.ListOpportunityAttachmentsAsync(
+                    TenantId, opportunityId, _selected.Status);
+                _existingDocs = currentStageDocs?.ToList() ?? [];
+            }
+        }
+        catch
+        {
+            // Non-fatal — fall back to optimistic (no gate blocker shown)
+            _hasRequiredDoc = true;
+            _existingDocs   = [];
+        }
+        finally
+        {
+            _loadingAttachments = false;
+            StateHasChanged();
+        }
+    }
+
+    // ── File selection ───────────────────────────────────────────────────────
+
+    private void OnFileSelected(InputFileChangeEventArgs e)
+    {
+        _formError = string.Empty;
+        var file   = e.File;
+
+        const long maxBytes = 10L * 1024 * 1024; // 10MB — mirrors MaxFileSizeBytes
+        if (file.Size > maxBytes)
+        {
+            _formError = $"File exceeds the 10MB limit ({file.Size / 1024.0 / 1024.0:N1}MB).";
+            _selectedFile = null; _selectedFileName = null;
+            return;
+        }
+
+        var ext = Path.GetExtension(file.Name).TrimStart('.').ToLowerInvariant();
+        if (ext is not ("pdf" or "doc" or "docx"))
+        {
+            _formError = "Only PDF, DOC, and DOCX files are accepted.";
+            _selectedFile = null; _selectedFileName = null;
+            return;
+        }
+
+        _selectedFile = file;
+        _selectedFileName = file.Name;
+        _selectedFileExt  = ext;
+        _selectedFileSizeDisplay = file.Size < 1024 * 1024
+            ? $"{file.Size / 1024.0:N0} KB"
+            : $"{file.Size / 1024.0 / 1024.0:N1} MB";
     }
 
     // ── Commands ─────────────────────────────────────────────────────────────
 
+    /// <summary>
+    /// Upload-then-advance: if a file is staged, upload it tagged against the
+    /// TARGET stage (so it satisfies the gate for future transitions), then
+    /// advance the stage. If upload fails, advancement is not attempted — the
+    /// user sees the server error in _formError.
+    /// </summary>
     private async Task AdvanceStage()
     {
         if (_selected is null) return;
         _saving = true;
+        _formError = string.Empty;
         try
         {
+            // Upload first (if a file was selected)
+            if (_selectedFile is not null)
+            {
+                using var stream = _selectedFile.OpenReadStream(maxAllowedSize: 10_485_760);
+                using var ms     = new MemoryStream();
+                await stream.CopyToAsync(ms);
+
+                await Api.UploadOpportunityAttachmentAsync(
+                    _selected.OpportunityId,
+                    TenantId,
+                    BusinessUnitId,
+                    _advanceTo,             // tag against the TARGET stage
+                    _selectedFileName!,
+                    ms.ToArray(),
+                    UserContext.UserId,     // confirmed: BlazorCurrentUserContext.UserId
+                    string.IsNullOrWhiteSpace(_uploadDescription) ? null : _uploadDescription.Trim());
+            }
+
+            // Now advance — server-side gate will validate and throw if still unmet
             await Api.AdvanceOpportunityStageAsync(_selected.OpportunityId,
                 new AdvanceStageRequest(TenantId, BusinessUnitId, _advanceTo));
+
             Notifications.Notify(NotificationSeverity.Success,
                 $"Moved to {StageLabel(_advanceTo)}");
-            _showAdvance = false;
+            CloseAdvance();
             await LoadAsync();
         }
         catch (Exception ex) { _formError = ex.Message; }
@@ -543,11 +850,32 @@
         _               => key
     };
 
+    // Mirror of StageDocumentRequirements (Application layer — internal class,
+    // not accessible from Blazor Web assembly). Duplicated intentionally as a
+    // UI hint. The server-side gate in AdvanceOpportunityStageHandler and
+    // MarkOpportunityWonHandler is the authoritative enforcement point.
+    private static string? RequiredTagForStage(string targetStage) => targetStage switch
+    {
+        "Negotiation" => "Proposal",
+        "ClosedWon"   => "Negotiation",
+        _             => null
+    };
+
+    private static string FileTypeIcon(string fileType) => fileType.ToLowerInvariant() switch
+    {
+        "pdf"  => "📄",
+        "doc"  => "📝",
+        "docx" => "📝",
+        _      => "📎"
+    };
+
+    private static string FileSizeDisplay(long bytes) =>
+        bytes < 1024 * 1024
+            ? $"{bytes / 1024.0:N0} KB"
+            : $"{bytes / 1024.0 / 1024.0:N1} MB";
+
     // ── Records ──────────────────────────────────────────────────────────────
 
-    // Session 5: OppItem expanded with value fields and real CreatedAt from DB.
-    // CreatedAt is nullable for backward compat with any pre-migration records
-    // that don't carry the field yet — falls back to a safe display.
     private sealed record OppItem(
         Guid            OpportunityId,
         string          Title,

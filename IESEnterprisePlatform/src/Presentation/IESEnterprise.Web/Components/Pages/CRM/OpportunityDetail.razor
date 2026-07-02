@@ -1,0 +1,1073 @@
+﻿@page "/crm/opportunities/{OpportunityId:guid}"
+@attribute [Authorize]
+@inherits IESEnterprise.Web.Components.TenantAwareComponentBase
+@using IESEnterprise.Web.Services
+@using Microsoft.AspNetCore.Components.Forms
+@inject ICurrentUserContext UserContext
+@inject IESEnterprise.Web.Services.ApiClient Api
+@inject NotificationService Notifications
+@inject NavigationManager Nav
+
+<PageTitle>Opportunity — CRM</PageTitle>
+
+@* NOTE (tech debt): The Advance/Won/Lost dialogs below duplicate the logic in
+   OpportunitiesPipeline.razor rather than sharing a component, per the Session 6
+   plan's fallback option ("duplicate, flag as tech debt if time doesn't allow
+   factoring into a shared component"). Keep both in sync if the stage-gate
+   policy or dialog UX changes. *@
+
+<div class="od-shell">
+    @if (_loading)
+    {
+        <div class="board-loading">
+            <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate"
+                                       Size="ProgressBarCircularSize.Medium" />
+            <span>Loading opportunity…</span>
+        </div>
+    }
+    else if (_opp is null)
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Danger" ShowIcon="true">
+            Opportunity not found.
+        </RadzenAlert>
+    }
+    else
+    {
+        <div class="od-header">
+            <button class="od-back" @onclick="@(() => Nav.NavigateTo("/crm/opportunities"))">← Back to Pipeline</button>
+            <div class="od-header-row">
+                <div>
+                    <h1 class="od-title">@_opp.Title</h1>
+                    <span class="od-status-badge @StatusBadgeClass(_opp.Status)">@StageLabel(_opp.Status)</span>
+                </div>
+                @if (!IsClosed(_opp.Status))
+                {
+                    <div class="od-actions">
+                        @foreach (var next in NextStages(_opp.Status))
+                        {
+                            var n = next;
+                            <RadzenButton Text="@($"→ {StageLabel(n)}")" ButtonStyle="ButtonStyle.Primary"
+                                          Click="@(async () => await OpenAdvance(n))" />
+                        }
+                        <RadzenButton Text="Won" ButtonStyle="ButtonStyle.Success" Click="@OpenWon" />
+                        <RadzenButton Text="Lost" ButtonStyle="ButtonStyle.Danger" Click="@OpenLost" />
+                    </div>
+                }
+            </div>
+        </div>
+
+        <RadzenTabs>
+            <Tabs>
+
+                @* ══════════════ TAB 1 — OVERVIEW ══════════════ *@
+                <RadzenTabsItem Text="Overview">
+                    <div class="od-panel">
+                        <div class="od-grid">
+                            <div class="od-field">
+                                <span class="od-label">Account</span>
+                                @if (_account is not null)
+                                {
+                                    <a href="@($"/crm/accounts/{_account.AccountId}")" class="od-link">@_account.Name</a>
+                                }
+                                else
+                                {
+                                    <span class="od-value">—</span>
+                                }
+                            </div>
+                            <div class="od-field">
+                                <span class="od-label">Contact</span>
+                                <span class="od-value">@(_contact?.FullName ?? "—")</span>
+                            </div>
+                            <div class="od-field">
+                                <span class="od-label">Estimated Value</span>
+                                <span class="od-value">
+                                    @(_opp.EstimatedValue.HasValue ? $"{_opp.Currency ?? "AED"} {_opp.EstimatedValue.Value:N0}" : "—")
+                                </span>
+                            </div>
+                            <div class="od-field">
+                                <span class="od-label">Expected Close Date</span>
+                                <span class="od-value">
+                                    @(_opp.ExpectedCloseDate.HasValue ? _opp.ExpectedCloseDate.Value.ToString("dd MMM yyyy") : "—")
+                                </span>
+                            </div>
+                            <div class="od-field">
+                                <span class="od-label">Created</span>
+                                <span class="od-value">@_opp.CreatedAt.ToString("dd MMM yyyy")</span>
+                            </div>
+                            @if (_opp.ClosedAt.HasValue)
+                            {
+                                <div class="od-field">
+                                    <span class="od-label">Closed</span>
+                                    <span class="od-value">
+                                        @_opp.ClosedAt.Value.ToString("dd MMM yyyy") — @_opp.CloseReason
+                                    </span>
+                                </div>
+                                @if (!string.IsNullOrWhiteSpace(_opp.CloseNotes))
+                                {
+                                    <div class="od-field od-field-wide">
+                                        <span class="od-label">Close Notes</span>
+                                        <span class="od-value">@_opp.CloseNotes</span>
+                                    </div>
+                                }
+                            }
+                        </div>
+                    </div>
+                </RadzenTabsItem>
+
+                @* ══════════════ TAB 2 — DOCUMENTS ══════════════ *@
+                <RadzenTabsItem Text="Documents">
+                    <div class="od-panel">
+                        @if (_loadingDocs)
+                        {
+                            <div class="board-loading">
+                                <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate"
+                                                           Size="ProgressBarCircularSize.Small" />
+                            </div>
+                        }
+                        else
+                        {
+                            @foreach (var stage in DocStages)
+                            {
+                                var docsForStage = _attachments.Where(a => string.Equals(a.Stage, stage, StringComparison.OrdinalIgnoreCase)).ToList();
+                                <div class="doc-group">
+                                    <div class="doc-group-header">
+                                        <span class="doc-group-title">@StageLabel(stage)</span>
+                                        <RadzenButton Text="Upload" Icon="upload" ButtonStyle="ButtonStyle.Light"
+                                                      Size="ButtonSize.Small"
+                                                      Click="@(() => OpenUpload(stage))" />
+                                    </div>
+                                    @if (docsForStage.Count == 0)
+                                    {
+                                        <div class="doc-empty">No documents for this stage.</div>
+                                    }
+                                    else
+                                    {
+                                        @foreach (var doc in docsForStage)
+                                        {
+                                            <div class="doc-row">
+                                                <span class="doc-icon">@FileTypeIcon(doc.FileType)</span>
+                                                <div class="doc-info">
+                                                    <a href="@Api.GetAttachmentDownloadUrl(doc.AttachmentId, TenantId)"
+                                                       target="_blank" class="doc-name">@doc.FileName</a>
+                                                    <span class="doc-meta">
+                                                        @FileSizeDisplay(doc.FileSizeBytes) · uploaded by @UserDisplay(doc.UploadedByUserId) on @doc.UploadedAt.ToString("dd MMM yyyy")
+                                                    </span>
+                                                    @if (!string.IsNullOrWhiteSpace(doc.Description))
+                                                    {
+                                                        <span class="doc-desc">@doc.Description</span>
+                                                    }
+                                                </div>
+                                                @if (CanDeleteAttachments)
+                                                {
+                                                    <RadzenButton Icon="delete" ButtonStyle="ButtonStyle.Danger"
+                                                                  Variant="Variant.Text" Size="ButtonSize.Small"
+                                                                  Click="@(async () => await DeleteAttachment(doc.AttachmentId))" />
+                                                }
+                                            </div>
+                                        }
+                                    }
+                                </div>
+                            }
+                        }
+                    </div>
+                </RadzenTabsItem>
+
+                @* ══════════════ TAB 3 — HISTORY (approximated from stage-history read-model) ══════════════ *@
+                <RadzenTabsItem Text="History">
+                    <div class="od-panel">
+                        @if (_loadingHistory)
+                        {
+                            <div class="board-loading">
+                                <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate"
+                                                           Size="ProgressBarCircularSize.Small" />
+                            </div>
+                        }
+                        else if (_history.Count == 0)
+                        {
+                            <div class="doc-empty">No stage changes recorded yet.</div>
+                        }
+                        else
+                        {
+                            <div class="hist-timeline">
+                                @foreach (var entry in _history)
+                                {
+                                    <div class="hist-entry">
+                                        <div class="hist-dot"></div>
+                                        <div class="hist-body">
+                                            <div class="hist-title">
+                                                @StageLabel(entry.FromStage) → <strong>@StageLabel(entry.ToStage)</strong>
+                                            </div>
+                                            <div class="hist-meta">
+                                                @entry.ChangedAt.ToString("dd MMM yyyy, HH:mm")
+                                                · by @(entry.ChangedByUserId.HasValue ? UserDisplay(entry.ChangedByUserId.Value) : "system")
+                                            </div>
+                                            @if (!string.IsNullOrWhiteSpace(entry.Reason))
+                                            {
+                                                <div class="hist-reason">Reason: @entry.Reason</div>
+                                            }
+                                            @if (!string.IsNullOrWhiteSpace(entry.Notes))
+                                            {
+                                                <div class="hist-notes">@entry.Notes</div>
+                                            }
+                                        </div>
+                                    </div>
+                                }
+                            </div>
+                        }
+                    </div>
+                </RadzenTabsItem>
+
+            </Tabs>
+        </RadzenTabs>
+    }
+</div>
+
+@* ════════════════ DIALOGS (duplicated from OpportunitiesPipeline.razor — tech debt) ════════════════ *@
+
+@if (_showAdvance && _opp is not null)
+{
+    <div class="dlg-overlay" @onclick="@CloseDialogs">
+        <div class="dlg-box dlg-box-wide" @onclick:stopPropagation="true">
+            <div class="dlg-header">
+                <h2 class="dlg-title">Advance Stage</h2>
+                <button class="dlg-close" @onclick="@CloseDialogs">✕</button>
+            </div>
+
+            @if (_requiredTag is not null)
+            {
+                <div class="gate-banner @(_hasRequiredDoc ? "gate-ok" : "gate-blocked")">
+                    @if (_hasRequiredDoc)
+                    {
+                        <span>✓ Required '@_requiredTag' document is present.</span>
+                    }
+                    else
+                    {
+                        <span>⚠ A document tagged '@_requiredTag' is required before advancing to @StageLabel(_advanceTo).</span>
+                    }
+                </div>
+            }
+
+            @if (_loadingAttachments)
+            {
+                <div class="board-loading"><RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate" Size="ProgressBarCircularSize.Small" /></div>
+            }
+            else
+            {
+                <div class="upload-zone @(_selectedFile is not null ? "upload-zone-filled" : "")">
+                    <InputFile OnChange="@OnFileSelected" class="upload-input" accept=".pdf,.doc,.docx" />
+                    @if (_selectedFile is null)
+                    {
+                        <div class="upload-hint">Drop a PDF/DOC/DOCX here or click to browse (max 10MB)</div>
+                    }
+                    else
+                    {
+                        <div class="file-chip">📎 @_selectedFileName <span class="file-chip-size">(@_selectedFileSizeDisplay)</span></div>
+                    }
+                </div>
+                <RadzenTextBox @bind-Value="@_uploadDescription" Placeholder="Description (optional)" class="rz-mt-2 rz-w-100" />
+            }
+
+            @if (!string.IsNullOrWhiteSpace(_formError))
+            {
+                <RadzenAlert AlertStyle="AlertStyle.Danger" ShowIcon="true" class="rz-mt-2">@_formError</RadzenAlert>
+            }
+
+            <div class="dlg-footer">
+                <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Click="@CloseDialogs" Disabled="@_saving" />
+                <RadzenButton Text="Advance Stage" ButtonStyle="ButtonStyle.Primary"
+                              Click="@AdvanceStage" IsBusy="@_saving" BusyText="Saving…"
+                              Disabled="@(_requiredTag is not null && !_hasRequiredDoc && _selectedFile is null)" />
+            </div>
+        </div>
+    </div>
+}
+
+@if (_showWon && _opp is not null)
+{
+    <div class="dlg-overlay" @onclick="@CloseDialogs">
+        <div class="dlg-box" @onclick:stopPropagation="true">
+            <div class="dlg-header">
+                <h2 class="dlg-title">Mark as Won</h2>
+                <button class="dlg-close" @onclick="@CloseDialogs">✕</button>
+            </div>
+            <RadzenDropDown TValue="string" Data="@WonReasons" @bind-Value="@_closeReason" class="rz-w-100 rz-mb-2" />
+            <RadzenTextArea @bind-Value="@_closeNotes" Placeholder="Notes (optional)" class="rz-w-100" Rows="3" />
+            @if (!string.IsNullOrWhiteSpace(_formError))
+            {
+                <RadzenAlert AlertStyle="AlertStyle.Danger" ShowIcon="true" class="rz-mt-2">@_formError</RadzenAlert>
+            }
+            <div class="dlg-footer">
+                <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Click="@CloseDialogs" Disabled="@_saving" />
+                <RadzenButton Text="Mark Won" ButtonStyle="ButtonStyle.Success" Click="@MarkWon" IsBusy="@_saving" BusyText="Saving…" />
+            </div>
+        </div>
+    </div>
+}
+
+@if (_showLost && _opp is not null)
+{
+    <div class="dlg-overlay" @onclick="@CloseDialogs">
+        <div class="dlg-box" @onclick:stopPropagation="true">
+            <div class="dlg-header">
+                <h2 class="dlg-title">Mark as Lost</h2>
+                <button class="dlg-close" @onclick="@CloseDialogs">✕</button>
+            </div>
+            <RadzenDropDown TValue="string" Data="@LostReasons" @bind-Value="@_closeReason" class="rz-w-100 rz-mb-2" />
+            <RadzenTextArea @bind-Value="@_closeNotes" Placeholder="Notes (optional)" class="rz-w-100" Rows="3" />
+            @if (!string.IsNullOrWhiteSpace(_formError))
+            {
+                <RadzenAlert AlertStyle="AlertStyle.Danger" ShowIcon="true" class="rz-mt-2">@_formError</RadzenAlert>
+            }
+            <div class="dlg-footer">
+                <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Click="@CloseDialogs" Disabled="@_saving" />
+                <RadzenButton Text="Mark Lost" ButtonStyle="ButtonStyle.Danger" Click="@MarkLost" IsBusy="@_saving" BusyText="Saving…" />
+            </div>
+        </div>
+    </div>
+}
+
+@if (_showUpload)
+{
+    <div class="dlg-overlay" @onclick="@CloseDialogs">
+        <div class="dlg-box" @onclick:stopPropagation="true">
+            <div class="dlg-header">
+                <h2 class="dlg-title">Upload Document — @StageLabel(_uploadStage)</h2>
+                <button class="dlg-close" @onclick="@CloseDialogs">✕</button>
+            </div>
+            <div class="upload-zone @(_selectedFile is not null ? "upload-zone-filled" : "")">
+                <InputFile OnChange="@OnFileSelected" class="upload-input" accept=".pdf,.doc,.docx" />
+                @if (_selectedFile is null)
+                {
+                    <div class="upload-hint">Drop a PDF/DOC/DOCX here or click to browse (max 10MB)</div>
+                }
+                else
+                {
+                    <div class="file-chip">📎 @_selectedFileName <span class="file-chip-size">(@_selectedFileSizeDisplay)</span></div>
+                }
+            </div>
+            <RadzenTextBox @bind-Value="@_uploadDescription" Placeholder="Description (optional)" class="rz-mt-2 rz-w-100" />
+            @if (!string.IsNullOrWhiteSpace(_formError))
+            {
+                <RadzenAlert AlertStyle="AlertStyle.Danger" ShowIcon="true" class="rz-mt-2">@_formError</RadzenAlert>
+            }
+            <div class="dlg-footer">
+                <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Click="@CloseDialogs" Disabled="@_saving" />
+                <RadzenButton Text="Upload" ButtonStyle="ButtonStyle.Primary" Click="@UploadStandalone"
+                              IsBusy="@_saving" BusyText="Uploading…" Disabled="@(_selectedFile is null)" />
+            </div>
+        </div>
+    </div>
+}
+
+<style>
+    .od-shell {
+        padding: 1rem 1.5rem;
+        max-width: 1100px;
+        margin: 0 auto;
+    }
+
+    .od-back {
+        background: none;
+        border: none;
+        color: var(--rz-primary);
+        cursor: pointer;
+        font-size: .85rem;
+        padding: 0 0 .75rem;
+    }
+
+    .od-header-row {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 1rem;
+        flex-wrap: wrap;
+    }
+
+    .od-title {
+        font-size: 1.4rem;
+        font-weight: 700;
+        margin: 0 0 .35rem;
+    }
+
+    .od-status-badge {
+        font-size: .7rem;
+        font-weight: 700;
+        padding: .2rem .6rem;
+        border-radius: 999px;
+        text-transform: uppercase;
+        background: #e5e7eb;
+        color: #374151;
+    }
+
+        .od-status-badge.st-won {
+            background: #d1fae5;
+            color: #065f46;
+        }
+
+        .od-status-badge.st-lost {
+            background: #fee2e2;
+            color: #991b1b;
+        }
+
+    .od-actions {
+        display: flex;
+        gap: .5rem;
+        flex-wrap: wrap;
+    }
+
+    .od-panel {
+        padding: 1rem 0;
+    }
+
+    .od-grid {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 1.25rem;
+    }
+
+    .od-field {
+        display: flex;
+        flex-direction: column;
+        gap: .2rem;
+    }
+
+    .od-field-wide {
+        grid-column: 1 / -1;
+    }
+
+    .od-label {
+        font-size: .7rem;
+        text-transform: uppercase;
+        color: var(--rz-text-secondary-color);
+        font-weight: 600;
+    }
+
+    .od-value {
+        font-size: .9rem;
+    }
+
+    .od-link {
+        font-size: .9rem;
+        color: var(--rz-primary);
+        text-decoration: none;
+    }
+
+        .od-link:hover {
+            text-decoration: underline;
+        }
+
+    .doc-group {
+        margin-bottom: 1.25rem;
+    }
+
+    .doc-group-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        border-bottom: 1px solid var(--rz-border-color);
+        padding-bottom: .4rem;
+        margin-bottom: .5rem;
+    }
+
+    .doc-group-title {
+        font-weight: 700;
+        font-size: .85rem;
+    }
+
+    .doc-empty {
+        font-size: .8rem;
+        color: var(--rz-text-disabled-color);
+        padding: .4rem 0;
+    }
+
+    .doc-row {
+        display: flex;
+        align-items: flex-start;
+        gap: .6rem;
+        padding: .5rem 0;
+        border-bottom: 1px dashed var(--rz-border-color);
+    }
+
+    .doc-icon {
+        font-size: 1.2rem;
+    }
+
+    .doc-info {
+        display: flex;
+        flex-direction: column;
+        flex: 1;
+    }
+
+    .doc-name {
+        font-size: .85rem;
+        color: var(--rz-primary);
+        text-decoration: none;
+        font-weight: 600;
+    }
+
+        .doc-name:hover {
+            text-decoration: underline;
+        }
+
+    .doc-meta {
+        font-size: .72rem;
+        color: var(--rz-text-secondary-color);
+    }
+
+    .doc-desc {
+        font-size: .75rem;
+        color: var(--rz-text-color);
+        font-style: italic;
+    }
+
+    .hist-timeline {
+        display: flex;
+        flex-direction: column;
+        gap: 0;
+        padding-left: .5rem;
+    }
+
+    .hist-entry {
+        display: flex;
+        gap: .75rem;
+        position: relative;
+        padding-bottom: 1.25rem;
+    }
+
+        .hist-entry:not(:last-child)::before {
+            content: '';
+            position: absolute;
+            left: 5px;
+            top: 14px;
+            bottom: 0;
+            width: 2px;
+            background: var(--rz-border-color);
+        }
+
+    .hist-dot {
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        background: var(--rz-primary);
+        margin-top: 3px;
+        flex-shrink: 0;
+    }
+
+    .hist-title {
+        font-size: .85rem;
+        font-weight: 600;
+    }
+
+    .hist-meta {
+        font-size: .72rem;
+        color: var(--rz-text-secondary-color);
+    }
+
+    .hist-reason, .hist-notes {
+        font-size: .78rem;
+        margin-top: .15rem;
+    }
+
+    .dlg-overlay {
+        position: fixed;
+        inset: 0;
+        background: rgba(0,0,0,.4);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        z-index: 1000;
+    }
+
+    .dlg-box {
+        background: var(--rz-base-background-color);
+        border-radius: 10px;
+        padding: 1.25rem;
+        width: 420px;
+        max-width: 90vw;
+    }
+
+    .dlg-box-wide {
+        width: 520px;
+    }
+
+    .dlg-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: .75rem;
+    }
+
+    .dlg-title {
+        font-size: 1.05rem;
+        margin: 0;
+    }
+
+    .dlg-close {
+        background: none;
+        border: none;
+        font-size: 1rem;
+        cursor: pointer;
+    }
+
+    .dlg-footer {
+        display: flex;
+        justify-content: flex-end;
+        gap: .5rem;
+        margin-top: 1rem;
+    }
+
+    .gate-banner {
+        font-size: .78rem;
+        padding: .5rem .75rem;
+        border-radius: 6px;
+        margin-bottom: .75rem;
+    }
+
+    .gate-ok {
+        background: #d1fae5;
+        color: #065f46;
+    }
+
+    .gate-blocked {
+        background: #fef3c7;
+        color: #92400e;
+    }
+
+    .upload-zone {
+        position: relative;
+        border: 2px dashed var(--rz-border-disabled-color);
+        border-radius: 8px;
+        padding: .75rem 1rem;
+        min-height: 56px;
+    }
+
+    .upload-zone-filled {
+        border-color: #818cf8;
+    }
+
+    .upload-input {
+        position: absolute;
+        inset: 0;
+        opacity: 0;
+        cursor: pointer;
+        width: 100%;
+        height: 100%;
+    }
+
+    .upload-hint {
+        font-size: .75rem;
+        color: var(--rz-text-disabled-color);
+        text-align: center;
+        padding: .2rem 0;
+    }
+
+    .file-chip {
+        font-size: .75rem;
+        display: flex;
+        align-items: center;
+        gap: .35rem;
+    }
+
+    .file-chip-size {
+        color: var(--rz-text-secondary-color);
+        font-size: .7rem;
+    }
+
+    .board-loading {
+        display: flex;
+        align-items: center;
+        gap: .5rem;
+        padding: 2rem;
+        justify-content: center;
+    }
+</style>
+
+@code {
+    [Parameter] public Guid OpportunityId { get; set; }
+
+    private bool _loading = true;
+    private bool _loadingDocs = false;
+    private bool _loadingHistory = false;
+    private bool _loadingAttachments = false;
+    private bool _saving = false;
+
+    private bool _showAdvance = false;
+    private bool _showWon = false;
+    private bool _showLost = false;
+    private bool _showUpload = false;
+
+    private string _formError = string.Empty;
+    private string _advanceTo = string.Empty;
+    private string _uploadStage = string.Empty;
+    private string _closeReason = string.Empty;
+    private string _closeNotes = string.Empty;
+    private string _uploadDescription = string.Empty;
+
+    private string? _requiredTag = null;
+    private bool _hasRequiredDoc = true;
+
+    private IBrowserFile? _selectedFile;
+    private string? _selectedFileName;
+    private string _selectedFileSizeDisplay = string.Empty;
+
+    private OpportunityDetailDto? _opp;
+    private AccountResponse? _account;
+    private ContactResponse? _contact;
+    private List<AttachmentSummaryDto> _attachments = [];
+    private List<OpportunityStageHistoryDto> _history = [];
+    private readonly Dictionary<Guid, string> _userNameCache = new();
+
+    private static readonly string[] DocStages =
+        ["Prospecting", "Qualification", "Proposal", "Negotiation", "ClosedWon", "ClosedLost"];
+
+    private static readonly string[] WonReasons =
+        ["BudgetApproved", "DesperatelyWanted", "ProductFit", "PriceTooLow", "RelationshipWon", "Other"];
+
+    private static readonly string[] LostReasons =
+        ["CompetitorSelected", "LostToCompetitor", "NoDecision", "NoResponseFromCustomer", "NotEnoughBudget",
+         "PriceTooHigh", "ProductNotCompetitive", "RequirementsNotMet", "RepeatedContactsUnwilling", "TimingNotRight",
+         "Other"];
+
+    private bool CanDeleteAttachments =>
+        UserContext.IsInRole("EnterpriseAdministrator") || UserContext.IsInRole("Security Administrator")
+        || UserContext.IsInRole("Sales Manager / Director") || UserContext.IsInRole("Sales Representative");
+
+    protected override async Task OnTenantLoadAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        StateHasChanged();
+        try
+        {
+            _opp = await Api.GetOpportunityAsync(TenantId, OpportunityId);
+            if (_opp is null) return;
+
+            _account = _opp.AccountId.HasValue
+                ? await Api.GetAccountAsync(TenantId, _opp.AccountId.Value)
+                : null;
+            _contact = _opp.ContactId.HasValue
+                ? await Api.GetContactAsync(TenantId, _opp.ContactId.Value)
+                : null;
+
+            await LoadDocumentsAsync();
+            await LoadHistoryAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Load failed", ex.Message);
+        }
+        finally { _loading = false; }
+    }
+
+    private async Task LoadDocumentsAsync()
+    {
+        _loadingDocs = true;
+        StateHasChanged();
+        try
+        {
+            var docs = await Api.ListOpportunityAttachmentsAsync(TenantId, OpportunityId);
+            _attachments = docs?.ToList() ?? [];
+            foreach (var uploaderId in _attachments.Select(a => a.UploadedByUserId).Distinct())
+                await ResolveUserNameAsync(uploaderId);
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Documents load failed", ex.Message);
+        }
+        finally { _loadingDocs = false; }
+    }
+
+    private async Task LoadHistoryAsync()
+    {
+        _loadingHistory = true;
+        StateHasChanged();
+        try
+        {
+            var history = await Api.GetOpportunityStageHistoryAsync(TenantId, OpportunityId);
+            _history = history?.ToList() ?? [];
+            foreach (var userId in _history.Where(h => h.ChangedByUserId.HasValue).Select(h => h.ChangedByUserId!.Value).Distinct())
+                await ResolveUserNameAsync(userId);
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "History load failed", ex.Message);
+        }
+        finally { _loadingHistory = false; }
+    }
+
+    // Uploader/changed-by name resolution — best effort. If the requesting
+    // user's role lacks "User:Read" this will throw inside ApiClient (via
+    // EnsureSuccessStatusCode); we swallow it and fall back to a shortened
+    // Guid so the page still renders. See Session 6 discussion — accepted risk.
+    private async Task ResolveUserNameAsync(Guid userId)
+    {
+        if (_userNameCache.ContainsKey(userId)) return;
+        try
+        {
+            var user = await Api.GetUserDetailAsync(TenantId, userId);
+            _userNameCache[userId] = user?.FullName ?? ShortGuid(userId);
+        }
+        catch
+        {
+            _userNameCache[userId] = ShortGuid(userId);
+        }
+    }
+
+    private string UserDisplay(Guid userId) =>
+        _userNameCache.TryGetValue(userId, out var name) ? name : ShortGuid(userId);
+
+    private static string ShortGuid(Guid id) => id.ToString()[..8];
+
+    // ── Dialog openers ───────────────────────────────────────────────────────
+
+    private async Task OpenAdvance(string to)
+    {
+        _advanceTo = to;
+        _formError = string.Empty;
+        _selectedFile = null;
+        _selectedFileName = null;
+        _uploadDescription = string.Empty;
+        _requiredTag = RequiredTagForStage(to);
+        _showAdvance = true;
+        await LoadGateStatus();
+    }
+
+    private void OpenWon()
+    {
+        _closeReason = WonReasons[0];
+        _closeNotes = string.Empty;
+        _formError = string.Empty;
+        _showWon = true;
+    }
+
+    private void OpenLost()
+    {
+        _closeReason = LostReasons[0];
+        _closeNotes = string.Empty;
+        _formError = string.Empty;
+        _showLost = true;
+    }
+
+    private void OpenUpload(string stage)
+    {
+        _uploadStage = stage;
+        _selectedFile = null;
+        _selectedFileName = null;
+        _uploadDescription = string.Empty;
+        _formError = string.Empty;
+        _showUpload = true;
+    }
+
+    private void CloseDialogs()
+    {
+        _showAdvance = false;
+        _showWon = false;
+        _showLost = false;
+        _showUpload = false;
+        _formError = string.Empty;
+    }
+
+    private async Task LoadGateStatus()
+    {
+        if (_requiredTag is null || _opp is null) { _hasRequiredDoc = true; return; }
+        _loadingAttachments = true;
+        StateHasChanged();
+        try
+        {
+            var gateDocs = await Api.ListOpportunityAttachmentsAsync(TenantId, OpportunityId, _requiredTag);
+            _hasRequiredDoc = gateDocs is { Count: > 0 };
+        }
+        finally { _loadingAttachments = false; }
+    }
+
+    // ── File selection ───────────────────────────────────────────────────────
+
+    private async Task OnFileSelected(InputFileChangeEventArgs e)
+    {
+        var file = e.File;
+        var ext = Path.GetExtension(file.Name).TrimStart('.').ToLowerInvariant();
+        if (ext is not ("pdf" or "doc" or "docx"))
+        {
+            _formError = "Only PDF, DOC, and DOCX files are accepted.";
+            return;
+        }
+        if (file.Size > 10 * 1024 * 1024)
+        {
+            _formError = "File exceeds the 10 MB limit.";
+            return;
+        }
+        _selectedFile = file;
+        _selectedFileName = file.Name;
+        _selectedFileSizeDisplay = FileSizeDisplay(file.Size);
+        _formError = string.Empty;
+    }
+
+    private async Task<byte[]> ReadFileBytesAsync(IBrowserFile file)
+    {
+        using var ms = new MemoryStream();
+        await file.OpenReadStream(maxAllowedSize: 10 * 1024 * 1024).CopyToAsync(ms);
+        return ms.ToArray();
+    }
+
+    // ── Actions ──────────────────────────────────────────────────────────────
+
+    private async Task AdvanceStage()
+    {
+        if (_opp is null) return;
+        _saving = true;
+        _formError = string.Empty;
+        try
+        {
+            if (_selectedFile is not null)
+            {
+                var bytes = await ReadFileBytesAsync(_selectedFile);
+                await Api.UploadOpportunityAttachmentAsync(
+                    OpportunityId, TenantId, BusinessUnitId, _advanceTo,
+                    _selectedFile.Name, bytes, UserContext.UserId,
+                    string.IsNullOrWhiteSpace(_uploadDescription) ? null : _uploadDescription);
+            }
+
+            await Api.AdvanceOpportunityStageAsync(OpportunityId,
+                new AdvanceStageRequest(TenantId, BusinessUnitId, _advanceTo, UserContext.UserId));
+
+            CloseDialogs();
+            await LoadAsync();
+            Notifications.Notify(NotificationSeverity.Success, "Stage advanced");
+        }
+        catch (Exception ex)
+        {
+            _formError = ex.Message;
+        }
+        finally { _saving = false; }
+    }
+
+    private async Task MarkWon()
+    {
+        if (_opp is null) return;
+        _saving = true;
+        _formError = string.Empty;
+        try
+        {
+            await Api.MarkOpportunityWonAsync(OpportunityId,
+                new MarkWonRequest(TenantId, BusinessUnitId, _closeReason, _closeNotes, UserContext.UserId));
+            CloseDialogs();
+            await LoadAsync();
+            Notifications.Notify(NotificationSeverity.Success, "Marked as Won");
+        }
+        catch (Exception ex)
+        {
+            _formError = ex.Message;
+        }
+        finally { _saving = false; }
+    }
+
+    private async Task MarkLost()
+    {
+        if (_opp is null) return;
+        _saving = true;
+        _formError = string.Empty;
+        try
+        {
+            await Api.MarkOpportunityLostAsync(OpportunityId,
+                new MarkLostRequest(TenantId, BusinessUnitId, _closeReason, _closeNotes, UserContext.UserId));
+            CloseDialogs();
+            await LoadAsync();
+            Notifications.Notify(NotificationSeverity.Success, "Marked as Lost");
+        }
+        catch (Exception ex)
+        {
+            _formError = ex.Message;
+        }
+        finally { _saving = false; }
+    }
+
+    private async Task UploadStandalone()
+    {
+        if (_selectedFile is null) return;
+        _saving = true;
+        _formError = string.Empty;
+        try
+        {
+            var bytes = await ReadFileBytesAsync(_selectedFile);
+            await Api.UploadOpportunityAttachmentAsync(
+                OpportunityId, TenantId, BusinessUnitId, _uploadStage,
+                _selectedFile.Name, bytes, UserContext.UserId,
+                string.IsNullOrWhiteSpace(_uploadDescription) ? null : _uploadDescription);
+
+            CloseDialogs();
+            await LoadDocumentsAsync();
+            Notifications.Notify(NotificationSeverity.Success, "Document uploaded");
+        }
+        catch (Exception ex)
+        {
+            _formError = ex.Message;
+        }
+        finally { _saving = false; }
+    }
+
+    private async Task DeleteAttachment(Guid attachmentId)
+    {
+        try
+        {
+            await Api.DeleteOpportunityAttachmentAsync(TenantId, BusinessUnitId, attachmentId, UserContext.UserId);
+            await LoadDocumentsAsync();
+            Notifications.Notify(NotificationSeverity.Success, "Document deleted");
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Delete failed", ex.Message);
+        }
+    }
+
+    // ── Helpers ──────────────────────────────────────────────────────────────
+
+    private static bool IsClosed(string status) => status is "ClosedWon" or "ClosedLost";
+
+    private static IEnumerable<string> NextStages(string current) => current switch
+    {
+        "Prospecting" => ["Qualification"],
+        "Qualification" => ["Proposal"],
+        "Proposal" => ["Negotiation"],
+        _ => []
+    };
+
+    private static string StageLabel(string key) => key switch
+    {
+        "Prospecting" => "Prospecting",
+        "Qualification" => "Qualification",
+        "Proposal" => "Proposal",
+        "Negotiation" => "Negotiation",
+        "ClosedWon" => "Closed Won",
+        "ClosedLost" => "Closed Lost",
+        _ => key
+    };
+
+    private static string StatusBadgeClass(string status) => status switch
+    {
+        "ClosedWon" => "st-won",
+        "ClosedLost" => "st-lost",
+        _ => ""
+    };
+
+    // Mirror of StageDocumentRequirements — UI hint only; server is authoritative.
+    private static string? RequiredTagForStage(string targetStage) => targetStage switch
+    {
+        "Negotiation" => "Proposal",
+        "ClosedWon" => "Negotiation",
+        _ => null
+    };
+
+    private static string FileTypeIcon(string fileType) => fileType.ToLowerInvariant() switch
+    {
+        "pdf" => "📄",
+        "doc" => "📝",
+        "docx" => "📝",
+        _ => "📎"
+    };
+
+    private static string FileSizeDisplay(long bytes) =>
+        bytes < 1024 * 1024
+            ? $"{bytes / 1024.0:N0} KB"
+            : $"{bytes / 1024.0 / 1024.0:N1} MB";
+}

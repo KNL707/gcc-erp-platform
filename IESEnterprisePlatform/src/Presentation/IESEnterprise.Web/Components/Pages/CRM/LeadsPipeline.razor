@@ -240,50 +240,130 @@
                 <button class="dlg-close" @onclick="@(() => { _showCreate = false; _formError = ""; })">✕</button>
             </div>
             <div class="dlg-body">
-                @* Row 1: First Name + Last Name *@
-                <div class="field-row">
-                    <div class="field-group">
-                        <label>First Name <span class="req">*</span></label>
-                        <RadzenTextBox @bind-Value="_createFirstName" Placeholder="Ahmed" class="rz-w-full" />
-                    </div>
-                    <div class="field-group">
-                        <label>Last Name <span class="req">*</span></label>
-                        <RadzenTextBox @bind-Value="_createLastName" Placeholder="Al Rashidi" class="rz-w-full" />
-                    </div>
-                </div>
-                @* Row 2: Email *@
+
+                @* ── Mode toggle ────────────────────────────────────────── *@
                 <div class="field-group">
-                    <label>Email <span class="req">*</span></label>
-                    <RadzenTextBox @bind-Value="_createEmail" Placeholder="ahmed@company.ae" class="rz-w-full" />
+                    <label>Lead type</label>
+                    <RadzenSelectBar TValue="string"
+                                     Value="@_createMode"
+                                     ValueChanged="@(async (string? v) => await OnModeChanged(v))"
+                                     class="rz-w-full create-mode-toggle">
+                        <Items>
+                            <RadzenSelectBarItem Text="New Person"       Value="@("New")"      />
+                            <RadzenSelectBarItem Text="Existing Contact" Value="@("Existing")" />
+                        </Items>
+                    </RadzenSelectBar>
                 </div>
-                @* Row 3: Phone + Job Title *@
-                <div class="field-row">
-                    <div class="field-group">
-                        <label>Phone</label>
-                        <RadzenTextBox @bind-Value="_createPhone" Placeholder="+971 50 000 0000" class="rz-w-full" />
+
+                @* ── New Person fields ──────────────────────────────────── *@
+                @if (_createMode == "New")
+                {
+                    @* Row 1: First Name + Last Name *@
+                    <div class="field-row">
+                        <div class="field-group">
+                            <label>First Name <span class="req">*</span></label>
+                            <RadzenTextBox @bind-Value="_createFirstName" Placeholder="Ahmed" class="rz-w-full" />
+                        </div>
+                        <div class="field-group">
+                            <label>Last Name <span class="req">*</span></label>
+                            <RadzenTextBox @bind-Value="_createLastName" Placeholder="Al Rashidi" class="rz-w-full" />
+                        </div>
                     </div>
+                    @* Row 2: Email *@
                     <div class="field-group">
-                        <label>Job Title</label>
-                        <RadzenTextBox @bind-Value="_createJobTitle" Placeholder="IT Director" class="rz-w-full" />
+                        <label>Email <span class="req">*</span></label>
+                        <RadzenTextBox @bind-Value="_createEmail" Placeholder="ahmed@company.ae" class="rz-w-full" />
                     </div>
-                </div>
-                @* Row 4: Company *@
+                    @* Row 3: Phone + Job Title *@
+                    <div class="field-row">
+                        <div class="field-group">
+                            <label>Phone</label>
+                            <RadzenTextBox @bind-Value="_createPhone" Placeholder="+971 50 000 0000" class="rz-w-full" />
+                        </div>
+                        <div class="field-group">
+                            <label>Job Title</label>
+                            <RadzenTextBox @bind-Value="_createJobTitle" Placeholder="IT Director" class="rz-w-full" />
+                        </div>
+                    </div>
+                    @* Row 4: Company *@
+                    <div class="field-group">
+                        <label>Company</label>
+                        <RadzenTextBox @bind-Value="_createCompany" Placeholder="Al Futtaim Group" class="rz-w-full" />
+                    </div>
+                    @* Row 5: Country + City *@
+                    <div class="field-row">
+                        <div class="field-group">
+                            <label>Country</label>
+                            <RadzenDropDown @bind-Value="_createCountry" Data="@Countries" class="rz-w-full" />
+                        </div>
+                        <div class="field-group">
+                            <label>City</label>
+                            <RadzenTextBox @bind-Value="_createCity" Placeholder="Dubai" class="rz-w-full" />
+                        </div>
+                    </div>
+                }
+
+                @* ── Existing Contact fields ────────────────────────────── *@
+                else
+                {
+                    <div class="field-group">
+                        <label>Contact <span class="req">*</span></label>
+                        @if (_loadingContacts)
+                        {
+                            <p class="loading-note">Loading contacts…</p>
+                        }
+                        else if (_contacts.Count == 0)
+                        {
+                            <RadzenAlert AlertStyle="AlertStyle.Warning" ShowIcon="true"
+                                         Variant="Variant.Flat" AllowClose="false">
+                                No active contacts found in this business unit.
+                            </RadzenAlert>
+                        }
+                        else
+                        {
+                            <RadzenDropDownDataGrid TValue="Guid?"
+                                                    @bind-Value="_pickedContactId"
+                                                    Data="_contacts"
+                                                    ValueProperty="ContactId"
+                                                    TextProperty="FullName"
+                                                    AllowFiltering="true"
+                                                    FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive"
+                                                    Change="@OnContactPicked"
+                                                    Placeholder="Search by name, account or title…"
+                                                    class="rz-w-full">
+                                <Columns>
+                                    <RadzenDropDownDataGridColumn Property="FullName"    Title="Name"    Width="185px" />
+                                    <RadzenDropDownDataGridColumn Property="AccountName" Title="Account" Width="165px" />
+                                    <RadzenDropDownDataGridColumn Property="JobTitle"    Title="Title"   Width="140px" />
+                                </Columns>
+                            </RadzenDropDownDataGrid>
+                        }
+                    </div>
+                    @* Read-only account auto-fill *@
+                    @if (!string.IsNullOrEmpty(_createReadOnlyAccountName))
+                    {
+                        <div class="info-strip">
+                            <span class="info-strip-label">Account</span>
+                            <span class="info-strip-val">@_createReadOnlyAccountName</span>
+                        </div>
+                    }
+                }
+
+                @* ── Description — both modes ───────────────────────────── *@
                 <div class="field-group">
-                    <label>Company</label>
-                    <RadzenTextBox @bind-Value="_createCompany" Placeholder="Al Futtaim Group" class="rz-w-full" />
+                    <label>
+                        Description
+                        @if (_createMode == "New") { <span class="req">*</span> }
+                    </label>
+                    <RadzenTextArea @bind-Value="_createDescription"
+                                    Rows="2"
+                                    Placeholder="@(_createMode == "New"
+                                                    ? "Brief description of this lead…"
+                                                    : "Optional — defaults to contact name if left blank")"
+                                    class="rz-w-full" />
                 </div>
-                @* Row 5: Country + City *@
-                <div class="field-row">
-                    <div class="field-group">
-                        <label>Country</label>
-                        <RadzenDropDown @bind-Value="_createCountry" Data="@Countries" class="rz-w-full" />
-                    </div>
-                    <div class="field-group">
-                        <label>City</label>
-                        <RadzenTextBox @bind-Value="_createCity" Placeholder="Dubai" class="rz-w-full" />
-                    </div>
-                </div>
-                @* Row 6: Source + Priority *@
+
+                @* ── Source + Priority — both modes ────────────────────── *@
                 <div class="field-row">
                     <div class="field-group">
                         <label>Source <span class="req">*</span></label>
@@ -294,13 +374,16 @@
                         <RadzenDropDown @bind-Value="_createPriority" Data="@Priorities" class="rz-w-full" />
                     </div>
                 </div>
-                @* Row 7: Estimated Budget *@
+
+                @* ── Estimated Budget — both modes ──────────────────────── *@
                 <div class="field-group">
                     <label>Estimated Budget (AED)</label>
                     <RadzenNumeric TValue="decimal?" @bind-Value="_createBudget" Step="1000" Format="N0" class="rz-w-full" />
                 </div>
+
                 @if (!string.IsNullOrEmpty(_formError))
                 { <div class="form-error">@_formError</div> }
+
             </div>
             <div class="dlg-footer">
                 <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
@@ -660,6 +743,10 @@
     .convert-no-contact     { font-size: .78rem; color: var(--rz-text-secondary-color); font-style: italic; padding: .2rem 0 .8rem; }
 
     @@media (max-width: 640px) { .field-row { grid-template-columns: 1fr; } .kpi-row { gap: .5rem; } }
+    /* Session 7 — mode toggle sizing */
+    .create-mode-toggle { width: 100%; }
+    .create-mode-toggle .rz-selectbar-item { flex: 1; text-align: center; }
+
 </style>
 
 @code {
@@ -685,6 +772,14 @@
     private string  _createSource    = "Website";
     private string  _createPriority  = "Medium";
     private decimal? _createBudget   = null;
+
+    // Session 7 — mode toggle ("New" / "Existing") and contact picker state
+    private string  _createMode                = "New";
+    private string  _createDescription         = string.Empty;
+    private Guid?   _pickedContactId           = null;
+    private string  _createReadOnlyAccountName = string.Empty;
+    private bool    _loadingContacts           = false;
+    private List<ContactPickerDto> _contacts   = [];
 
     // ── Qualify / disqualify state ───────────────────────────────────────────
     private Guid   _qualifyAccountId = Guid.Empty;
@@ -785,6 +880,56 @@
         }
         catch { /* non-fatal */ }
         finally { _loadingAccounts = false; }
+    }
+
+    // Session 7 — contact picker support ─────────────────────────────────────
+
+    /// <summary>
+    /// Loads active contacts with AccountName flattened (server-side join).
+    /// Cached per-circuit: re-fetched only if list is empty (e.g. after BU change).
+    /// Called lazily when user first switches to Existing Contact mode.
+    /// </summary>
+    private async Task LoadContactsAsync()
+    {
+        _loadingContacts = true;
+        try
+        {
+            var result = await Api.ListContactsForPickerAsync(TenantId, BusinessUnitId);
+            _contacts = result?.ToList() ?? [];
+        }
+        catch { /* non-fatal — empty list shows warning in dialog */ }
+        finally { _loadingContacts = false; }
+    }
+
+    /// <summary>
+    /// Fires when the user switches between New Person and Existing Contact modes.
+    /// Resets mode-specific state to prevent stale data bleeding between modes.
+    /// Loads the contact list lazily on first switch to Existing mode.
+    /// </summary>
+    private async Task OnModeChanged(string? newMode)
+    {
+        _createMode                = newMode ?? "New";
+        _pickedContactId           = null;
+        _createReadOnlyAccountName = string.Empty;
+        _formError                 = string.Empty;
+
+        if (_createMode == "Existing" && _contacts.Count == 0)
+            await LoadContactsAsync();
+    }
+
+    /// <summary>
+    /// Fires when a contact is selected in the RadzenDropDownDataGrid picker.
+    /// Resolves the matching AccountName from the cached contacts list and
+    /// displays it as a read-only field beneath the picker.
+    /// </summary>
+    private void OnContactPicked(object? value)
+    {
+        _createReadOnlyAccountName = string.Empty;
+        if (_pickedContactId.HasValue)
+        {
+            var contact = _contacts.FirstOrDefault(c => c.ContactId == _pickedContactId.Value);
+            _createReadOnlyAccountName = contact?.AccountName ?? string.Empty;
+        }
     }
 
     // ── Mapping ──────────────────────────────────────────────────────────────
@@ -894,37 +1039,70 @@
     private async Task CreateLead()
     {
         _formError = string.Empty;
-        if (string.IsNullOrWhiteSpace(_createFirstName)) { _formError = "First name is required."; return; }
-        if (string.IsNullOrWhiteSpace(_createLastName))  { _formError = "Last name is required.";  return; }
-        if (string.IsNullOrWhiteSpace(_createEmail))     { _formError = "Email is required.";      return; }
+
+        if (_createMode == "New")
+        {
+            if (string.IsNullOrWhiteSpace(_createDescription)) { _formError = "Description is required."; return; }
+            if (string.IsNullOrWhiteSpace(_createFirstName))   { _formError = "First name is required.";  return; }
+            if (string.IsNullOrWhiteSpace(_createLastName))    { _formError = "Last name is required.";   return; }
+            if (string.IsNullOrWhiteSpace(_createEmail))       { _formError = "Email is required.";       return; }
+        }
+        else
+        {
+            if (_pickedContactId is null) { _formError = "Please select a contact."; return; }
+        }
+
         _saving = true;
         try
         {
-            await Api.CreateLeadAsync(new CreateLeadRequest(
-                TenantId, BusinessUnitId,
-                _createFirstName.Trim(),
-                _createLastName.Trim(),
-                _createEmail.Trim(),
-                string.IsNullOrWhiteSpace(_createCompany) ? null : _createCompany.Trim(),
-                _createSource,
-                // new optional fields:
-                string.IsNullOrWhiteSpace(_createPhone)    ? null : _createPhone.Trim(),
-                string.IsNullOrWhiteSpace(_createJobTitle) ? null : _createJobTitle.Trim(),
-                string.IsNullOrWhiteSpace(_createCountry)  ? null : _createCountry,
-                string.IsNullOrWhiteSpace(_createCity)     ? null : _createCity.Trim(),
-                _createBudget,
-                _createPriority));
+            if (_createMode == "New")
+            {
+                await Api.CreateLeadAsync(new CreateLeadRequest(
+                    TenantId,
+                    BusinessUnitId,
+                    Description:     _createDescription.Trim(),
+                    Source:          _createSource,
+                    FirstName:       _createFirstName.Trim(),
+                    LastName:        _createLastName.Trim(),
+                    Email:           _createEmail.Trim(),
+                    Phone:           string.IsNullOrWhiteSpace(_createPhone)    ? null : _createPhone.Trim(),
+                    Company:         string.IsNullOrWhiteSpace(_createCompany)  ? null : _createCompany.Trim(),
+                    JobTitle:        string.IsNullOrWhiteSpace(_createJobTitle) ? null : _createJobTitle.Trim(),
+                    Country:         string.IsNullOrWhiteSpace(_createCountry)  ? null : _createCountry,
+                    City:            string.IsNullOrWhiteSpace(_createCity)     ? null : _createCity.Trim(),
+                    Priority:        _createPriority,
+                    EstimatedBudget: _createBudget));
+            }
+            else
+            {
+                // Existing Contact mode: Description is optional — server falls back to
+                // contact.FullName when blank (CreateLeadHandler logic from Session 6).
+                await Api.CreateLeadAsync(new CreateLeadRequest(
+                    TenantId,
+                    BusinessUnitId,
+                    Description:     _createDescription.Trim(),
+                    Source:          _createSource,
+                    ContactId:       _pickedContactId,
+                    Priority:        _createPriority,
+                    EstimatedBudget: _createBudget));
+            }
 
             Notifications.Notify(NotificationSeverity.Success, "Lead created");
             _showCreate = false;
-            // Reset all create fields
-            _createFirstName = _createLastName = _createEmail   = string.Empty;
-            _createPhone     = _createJobTitle = _createCompany = string.Empty;
-            _createCity      = string.Empty;
-            _createCountry   = "UAE";
-            _createSource    = "Website";
-            _createPriority  = "Medium";
-            _createBudget    = null;
+
+            // Reset all create state
+            _createMode                = "New";
+            _createDescription         = string.Empty;
+            _createFirstName           = _createLastName = _createEmail   = string.Empty;
+            _createPhone               = _createJobTitle = _createCompany = string.Empty;
+            _createCity                = string.Empty;
+            _createCountry             = "UAE";
+            _createSource              = "Website";
+            _createPriority            = "Medium";
+            _createBudget              = null;
+            _pickedContactId           = null;
+            _createReadOnlyAccountName = string.Empty;
+
             await LoadAsync();
         }
         catch (Exception ex) { _formError = ex.Message; }
