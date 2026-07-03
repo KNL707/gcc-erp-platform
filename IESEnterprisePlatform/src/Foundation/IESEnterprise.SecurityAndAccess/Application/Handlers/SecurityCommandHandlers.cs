@@ -518,3 +518,22 @@ internal sealed class RevokeDataAccessPolicyFromUserHandler(IUserRepository user
         return Unit.Value;
     }
 }
+
+internal sealed class ListUsersByRoleNameQueryHandler(
+    IUserRepository userRepository, IApplicationRoleRepository roleRepository)
+    : IQueryHandler<ListUsersByRoleNameQuery, IReadOnlyList<AssignableUserDto>>
+{
+    public async Task<IReadOnlyList<AssignableUserDto>> Handle(
+        ListUsersByRoleNameQuery q, CancellationToken ct)
+    {
+        var tenantId = new TenantId(q.TenantId);
+        var role = await roleRepository.FindByNameAsync(q.RoleName, tenantId, ct);
+        if (role is null) return [];
+
+        var users = await userRepository.GetActiveByRoleIdAsync(role.Id, tenantId, ct);
+        return users
+            .Select(u => new AssignableUserDto(u.Id.Value, u.FullName, u.Email))
+            .OrderBy(u => u.FullName)
+            .ToList();
+    }
+}

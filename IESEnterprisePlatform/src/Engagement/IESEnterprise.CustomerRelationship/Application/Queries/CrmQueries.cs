@@ -409,7 +409,8 @@ public sealed record OpportunityResponse(
     DateTimeOffset? ClosedAt,
     decimal? EstimatedValue = null,
     string? Currency = null,
-    DateTimeOffset? ExpectedCloseDate = null);
+    DateTimeOffset? ExpectedCloseDate = null,
+    Guid? AssignedToUserId = null);
 
 [Permission("Opportunity:Read")]
 public sealed record GetOpportunityQuery(Guid TenantId, Guid OpportunityId)
@@ -441,7 +442,8 @@ internal sealed class GetOpportunityQueryHandler(IOpportunityRepository repo)
         opp.ClosedAt,
         opp.EstimatedValue,
         opp.Currency,
-        opp.ExpectedCloseDate);
+        opp.ExpectedCloseDate,
+        opp.AssignedToUserId);
 }
 
 [Permission("Opportunity:Read")]

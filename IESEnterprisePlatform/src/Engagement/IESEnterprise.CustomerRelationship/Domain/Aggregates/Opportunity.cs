@@ -1,3 +1,4 @@
+using DocumentFormat.OpenXml.Office2010.Excel;
 using IESEnterprise.CustomerRelationship.Domain.DomainEvents;
 using IESEnterprise.CustomerRelationship.Domain.Exceptions;
 using IESEnterprise.CustomerRelationship.Domain.ValueObjects;
@@ -138,6 +139,25 @@ public sealed class Opportunity : AggregateRoot<OpportunityId>
         EstimatedValue = estimatedValue;
         Currency = string.IsNullOrWhiteSpace(currency) ? null : currency.ToUpperInvariant();
         ExpectedCloseDate = expectedCloseDate;
+    }
+    /// <summary>
+    /// Assigns (or reassigns) the Opportunity to a user. Raises OpportunityAssigned
+    /// for future notification consumers. No stage/lifecycle restriction — can be
+    /// (re)assigned at any point, including after close, for record-keeping.
+    /// </summary>
+    public void AssignTo(Guid assignedToUserId, Guid assignedByUserId)
+    {
+        var previousUserId = AssignedToUserId;
+        AssignedToUserId = assignedToUserId;
+
+        RaiseDomainEvent(new OpportunityAssigned(
+            Id.Value,
+            TenantId.Value,
+            BusinessUnitId,
+            previousUserId,
+            assignedToUserId,
+            assignedByUserId,
+            DateTimeOffset.UtcNow));
     }
 
     /// <summary>

@@ -24,6 +24,14 @@ public interface IUserRepository
         CancellationToken ct = default, int page = 1, int pageSize = 25);
     Task AddAsync(User user, CancellationToken ct = default);
     Task UpdateAsync(User user, CancellationToken ct = default);
+
+    /// <summary>
+    /// Active users holding an unrevoked assignment to the given role.
+    /// Used to populate assignee pickers (e.g. Opportunity "Assigned To").
+    /// </summary>
+    Task<IReadOnlyList<User>> GetActiveByRoleIdAsync(
+        ApplicationRoleId roleId, TenantId tenantId, CancellationToken ct = default);
+
 }
 
 // ─── IApplicationRoleRepository ──────────────────────────────────────────────

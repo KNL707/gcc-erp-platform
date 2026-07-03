@@ -201,3 +201,12 @@ public sealed record OpportunityStatusChanged(
     string? Notes,
     Guid? ChangedByUserId,
     DateTimeOffset OccurredAt) : IDomainEvent;
+
+public sealed record OpportunityAssigned(
+    Guid OpportunityId,
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid? PreviousUserId,
+    Guid AssignedToUserId,
+    Guid AssignedByUserId,
+    DateTimeOffset OccurredAt) : IDomainEvent;

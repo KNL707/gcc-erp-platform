@@ -46,6 +46,11 @@ public sealed record ReactivateUserCommand(
     Guid TenantId,
     Guid UserId) : ICommand<Unit>;
 
+[Permission("User:Read")]
+public sealed record ListUsersByRoleNameQuery(Guid TenantId, string RoleName)
+    : IQuery<IReadOnlyList<AssignableUserDto>>;
+
+public sealed record AssignableUserDto(Guid UserId, string FullName, string Email);
 // ══════════════════════════════════════════════════════════════════════════════
 // ROLE ASSIGNMENT COMMANDS
 // ═══════════════════════════════════════════════════════════════════════════════

@@ -150,6 +150,18 @@ public static class SecurityEndpoints
             return Results.NoContent();
         });
 
+        // ── GET /api/security/users/by-role?tenantId=&roleName= ──────────────
+        group.MapGet("/users/by-role", async (
+            [FromQuery] Guid tenantId,
+            [FromQuery] string roleName,
+            IMediator m, CancellationToken ct) =>
+        {
+            if (tenantId == Guid.Empty) return Results.BadRequest("tenantId is required.");
+            if (string.IsNullOrWhiteSpace(roleName)) return Results.BadRequest("roleName is required.");
+            var result = await m.Send(new ListUsersByRoleNameQuery(tenantId, roleName), ct);
+            return Results.Ok(result);
+        });
+
         // ── GET /api/security/roles?tenantId= ────────────────────────────────
         group.MapGet("/roles", async (
             [FromQuery] Guid tenantId,

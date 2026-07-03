@@ -120,6 +120,22 @@ internal sealed class SqlServerUserRepository(SecurityDbContext db) : IUserRepos
         await db.SaveChangesAsync(ct);
         user.ClearDomainEvents();
     }
+    public async Task<IReadOnlyList<User>> GetActiveByRoleIdAsync(
+        ApplicationRoleId roleId, TenantId tenantId, CancellationToken ct = default)
+    {
+        // Nested-collection Where predicates on VO-mapped FKs have proven unreliable
+        // in this codebase (see GetByIdsAsync above) — load active tenant users with
+        // their role assignments included, then filter in-memory. Consistent with
+        // the loop-based fallback pattern used elsewhere in this file.
+        var users = await db.Users
+            .Include(u => u.RoleAssignments)
+            .Where(u => EF.Property<TenantId>(u, "TenantId") == tenantId && u.IsActive)
+            .ToListAsync(ct);
+
+        return users
+            .Where(u => u.RoleAssignments.Any(ra => ra.RoleId == roleId && ra.RevokedAt is null))
+            .ToList();
+    }
 }
 
 // ─── SqlServerApplicationRoleRepository ──────────────────────────────────────

@@ -38,7 +38,12 @@
             <div class="od-header-row">
                 <div>
                     <h1 class="od-title">@_opp.Title</h1>
-                    <span class="od-status-badge @StatusBadgeClass(_opp.Status)">@StageLabel(_opp.Status)</span>
+                    <div class="od-badge-row">
+                        <span class="od-status-badge @StatusBadgeClass(_opp.Status)">@StageLabel(_opp.Status)</span>
+                        <span class="od-assignee-chip" @onclick="@OpenAssign">
+                            👤 @(_opp.AssignedToUserId.HasValue ? UserDisplay(_opp.AssignedToUserId.Value) : "Unassigned")
+                        </span>
+                    </div>
                 </div>
                 @if (!IsClosed(_opp.Status))
                 {
@@ -93,6 +98,10 @@
                             <div class="od-field">
                                 <span class="od-label">Created</span>
                                 <span class="od-value">@_opp.CreatedAt.ToString("dd MMM yyyy")</span>
+                            </div>
+                            <div class="od-field">
+                                <span class="od-label">Assigned To</span>
+                                <span class="od-value">@(_opp.AssignedToUserId.HasValue ? UserDisplay(_opp.AssignedToUserId.Value) : "Unassigned")</span>
                             </div>
                             @if (_opp.ClosedAt.HasValue)
                             {
@@ -359,6 +368,36 @@
     </div>
 }
 
+@if (_showAssign)
+{
+    <div class="dlg-overlay" @onclick="@CloseDialogs">
+        <div class="dlg-box" @onclick:stopPropagation="true">
+            <div class="dlg-header">
+                <h2 class="dlg-title">Assign Opportunity</h2>
+                <button class="dlg-close" @onclick="@CloseDialogs">✕</button>
+            </div>
+            @if (_loadingAssignees)
+            {
+                <div class="board-loading"><RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate" Size="ProgressBarCircularSize.Small" /></div>
+            }
+            else
+            {
+                <RadzenDropDown TValue="Guid?" Data="@_assignableUsers" TextProperty="FullName" ValueProperty="UserId"
+                                @bind-Value="@_selectedAssigneeId" class="rz-w-100" Placeholder="Select user…" />
+            }
+            @if (!string.IsNullOrWhiteSpace(_formError))
+            {
+                <RadzenAlert AlertStyle="AlertStyle.Danger" ShowIcon="true" class="rz-mt-2">@_formError</RadzenAlert>
+            }
+            <div class="dlg-footer">
+                <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Click="@CloseDialogs" Disabled="@_saving" />
+                <RadzenButton Text="Assign" ButtonStyle="ButtonStyle.Primary" Click="@SaveAssignment"
+                              IsBusy="@_saving" BusyText="Saving…" Disabled="@(_selectedAssigneeId is null)" />
+            </div>
+        </div>
+    </div>
+}
+
 <style>
     .od-shell {
         padding: 1rem 1.5rem;
@@ -389,6 +428,13 @@
         margin: 0 0 .35rem;
     }
 
+    .od-badge-row {
+        display: flex;
+        align-items: center;
+        gap: .5rem;
+        margin-top: .2rem;
+    }
+
     .od-status-badge {
         font-size: .7rem;
         font-weight: 700;
@@ -407,6 +453,19 @@
         .od-status-badge.st-lost {
             background: #fee2e2;
             color: #991b1b;
+        }
+
+    .od-assignee-chip {
+        font-size: .72rem;
+        background: #eef2ff;
+        color: #4338ca;
+        padding: .2rem .6rem;
+        border-radius: 999px;
+        cursor: pointer;
+    }
+
+        .od-assignee-chip:hover {
+            background: #e0e7ff;
         }
 
     .od-actions {
@@ -685,16 +744,20 @@
 @code {
     [Parameter] public Guid OpportunityId { get; set; }
 
+    private static readonly string[] AssignableRoles = ["Sales Representative", "Sales Manager / Director"];
+
     private bool _loading = true;
     private bool _loadingDocs = false;
     private bool _loadingHistory = false;
     private bool _loadingAttachments = false;
+    private bool _loadingAssignees = false;
     private bool _saving = false;
 
     private bool _showAdvance = false;
     private bool _showWon = false;
     private bool _showLost = false;
     private bool _showUpload = false;
+    private bool _showAssign = false;
 
     private string _formError = string.Empty;
     private string _advanceTo = string.Empty;
@@ -709,6 +772,9 @@
     private IBrowserFile? _selectedFile;
     private string? _selectedFileName;
     private string _selectedFileSizeDisplay = string.Empty;
+
+    private List<AssignableUserDto> _assignableUsers = [];
+    private Guid? _selectedAssigneeId;
 
     private OpportunityDetailDto? _opp;
     private AccountResponse? _account;
@@ -749,6 +815,8 @@
             _contact = _opp.ContactId.HasValue
                 ? await Api.GetContactAsync(TenantId, _opp.ContactId.Value)
                 : null;
+            if (_opp.AssignedToUserId.HasValue)
+                await ResolveUserNameAsync(_opp.AssignedToUserId.Value);
 
             await LoadDocumentsAsync();
             await LoadHistoryAsync();
@@ -796,7 +864,7 @@
         finally { _loadingHistory = false; }
     }
 
-    // Uploader/changed-by name resolution — best effort. If the requesting
+    // Uploader/changed-by/assignee name resolution — best effort. If the requesting
     // user's role lacks "User:Read" this will throw inside ApiClient (via
     // EnsureSuccessStatusCode); we swallow it and fall back to a shortened
     // Guid so the page still renders. See Session 6 discussion — accepted risk.
@@ -859,12 +927,34 @@
         _showUpload = true;
     }
 
+    private async Task OpenAssign()
+    {
+        _formError = string.Empty;
+        _selectedAssigneeId = _opp?.AssignedToUserId;
+        _showAssign = true;
+        _loadingAssignees = true;
+        StateHasChanged();
+        try
+        {
+            var merged = new Dictionary<Guid, AssignableUserDto>();
+            foreach (var role in AssignableRoles)
+            {
+                var users = await Api.ListUsersByRoleAsync(TenantId, role);
+                foreach (var u in users) merged[u.UserId] = u;
+            }
+            _assignableUsers = merged.Values.OrderBy(u => u.FullName).ToList();
+        }
+        catch (Exception ex) { _formError = ex.Message; }
+        finally { _loadingAssignees = false; }
+    }
+
     private void CloseDialogs()
     {
         _showAdvance = false;
         _showWon = false;
         _showLost = false;
         _showUpload = false;
+        _showAssign = false;
         _formError = string.Empty;
     }
 
@@ -922,8 +1012,13 @@
             if (_selectedFile is not null)
             {
                 var bytes = await ReadFileBytesAsync(_selectedFile);
+
+                // Tag with the REQUIRED (source-stage) tag when a gate applies; otherwise
+                // fall back to the opportunity's current stage — never the target stage.
+                var uploadTag = _requiredTag ?? _opp.Status;
+
                 await Api.UploadOpportunityAttachmentAsync(
-                    OpportunityId, TenantId, BusinessUnitId, _advanceTo,
+                    OpportunityId, TenantId, BusinessUnitId, uploadTag,
                     _selectedFile.Name, bytes, UserContext.UserId,
                     string.IsNullOrWhiteSpace(_uploadDescription) ? null : _uploadDescription);
             }
@@ -1018,6 +1113,26 @@
         {
             Notifications.Notify(NotificationSeverity.Error, "Delete failed", ex.Message);
         }
+    }
+
+    private async Task SaveAssignment()
+    {
+        if (_opp is null || _selectedAssigneeId is null) return;
+        _saving = true;
+        _formError = string.Empty;
+        try
+        {
+            await Api.AssignOpportunityAsync(OpportunityId,
+                new AssignOpportunityRequest(TenantId, BusinessUnitId, _selectedAssigneeId.Value, UserContext.UserId));
+            CloseDialogs();
+            await LoadAsync();
+            Notifications.Notify(NotificationSeverity.Success, "Opportunity assigned");
+        }
+        catch (Exception ex)
+        {
+            _formError = ex.Message;
+        }
+        finally { _saving = false; }
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────────

@@ -771,14 +771,16 @@
                 using var ms     = new MemoryStream();
                 await stream.CopyToAsync(ms);
 
+                var uploadTag = _requiredTag ?? _selected.Status;
+
                 await Api.UploadOpportunityAttachmentAsync(
                     _selected.OpportunityId,
                     TenantId,
                     BusinessUnitId,
-                    _advanceTo,             // tag against the TARGET stage
+                     uploadTag,             
                     _selectedFileName!,
                     ms.ToArray(),
-                    UserContext.UserId,     // confirmed: BlazorCurrentUserContext.UserId
+                    UserContext.UserId,     
                     string.IsNullOrWhiteSpace(_uploadDescription) ? null : _uploadDescription.Trim());
             }
 

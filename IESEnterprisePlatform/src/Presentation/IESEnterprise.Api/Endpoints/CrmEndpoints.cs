@@ -378,6 +378,22 @@ public static class CrmEndpoints
             return Results.NoContent();
         }).WithName("MarkOpportunityLost");
 
+        group.MapPut("/opportunities/{id:guid}/assign", async (
+            Guid id, [FromBody] AssignOpportunityApiRequest req,
+            IMediator mediator, CancellationToken ct) =>
+        {
+            try
+            {
+                await mediator.Send(new AssignOpportunityCommand(
+                    req.TenantId, req.BusinessUnitId, id, req.AssignedToUserId, req.AssignedByUserId), ct);
+                return Results.NoContent();
+            }
+            catch (CrmDomainException ex)
+            {
+                return Results.BadRequest(new { errors = new[] { ex.Message } });
+            }
+        }).WithName("AssignOpportunity");
+
         // =====================================================================
         // OPPORTUNITY STAGE ATTACHMENTS  (Session 4)
         // =====================================================================
@@ -672,3 +688,6 @@ public sealed record MarkLostApiRequest(
     string CloseReason = "Other",
     string? CloseNotes = null,
     Guid? UserId = null);
+
+public sealed record AssignOpportunityApiRequest(
+    Guid TenantId, Guid BusinessUnitId, Guid AssignedToUserId, Guid AssignedByUserId);

@@ -505,3 +505,4 @@ internal sealed class CreateOpportunityHandler(
         return opportunity.Id.Value;
     }
 }
+

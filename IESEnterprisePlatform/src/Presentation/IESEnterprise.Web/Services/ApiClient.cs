@@ -1,5 +1,6 @@
 ﻿using IESEnterprise.Api.Endpoints;
 using IESEnterprise.CampaignManagement.Application.Commands;
+using IESEnterprise.SecurityAndAccess.Application.Commands;
 using IESEnterprise.SecurityAndAccess.Domain.Aggregates;
 using IESEnterprise.Web.Auth;
 using Microsoft.AspNetCore.Components.Routing;
@@ -608,6 +609,9 @@ public sealed class ApiClient
         Guid tenantId, Guid opportunityId, CancellationToken ct = default) =>
         GetAsync<IReadOnlyList<OpportunityStageHistoryDto>>(
             $"/api/crm/opportunities/{opportunityId}/history?tenantId={tenantId}", ct);
+    public Task AssignOpportunityAsync(
+        Guid opportunityId, AssignOpportunityRequest request, CancellationToken ct = default) =>
+        PutAsync($"/api/crm/opportunities/{opportunityId}/assign", request, ct);
 
     // =========================================================================
     // SALES — Pipeline & Forecast
@@ -1000,6 +1004,12 @@ public sealed class ApiClient
         PostAsync($"/api/security/users/{userId}/reset-password",
             new ResetUserPasswordRequest(tenantId, newPassword), ct);
 
+    /// <summary>Lists users by their assigned role.</summary>
+    public async Task<IReadOnlyList<AssignableUserDto>> ListUsersByRoleAsync(
+        Guid tenantId, string roleName, CancellationToken ct = default) =>
+        await GetAsync<IReadOnlyList<AssignableUserDto>>(
+            $"/api/security/users/by-role?tenantId={tenantId}&roleName={Uri.EscapeDataString(roleName)}", ct)
+        ?? [];
     // =========================================================================
     // SECURITY — Role Assignments
     // =========================================================================
@@ -1403,7 +1413,8 @@ public sealed record OpportunityDetailDto(
     DateTimeOffset? ClosedAt,
     decimal? EstimatedValue = null,
     string? Currency = null,
-    DateTimeOffset? ExpectedCloseDate = null);
+    DateTimeOffset? ExpectedCloseDate = null,
+     Guid? AssignedToUserId = null);
 
 public sealed record OpportunityStageHistoryDto(
     Guid HistoryId,
@@ -1413,6 +1424,11 @@ public sealed record OpportunityStageHistoryDto(
     string? Notes,
     Guid? ChangedByUserId,
     DateTimeOffset ChangedAt);
+public sealed record AssignOpportunityRequest(
+    Guid TenantId, 
+    Guid BusinessUnitId, 
+    Guid AssignedToUserId, 
+    Guid AssignedByUserId);
 
 // ── Sales ─────────────────────────────────────────────────────────────────────
 public sealed record PipelineEntryDto(Guid Id, Guid OpportunityId, string Stage, decimal? EstimatedValue, decimal? WeightedValue, bool IsOpen, bool IsWon, bool IsLost);
@@ -1519,6 +1535,8 @@ public sealed record CreateApplicationRoleRequest(
     Guid TenantId, string Name, string ContextName,
     string? Description = null, bool IsSystemRole = false,
     List<string>? Permissions = null);
+
+public sealed record AssignableUserDto(Guid UserId, string FullName, string Email);
 
 // ── Campaign ──────────────────────────────────────────────────────────────────
 public sealed record CampaignSegmentDto(Guid Id, string Name, string Description, string SourceType, string ExternalReferenceId, bool IsArchived, DateTimeOffset CreatedAt);

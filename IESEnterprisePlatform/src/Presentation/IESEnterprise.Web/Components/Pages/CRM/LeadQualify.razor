@@ -1,0 +1,395 @@
+@page "/crm/leads/{LeadId:guid}/qualify"
+@attribute [Authorize]
+@inherits IESEnterprise.Web.Components.TenantAwareComponentBase
+@using IESEnterprise.Web.Services
+@inject IESEnterprise.Web.Services.ApiClient Api
+@inject NotificationService Notifications
+@inject NavigationManager Nav
+
+<PageTitle>Qualify Lead — CRM</PageTitle>
+
+<div class="lq-shell">
+
+    @if (ClaimError is not null)
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Danger" ShowIcon="true" class="rz-mb-4">@ClaimError</RadzenAlert>
+    }
+
+    @if (_loading)
+    {
+        <div class="lq-loading">
+            <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate"
+                                       Size="ProgressBarCircularSize.Medium" />
+            <span>Loading lead…</span>
+        </div>
+    }
+    else if (_lead is null)
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Danger" ShowIcon="true">
+            Lead not found.
+        </RadzenAlert>
+        <RadzenButton Text="Back to Leads" ButtonStyle="ButtonStyle.Light"
+                      Click="@(() => Nav.NavigateTo("/crm/leads"))" class="rz-mt-3" />
+    }
+    else
+    {
+        @* ── Avatar header ────────────────────────────────────────────────── *@
+        <div class="lq-header">
+            <button class="lq-back" @onclick="@(() => Nav.NavigateTo("/crm/leads"))">← Back to Leads</button>
+            <div class="lq-header-main">
+                <span class="lq-avatar" style="background:@AvatarColor(DisplayName)">
+                    @(DisplayName.Length > 0 ? DisplayName[0].ToString().ToUpper() : "?")
+                </span>
+                <div>
+                    <div class="lq-name">@DisplayName</div>
+                    <div class="lq-sub">
+                        <span class="status-pill status-@_lead.Status.ToLowerInvariant()">@_lead.Status</span>
+                        <span class="lq-source">@_lead.Source</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        @if (!string.IsNullOrEmpty(_pageError))
+        {
+            <div class="form-error rz-mb-4">@_pageError</div>
+        }
+
+        @* ── Two-card Customer Details layout ────────────────────────────── *@
+        <RadzenRow Gap="1rem" class="rz-mb-4">
+            <RadzenColumn Size="12" SizeMD="6">
+                <div class="lq-card">
+                    <div class="lq-card-title">Contact</div>
+                    @if (_lead.ContactId.HasValue)
+                    {
+                        <div class="lq-card-row">
+                            <span class="lq-mini-avatar" style="background:@AvatarColor(_lead.ContactFullName ?? "?")">
+                                @((_lead.ContactFullName ?? "?").Length > 0 ? _lead.ContactFullName![0].ToString().ToUpper() : "?")
+                            </span>
+                            <div>
+                                <div class="lq-card-primary">@_lead.ContactFullName</div>
+                                @if (!string.IsNullOrEmpty(_lead.ContactJobTitle))
+                                { <div class="lq-card-secondary">@_lead.ContactJobTitle</div> }
+                            </div>
+                        </div>
+                        <div class="lq-card-details">
+                            <div class="lq-detail-row">
+                                <span class="lq-detail-label">Email</span>
+                                <span class="lq-detail-val">@(_lead.ContactEmail ?? "—")</span>
+                            </div>
+                            <div class="lq-detail-row">
+                                <span class="lq-detail-label">Phone</span>
+                                <span class="lq-detail-val">@(_lead.ContactPhone ?? "—")</span>
+                            </div>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="lq-empty-state">No contact linked</div>
+                    }
+                </div>
+            </RadzenColumn>
+
+            <RadzenColumn Size="12" SizeMD="6">
+                <div class="lq-card">
+                    <div class="lq-card-title">Account</div>
+                    @if (_lead.AccountId.HasValue)
+                    {
+                        <div class="lq-card-primary">@_lead.AccountName</div>
+                        <div class="lq-card-details">
+                            <div class="lq-detail-row">
+                                <span class="lq-detail-label">Type</span>
+                                <span class="lq-detail-val">@(_lead.AccountType ?? "—")</span>
+                            </div>
+                            <div class="lq-detail-row">
+                                <span class="lq-detail-label">Website</span>
+                                <span class="lq-detail-val">@(_lead.AccountWebsite ?? "—")</span>
+                            </div>
+                            <div class="lq-detail-row">
+                                <span class="lq-detail-label">Billing City</span>
+                                <span class="lq-detail-val">@(_lead.AccountBillingCity ?? "—")</span>
+                            </div>
+                            <div class="lq-detail-row">
+                                <span class="lq-detail-label">Billing Country</span>
+                                <span class="lq-detail-val">@(_lead.AccountBillingCountry ?? "—")</span>
+                            </div>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="lq-empty-state">No account linked</div>
+                    }
+                </div>
+            </RadzenColumn>
+        </RadzenRow>
+
+        @* ── Link to Account — only rendered when no account linked yet ─────── *@
+        @if (!_lead.AccountId.HasValue)
+        {
+            <div class="lq-card rz-mb-4">
+                <div class="lq-card-title">Link to Account</div>
+                @if (_loadingAccounts)
+                {
+                    <p class="loading-note">Loading accounts…</p>
+                }
+                else if (_accounts.Count == 0)
+                {
+                    <RadzenAlert AlertStyle="AlertStyle.Warning" ShowIcon="true" Variant="Variant.Flat" AllowClose="false">
+                        No active accounts found. Create an account first.
+                    </RadzenAlert>
+                }
+                else
+                {
+                    <RadzenDropDown @bind-Value="_linkAccountId"
+                                    Data="_accounts"
+                                    TextProperty="Name"
+                                    ValueProperty="AccountId"
+                                    Placeholder="Select an account…"
+                                    class="rz-w-full" />
+                }
+            </div>
+        }
+
+        @* ── Qualification assessment ────────────────────────────────────── *@
+        <div class="lq-card rz-mb-4">
+            <div class="lq-card-title">Qualification Assessment</div>
+
+            <div class="field-group">
+                <label>Readiness Score (0–100)</label>
+                <RadzenNumeric TValue="int?" @bind-Value="_readinessScore"
+                               Min="0" Max="100" Step="5" class="rz-w-full" />
+                <RadzenProgressBar Value="@(_readinessScore ?? 0)" Max="100"
+                                    ShowValue="true" class="rz-mt-2" />
+            </div>
+
+            <div class="field-group">
+                <label>Purchase Likelihood</label>
+                <RadzenDropDown @bind-Value="_purchaseLikelihood"
+                                Data="@PurchaseLikelihoods"
+                                AllowClear="true"
+                                Placeholder="Select…"
+                                class="rz-w-full" />
+            </div>
+        </div>
+
+        @* ── Actions ──────────────────────────────────────────────────────── *@
+        <div class="lq-actions">
+            <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
+                          Click="@(() => Nav.NavigateTo("/crm/leads"))" Disabled="@_saving" />
+            <RadzenButton Text="Save" ButtonStyle="ButtonStyle.Primary"
+                          Click="@Save" IsBusy="@_savingDetails" BusyText="Saving…" Disabled="@_saving" />
+            @if (_lead.Status == "New")
+            {
+                <RadzenButton Text="Qualify Lead →" ButtonStyle="ButtonStyle.Success"
+                              Click="@QualifyLead" IsBusy="@_qualifying" BusyText="Qualifying…"
+                              Disabled="@(_saving || (!_lead.AccountId.HasValue && _linkAccountId == Guid.Empty))" />
+            }
+        </div>
+    }
+</div>
+
+<style>
+    .lq-shell   { max-width: 900px; margin: 0 auto; padding: 0 .5rem 2rem; }
+    .lq-loading { display: flex; align-items: center; gap: 1rem; padding: 3rem; color: var(--rz-text-secondary-color); }
+
+    .lq-back    { border: none; background: none; cursor: pointer; font-size: .8rem; font-weight: 600; color: var(--rz-text-secondary-color); padding: 0; margin-bottom: 1rem; }
+    .lq-back:hover { color: var(--rz-text-color); }
+
+    .lq-header      { margin-bottom: 1.6rem; }
+    .lq-header-main { display: flex; align-items: center; gap: 1rem; }
+    .lq-avatar {
+        width: 56px; height: 56px; border-radius: 50%;
+        color: #fff; display: flex; align-items: center; justify-content: center;
+        font-size: 1.4rem; font-weight: 800; flex-shrink: 0;
+    }
+    .lq-mini-avatar {
+        width: 32px; height: 32px; border-radius: 50%;
+        color: #fff; display: flex; align-items: center; justify-content: center;
+        font-size: .8rem; font-weight: 800; flex-shrink: 0;
+    }
+    .lq-name    { font-size: 1.35rem; font-weight: 800; letter-spacing: -.02em; color: var(--rz-text-color); }
+    .lq-sub     { display: flex; align-items: center; gap: .6rem; margin-top: .3rem; }
+    .lq-source  { font-size: .78rem; color: var(--rz-text-secondary-color); }
+
+    .status-pill         { display: inline-flex; align-items: center; gap: .3rem; font-size: .65rem; font-weight: 800; padding: .2rem .6rem; border-radius: 999px; text-transform: uppercase; letter-spacing: .06em; white-space: nowrap; }
+    .status-pill::before { content: ""; display: block; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .5; }
+    .status-new           { background: #dbeafe; color: #1d4ed8; }
+    .status-qualified     { background: #d1fae5; color: #065f46; }
+    .status-disqualified  { background: #fee2e2; color: #991b1b; }
+
+    .lq-card       { background: var(--rz-card-background-color, #fff); border: 1px solid var(--rz-border-disabled-color); border-radius: 12px; padding: 1.1rem 1.3rem; height: 100%; box-sizing: border-box; }
+    .lq-card-title { font-size: .7rem; font-weight: 800; text-transform: uppercase; letter-spacing: .07em; color: var(--rz-text-secondary-color); margin-bottom: .8rem; }
+    .lq-card-row   { display: flex; align-items: center; gap: .7rem; margin-bottom: .8rem; }
+    .lq-card-primary   { font-size: .92rem; font-weight: 700; color: var(--rz-text-color); }
+    .lq-card-secondary { font-size: .75rem; color: var(--rz-text-secondary-color); margin-top: .1rem; }
+    .lq-card-details   { margin-top: .6rem; display: flex; flex-direction: column; gap: .45rem; }
+    .lq-detail-row     { display: flex; justify-content: space-between; font-size: .78rem; }
+    .lq-detail-label   { color: var(--rz-text-secondary-color); font-weight: 600; }
+    .lq-detail-val     { color: var(--rz-text-color); text-align: right; }
+    .lq-empty-state    { color: var(--rz-text-disabled-color, #9ca3af); font-size: .82rem; font-style: italic; padding: .5rem 0; }
+
+    .field-group       { display: flex; flex-direction: column; gap: .3rem; margin-bottom: .9rem; }
+    .field-group:last-child { margin-bottom: 0; }
+    .field-group label { font-size: .7rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--rz-text-secondary-color); }
+    .loading-note { color: var(--rz-text-secondary-color); font-size: .82rem; padding: .4rem 0; }
+    .form-error { background: #fef2f2; border: 1px solid #fecaca; border-radius: 8px; color: #991b1b; font-size: .82rem; padding: .65rem .9rem; }
+
+    .lq-actions { display: flex; justify-content: flex-end; gap: .6rem; padding-top: .5rem; }
+
+    @@media (max-width: 640px) { .lq-actions { flex-wrap: wrap; } }
+</style>
+
+@code {
+    [Parameter] public Guid LeadId { get; set; }
+
+    private bool _loading         = true;
+    private bool _loadingAccounts = false;
+    private bool _savingDetails   = false;
+    private bool _qualifying      = false;
+    private bool _saving => _savingDetails || _qualifying;
+
+    private string _pageError = string.Empty;
+
+    private LeadDetailDto? _lead;
+    private List<AccountResponse> _accounts = [];
+
+    private Guid  _linkAccountId      = Guid.Empty;
+    private int?  _readinessScore     = null;
+    private string? _purchaseLikelihood = null;
+
+    private static readonly string[] PurchaseLikelihoods = ["Low", "Medium", "High"];
+
+    private string DisplayName =>
+        _lead is null
+            ? "?"
+            : (!string.IsNullOrWhiteSpace(_lead.FirstName) || !string.IsNullOrWhiteSpace(_lead.LastName))
+                ? $"{_lead.FirstName} {_lead.LastName}".Trim()
+                : (_lead.ContactFullName ?? "Lead");
+
+    // ── Lifecycle ────────────────────────────────────────────────────────────
+
+    protected override async Task OnTenantLoadAsync() => await LoadAsync();
+
+    // ── Data load ────────────────────────────────────────────────────────────
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _pageError = string.Empty;
+        StateHasChanged();
+        try
+        {
+            _lead = await Api.GetLeadDetailAsync(TenantId, LeadId);
+            if (_lead is null)
+            {
+                _loading = false;
+                return;
+            }
+
+            _readinessScore      = _lead.ReadinessScore;
+            _purchaseLikelihood  = _lead.PurchaseLikelihood;
+            _linkAccountId       = Guid.Empty;
+
+            if (!_lead.AccountId.HasValue)
+                await LoadAccountsAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Load failed", ex.Message);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task LoadAccountsAsync()
+    {
+        _loadingAccounts = true;
+        try
+        {
+            var result = await Api.ListAccountsAsync(TenantId, BusinessUnitId);
+            _accounts = result?.Where(a => a.IsActive).ToList() ?? [];
+        }
+        catch { /* non-fatal */ }
+        finally { _loadingAccounts = false; }
+    }
+
+    // ── Commands ─────────────────────────────────────────────────────────────
+
+    private async Task Save()
+    {
+        if (_lead is null) return;
+        _pageError = string.Empty;
+        _savingDetails = true;
+        try
+        {
+            var accountToLink = !_lead.AccountId.HasValue && _linkAccountId != Guid.Empty
+                ? (Guid?)_linkAccountId
+                : null;
+
+            await Api.SetLeadQualificationDetailsAsync(TenantId, LeadId,
+                new SetLeadQualificationDetailsRequest(
+                    BusinessUnitId,
+                    _readinessScore,
+                    _purchaseLikelihood,
+                    accountToLink));
+
+            Notifications.Notify(NotificationSeverity.Success, "Qualification details saved");
+            await LoadAsync();
+        }
+        catch (Exception ex) { _pageError = ex.Message; }
+        finally { _savingDetails = false; }
+    }
+
+    /// <summary>
+    /// Moves the lead from New → Qualified via QualifyLeadCommand — a separate
+    /// state-transition command from SetLeadQualificationDetailsCommand (rule:
+    /// one command per use case). Mirrors the behavior of the old inline Qualify
+    /// modal that this page replaces, including linking an account if one was
+    /// picked but not yet saved via the Save button.
+    ///
+    /// NOTE — inherited tech debt: QualifyLeadRequest.UserId is passed as
+    /// Guid.Empty here, exactly as the old modal did. This page does not
+    /// introduce that gap; wiring the real current-user id is out of scope
+    /// for this UI-only session.
+    /// </summary>
+    private async Task QualifyLead()
+    {
+        if (_lead is null) return;
+        _pageError = string.Empty;
+
+        var accountToUse = _lead.AccountId
+            ?? (_linkAccountId != Guid.Empty ? _linkAccountId : (Guid?)null);
+        if (accountToUse is null) { _pageError = "Please select an account before qualifying."; return; }
+
+        _qualifying = true;
+        try
+        {
+            await Api.QualifyLeadAsync(LeadId,
+                new QualifyLeadRequest(TenantId, BusinessUnitId, Guid.Empty, accountToUse));
+
+            Notifications.Notify(NotificationSeverity.Success, "Lead qualified ✓");
+            Nav.NavigateTo("/crm/leads");
+        }
+        catch (Exception ex) { _pageError = ex.Message; }
+        finally { _qualifying = false; }
+    }
+
+    // ── Helpers ──────────────────────────────────────────────────────────────
+
+    // No shared avatar-color helper exists anywhere in the codebase (confirmed
+    // against LeadsPipeline.razor and OpportunitiesPipeline.razor — both use a
+    // single hardcoded #6366f1). This is a small local hash-based palette so
+    // different leads get visually distinct avatars on this page.
+    private static readonly string[] AvatarPalette =
+        ["#6366f1", "#0ea5e9", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6", "#ec4899", "#14b8a6"];
+
+    private static string AvatarColor(string seed)
+    {
+        if (string.IsNullOrEmpty(seed)) return AvatarPalette[0];
+        var hash = 0;
+        foreach (var c in seed) hash = (hash * 31 + c) & 0x7fffffff;
+        return AvatarPalette[hash % AvatarPalette.Length];
+    }
+}

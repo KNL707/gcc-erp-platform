@@ -316,6 +316,35 @@ internal sealed class MarkOpportunityLostHandler(
     }
 }
 
+[Permission("Opportunity:Update")]
+public sealed record AssignOpportunityCommand(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid OpportunityId,
+    Guid AssignedToUserId,
+    Guid AssignedByUserId) : ICommand, IBusinessUnitScoped
+{
+    Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
+}
+
+internal sealed class AssignOpportunityHandler(IOpportunityRepository opportunityRepository)
+    : ICommandHandler<AssignOpportunityCommand>
+{
+    public async Task<Unit> Handle(AssignOpportunityCommand command, CancellationToken ct)
+    {
+        var tenantId = new TenantId(command.TenantId);
+        var opportunityId = new OpportunityId(command.OpportunityId);
+
+        var opportunity = await opportunityRepository.FindByIdAsync(opportunityId, tenantId, ct)
+            ?? throw new OpportunityNotFoundException(opportunityId);
+
+        opportunity.AssignTo(command.AssignedToUserId, command.AssignedByUserId);
+        await opportunityRepository.UpdateAsync(opportunity, ct);
+
+        return Unit.Value;
+    }
+}
+
 // ── BulkImportAccountsCommand ─────────────────────────────────────────────────
 
 public sealed record AccountImportRow(

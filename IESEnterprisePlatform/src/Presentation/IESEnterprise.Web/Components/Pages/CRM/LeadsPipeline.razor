@@ -209,7 +209,7 @@
                             @if (lead.Status == "New")
                             {
                                 <button class="act-btn act-qualify"
-                                        @onclick="@(() => OpenQualify(lead))">Qualify</button>
+                                        @onclick="@(() => Nav.NavigateTo($"/crm/leads/{lead.LeadId}/qualify"))">Qualify</button>
                                 <button class="act-btn act-disqualify"
                                         @onclick="@(() => OpenDisqualify(lead))">Disqualify</button>
                             }
@@ -391,74 +391,6 @@
                               Disabled="@_saving" />
                 <RadzenButton Text="Create Lead" ButtonStyle="ButtonStyle.Primary"
                               Click="@CreateLead" IsBusy="@_saving" BusyText="Creating…" />
-            </div>
-        </div>
-    </div>
-}
-
-@* ── Qualify Lead ── *@
-@if (_showQualify && _selected is not null)
-{
-    <div class="dlg-overlay" @onclick="@(() => { _showQualify = false; _formError = ""; })">
-        <div class="dlg-box" @onclick:stopPropagation="true">
-            <div class="dlg-header">
-                <h2 class="dlg-title">Qualify Lead</h2>
-                <button class="dlg-close" @onclick="@(() => { _showQualify = false; _formError = ""; })">✕</button>
-            </div>
-            <div class="dlg-body">
-                <div class="lead-context-block">
-                    <span class="lead-avatar lg">@(_selected.DisplayName.Length > 0 ? _selected.DisplayName[0].ToString().ToUpper() : "?")</span>
-                    <div>
-                        <div class="lcb-name">@_selected.DisplayName</div>
-                        <div class="lcb-sub">@_selected.Source</div>
-                    </div>
-                </div>
-                @if (_selected.AccountId.HasValue)
-                {
-                    <div class="info-strip">
-                        <span class="info-strip-label">Linked Account</span>
-                        <span class="info-strip-val">
-                            @(!string.IsNullOrEmpty(_selected.AccountName)
-                                ? _selected.AccountName
-                                : _selected.AccountId.Value.ToString()[..8] + "…")
-                        </span>
-                    </div>
-                }
-                else
-                {
-                    <div class="field-group">
-                        <label>Link to Account <span class="req">*</span></label>
-                        @if (_loadingAccounts)
-                        {
-                            <p class="loading-note">Loading accounts…</p>
-                        }
-                        else if (_accounts.Count == 0)
-                        {
-                            <RadzenAlert AlertStyle="AlertStyle.Warning" ShowIcon="true" Variant="Variant.Flat" AllowClose="false">
-                                No active accounts found. Create an account first.
-                            </RadzenAlert>
-                        }
-                        else
-                        {
-                            <RadzenDropDown @bind-Value="_qualifyAccountId"
-                                            Data="_accounts"
-                                            TextProperty="Name"
-                                            ValueProperty="AccountId"
-                                            Placeholder="Select an account…"
-                                            class="rz-w-full" />
-                        }
-                    </div>
-                }
-                @if (!string.IsNullOrEmpty(_formError))
-                { <div class="form-error">@_formError</div> }
-            </div>
-            <div class="dlg-footer">
-                <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
-                              Click="@(() => { _showQualify = false; _formError = ""; })"
-                              Disabled="@_saving" />
-                <RadzenButton Text="Qualify" ButtonStyle="ButtonStyle.Success"
-                              Click="@QualifyLead" IsBusy="@_saving" BusyText="Qualifying…"
-                              Disabled="@(!_selected.AccountId.HasValue && _qualifyAccountId == Guid.Empty)" />
             </div>
         </div>
     </div>
@@ -751,10 +683,8 @@
 
 @code {
     private bool _loading         = true;
-    private bool _loadingAccounts = false;
     private bool _saving          = false;
     private bool _showCreate      = false;
-    private bool _showQualify     = false;
     private bool _showDisqualify  = false;
     private bool _showConvert     = false;
 
@@ -781,8 +711,7 @@
     private bool    _loadingContacts           = false;
     private List<ContactPickerDto> _contacts   = [];
 
-    // ── Qualify / disqualify state ───────────────────────────────────────────
-    private Guid   _qualifyAccountId = Guid.Empty;
+    // ── Disqualify state ─────────────────────────────────────────────────────
     private string _disqualifyReason = string.Empty;
 
     // ── Convert dialog state ─────────────────────────────────────────────────
@@ -801,7 +730,6 @@
 
     private LeadItem?             _selected = null;
     private List<LeadItem>        _all      = [];
-    private List<AccountResponse> _accounts = [];
 
     private RadzenDataGrid<LeadItem>? _grid;
     private bool _groupApplied = false;
@@ -867,19 +795,6 @@
         {
             _loading = false;
         }
-    }
-
-    private async Task LoadAccountsAsync()
-    {
-        if (_accounts.Count > 0) return;
-        _loadingAccounts = true;
-        try
-        {
-            var result = await Api.ListAccountsAsync(TenantId, BusinessUnitId);
-            _accounts = result?.Where(a => a.IsActive).ToList() ?? [];
-        }
-        catch { /* non-fatal */ }
-        finally { _loadingAccounts = false; }
     }
 
     // Session 7 — contact picker support ─────────────────────────────────────
@@ -999,16 +914,6 @@
 
     // ── Dialog openers ───────────────────────────────────────────────────────
 
-    private async Task OpenQualify(LeadItem lead)
-    {
-        _selected         = lead;
-        _qualifyAccountId = Guid.Empty;
-        _formError        = string.Empty;
-        _showQualify      = true;
-        if (!lead.AccountId.HasValue)
-            await LoadAccountsAsync();
-    }
-
     private void OpenDisqualify(LeadItem lead)
     {
         _selected = lead; _disqualifyReason = string.Empty;
@@ -1103,25 +1008,6 @@
             _pickedContactId           = null;
             _createReadOnlyAccountName = string.Empty;
 
-            await LoadAsync();
-        }
-        catch (Exception ex) { _formError = ex.Message; }
-        finally { _saving = false; }
-    }
-
-    private async Task QualifyLead()
-    {
-        _formError = string.Empty;
-        var accountToUse = _selected!.AccountId ?? (_qualifyAccountId != Guid.Empty ? _qualifyAccountId : (Guid?)null);
-        if (accountToUse is null) { _formError = "Please select an account."; return; }
-        _saving = true;
-        try
-        {
-            await Api.QualifyLeadAsync(_selected!.LeadId,
-                new QualifyLeadRequest(TenantId, BusinessUnitId, Guid.Empty, accountToUse));
-            Notifications.Notify(NotificationSeverity.Success, "Lead qualified ✓");
-            _showQualify = false;
-            _accounts    = [];
             await LoadAsync();
         }
         catch (Exception ex) { _formError = ex.Message; }
