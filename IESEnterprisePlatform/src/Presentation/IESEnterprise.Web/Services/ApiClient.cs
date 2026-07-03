@@ -546,6 +546,7 @@ public sealed class ApiClient
         string fileName,
         byte[] fileData,
         Guid uploadedByUserId,
+        string? uploadedByUserName = null,
         string? description = null,
         CancellationToken ct = default)
     {
@@ -554,7 +555,10 @@ public sealed class ApiClient
         content.Add(fileContent, "file", fileName);
         content.Add(new StringContent(tenantId.ToString()), "tenantId");
         content.Add(new StringContent(businessUnitId.ToString()), "businessUnitId");
-        content.Add(new StringContent(uploadedByUserId.ToString()), "uploadedByUserId");
+        content.Add(new StringContent(uploadedByUserId.ToString()), "uploadedByUserId");        
+        if (!string.IsNullOrWhiteSpace(uploadedByUserName))
+            content.Add(new StringContent(uploadedByUserName.Trim()), "uploadedByUserName");
+
         content.Add(new StringContent(stage), "stage");
         if (!string.IsNullOrWhiteSpace(description))
             content.Add(new StringContent(description.Trim()), "description");
@@ -1352,19 +1356,23 @@ public sealed record AdvanceStageRequest(
     Guid TenantId, 
     Guid BusinessUnitId, 
     string NewStage, 
-    Guid? ChangedByUserId = null);
+    Guid? ChangedByUserId = null, 
+    string? ChangedByUserName = null);
 public sealed record MarkWonRequest(
     Guid TenantId, 
     Guid BusinessUnitId, 
     string CloseReason = "RelationshipWon", 
     string? CloseNotes = null, 
-    Guid? UserId = null);
+    Guid? UserId = null, 
+    string? UserName = null);
 public sealed record MarkLostRequest(
     Guid TenantId, 
     Guid BusinessUnitId, 
     string CloseReason = "Other", 
     string? CloseNotes = null, 
-    Guid? UserId = null);
+    Guid? UserId = null, 
+    string? UserName = null);
+
 public sealed record ConvertLeadRequest(
     Guid TenantId,
     Guid BusinessUnitId,
@@ -1397,6 +1405,7 @@ public sealed record AttachmentSummaryDto(
     long FileSizeBytes,
     string? Description,
     Guid UploadedByUserId,
+    string? UploadedByUserName,
     DateTimeOffset UploadedAt);
 
 public sealed record OpportunityDetailDto(
@@ -1414,20 +1423,22 @@ public sealed record OpportunityDetailDto(
     decimal? EstimatedValue = null,
     string? Currency = null,
     DateTimeOffset? ExpectedCloseDate = null,
-     Guid? AssignedToUserId = null);
+    Guid? AssignedToUserId = null, string? AssignedToUserName = null);
 
 public sealed record OpportunityStageHistoryDto(
     Guid HistoryId,
     string FromStage,
     string ToStage,
     string? Reason,
-    string? Notes,
-    Guid? ChangedByUserId,
+    string? Notes, 
+    Guid? ChangedByUserId, 
+    string? ChangedByUserName, 
     DateTimeOffset ChangedAt);
 public sealed record AssignOpportunityRequest(
     Guid TenantId, 
     Guid BusinessUnitId, 
     Guid AssignedToUserId, 
+    string AssignedToUserName, 
     Guid AssignedByUserId);
 
 // ── Sales ─────────────────────────────────────────────────────────────────────

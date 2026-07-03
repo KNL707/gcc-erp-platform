@@ -31,6 +31,7 @@ public sealed record UploadOpportunityStageAttachmentCommand(
     string FileTypeExtension,
     byte[] FileData,
     Guid UploadedByUserId,
+    string? UploadedByUserName = null,
     string? Description = null) : ICommand<Guid>, IBusinessUnitScoped
 {
     Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
@@ -72,6 +73,7 @@ internal sealed class UploadOpportunityStageAttachmentHandler(
             fileType,
             command.FileData,
             command.UploadedByUserId,
+            command.UploadedByUserName,
             command.Description);
 
         await attachmentRepository.AddAsync(attachment, ct);

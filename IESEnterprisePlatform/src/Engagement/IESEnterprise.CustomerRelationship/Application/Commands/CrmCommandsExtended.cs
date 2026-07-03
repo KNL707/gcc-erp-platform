@@ -137,7 +137,8 @@ public sealed record AdvanceOpportunityStageCommand(
     Guid BusinessUnitId,
     Guid OpportunityId,
     string NextStatus,
-    Guid? ChangedByUserId = null) : ICommand, IBusinessUnitScoped
+    Guid? ChangedByUserId = null,
+    string? ChangedByUserName = null) : ICommand, IBusinessUnitScoped
 {
     Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
 }
@@ -193,7 +194,8 @@ internal sealed class AdvanceOpportunityStageHandler(
         await historyRepository.AddAsync(OpportunityStageHistory.Create(
                     tenantId, command.BusinessUnitId, opportunityId,
                     previousStatus.ToString(), nextStatus.ToString(),
-                    reason: null, notes: null, changedByUserId: command.ChangedByUserId), ct);
+                    reason: null, notes: null, changedByUserId: command.ChangedByUserId, 
+                    changedByUserName: command.ChangedByUserName), ct);
                           
         return Unit.Value;
     }
@@ -208,7 +210,8 @@ public sealed record MarkOpportunityWonCommand(
     Guid OpportunityId,
     string CloseReason,
     string? CloseNotes = null,
-    Guid? ClosedByUserId = null) : ICommand, IBusinessUnitScoped
+    Guid? ClosedByUserId = null,
+    string? ClosedByUserName = null) : ICommand, IBusinessUnitScoped
 {
     Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
 }
@@ -255,7 +258,8 @@ internal sealed class MarkOpportunityWonHandler(
             tenantId, command.BusinessUnitId, opportunityId,
             previousStatus.ToString(), "ClosedWon",
             reason: reason.ToString(), notes: command.CloseNotes,
-            changedByUserId: command.ClosedByUserId), ct);
+            changedByUserId: command.ClosedByUserId, 
+            changedByUserName: command.ClosedByUserName), ct);
         await publishEndpoint.Publish(new OpportunityWon(
             opportunity.Id.Value,
             tenantId.Value,
@@ -281,7 +285,8 @@ public sealed record MarkOpportunityLostCommand(
     Guid OpportunityId,
     string CloseReason,
     string? CloseNotes = null,
-    Guid? ClosedByUserId = null) : ICommand, IBusinessUnitScoped
+    Guid? ClosedByUserId = null,
+    string? ClosedByUserName = null) : ICommand, IBusinessUnitScoped
 {
     Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
 }
@@ -311,7 +316,8 @@ internal sealed class MarkOpportunityLostHandler(
             tenantId, command.BusinessUnitId, opportunityId,
             previousStatus.ToString(), "ClosedLost",
             reason: reason.ToString(), notes: command.CloseNotes,
-            changedByUserId: command.ClosedByUserId), ct);
+            changedByUserId: command.ClosedByUserId, 
+            changedByUserName: command.ClosedByUserName), ct);
         return Unit.Value;
     }
 }
@@ -322,6 +328,7 @@ public sealed record AssignOpportunityCommand(
     Guid BusinessUnitId,
     Guid OpportunityId,
     Guid AssignedToUserId,
+    string AssignedToUserName,
     Guid AssignedByUserId) : ICommand, IBusinessUnitScoped
 {
     Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
@@ -338,7 +345,7 @@ internal sealed class AssignOpportunityHandler(IOpportunityRepository opportunit
         var opportunity = await opportunityRepository.FindByIdAsync(opportunityId, tenantId, ct)
             ?? throw new OpportunityNotFoundException(opportunityId);
 
-        opportunity.AssignTo(command.AssignedToUserId, command.AssignedByUserId);
+        opportunity.AssignTo(command.AssignedToUserId, command.AssignedToUserName, command.AssignedByUserId);
         await opportunityRepository.UpdateAsync(opportunity, ct);
 
         return Unit.Value;

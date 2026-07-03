@@ -41,6 +41,7 @@ public sealed class OpportunityStageHistory : AggregateRoot<OpportunityStageHist
     public string? Notes { get; private set; }
     public Guid? ChangedByUserId { get; private set; }
     public DateTimeOffset ChangedAt { get; private set; }
+    public string? ChangedByUserName { get; private set; }
 
     // EF Core constructor
     private OpportunityStageHistory() : base(OpportunityStageHistoryId.New()) { }
@@ -54,7 +55,8 @@ public sealed class OpportunityStageHistory : AggregateRoot<OpportunityStageHist
         string toStage,
         string? reason,
         string? notes,
-        Guid? changedByUserId) : base(id)
+        Guid? changedByUserId,
+        string? changedByUserName) : base(id)
     {
         TenantId = tenantId;
         BusinessUnitId = businessUnitId;
@@ -64,6 +66,7 @@ public sealed class OpportunityStageHistory : AggregateRoot<OpportunityStageHist
         Reason = reason;
         Notes = notes;
         ChangedByUserId = changedByUserId;
+        ChangedByUserName = changedByUserName;
         ChangedAt = DateTimeOffset.UtcNow;
     }
 
@@ -75,12 +78,13 @@ public sealed class OpportunityStageHistory : AggregateRoot<OpportunityStageHist
         string toStage,
         string? reason = null,
         string? notes = null,
-        Guid? changedByUserId = null)
+        Guid? changedByUserId = null,
+        string? changedByUserName = null)
     {
         var history = new OpportunityStageHistory(
             OpportunityStageHistoryId.New(),
             tenantId, businessUnitId, opportunityId,
-            fromStage, toStage, reason, notes, changedByUserId);
+            fromStage, toStage, reason, notes, changedByUserId, changedByUserName);
 
         history.RaiseDomainEvent(new OpportunityStatusChanged(
             history.Id.Value,
@@ -92,6 +96,7 @@ public sealed class OpportunityStageHistory : AggregateRoot<OpportunityStageHist
             reason,
             notes,
             changedByUserId,
+            changedByUserName,
             history.ChangedAt));
 
         return history;

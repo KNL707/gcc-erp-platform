@@ -243,6 +243,7 @@ internal sealed class OpportunityConfiguration : IEntityTypeConfiguration<Opport
         builder.Property(o => o.ExpectedCloseDate);
         // AssignedToUserId is a plain Guid? — no special conversion needed
         builder.Property(o => o.AssignedToUserId);
+        builder.Property(x => x.AssignedToUserName).HasMaxLength(256);
 
         builder.HasIndex(o => new { o.TenantId, o.Status }).HasDatabaseName("IX_Opportunities_Tenant_Status");
         builder.HasIndex(o => o.AccountId).HasDatabaseName("IX_Opportunities_AccountId");

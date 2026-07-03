@@ -34,6 +34,7 @@ public sealed class OpportunityStageHistoryConfiguration : IEntityTypeConfigurat
         builder.Property(x => x.Reason).HasMaxLength(100);
         builder.Property(x => x.Notes).HasMaxLength(2000);
         builder.Property(x => x.ChangedByUserId);
+        builder.Property(x => x.ChangedByUserName).HasMaxLength(256);
         builder.Property(x => x.ChangedAt).IsRequired();
     }
 }

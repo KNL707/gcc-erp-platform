@@ -345,7 +345,7 @@ public static class CrmEndpoints
             try
             {
                 await mediator.Send(new AdvanceOpportunityStageCommand(
-                    req.TenantId, req.BusinessUnitId, id, req.NewStage, req.ChangedByUserId), ct);
+                     req.TenantId, req.BusinessUnitId, id, req.NewStage, req.ChangedByUserId, req.ChangedByUserName), ct);
                 return Results.NoContent();
             }
             catch (CrmDomainException ex)
@@ -362,7 +362,7 @@ public static class CrmEndpoints
         {
             await mediator.Send(new MarkOpportunityWonCommand(
                 req.TenantId, req.BusinessUnitId, id,
-                req.CloseReason, req.CloseNotes, req.UserId), ct);
+                req.CloseReason, req.CloseNotes, req.UserId, req.UserName), ct);
             return Results.NoContent();
         }).WithName("MarkOpportunityWon");
 
@@ -374,7 +374,7 @@ public static class CrmEndpoints
         {
             await mediator.Send(new MarkOpportunityLostCommand(
                 req.TenantId, req.BusinessUnitId, id,
-                req.CloseReason, req.CloseNotes, req.UserId), ct);
+                req.CloseReason, req.CloseNotes, req.UserId, req.UserName), ct);
             return Results.NoContent();
         }).WithName("MarkOpportunityLost");
 
@@ -385,7 +385,7 @@ public static class CrmEndpoints
             try
             {
                 await mediator.Send(new AssignOpportunityCommand(
-                    req.TenantId, req.BusinessUnitId, id, req.AssignedToUserId, req.AssignedByUserId), ct);
+                    req.TenantId, req.BusinessUnitId, id, req.AssignedToUserId, req.AssignedToUserName, req.AssignedByUserId), ct);
                 return Results.NoContent();
             }
             catch (CrmDomainException ex)
@@ -444,7 +444,7 @@ public static class CrmEndpoints
 
             if (!Guid.TryParse(form["uploadedByUserId"], out var uploadedByUserId) || uploadedByUserId == Guid.Empty)
                 return Results.BadRequest(new { errors = new[] { "uploadedByUserId is required." } });
-
+            var uploadedByUserName = form["uploadedByUserName"].ToString();
             var stage = form["stage"].ToString();
             if (string.IsNullOrWhiteSpace(stage))
                 return Results.BadRequest(new { errors = new[] { "stage is required (e.g. Proposal, Negotiation)." } });
@@ -466,6 +466,7 @@ public static class CrmEndpoints
                         ext,
                         ms.ToArray(),
                         uploadedByUserId,
+                        string.IsNullOrWhiteSpace(uploadedByUserName) ? null : uploadedByUserName.Trim(),
                         string.IsNullOrWhiteSpace(description) ? null : description.Trim()),
                     ct);
 
@@ -673,21 +674,21 @@ public sealed record CreateOpportunityApiRequest(
 
 // AdvanceOpportunityStageCommand uses NextStatus (string enum name)
 public sealed record AdvanceStageApiRequest(
-   Guid TenantId, Guid BusinessUnitId, string NewStage, Guid? ChangedByUserId = null);
+   Guid TenantId, Guid BusinessUnitId, string NewStage, Guid? ChangedByUserId = null, string? ChangedByUserName = null);
 
 // MarkOpportunityWonCommand uses CloseReason (string), not FinalValue
 public sealed record MarkWonApiRequest(
     Guid TenantId, Guid BusinessUnitId,
     string CloseReason = "RelationshipWon",
     string? CloseNotes = null,
-    Guid? UserId = null);
+    Guid? UserId = null, string? UserName = null);
 
 // MarkOpportunityLostCommand uses CloseReason (string), not just Reason
 public sealed record MarkLostApiRequest(
     Guid TenantId, Guid BusinessUnitId,
     string CloseReason = "Other",
     string? CloseNotes = null,
-    Guid? UserId = null);
+    Guid? UserId = null, string? UserName = null);
 
 public sealed record AssignOpportunityApiRequest(
-    Guid TenantId, Guid BusinessUnitId, Guid AssignedToUserId, Guid AssignedByUserId);
+    Guid TenantId, Guid BusinessUnitId, Guid AssignedToUserId, string AssignedToUserName, Guid AssignedByUserId);

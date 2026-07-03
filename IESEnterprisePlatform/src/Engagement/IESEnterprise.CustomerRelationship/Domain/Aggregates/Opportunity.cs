@@ -49,6 +49,8 @@ public sealed class Opportunity : AggregateRoot<OpportunityId>
     public string? Currency { get; private set; }  // "AED", "SAR", "BHD", "USD"
     public DateTimeOffset? ExpectedCloseDate { get; private set; }
     public Guid? AssignedToUserId { get; private set; }
+    public string? AssignedToUserName { get; private set; }
+
 
     // EF Core constructor
     private Opportunity() : base(new OpportunityId(Guid.NewGuid())) { }
@@ -140,15 +142,19 @@ public sealed class Opportunity : AggregateRoot<OpportunityId>
         Currency = string.IsNullOrWhiteSpace(currency) ? null : currency.ToUpperInvariant();
         ExpectedCloseDate = expectedCloseDate;
     }
+    
     /// <summary>
-    /// Assigns (or reassigns) the Opportunity to a user. Raises OpportunityAssigned
-    /// for future notification consumers. No stage/lifecycle restriction — can be
-    /// (re)assigned at any point, including after close, for record-keeping.
+    /// Assigns (or reassigns) the Opportunity to a user. AssignedToUserName is
+    /// captured at the moment of assignment (denormalized) rather than resolved
+    /// on read, so display never depends on the viewer's permissions and stays
+    /// accurate even if the user is later renamed or deactivated.
     /// </summary>
-    public void AssignTo(Guid assignedToUserId, Guid assignedByUserId)
+    public void AssignTo(Guid assignedToUserId, string assignedToUserName, Guid assignedByUserId)
     {
         var previousUserId = AssignedToUserId;
         AssignedToUserId = assignedToUserId;
+        AssignedToUserName = assignedToUserName;
+
 
         RaiseDomainEvent(new OpportunityAssigned(
             Id.Value,
@@ -156,6 +162,7 @@ public sealed class Opportunity : AggregateRoot<OpportunityId>
             BusinessUnitId,
             previousUserId,
             assignedToUserId,
+            assignedToUserName,
             assignedByUserId,
             DateTimeOffset.UtcNow));
     }

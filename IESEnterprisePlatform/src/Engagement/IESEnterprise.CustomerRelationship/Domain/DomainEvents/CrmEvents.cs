@@ -200,6 +200,7 @@ public sealed record OpportunityStatusChanged(
     string? Reason,
     string? Notes,
     Guid? ChangedByUserId,
+    string? ChangedByUserName,
     DateTimeOffset OccurredAt) : IDomainEvent;
 
 public sealed record OpportunityAssigned(
@@ -208,5 +209,6 @@ public sealed record OpportunityAssigned(
     Guid BusinessUnitId,
     Guid? PreviousUserId,
     Guid AssignedToUserId,
+    string AssignedToUserName,
     Guid AssignedByUserId,
     DateTimeOffset OccurredAt) : IDomainEvent;

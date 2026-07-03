@@ -41,7 +41,8 @@
                     <div class="od-badge-row">
                         <span class="od-status-badge @StatusBadgeClass(_opp.Status)">@StageLabel(_opp.Status)</span>
                         <span class="od-assignee-chip" @onclick="@OpenAssign">
-                            👤 @(_opp.AssignedToUserId.HasValue ? UserDisplay(_opp.AssignedToUserId.Value) : "Unassigned")
+                                                        👤 @(_opp.AssignedToUserName ?? "Unassigned")
+                            
                         </span>
                     </div>
                 </div>
@@ -101,7 +102,7 @@
                             </div>
                             <div class="od-field">
                                 <span class="od-label">Assigned To</span>
-                                <span class="od-value">@(_opp.AssignedToUserId.HasValue ? UserDisplay(_opp.AssignedToUserId.Value) : "Unassigned")</span>
+                                <span class="od-value">@(_opp.AssignedToUserName ?? "Unassigned")</span>
                             </div>
                             @if (_opp.ClosedAt.HasValue)
                             {
@@ -159,7 +160,7 @@
                                                     <a href="@Api.GetAttachmentDownloadUrl(doc.AttachmentId, TenantId)"
                                                        target="_blank" class="doc-name">@doc.FileName</a>
                                                     <span class="doc-meta">
-                                                        @FileSizeDisplay(doc.FileSizeBytes) · uploaded by @UserDisplay(doc.UploadedByUserId) on @doc.UploadedAt.ToString("dd MMM yyyy")
+                                                        @FileSizeDisplay(doc.FileSizeBytes) · uploaded by @(doc.UploadedByUserName ?? "Unknown") on @doc.UploadedAt.ToString("dd MMM yyyy")
                                                     </span>
                                                     @if (!string.IsNullOrWhiteSpace(doc.Description))
                                                     {
@@ -208,7 +209,7 @@
                                             </div>
                                             <div class="hist-meta">
                                                 @entry.ChangedAt.ToString("dd MMM yyyy, HH:mm")
-                                                · by @(entry.ChangedByUserId.HasValue ? UserDisplay(entry.ChangedByUserId.Value) : "system")
+                                                · by @(entry.ChangedByUserName ?? "system")
                                             </div>
                                             @if (!string.IsNullOrWhiteSpace(entry.Reason))
                                             {
@@ -815,8 +816,7 @@
             _contact = _opp.ContactId.HasValue
                 ? await Api.GetContactAsync(TenantId, _opp.ContactId.Value)
                 : null;
-            if (_opp.AssignedToUserId.HasValue)
-                await ResolveUserNameAsync(_opp.AssignedToUserId.Value);
+            
 
             await LoadDocumentsAsync();
             await LoadHistoryAsync();
@@ -836,8 +836,8 @@
         {
             var docs = await Api.ListOpportunityAttachmentsAsync(TenantId, OpportunityId);
             _attachments = docs?.ToList() ?? [];
-            foreach (var uploaderId in _attachments.Select(a => a.UploadedByUserId).Distinct())
-                await ResolveUserNameAsync(uploaderId);
+            // foreach (var uploaderId in _attachments.Select(a => a.UploadedByUserId).Distinct())
+                // await ResolveUserNameAsync(uploaderId);
         }
         catch (Exception ex)
         {
@@ -854,8 +854,8 @@
         {
             var history = await Api.GetOpportunityStageHistoryAsync(TenantId, OpportunityId);
             _history = history?.ToList() ?? [];
-            foreach (var userId in _history.Where(h => h.ChangedByUserId.HasValue).Select(h => h.ChangedByUserId!.Value).Distinct())
-                await ResolveUserNameAsync(userId);
+            // foreach (var userId in _history.Where(h => h.ChangedByUserId.HasValue).Select(h => h.ChangedByUserId!.Value).Distinct())
+                // await ResolveUserNameAsync(userId);
         }
         catch (Exception ex)
         {
@@ -868,24 +868,24 @@
     // user's role lacks "User:Read" this will throw inside ApiClient (via
     // EnsureSuccessStatusCode); we swallow it and fall back to a shortened
     // Guid so the page still renders. See Session 6 discussion — accepted risk.
-    private async Task ResolveUserNameAsync(Guid userId)
-    {
-        if (_userNameCache.ContainsKey(userId)) return;
-        try
-        {
-            var user = await Api.GetUserDetailAsync(TenantId, userId);
-            _userNameCache[userId] = user?.FullName ?? ShortGuid(userId);
-        }
-        catch
-        {
-            _userNameCache[userId] = ShortGuid(userId);
-        }
-    }
+    // private async Task ResolveUserNameAsync(Guid userId)
+    // {
+    //     if (_userNameCache.ContainsKey(userId)) return;
+    //     try
+    //     {
+    //         var user = await Api.GetUserDetailAsync(TenantId, userId);
+    //         _userNameCache[userId] = user?.FullName ?? ShortGuid(userId);
+    //     }
+    //     catch
+    //     {
+    //         _userNameCache[userId] = ShortGuid(userId);
+    //     }
+    // }
 
-    private string UserDisplay(Guid userId) =>
-        _userNameCache.TryGetValue(userId, out var name) ? name : ShortGuid(userId);
+    // private string UserDisplay(Guid userId) =>
+    //     _userNameCache.TryGetValue(userId, out var name) ? name : ShortGuid(userId);
 
-    private static string ShortGuid(Guid id) => id.ToString()[..8];
+    // private static string ShortGuid(Guid id) => id.ToString()[..8];
 
     // ── Dialog openers ───────────────────────────────────────────────────────
 
@@ -1020,11 +1020,12 @@
                 await Api.UploadOpportunityAttachmentAsync(
                     OpportunityId, TenantId, BusinessUnitId, uploadTag,
                     _selectedFile.Name, bytes, UserContext.UserId,
+                    UserContext.DisplayName,
                     string.IsNullOrWhiteSpace(_uploadDescription) ? null : _uploadDescription);
             }
 
             await Api.AdvanceOpportunityStageAsync(OpportunityId,
-                new AdvanceStageRequest(TenantId, BusinessUnitId, _advanceTo, UserContext.UserId));
+                new AdvanceStageRequest(TenantId, BusinessUnitId, _advanceTo, UserContext.UserId, UserContext.DisplayName));
 
             CloseDialogs();
             await LoadAsync();
@@ -1045,7 +1046,7 @@
         try
         {
             await Api.MarkOpportunityWonAsync(OpportunityId,
-                new MarkWonRequest(TenantId, BusinessUnitId, _closeReason, _closeNotes, UserContext.UserId));
+                new MarkWonRequest(TenantId, BusinessUnitId, _closeReason, _closeNotes, UserContext.UserId, UserContext.DisplayName));
             CloseDialogs();
             await LoadAsync();
             Notifications.Notify(NotificationSeverity.Success, "Marked as Won");
@@ -1065,7 +1066,7 @@
         try
         {
             await Api.MarkOpportunityLostAsync(OpportunityId,
-                new MarkLostRequest(TenantId, BusinessUnitId, _closeReason, _closeNotes, UserContext.UserId));
+                new MarkLostRequest(TenantId, BusinessUnitId, _closeReason, _closeNotes, UserContext.UserId, UserContext.DisplayName));
             CloseDialogs();
             await LoadAsync();
             Notifications.Notify(NotificationSeverity.Success, "Marked as Lost");
@@ -1123,7 +1124,8 @@
         try
         {
             await Api.AssignOpportunityAsync(OpportunityId,
-                new AssignOpportunityRequest(TenantId, BusinessUnitId, _selectedAssigneeId.Value, UserContext.UserId));
+                new AssignOpportunityRequest(TenantId, BusinessUnitId, _selectedAssigneeId.Value,
+                    _assignableUsers.First(u => u.UserId == _selectedAssigneeId.Value).FullName, UserContext.UserId)); 
             CloseDialogs();
             await LoadAsync();
             Notifications.Notify(NotificationSeverity.Success, "Opportunity assigned");

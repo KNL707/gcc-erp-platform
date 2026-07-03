@@ -410,7 +410,8 @@ public sealed record OpportunityResponse(
     decimal? EstimatedValue = null,
     string? Currency = null,
     DateTimeOffset? ExpectedCloseDate = null,
-    Guid? AssignedToUserId = null);
+    Guid? AssignedToUserId = null,
+    string? AssignedToUserName = null);
 
 [Permission("Opportunity:Read")]
 public sealed record GetOpportunityQuery(Guid TenantId, Guid OpportunityId)
@@ -443,7 +444,8 @@ internal sealed class GetOpportunityQueryHandler(IOpportunityRepository repo)
         opp.EstimatedValue,
         opp.Currency,
         opp.ExpectedCloseDate,
-        opp.AssignedToUserId);
+        opp.AssignedToUserId,
+        opp.AssignedToUserName);
 }
 
 [Permission("Opportunity:Read")]
@@ -502,6 +504,7 @@ public sealed record AttachmentSummaryResponse(
     long FileSizeBytes,
     string? Description,
     Guid UploadedByUserId,
+    string? UploadedByUserName,
     DateTimeOffset UploadedAt);
 
 /// <summary>
@@ -555,6 +558,7 @@ internal sealed class ListOpportunityAttachmentsQueryHandler(
                 a.FileSizeBytes,
                 a.Description,
                 a.UploadedByUserId,
+                a.UploadedByUserName,
                 a.UploadedAt))
             .ToList()
             .AsReadOnly();
@@ -601,6 +605,7 @@ public sealed record OpportunityStageHistoryDto(
     string? Reason,
     string? Notes,
     Guid? ChangedByUserId,
+    string? ChangedByUserName,
     DateTimeOffset ChangedAt);
 
 [Permission("Opportunity:Read")]
@@ -620,7 +625,7 @@ internal sealed class GetOpportunityStageHistoryQueryHandler(
         return history
             .Select(h => new OpportunityStageHistoryDto(
                 h.Id.Value, h.FromStage, h.ToStage, h.Reason, h.Notes,
-                h.ChangedByUserId, h.ChangedAt))
+                h.ChangedByUserId, h.ChangedByUserName, h.ChangedAt))
             .ToList()
             .AsReadOnly();
     }

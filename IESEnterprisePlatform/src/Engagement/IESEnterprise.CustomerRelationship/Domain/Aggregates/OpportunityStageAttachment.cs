@@ -70,6 +70,7 @@ public sealed class OpportunityStageAttachment : AggregateRoot<OpportunityStageA
     public byte[] FileData { get; private set; } = null!;
     public string? Description { get; private set; }
     public Guid UploadedByUserId { get; private set; }
+    public string? UploadedByUserName { get; private set; }
     public DateTimeOffset UploadedAt { get; private set; }
     public bool IsDeleted { get; private set; }
     public DateTimeOffset? DeletedAt { get; private set; }
@@ -88,6 +89,7 @@ public sealed class OpportunityStageAttachment : AggregateRoot<OpportunityStageA
         AttachmentFileType fileType,
         byte[] fileData,
         Guid uploadedByUserId,
+        string? uploadedByUserName,
         string? description) : base(id)
     {
         TenantId = tenantId;
@@ -100,6 +102,7 @@ public sealed class OpportunityStageAttachment : AggregateRoot<OpportunityStageA
         FileData = fileData;
         Description = description;
         UploadedByUserId = uploadedByUserId;
+        UploadedByUserName = uploadedByUserName;
         UploadedAt = DateTimeOffset.UtcNow;
         IsDeleted = false;
     }
@@ -119,6 +122,7 @@ public sealed class OpportunityStageAttachment : AggregateRoot<OpportunityStageA
         AttachmentFileType fileType,
         byte[] fileData,
         Guid uploadedByUserId,
+        string? uploadedByUserName = null,
         string? description = null)
     {
         if (string.IsNullOrWhiteSpace(stage))
@@ -145,6 +149,7 @@ public sealed class OpportunityStageAttachment : AggregateRoot<OpportunityStageA
             fileType,
             fileData,
             uploadedByUserId,
+            uploadedByUserName,
             string.IsNullOrWhiteSpace(description) ? null : description.Trim());
 
         attachment.RaiseDomainEvent(new OpportunityStageAttachmentUploaded(
