@@ -1,5 +1,8 @@
 <Solution>
   <Folder Name="/src/" />
+  <Folder Name="/src/AuditLog/">
+    <Project Path="src/AuditLog/IESEnterprise.AuditLog/IESEnterprise.AuditLog.csproj" />
+  </Folder>
   <Folder Name="/src/Engagement/">
     <Project Path="src/Engagement/IESEnterprise.CampaignManagement/IESEnterprise.CampaignManagement.csproj" />
     <Project Path="src/Engagement/IESEnterprise.CustomerRelationship/IESEnterprise.CustomerRelationship.csproj" />

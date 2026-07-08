@@ -5,9 +5,11 @@ using IESEnterprise.EnterpriseStructure.Application.Validators;
 using IESEnterprise.EnterpriseStructure.Domain.Ports.Repositories;
 using IESEnterprise.EnterpriseStructure.Infrastructure.Persistence;
 using IESEnterprise.EnterpriseStructure.Infrastructure.Persistence.Repositories;
+using IESEnterprise.Platform.Multitenancy;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace IESEnterprise.EnterpriseStructure.Infrastructure.Extensions;
 
@@ -34,6 +36,11 @@ public static class EnterpriseStructureExtensions
                         maxRetryCount: 3,
                         maxRetryDelay: TimeSpan.FromSeconds(5),
                         errorNumbersToAdd: null)));
+        //// Registered here (runtime), NOT in SecurityDbContextFactory (design-time
+        //// migrations tooling) — see TenantReadOnlySaveChangesInterceptor's doc comment.
+        //options.AddInterceptors(new TenantReadOnlySaveChangesInterceptor(
+        //    tenantContext,
+        //    sp.GetRequiredService<ITenantStore>()));
 
         // ── Repositories ───────────────────────────────────────────────────────
         services.AddScoped<IEnterpriseRepository, SqlServerEnterpriseRepository>();

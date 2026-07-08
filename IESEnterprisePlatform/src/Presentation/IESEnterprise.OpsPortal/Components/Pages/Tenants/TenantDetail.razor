@@ -1,6 +1,6 @@
 @page "/tenants/{TenantId:guid}"
 @attribute [Authorize]
-@inject IMediator Mediator
+@inject IESEnterprise.OpsPortal.Services.OpsApiClient Api
 @inject NavigationManager Nav
 @inject NotificationService Notifications
 @inject DialogService Dialog
@@ -24,39 +24,81 @@ else
         <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
             <RadzenButton Icon="arrow_back" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
                           Click="@(() => Nav.NavigateTo("/tenants"))" />
-            <RadzenText TextStyle="TextStyle.H4">@_tenant.Name</RadzenText>
+            <RadzenText TextStyle="TextStyle.H4">@_tenant.CompanyName</RadzenText>
             <RadzenBadge BadgeStyle="@Badge(_tenant.Status)" Text="@_tenant.Status" />
+            <RadzenBadge BadgeStyle="@ProvisioningBadge(_tenant.ProvisioningStatus)" Text="@_tenant.ProvisioningStatus" />
         </RadzenStack>
+
+        @if (_tenant.ProvisioningStatus == "Rejected" && !string.IsNullOrWhiteSpace(_tenant.RejectionReason))
+        {
+            <RadzenAlert AlertStyle="AlertStyle.Danger" ShowIcon="true" Title="Rejected">
+                @_tenant.RejectionReason
+            </RadzenAlert>
+        }
 
         <RadzenCard>
             <RadzenText TextStyle="TextStyle.H6" Style="margin-bottom:1rem;">Tenant Details</RadzenText>
             <RadzenRow Gap="1rem">
                 <RadzenColumn Size="12" SizeMD="6">
                     <RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-text-secondary-color);">TENANT ID</RadzenText>
-                    <RadzenText TextStyle="TextStyle.Body2">@_tenant.Id</RadzenText>
+                    <RadzenText TextStyle="TextStyle.Body2">@_tenant.TenantId</RadzenText>
                 </RadzenColumn>
                 <RadzenColumn Size="12" SizeMD="6">
                     <RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-text-secondary-color);">SLUG</RadzenText>
                     <RadzenText TextStyle="TextStyle.Body2">@_tenant.Slug</RadzenText>
                 </RadzenColumn>
                 <RadzenColumn Size="12" SizeMD="6">
-                    <RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-text-secondary-color);">JURISDICTION</RadzenText>
-                    <RadzenText TextStyle="TextStyle.Body2">@_tenant.Jurisdiction</RadzenText>
+                    <RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-text-secondary-color);">TIER</RadzenText>
+                    <RadzenText TextStyle="TextStyle.Body2">@_tenant.Tier</RadzenText>
                 </RadzenColumn>
                 <RadzenColumn Size="12" SizeMD="6">
-                    <RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-text-secondary-color);">ADMIN EMAIL</RadzenText>
-                    <RadzenText TextStyle="TextStyle.Body2">@_tenant.AdminEmail</RadzenText>
+                    <RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-text-secondary-color);">TEMPLATE</RadzenText>
+                    <RadzenText TextStyle="TextStyle.Body2">@_tenant.Template</RadzenText>
                 </RadzenColumn>
                 <RadzenColumn Size="12" SizeMD="6">
-                    <RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-text-secondary-color);">CREATED</RadzenText>
-                    <RadzenText TextStyle="TextStyle.Body2">@_tenant.CreatedAt.ToString("dd MMM yyyy HH:mm") UTC</RadzenText>
+                    <RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-text-secondary-color);">OWNER EMAIL</RadzenText>
+                    <RadzenText TextStyle="TextStyle.Body2">@_tenant.OwnerEmail</RadzenText>
+                </RadzenColumn>
+                <RadzenColumn Size="12" SizeMD="6">
+                    <RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-text-secondary-color);">PROVISIONED</RadzenText>
+                    <RadzenText TextStyle="TextStyle.Body2">@_tenant.ProvisionedAt.ToString("dd MMM yyyy HH:mm") UTC</RadzenText>
+                </RadzenColumn>
+                <RadzenColumn Size="12">
+                    <RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-text-secondary-color);">ENABLED MODULES</RadzenText>
+                    <RadzenText TextStyle="TextStyle.Body2">@string.Join(", ", _tenant.EnabledModules)</RadzenText>
                 </RadzenColumn>
             </RadzenRow>
         </RadzenCard>
 
+        @if (_tenant.ComplianceChecks is { Count: > 0 })
+        {
+            <RadzenCard>
+                <RadzenText TextStyle="TextStyle.H6" Style="margin-bottom:1rem;">Compliance Checks</RadzenText>
+                <RadzenStack Gap="0.5rem">
+                    @foreach (var check in _tenant.ComplianceChecks)
+                    {
+                        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
+                            <RadzenBadge BadgeStyle="@ComplianceBadge(check.Status)" Text="@check.Status" />
+                            <RadzenText TextStyle="TextStyle.Body2">@check.CheckType</RadzenText>
+                            @if (!string.IsNullOrWhiteSpace(check.Details))
+                            {
+                                <RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-text-secondary-color);">— @check.Details</RadzenText>
+                            }
+                        </RadzenStack>
+                    }
+                </RadzenStack>
+            </RadzenCard>
+        }
+
         <RadzenCard>
             <RadzenText TextStyle="TextStyle.H6" Style="margin-bottom:1rem;">Actions</RadzenText>
             <RadzenStack Orientation="Orientation.Horizontal" Gap="0.75rem">
+                @if (_tenant.ProvisioningStatus == "Draft")
+                {
+                    <RadzenButton Text="Submit for Approval" Icon="send"
+                                  ButtonStyle="ButtonStyle.Primary" IsBusy="_busy"
+                                  Click="@SubmitForApprovalAsync" />
+                }
                 @if (_tenant.Status == "Active")
                 {
                     <RadzenButton Text="Suspend Tenant" Icon="pause_circle"
@@ -78,24 +120,37 @@ else
 @code {
     [Parameter] public Guid TenantId { get; set; }
 
-    private TenantDetails? _tenant;
+    private IESEnterprise.OpsPortal.Services.TenantDetailResponse? _tenant;
     private bool _loading;
     private bool _busy;
 
+    // FIX (rule 5.18): this screen previously injected IMediator directly and
+    // sent GetTenantDetailQuery/SuspendTenantCommand/ReactivateTenantCommand —
+    // private records declared inline in this file's @code block with no
+    // registered handler anywhere in the solution. Every call threw
+    // "No service for type MediatR.IRequestHandler`2[...]", which surfaced as
+    // "Tenant not found" because the catch block only showed a toast and left
+    // _tenant null. Rewritten to call OpsApiClient over HTTP, same pattern as
+    // TenantList.razor.
     protected override async Task OnInitializedAsync() => await LoadAsync();
 
     private async Task LoadAsync()
     {
         _loading = true;
-        try   { _tenant = await Mediator.Send(new GetTenantDetailQuery(TenantId)); }
+        try   { _tenant = await Api.GetTenantAsync(TenantId); }
         catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Load failed", ex.Message); }
         finally { _loading = false; }
     }
 
     private async Task ConfirmSuspendAsync()
     {
+        // TODO: capture an actual reason from the operator. Dialog.Confirm only
+        // returns yes/no, so a fixed reason is used for now — SuspendTenantAsync
+        // requires a non-empty reason string. Swap for a text-input dialog
+        // (e.g. Dialog.OpenAsync<SuspendReasonDialog>) when you want the real
+        // reason captured and stored.
         var ok = await Dialog.Confirm(
-            $"Suspend '{_tenant!.Name}'? All users will lose access immediately.",
+            $"Suspend '{_tenant!.CompanyName}'? All users will lose access immediately.",
             "Suspend Tenant",
             new ConfirmOptions { OkButtonText = "Suspend", CancelButtonText = "Cancel" });
         if (ok == true) await SuspendAsync();
@@ -106,8 +161,8 @@ else
         _busy = true;
         try
         {
-            await Mediator.Send(new SuspendTenantCommand(TenantId));
-            Notifications.Notify(NotificationSeverity.Warning, "Suspended", $"'{_tenant!.Name}' has been suspended.");
+            await Api.SuspendTenantAsync(TenantId, "Suspended via Ops Portal");
+            Notifications.Notify(NotificationSeverity.Warning, "Suspended", $"'{_tenant!.CompanyName}' has been suspended.");
             await LoadAsync();
         }
         catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Failed", ex.Message); }
@@ -119,8 +174,21 @@ else
         _busy = true;
         try
         {
-            await Mediator.Send(new ReactivateTenantCommand(TenantId));
-            Notifications.Notify(NotificationSeverity.Success, "Reactivated", $"'{_tenant!.Name}' is now active.");
+            await Api.ReactivateTenantAsync(TenantId);
+            Notifications.Notify(NotificationSeverity.Success, "Reactivated", $"'{_tenant!.CompanyName}' is now active.");
+            await LoadAsync();
+        }
+        catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Failed", ex.Message); }
+        finally { _busy = false; }
+    }
+
+    private async Task SubmitForApprovalAsync()
+    {
+        _busy = true;
+        try
+        {
+            await Api.SubmitTenantForApprovalAsync(TenantId);
+            Notifications.Notify(NotificationSeverity.Success, "Submitted", $"'{_tenant!.CompanyName}' submitted for approval.");
             await LoadAsync();
         }
         catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Failed", ex.Message); }
@@ -129,15 +197,28 @@ else
 
     private static BadgeStyle Badge(string s) => s switch
     {
-        "Active"    => BadgeStyle.Success,
-        "Pending"   => BadgeStyle.Warning,
-        "Suspended" => BadgeStyle.Danger,
-        _           => BadgeStyle.Light,
+        "Active"       => BadgeStyle.Success,
+        "Provisioning" => BadgeStyle.Warning,
+        "Suspended"    => BadgeStyle.Danger,
+        _              => BadgeStyle.Light,
     };
 
+    private static BadgeStyle ProvisioningBadge(string s) => s switch
+    {
+        "Draft"           => BadgeStyle.Light,
+        "PendingApproval" => BadgeStyle.Info,
+        "Approved"        => BadgeStyle.Primary,
+        "Provisioning"    => BadgeStyle.Warning,
+        "Active"          => BadgeStyle.Success,
+        "Rejected"        => BadgeStyle.Danger,
+        _                 => BadgeStyle.Light,
+    };
 
-    private sealed record TenantDetails(Guid Id, string Name, string Slug, string Status,string Jurisdiction, string AdminEmail, DateTimeOffset CreatedAt);
-    private sealed record GetTenantDetailQuery(Guid TenantId)      : IRequest<TenantDetails>;
-    private sealed record SuspendTenantCommand(Guid TenantId)      : IRequest<Unit>;
-    private sealed record ReactivateTenantCommand(Guid TenantId)   : IRequest<Unit>;
+    private static BadgeStyle ComplianceBadge(string s) => s switch
+    {
+        "Passed"  => BadgeStyle.Success,
+        "Failed"  => BadgeStyle.Danger,
+        "Stubbed" => BadgeStyle.Light,
+        _         => BadgeStyle.Light,
+    };
 }

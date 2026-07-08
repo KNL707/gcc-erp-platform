@@ -288,3 +288,27 @@ internal sealed class UserDataAccessPolicyConfiguration : IEntityTypeConfigurati
         builder.HasIndex(x => x.TenantId);
     }
 }
+
+// ─── USER PREFERENCES ─────────────────────────────────────────────────────────
+// Deliberately separate from UserConfiguration above — this table backs
+// IUserPreferencesStore, not the User aggregate. No FK to Users declared here
+// on purpose: enforcing referential integrity for a nullable cosmetic setting
+// via a hard FK would just mean a delete-order dependency for zero real
+// protection (an orphaned preferences row for a deleted user harms nothing).
+internal sealed class UserPreferencesRowConfiguration
+    : IEntityTypeConfiguration<IESEnterprise.SecurityAndAccess.Infrastructure.Persistence.Entities.UserPreferencesRow>
+{
+    public void Configure(
+        EntityTypeBuilder<IESEnterprise.SecurityAndAccess.Infrastructure.Persistence.Entities.UserPreferencesRow> builder)
+    {
+        builder.ToTable("UserPreferences", "security");
+
+        builder.HasKey(x => x.UserId);
+        builder.Property(x => x.UserId).IsRequired();
+        builder.Property(x => x.TenantId).IsRequired();
+        builder.Property(x => x.Theme).HasMaxLength(50);
+        builder.Property(x => x.UpdatedAt).IsRequired();
+
+        builder.HasIndex(x => x.TenantId);
+    }
+}

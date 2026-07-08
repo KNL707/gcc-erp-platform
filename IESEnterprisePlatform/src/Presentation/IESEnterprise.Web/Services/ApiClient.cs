@@ -1,15 +1,8 @@
 ﻿using IESEnterprise.Api.Endpoints;
-using IESEnterprise.CampaignManagement.Application.Commands;
-using IESEnterprise.SecurityAndAccess.Application.Commands;
-using IESEnterprise.SecurityAndAccess.Domain.Aggregates;
 using IESEnterprise.Web.Auth;
-using Microsoft.AspNetCore.Components.Routing;
 using System.Net.Http.Json;
-using System.Reflection.PortableExecutable;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using static MassTransit.MessageHeaders;
-using static System.Runtime.InteropServices.JavaScript.JSType;
 
 namespace IESEnterprise.Web.Services;
 
@@ -66,6 +59,23 @@ public sealed class ApiClient
     private async Task<TResult> PostStructAsync<TCommand, TResult>(
         string url, TCommand command, CancellationToken ct = default)
         where TResult : struct
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, url)
+        {
+            Content = JsonContent.Create(command, options: _json)
+        };
+        AddTenantHeader(request);
+        var response = await _http.SendAsync(request, ct);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<TResult>(_json, ct);
+    }
+
+    // Session 6 — class-returning counterpart to PostStructAsync. Needed for
+    // response shapes carrying more than a bare Guid/bool (e.g. CreateUser's
+    // new MaxUsers soft-warn flag alongside the created UserId).
+    private async Task<TResult?> PostClassAsync<TCommand, TResult>(
+        string url, TCommand command, CancellationToken ct = default)
+        where TResult : class
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, url)
         {
@@ -496,7 +506,7 @@ public sealed class ApiClient
             ("tenantId", tenantId.ToString()), ("businessUnitId", businessUnitId.ToString()));
         return GetAsync<IReadOnlyList<OpportunitySummaryDto>>($"/api/crm/opportunities{qs}", ct);
     }
-    
+
     public Task<Guid> CreateOpportunityAsync(
     CreateOpportunityRequest request, CancellationToken ct = default) =>
     PostStructAsync<CreateOpportunityRequest, Guid>("/api/crm/opportunities", request, ct);
@@ -555,7 +565,7 @@ public sealed class ApiClient
         content.Add(fileContent, "file", fileName);
         content.Add(new StringContent(tenantId.ToString()), "tenantId");
         content.Add(new StringContent(businessUnitId.ToString()), "businessUnitId");
-        content.Add(new StringContent(uploadedByUserId.ToString()), "uploadedByUserId");        
+        content.Add(new StringContent(uploadedByUserId.ToString()), "uploadedByUserId");
         if (!string.IsNullOrWhiteSpace(uploadedByUserName))
             content.Add(new StringContent(uploadedByUserName.Trim()), "uploadedByUserName");
 
@@ -977,11 +987,16 @@ public sealed class ApiClient
         return GetAsync<UserDetailDto>($"/api/security/users/{userId}{qs}", ct);
     }
 
-    /// <summary>Creates a new user. Maps to POST /api/security/users.</summary>
-    public Task<Guid> CreateUserAsync(
+    /// <summary>
+    /// Creates a new user. Maps to POST /api/security/users.
+    /// Session 6: response now carries an optional MaxUsers soft-warn flag
+    /// alongside the created UserId — creation always succeeds regardless
+    /// (Decision #4: MaxUsers is soft-warn, never blocking).
+    /// </summary>
+    public Task<CreateUserResponseDto?> CreateUserAsync(
         Guid tenantId, string email, string fullName, string password,
         CancellationToken ct = default) =>
-        PostStructAsync<CreateUserApiRequest, Guid>("/api/security/users",
+        PostClassAsync<CreateUserApiRequest, CreateUserResponseDto>("/api/security/users",
             new CreateUserApiRequest(tenantId, email, fullName, password), ct);
 
     /// <summary>Updates the user's displayed full name.</summary>
@@ -995,6 +1010,20 @@ public sealed class ApiClient
         Guid userId, Guid tenantId, Guid requestingUserId, CancellationToken ct = default) =>
         PostAsync($"/api/security/users/{userId}/deactivate",
             new DeactivateUserRequest(tenantId, requestingUserId), ct);
+
+    /// <summary>
+    /// Self-service theme preference update. RequestingUserId must equal userId —
+    /// the handler enforces this server-side (self-service only, no admin override).
+    /// Pass theme = null to clear the preference and fall back to the app default.
+    /// NOTE: request shape (TenantId, RequestingUserId, Theme) mirrors
+    /// DeactivateUserRequest's self-referential pattern above. Not verified
+    /// against the actual SecurityEndpoints.cs / command record — confirm before
+    /// treating this as load-bearing.
+    /// </summary>
+    public Task UpdateThemePreferenceAsync(
+        Guid userId, Guid tenantId, Guid requestingUserId, string? theme, CancellationToken ct = default) =>
+        PutAsync($"/api/security/users/{userId}/theme-preference",
+            new UpdateThemePreferenceRequest(tenantId, requestingUserId, theme), ct);
 
     /// <summary>Reactivates a previously deactivated user.</summary>
     public Task ReactivateUserAsync(
@@ -1353,24 +1382,24 @@ public sealed record CreateOpportunityRequest(
     string? Currency = null,
     DateTimeOffset? ExpectedCloseDate = null);
 public sealed record AdvanceStageRequest(
-    Guid TenantId, 
-    Guid BusinessUnitId, 
-    string NewStage, 
-    Guid? ChangedByUserId = null, 
+    Guid TenantId,
+    Guid BusinessUnitId,
+    string NewStage,
+    Guid? ChangedByUserId = null,
     string? ChangedByUserName = null);
 public sealed record MarkWonRequest(
-    Guid TenantId, 
-    Guid BusinessUnitId, 
-    string CloseReason = "RelationshipWon", 
-    string? CloseNotes = null, 
-    Guid? UserId = null, 
+    Guid TenantId,
+    Guid BusinessUnitId,
+    string CloseReason = "RelationshipWon",
+    string? CloseNotes = null,
+    Guid? UserId = null,
     string? UserName = null);
 public sealed record MarkLostRequest(
-    Guid TenantId, 
-    Guid BusinessUnitId, 
-    string CloseReason = "Other", 
-    string? CloseNotes = null, 
-    Guid? UserId = null, 
+    Guid TenantId,
+    Guid BusinessUnitId,
+    string CloseReason = "Other",
+    string? CloseNotes = null,
+    Guid? UserId = null,
     string? UserName = null);
 
 public sealed record ConvertLeadRequest(
@@ -1430,15 +1459,15 @@ public sealed record OpportunityStageHistoryDto(
     string FromStage,
     string ToStage,
     string? Reason,
-    string? Notes, 
-    Guid? ChangedByUserId, 
-    string? ChangedByUserName, 
+    string? Notes,
+    Guid? ChangedByUserId,
+    string? ChangedByUserName,
     DateTimeOffset ChangedAt);
 public sealed record AssignOpportunityRequest(
-    Guid TenantId, 
-    Guid BusinessUnitId, 
-    Guid AssignedToUserId, 
-    string AssignedToUserName, 
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid AssignedToUserId,
+    string AssignedToUserName,
     Guid AssignedByUserId);
 
 // ── Sales ─────────────────────────────────────────────────────────────────────
@@ -1520,7 +1549,19 @@ public sealed record DataAccessPolicyDto(
 // parallel to SecurityEndpoints.cs Api-suffix records on the server side.
 
 public sealed record CreateUserApiRequest(Guid TenantId, string Email, string FullName, string Password);
+
+/// <summary>
+/// Session 6 — response for POST /api/security/users. UserId is always
+/// populated (creation always succeeds). ApproachingOrOverUserLimit /
+/// UserLimitWarning are non-null only when the tenant has MaxUsers configured
+/// and the new total meets or exceeds it — soft-warn only, never blocking.
+/// </summary>
+public sealed record CreateUserResponseDto(
+    Guid UserId,
+    bool ApproachingOrOverUserLimit,
+    string? UserLimitWarning);
 public sealed record UpdateUserFullNameRequest(Guid TenantId, string NewFullName);
+public sealed record UpdateThemePreferenceRequest(Guid TenantId, Guid RequestingUserId, string? Theme);
 public sealed record DeactivateUserRequest(Guid TenantId, Guid RequestingUserId);
 public sealed record ReactivateUserRequest(Guid TenantId);
 public sealed record ResetUserPasswordRequest(Guid TenantId, string NewPassword);
@@ -1650,4 +1691,3 @@ public sealed record UnarchiveCampaignSegmentRequest(
     Guid TenantId,
     Guid BusinessUnitId,
     Guid SegmentId);
-

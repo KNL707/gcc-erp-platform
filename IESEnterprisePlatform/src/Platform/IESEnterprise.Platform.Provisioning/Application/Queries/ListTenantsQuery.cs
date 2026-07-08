@@ -1,6 +1,6 @@
 ﻿using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
 using IESEnterprise.Platform.Provisioning.Domain.Aggregates;
-using IESEnterprise.Platform.Provisioning.Domain.Ports;
+using IESEnterprise.Platform.Provisioning.Domain.Ports.Repositories;
 
 namespace IESEnterprise.Platform.Provisioning.Application.Queries.ListTenants;
 

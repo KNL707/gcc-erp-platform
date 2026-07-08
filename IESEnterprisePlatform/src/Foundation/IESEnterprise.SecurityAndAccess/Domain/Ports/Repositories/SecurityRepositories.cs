@@ -13,6 +13,8 @@ namespace IESEnterprise.SecurityAndAccess.Domain.Ports.Repositories;
 
 // ─── IUserRepository ──────────────────────────────────────────────────────────
 
+// ─── IUserRepository ──────────────────────────────────────────────────────────
+
 public interface IUserRepository
 {
     Task<User?> FindByIdAsync(UserId id, TenantId tenantId, CancellationToken ct = default);
@@ -32,6 +34,22 @@ public interface IUserRepository
     Task<IReadOnlyList<User>> GetActiveByRoleIdAsync(
         ApplicationRoleId roleId, TenantId tenantId, CancellationToken ct = default);
 
+    /// <summary>
+    /// Session 5 addition — resolves which Tenant a given email belongs to,
+    /// WITHOUT the normal per-tenant EF query filter (which requires a TenantId
+    /// to already be known). Used exclusively by the email-first login step,
+    /// before any tenant context exists.
+    ///
+    /// Returns only the TenantId — never the User entity or any other user data —
+    /// to avoid leaking anything beyond "does this email exist, and where" to an
+    /// unauthenticated caller. Implementations MUST bypass the tenant query filter
+    /// (e.g. via IgnoreQueryFilters()) since no ITenantContext is resolved yet.
+    ///
+    /// If the same email exists in more than one tenant, implementations return
+    /// the first match — cross-tenant duplicate emails are out of scope for the
+    /// current SSO work.
+    /// </summary>
+    Task<TenantId?> FindTenantIdByEmailAsync(string email, CancellationToken ct = default);
 }
 
 // ─── IApplicationRoleRepository ──────────────────────────────────────────────
@@ -70,5 +88,5 @@ public interface IDataAccessPolicyRepository
         TenantId tenantId, CancellationToken ct = default);
     Task AddAsync(DataAccessPolicy policy, CancellationToken ct = default);
     Task UpdateAsync(DataAccessPolicy policy, CancellationToken ct = default);
-    
+
 }

@@ -403,6 +403,41 @@ internal sealed class RevokeRoleFromUserHandler(IUserRepository userRepo)
     }
 }
 
+// ── SetUserThemePreferenceHandler ─────────────────────────────────────────────
+// Self-service ONLY — a user sets their own theme. Deliberately NOT gated by an
+// elevated [Permission]; role-based commands elsewhere in this file are admins
+// acting on OTHER users (AssignRoleToUserHandler, ResetUserPasswordHandler),
+// which is a different shape of operation. The self-check below mirrors the
+// existing self-referential guard pattern already used in DeactivateUserHandler.
+//
+// Notably: this handler does NOT touch IUserRepository or the User aggregate
+// at all. Theme preference is not domain state — see IUserPreferencesStore's
+// doc comment. There is no aggregate to load, no invariant to enforce beyond
+// the theme whitelist below, and no domain event to raise.
+internal sealed class SetUserThemePreferenceHandler(IUserPreferencesStore preferencesStore)
+    : IRequestHandler<SetUserThemePreferenceCommand, Unit>
+{
+    // Free Radzen Blazor themes only. Material 3 / Fluent are Pro-only — do not
+    // add them here without confirming an active Radzen Blazor Pro license.
+    internal static readonly HashSet<string> AllowedThemes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "material", "standard", "default", "humanistic", "software"
+    };
+
+    public async Task<Unit> Handle(SetUserThemePreferenceCommand cmd, CancellationToken ct)
+    {
+        if (cmd.UserId != cmd.RequestingUserId)
+            throw new InvalidOperationException("Users may only change their own theme preference.");
+
+        if (cmd.Theme is not null && !AllowedThemes.Contains(cmd.Theme))
+            throw new InvalidOperationException(
+                $"'{cmd.Theme}' is not a supported theme. Allowed: {string.Join(", ", AllowedThemes)}.");
+
+        await preferencesStore.SetThemeAsync(cmd.UserId, cmd.TenantId, cmd.Theme, ct);
+        return Unit.Value;
+    }
+}
+
 internal sealed class CreateApplicationRoleHandler(IApplicationRoleRepository roleRepo)
     : IRequestHandler<CreateApplicationRoleCommand, Guid>
 {

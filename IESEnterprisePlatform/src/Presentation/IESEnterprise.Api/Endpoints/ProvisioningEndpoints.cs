@@ -1,7 +1,11 @@
-using IESEnterprise.Platform.Provisioning.Application.Commands.CreateTenant;
+using IESEnterprise.Platform.Provisioning.Application.Commands;
+using IESEnterprise.Platform.Provisioning.Application.Commands.ApproveTenant;
 using IESEnterprise.Platform.Provisioning.Application.Commands.ReactivateTenant;
+using IESEnterprise.Platform.Provisioning.Application.Commands.RejectTenant;
+using IESEnterprise.Platform.Provisioning.Application.Commands.SubmitTenantForApproval;
 using IESEnterprise.Platform.Provisioning.Application.Commands.SuspendTenant;
-using IESEnterprise.Platform.Provisioning.Application.Queries.GetTenant;
+using IESEnterprise.Platform.Provisioning.Application.Queries;
+using IESEnterprise.Platform.Provisioning.Application.Queries.ListPendingApprovalTenants;
 using IESEnterprise.Platform.Provisioning.Application.Queries.ListTenants;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
@@ -84,6 +88,53 @@ public static class ProvisioningEndpoints
             return Results.NoContent();
         }).AllowAnonymous();
 
+        // ── Session 3 — ProvisioningStatus approval workflow ─────────────────
+
+        // GET /api/tenants/pending-approval
+        // Lists tenants awaiting approval with their recorded compliance checks.
+        // OpsPortal Approvals screen calls this on load.
+        group.MapGet("/pending-approval", async (
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            var result = await mediator.Send(new ListPendingApprovalTenantsQuery(), ct);
+            return Results.Ok(result);
+        }).AllowAnonymous();
+
+        // POST /api/tenants/{id}/submit-for-approval
+        // Draft -> PendingApproval. OpsPortal TenantDetail screen calls this.
+        group.MapPost("/{id:guid}/submit-for-approval", async (
+            Guid id,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            await mediator.Send(new SubmitTenantForApprovalCommand(id), ct);
+            return Results.NoContent();
+        }).AllowAnonymous();
+
+        // POST /api/tenants/{id}/approve
+        // PendingApproval -> Approved. OpsPortal Approvals screen calls this.
+        group.MapPost("/{id:guid}/approve", async (
+            Guid id,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            await mediator.Send(new ApproveTenantCommand(id), ct);
+            return Results.NoContent();
+        }).AllowAnonymous();
+
+        // POST /api/tenants/{id}/reject
+        // PendingApproval -> Rejected. OpsPortal Approvals screen calls this.
+        group.MapPost("/{id:guid}/reject", async (
+            Guid id,
+            [FromBody] RejectTenantApiRequest request,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            await mediator.Send(new RejectTenantCommand(id, request.Reason), ct);
+            return Results.NoContent();
+        }).AllowAnonymous();
+
         return app;
     }
 }
@@ -101,3 +152,5 @@ public sealed record CreateTenantApiRequest(
     List<string> EnabledModules);
 
 public sealed record SuspendTenantApiRequest(string Reason);
+
+public sealed record RejectTenantApiRequest(string Reason);

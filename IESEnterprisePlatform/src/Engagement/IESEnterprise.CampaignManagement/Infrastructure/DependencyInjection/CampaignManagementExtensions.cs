@@ -49,6 +49,9 @@ public static class CampaignManagementExtensions
 
             options.UseSqlServer(connString, sql =>
                 sql.MigrationsHistoryTable("__EFMigrationsHistory", "marketing"));
+            options.AddInterceptors(new TenantReadOnlySaveChangesInterceptor(
+                                                                            tenantContext,
+                                                                            sp.GetRequiredService<ITenantStore>()));
         });
 
         services.Configure<SmtpSettings>(configuration.GetSection(SmtpSettings.SectionName));

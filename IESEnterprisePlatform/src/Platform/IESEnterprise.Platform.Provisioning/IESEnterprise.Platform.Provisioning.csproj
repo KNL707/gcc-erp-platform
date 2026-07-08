@@ -40,4 +40,10 @@
 		<PackageReference Include="OpenIddict.EntityFrameworkCore.Models" Version="7.5.0" />
 	</ItemGroup>
 
+	<ItemGroup>
+	  <Folder Include="Application\DTOs\" />
+	  <Folder Include="Application\Ports\" />
+	  <Folder Include="Domain\Entities\" />
+	</ItemGroup>
+
 </Project>

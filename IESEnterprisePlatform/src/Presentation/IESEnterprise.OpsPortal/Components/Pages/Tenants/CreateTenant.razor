@@ -1,6 +1,6 @@
 @page "/tenants/create"
 @attribute [Authorize]
-@inject IMediator Mediator
+@inject IESEnterprise.OpsPortal.Services.OpsApiClient Api
 @inject NavigationManager Nav
 @inject NotificationService Notifications
 
@@ -135,7 +135,15 @@
         _busy = true;
         try
         {
-            var id = await Mediator.Send(new CreateTenantCommand(
+            // FIX: this previously sent a private, locally-declared CreateTenantCommand
+            // via IMediator directly — a different type from the real
+            // Platform.Provisioning.Application.Commands.CreateTenantCommand, with no
+            // registered handler anywhere in the solution (same bug class already
+            // fixed in TenantDetail.razor — see its doc comment). Every submission
+            // threw "No service for type IRequestHandler<CreateTenantCommand, Guid>".
+            // Rewritten to call OpsApiClient.CreateTenantAsync, matching every other
+            // OpsPortal screen (rule 5.18).
+            var result = await Api.CreateTenantAsync(new IESEnterprise.OpsPortal.Services.CreateTenantRequest(
                 _model.Slug,
                 _model.CompanyName,
                 _model.OwnerEmail,
@@ -143,9 +151,18 @@
                 _model.TemplateCode,
                 _model.EnabledModules.ToList()));
 
+            if (result is null)
+            {
+                Notifications.Notify(NotificationSeverity.Error, "Creation failed", "No response from server.");
+                return;
+            }
+
+            // Session 3, Option B: create and submit-for-approval are separate operator
+            // actions — the tenant lands in Draft here, not PendingApproval. Submitting
+            // happens from the TenantDetail screen's "Submit for Approval" button.
             Notifications.Notify(NotificationSeverity.Success, "Tenant created",
-                $"'{_model.CompanyName}' is being provisioned.");
-            Nav.NavigateTo($"/tenants/{id}");
+                $"'{_model.CompanyName}' created as Draft. Submit it for approval when ready.");
+            Nav.NavigateTo($"/tenants/{result.TenantId}");
         }
         catch (Exception ex)
         {
@@ -163,24 +180,9 @@
         public string OwnerEmail    { get; set; } = string.Empty;
         public string TierCode { get; set; } = "STANDARD"; 
         public string TemplateCode  { get; set; } = "UAE-Single";
-        // public IList<string> EnabledModules { get; set; } =
-        //     ["EnterpriseStructure", "FinancialLedger", "CRM"];
-        // Change IList to IEnumerable here:
         public IEnumerable<string> EnabledModules { get; set; } =
             new List<string> { "EnterpriseStructure"};
     }
 
     private sealed record TemplateOption(string Code, string DisplayName);
-
-    // ── Command — matches CreateTenantCommand in Platform.Provisioning ─────────
-    // Parameters map to Tenant.Create(TenantSlug, companyName, ownerEmail,
-    //   TenantTier.Silo, TenantTemplate.FromCode(templateCode), enabledModules)
-
-    private sealed record CreateTenantCommand(
-        string Slug,
-        string CompanyName,
-        string OwnerEmail,
-        string TierCode,
-        string TemplateCode,
-        IList<string> EnabledModules) : IRequest<Guid>;
 }

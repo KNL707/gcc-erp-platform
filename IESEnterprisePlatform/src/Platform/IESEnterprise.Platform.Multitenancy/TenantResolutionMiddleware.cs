@@ -132,6 +132,23 @@ public sealed class TenantResolutionMiddleware
             return;
         }
 
+        // Session 7 — Suspended tenants ARE resolvable now (FindBySlugAsync was
+        // widened to include them, see SqlServerTenantRepository.cs), specifically
+        // so we can tell "doesn't exist" (404, above) apart from "exists but
+        // suspended" (403, here). Readonly tenants fall through — they remain
+        // fully accessible for reads; only writes are blocked, by
+        // TenantReadOnlySaveChangesInterceptor at the DbContext level, not here.
+        if (tenant.Status == TenantSummaryStatus.Suspended)
+        {
+            _logger.LogWarning(
+                "Tenant resolution blocked — slug '{Slug}' is suspended.", slug);
+
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            await context.Response.WriteAsync(
+                $"Tenant '{slug}' is suspended.");
+            return;
+        }
+
         // ── Populate scoped context ───────────────────────────────────────────
         tenantContext.Resolve(tenant.TenantId, tenant.Slug);
 

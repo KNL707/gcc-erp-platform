@@ -29,23 +29,74 @@ namespace IESEnterprise.Platform.Provisioning.Infrastructure.Persistence.Migrati
                         .HasColumnType("uniqueidentifier")
                         .HasColumnName("TenantId");
 
+                    b.Property<int?>("ApiRateLimitPerMinute")
+                        .HasColumnType("int")
+                        .HasColumnName("Quota_ApiRateLimitPerMinute");
+
+                    b.Property<string>("BillingId")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)")
+                        .HasColumnName("BillingId");
+
                     b.Property<string>("CompanyName")
                         .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
 
+                    b.Property<string>("CostCenter")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)")
+                        .HasColumnName("BillingCostCenter");
+
+                    b.Property<string>("CustomDomain")
+                        .HasMaxLength(253)
+                        .HasColumnType("nvarchar(253)")
+                        .HasColumnName("CustomDomain");
+
                     b.Property<string>("DedicatedConnectionString")
                         .HasMaxLength(1000)
                         .HasColumnType("nvarchar(1000)");
 
-                    b.Property<string>("EnabledModulesRaw")
+                    b.Property<DateTimeOffset?>("DeprovisionedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("EnabledModules")
                         .IsRequired()
                         .HasMaxLength(2000)
                         .HasColumnType("nvarchar(2000)")
                         .HasColumnName("EnabledModules");
 
+                    b.Property<string>("HostingRegion")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasColumnName("HostingRegion");
+
+                    b.Property<string>("IdentityProviderClientId")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)")
+                        .HasColumnName("Sso_ClientId");
+
+                    b.Property<string>("IdentityProviderClientSecretRef")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)")
+                        .HasColumnName("Sso_ClientSecretRef");
+
+                    b.Property<string>("IdentityProviderMetadataUrl")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)")
+                        .HasColumnName("Sso_MetadataUrl");
+
+                    b.Property<string>("IdentityProviderType")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasColumnName("Sso_ProviderType");
+
                     b.Property<DateTimeOffset>("LastModifiedAt")
                         .HasColumnType("datetimeoffset");
+
+                    b.Property<int?>("MaxUsers")
+                        .HasColumnType("int")
+                        .HasColumnName("Quota_MaxUsers");
 
                     b.Property<string>("OwnerEmail")
                         .IsRequired()
@@ -54,6 +105,15 @@ namespace IESEnterprise.Platform.Provisioning.Infrastructure.Persistence.Migrati
 
                     b.Property<DateTimeOffset>("ProvisionedAt")
                         .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("ProvisioningStatus")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("RejectionReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
 
                     b.Property<string>("Slug")
                         .IsRequired()
@@ -65,6 +125,10 @@ namespace IESEnterprise.Platform.Provisioning.Infrastructure.Persistence.Migrati
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");
+
+                    b.Property<int?>("StorageLimitGB")
+                        .HasColumnType("int")
+                        .HasColumnName("Quota_StorageLimitGB");
 
                     b.Property<string>("TemplateCode")
                         .IsRequired()
@@ -78,6 +142,14 @@ namespace IESEnterprise.Platform.Provisioning.Infrastructure.Persistence.Migrati
                         .HasColumnType("nvarchar(20)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("CustomDomain")
+                        .IsUnique()
+                        .HasDatabaseName("UX_Tenants_CustomDomain")
+                        .HasFilter("[CustomDomain] IS NOT NULL");
+
+                    b.HasIndex("ProvisioningStatus")
+                        .HasDatabaseName("IX_Tenants_ProvisioningStatus");
 
                     b.HasIndex("Slug")
                         .IsUnique()
@@ -471,6 +543,47 @@ namespace IESEnterprise.Platform.Provisioning.Infrastructure.Persistence.Migrati
                     b.HasIndex("ApplicationId", "Status", "Subject", "Type");
 
                     b.ToTable("OpenIddictTokens", "platform");
+                });
+
+            modelBuilder.Entity("IESEnterprise.Platform.Provisioning.Domain.Aggregates.Tenant", b =>
+                {
+                    b.OwnsMany("IESEnterprise.Platform.Provisioning.Domain.Aggregates.ComplianceCheckResult", "ComplianceChecks", b1 =>
+                        {
+                            b1.Property<Guid>("Id")
+                                .ValueGeneratedOnAdd()
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<string>("CheckType")
+                                .IsRequired()
+                                .HasMaxLength(30)
+                                .HasColumnType("nvarchar(30)");
+
+                            b1.Property<DateTimeOffset>("CheckedAt")
+                                .HasColumnType("datetimeoffset");
+
+                            b1.Property<string>("Details")
+                                .HasMaxLength(1000)
+                                .HasColumnType("nvarchar(1000)");
+
+                            b1.Property<string>("Status")
+                                .IsRequired()
+                                .HasMaxLength(20)
+                                .HasColumnType("nvarchar(20)");
+
+                            b1.Property<Guid>("TenantId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("TenantId");
+
+                            b1.ToTable("TenantComplianceChecks", "platform");
+
+                            b1.WithOwner()
+                                .HasForeignKey("TenantId");
+                        });
+
+                    b.Navigation("ComplianceChecks");
                 });
 
             modelBuilder.Entity("MassTransit.EntityFrameworkCoreIntegration.OutboxMessage", b =>

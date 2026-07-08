@@ -196,7 +196,8 @@ public sealed record SetLeadQualificationDetailsCommand(
 }
 
 internal sealed class SetLeadQualificationDetailsHandler(
-    ILeadRepository leadRepository) : ICommandHandler<SetLeadQualificationDetailsCommand>
+    ILeadRepository leadRepository,
+    IContactRepository contactRepository) : ICommandHandler<SetLeadQualificationDetailsCommand>
 {
     public async Task<Unit> Handle(SetLeadQualificationDetailsCommand command, CancellationToken ct)
     {
@@ -218,8 +219,37 @@ internal sealed class SetLeadQualificationDetailsHandler(
         // "Link to Account" control on the Qualify page — only applies when the
         // Lead has no AccountId yet (rule enforced again here, not just in UI,
         // since Lead.LinkAccount() itself also guards against re-linking).
+        //
+        // Confirmed behaviour: when this newly links an Account and the Lead
+        // doesn't already have a Contact, auto-create one from the Lead's own
+        // intake fields (FirstName/LastName/Email/Phone/JobTitle) and link it
+        // under the same Account. This mirrors ConvertLeadHandler's CreateContact
+        // step exactly — same "Unknown" fallback for a missing first name — so a
+        // New-Person-mode lead's captured contact info is promoted into a real
+        // Contact aggregate the moment it's tied to an Account, rather than only
+        // at conversion time. If the Lead already has a Contact (e.g. created via
+        // Existing Contact mode), nothing changes here — that Contact stays as-is.
         if (command.AccountId.HasValue && lead.AccountId is null)
-            lead.LinkAccount(new AccountId(command.AccountId.Value));
+        {
+            var accountId = new AccountId(command.AccountId.Value);
+            lead.LinkAccount(accountId);
+
+            if (lead.ContactId is null)
+            {
+                var firstName = !string.IsNullOrWhiteSpace(lead.FirstName) ? lead.FirstName : "Unknown";
+                var lastName = lead.LastName ?? string.Empty;
+                var email = !string.IsNullOrWhiteSpace(lead.Email) ? new EmailAddress(lead.Email) : null;
+                var phone = !string.IsNullOrWhiteSpace(lead.Phone) ? new PhoneNumber(lead.Phone) : null;
+
+                var contact = Contact.Create(
+                    tenantId, accountId, command.BusinessUnitId,
+                    firstName, lastName,
+                    lead.JobTitle, email, phone, isPrimary: false);
+
+                await contactRepository.AddAsync(contact, ct);
+                lead.LinkContact(contact.Id);
+            }
+        }
 
         await leadRepository.UpdateAsync(lead, ct);
 
@@ -505,4 +535,3 @@ internal sealed class CreateOpportunityHandler(
         return opportunity.Id.Value;
     }
 }
-

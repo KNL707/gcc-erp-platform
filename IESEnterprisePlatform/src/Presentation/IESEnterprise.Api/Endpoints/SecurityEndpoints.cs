@@ -1,5 +1,8 @@
 ﻿// IESEnterprise.Api.Endpoints — SecurityEndpoints.cs
+using IESEnterprise.Platform.Provisioning.Application.Queries;
+using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using IESEnterprise.SecurityAndAccess.Application.Commands;
+using IESEnterprise.SecurityAndAccess.Domain.Ports.Repositories;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
 
@@ -41,13 +44,49 @@ public static class SecurityEndpoints
         });
 
         // ── POST /api/security/users ──────────────────────────────────────────
+        // Session 6: response now carries an optional MaxUsers soft-warn flag.
+        // Composed HERE, at the endpoint — not inside CreateUserHandler — because
+        // reading Provisioning's Tenant.Quotas from within SecurityAndAccess's
+        // own Application layer would violate ADR-004 (no cross-context data
+        // access from within a bounded context's handlers). The endpoint is the
+        // composition root for this one response; CreateUserCommand itself is
+        // completely unchanged.
         group.MapPost("/users", async (
             CreateUserApiRequest req,
-            IMediator m, CancellationToken ct) =>
+            IMediator m,
+            IUserRepository userRepository,
+            CancellationToken ct) =>
         {
-            var id = await m.Send(
+            var userId = await m.Send(
                 new CreateUserCommand(req.TenantId, req.Email, req.FullName, req.Password), ct);
-            return Results.Created($"/api/security/users/{id}", id);
+
+            var quotas = await m.Send(new GetTenantQuotasQuery(req.TenantId), ct);
+
+            var response = new CreateUserResponseApiDto(userId, false, null);
+
+            if (quotas?.MaxUsers is { } maxUsers)
+            {
+                // Cheap count — page 1, size 1 just to read TotalCount off the
+                // PagedResult; AddAsync inside CreateUserHandler has already
+                // saved the newly created user by this point, so the count
+                // below reflects it.
+                var activeUsers = await userRepository.ListByTenantAsync(
+                    new TenantId(req.TenantId), isActiveFilter: true, searchTerm: null,
+                    ct, page: 1, pageSize: 1);
+
+                if (activeUsers.TotalCount >= maxUsers)
+                {
+                    response = response with
+                    {
+                        ApproachingOrOverUserLimit = true,
+                        UserLimitWarning =
+                            $"This tenant now has {activeUsers.TotalCount} active users, " +
+                            $"at or above its configured limit of {maxUsers}."
+                    };
+                }
+            }
+
+            return Results.Created($"/api/security/users/{userId}", response);
         });
 
         // ── PUT /api/security/users/{userId}/full-name ────────────────────────
@@ -88,6 +127,20 @@ public static class SecurityEndpoints
             IMediator m, CancellationToken ct) =>
         {
             await m.Send(new ResetUserPasswordCommand(req.TenantId, userId, req.NewPassword), ct);
+            return Results.NoContent();
+        });
+
+        // ── PUT /api/security/users/{userId}/theme-preference ─────────────────
+        // Self-service only — RequestingUserId must equal userId; enforced in
+        // SetUserThemePreferenceHandler, not here (endpoint stays a thin
+        // pass-through per the rest of this file's pattern).
+        group.MapPut("/users/{userId:guid}/theme-preference", async (
+            Guid userId,
+            SetUserThemePreferenceApiRequest req,
+            IMediator m, CancellationToken ct) =>
+        {
+            await m.Send(new SetUserThemePreferenceCommand(
+                req.TenantId, userId, req.RequestingUserId, req.Theme), ct);
             return Results.NoContent();
         });
 
@@ -243,6 +296,15 @@ public static class SecurityEndpoints
 public sealed record CreateUserApiRequest(
     Guid TenantId, string Email, string FullName, string Password);
 
+/// <summary>
+/// Session 6 — must match ApiClient.cs's CreateUserResponseDto property names
+/// exactly (Api and Web are separate projects; this is the wire contract).
+/// </summary>
+public sealed record CreateUserResponseApiDto(
+    Guid UserId,
+    bool ApproachingOrOverUserLimit,
+    string? UserLimitWarning);
+
 public sealed record UpdateUserFullNameApiRequest(
     Guid TenantId, string NewFullName);
 
@@ -254,6 +316,9 @@ public sealed record ReactivateUserApiRequest(
 
 public sealed record ResetUserPasswordApiRequest(
     Guid TenantId, string NewPassword);
+
+public sealed record SetUserThemePreferenceApiRequest(
+    Guid TenantId, Guid RequestingUserId, string? Theme);
 
 public sealed record AssignRoleApiRequest(
     Guid TenantId, Guid RoleId, Guid BusinessUnitId);

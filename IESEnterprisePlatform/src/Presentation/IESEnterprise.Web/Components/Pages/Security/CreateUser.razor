@@ -163,17 +163,33 @@
 
         try
         {
-            var newUserId = await Api.CreateUserAsync(
+            var newUser = await Api.CreateUserAsync(
                 UserContext.TenantId.Value,
                 _model.Email.Trim().ToLowerInvariant(),
                 _model.FullName.Trim(),
                 _model.Password);
 
-            if (newUserId != Guid.Empty)
+            if (newUser != null)
             {
                 Notifications.Notify(NotificationSeverity.Success, "User created",
                     $"{_model.FullName} has been created. Assign roles and policies now.");
-                Nav.NavigateTo($"/security/users/{newUserId}");
+
+                // Session 6 — MaxUsers soft-warn (Decision #4): creation already
+                // succeeded above regardless of this flag. This notification is
+                // purely informational and dismissible — it never blocks or
+                // undoes anything.
+                if (newUser.ApproachingOrOverUserLimit)
+                {
+                    Notifications.Notify(new NotificationMessage
+                    {
+                        Severity = NotificationSeverity.Warning,
+                        Summary = "User limit reached",
+                        Detail = newUser.UserLimitWarning ?? "This tenant is at or above its configured user limit.",
+                        Duration = null, // stays until manually dismissed
+                    });
+                }
+
+                Nav.NavigateTo($"/security/users/{newUser.UserId}");
             }
             else
             {

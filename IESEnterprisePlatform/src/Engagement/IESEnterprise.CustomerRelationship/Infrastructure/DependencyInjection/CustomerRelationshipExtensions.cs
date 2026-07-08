@@ -39,6 +39,9 @@ public static class CustomerRelationshipExtensions
                 sql.EnableRetryOnFailure(maxRetryCount: 3);
                 sql.CommandTimeout(30);
             });
+            opts.AddInterceptors(new TenantReadOnlySaveChangesInterceptor(
+                                tenantCtx,
+                                sp.GetRequiredService<ITenantStore>()));
         });
 
         // ── Repositories ───────────────────────────────────────────────────────

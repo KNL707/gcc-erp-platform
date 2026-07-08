@@ -139,16 +139,26 @@
                             @foreach (var stage in DocStages)
                             {
                                 var docsForStage = _attachments.Where(a => string.Equals(a.Stage, stage, StringComparison.OrdinalIgnoreCase)).ToList();
+                                var isCurrentStage = string.Equals(stage, _opp.Status, StringComparison.OrdinalIgnoreCase);
                                 <div class="doc-group">
                                     <div class="doc-group-header">
-                                        <span class="doc-group-title">@StageLabel(stage)</span>
-                                        <RadzenButton Text="Upload" Icon="upload" ButtonStyle="ButtonStyle.Light"
-                                                      Size="ButtonSize.Small"
-                                                      Click="@(() => OpenUpload(stage))" />
+                                        <span class="doc-group-title">
+                                            @StageLabel(stage)
+                                            @if (isCurrentStage)
+                                            { <span class="doc-current-badge">Current</span> }
+                                        </span>
+                                        @if (isCurrentStage)
+                                        {
+                                            <RadzenButton Text="Upload" Icon="upload" ButtonStyle="ButtonStyle.Light"
+                                                          Size="ButtonSize.Small"
+                                                          Click="@(() => OpenUpload(stage))" />
+                                        }
                                     </div>
                                     @if (docsForStage.Count == 0)
                                     {
-                                        <div class="doc-empty">No documents for this stage.</div>
+                                        <div class="doc-empty">
+                                            @(isCurrentStage ? "No documents for this stage yet." : "No documents for this stage.")
+                                        </div>
                                     }
                                     else
                                     {
@@ -160,7 +170,7 @@
                                                     <a href="@Api.GetAttachmentDownloadUrl(doc.AttachmentId, TenantId)"
                                                        target="_blank" class="doc-name">@doc.FileName</a>
                                                     <span class="doc-meta">
-                                                        @FileSizeDisplay(doc.FileSizeBytes) · uploaded by @(doc.UploadedByUserName ?? "Unknown") on @doc.UploadedAt.ToString("dd MMM yyyy")
+                                                        @FileSizeDisplay(doc.FileSizeBytes) · uploaded by @UploaderDisplay(doc) on @doc.UploadedAt.ToString("dd MMM yyyy")
                                                     </span>
                                                     @if (!string.IsNullOrWhiteSpace(doc.Description))
                                                     {
@@ -209,7 +219,8 @@
                                             </div>
                                             <div class="hist-meta">
                                                 @entry.ChangedAt.ToString("dd MMM yyyy, HH:mm")
-                                                · by @(entry.ChangedByUserName ?? "system")
+                                                · by @(entry.ChangedByUserName
+                                                        ?? (entry.ChangedByUserId.HasValue ? UserDisplay(entry.ChangedByUserId.Value) : "system"))
                                             </div>
                                             @if (!string.IsNullOrWhiteSpace(entry.Reason))
                                             {
@@ -248,7 +259,7 @@
                 <div class="gate-banner @(_hasRequiredDoc ? "gate-ok" : "gate-blocked")">
                     @if (_hasRequiredDoc)
                     {
-                        <span>✓ Required '@_requiredTag' document is present.</span>
+                        <span>✓ Required '@_requiredTag' document is already attached — ready to advance to @StageLabel(_advanceTo).</span>
                     }
                     else
                     {
@@ -260,6 +271,15 @@
             @if (_loadingAttachments)
             {
                 <div class="board-loading"><RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate" Size="ProgressBarCircularSize.Small" /></div>
+            }
+            else if (_requiredTag is not null && _hasRequiredDoc && !_attachAnotherOnAdvance)
+            {
+                @* A11 fix: requirement already satisfied — don't show the upload
+                   dropzone as if it's still needed. Offer it as an explicit,
+                   optional extra instead of implying another upload is required. *@
+                <button class="link-button" @onclick="@(() => _attachAnotherOnAdvance = true)">
+                    + Attach another document (optional)
+                </button>
             }
             else
             {
@@ -532,6 +552,20 @@
     .doc-group-title {
         font-weight: 700;
         font-size: .85rem;
+        display: inline-flex;
+        align-items: center;
+        gap: .5rem;
+    }
+
+    .doc-current-badge {
+        font-size: .62rem;
+        font-weight: 800;
+        text-transform: uppercase;
+        letter-spacing: .05em;
+        color: #1d4ed8;
+        background: #dbeafe;
+        border-radius: 999px;
+        padding: .12rem .5rem;
     }
 
     .doc-empty {
@@ -693,6 +727,18 @@
         color: #92400e;
     }
 
+    .link-button {
+        border: none;
+        background: none;
+        color: #6366f1;
+        font-size: .8rem;
+        font-weight: 600;
+        cursor: pointer;
+        padding: .4rem 0;
+        text-decoration: underline;
+    }
+    .link-button:hover { color: #4f46e5; }
+
     .upload-zone {
         position: relative;
         border: 2px dashed var(--rz-border-disabled-color);
@@ -769,6 +815,7 @@
 
     private string? _requiredTag = null;
     private bool _hasRequiredDoc = true;
+    private bool _attachAnotherOnAdvance = false;
 
     private IBrowserFile? _selectedFile;
     private string? _selectedFileName;
@@ -836,8 +883,8 @@
         {
             var docs = await Api.ListOpportunityAttachmentsAsync(TenantId, OpportunityId);
             _attachments = docs?.ToList() ?? [];
-            // foreach (var uploaderId in _attachments.Select(a => a.UploadedByUserId).Distinct())
-                // await ResolveUserNameAsync(uploaderId);
+            foreach (var uploaderId in _attachments.Select(a => a.UploadedByUserId).Distinct())
+                await ResolveUserNameAsync(uploaderId);
         }
         catch (Exception ex)
         {
@@ -854,8 +901,8 @@
         {
             var history = await Api.GetOpportunityStageHistoryAsync(TenantId, OpportunityId);
             _history = history?.ToList() ?? [];
-            // foreach (var userId in _history.Where(h => h.ChangedByUserId.HasValue).Select(h => h.ChangedByUserId!.Value).Distinct())
-                // await ResolveUserNameAsync(userId);
+            foreach (var userId in _history.Where(h => h.ChangedByUserId.HasValue).Select(h => h.ChangedByUserId!.Value).Distinct())
+                await ResolveUserNameAsync(userId);
         }
         catch (Exception ex)
         {
@@ -864,28 +911,28 @@
         finally { _loadingHistory = false; }
     }
 
-    // Uploader/changed-by/assignee name resolution — best effort. If the requesting
-    // user's role lacks "User:Read" this will throw inside ApiClient (via
-    // EnsureSuccessStatusCode); we swallow it and fall back to a shortened
-    // Guid so the page still renders. See Session 6 discussion — accepted risk.
-    // private async Task ResolveUserNameAsync(Guid userId)
-    // {
-    //     if (_userNameCache.ContainsKey(userId)) return;
-    //     try
-    //     {
-    //         var user = await Api.GetUserDetailAsync(TenantId, userId);
-    //         _userNameCache[userId] = user?.FullName ?? ShortGuid(userId);
-    //     }
-    //     catch
-    //     {
-    //         _userNameCache[userId] = ShortGuid(userId);
-    //     }
-    // }
+    // Uploader/changed-by/assignee name resolution — best effort. Re-enabled
+    // per B2 (confirmed GetUserDetailAsync is now safe to call for all roles).
+    // If it ever throws again for a specific caller, we swallow it and fall
+    // back to a shortened Guid so the page still renders regardless.
+    private async Task ResolveUserNameAsync(Guid userId)
+    {
+        if (_userNameCache.ContainsKey(userId)) return;
+        try
+        {
+            var user = await Api.GetUserDetailAsync(TenantId, userId);
+            _userNameCache[userId] = user?.FullName ?? ShortGuid(userId);
+        }
+        catch
+        {
+            _userNameCache[userId] = ShortGuid(userId);
+        }
+    }
 
-    // private string UserDisplay(Guid userId) =>
-    //     _userNameCache.TryGetValue(userId, out var name) ? name : ShortGuid(userId);
+    private string UserDisplay(Guid userId) =>
+        _userNameCache.TryGetValue(userId, out var name) ? name : ShortGuid(userId);
 
-    // private static string ShortGuid(Guid id) => id.ToString()[..8];
+    private static string ShortGuid(Guid id) => id.ToString()[..8];
 
     // ── Dialog openers ───────────────────────────────────────────────────────
 
@@ -897,6 +944,7 @@
         _selectedFileName = null;
         _uploadDescription = string.Empty;
         _requiredTag = RequiredTagForStage(to);
+        _attachAnotherOnAdvance = false;
         _showAdvance = true;
         await LoadGateStatus();
     }
@@ -1187,4 +1235,16 @@
         bytes < 1024 * 1024
             ? $"{bytes / 1024.0:N0} KB"
             : $"{bytes / 1024.0 / 1024.0:N1} MB";
+
+    /// <summary>
+    /// B2 (confirmed): now that GetUserDetailAsync is safe for all roles, this
+    /// routes through the same ResolveUserNameAsync cache used by the History
+    /// tab. doc.UploadedByUserName is checked first in case the server ever
+    /// starts populating it directly; the cache (populated in LoadDocumentsAsync
+    /// before this renders) covers every other case.
+    /// </summary>
+    private string UploaderDisplay(AttachmentSummaryDto doc) =>
+        !string.IsNullOrWhiteSpace(doc.UploadedByUserName)
+            ? doc.UploadedByUserName
+            : UserDisplay(doc.UploadedByUserId);
 }

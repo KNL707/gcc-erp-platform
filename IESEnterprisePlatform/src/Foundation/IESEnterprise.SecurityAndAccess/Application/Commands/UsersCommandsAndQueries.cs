@@ -51,6 +51,19 @@ public sealed record ListUsersByRoleNameQuery(Guid TenantId, string RoleName)
     : IQuery<IReadOnlyList<AssignableUserDto>>;
 
 public sealed record AssignableUserDto(Guid UserId, string FullName, string Email);
+
+/// <summary>
+/// Self-service: a user sets their own theme preference. RequestingUserId must
+/// equal UserId — enforced in SetUserThemePreferenceHandler. Theme may be null
+/// to clear the preference and revert to the application default.
+/// </summary>
+[Permission("Security:ManageOwnPreferences")]
+public sealed record SetUserThemePreferenceCommand(
+    Guid TenantId,
+    Guid UserId,
+    Guid RequestingUserId,
+    string? Theme) : ICommand;
+
 // ══════════════════════════════════════════════════════════════════════════════
 // ROLE ASSIGNMENT COMMANDS
 // ═══════════════════════════════════════════════════════════════════════════════

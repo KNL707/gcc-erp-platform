@@ -26,7 +26,7 @@ else
                      JustifyContent="JustifyContent.SpaceBetween"
                      AlignItems="AlignItems.Center">
             <div>
-                <RadzenText TextStyle="TextStyle.H4">Good @_greeting, @UserContext.DisplayName</RadzenText>
+                <RadzenText TextStyle="TextStyle.H4" class="rz-mb-0">Good @_greeting, @UserContext.DisplayName</RadzenText>
                 <RadzenText TextStyle="TextStyle.Body2" class="rz-text-secondary-color">
                     @DateTime.Now.ToString("dddd, d MMMM yyyy")
                 </RadzenText>
@@ -50,45 +50,84 @@ else
 
         <RadzenRow Gap="1rem">
             <RadzenColumn Size="3">
-                <RadzenCard>
-                    <RadzenText TextStyle="TextStyle.Body2" class="rz-text-secondary-color">Open Deals</RadzenText>
-                    <RadzenText TextStyle="TextStyle.H5">@_openDealCount</RadzenText>
+                <RadzenCard class="kpi-card">
+                    <div class="kpi-icon kpi-icon-primary"><RadzenIcon Icon="trending_up" /></div>
+                    <div class="kpi-body">
+                        <RadzenText TextStyle="TextStyle.Caption" class="kpi-label">Open Deals</RadzenText>
+                        <RadzenText TextStyle="TextStyle.H4" class="kpi-value">@_openDealCount</RadzenText>
+                    </div>
                 </RadzenCard>
             </RadzenColumn>
             <RadzenColumn Size="3">
-                <RadzenCard>
-                    <RadzenText TextStyle="TextStyle.Body2" class="rz-text-secondary-color">Pipeline Value</RadzenText>
-                    <RadzenText TextStyle="TextStyle.H5">@FormatAed(_openPipelineValue)</RadzenText>
+                <RadzenCard class="kpi-card">
+                    <div class="kpi-icon kpi-icon-info"><RadzenIcon Icon="payments" /></div>
+                    <div class="kpi-body">
+                        <RadzenText TextStyle="TextStyle.Caption" class="kpi-label">Pipeline Value</RadzenText>
+                        <RadzenText TextStyle="TextStyle.H4" class="kpi-value">@FormatAed(_openPipelineValue)</RadzenText>
+                    </div>
                 </RadzenCard>
             </RadzenColumn>
             <RadzenColumn Size="3">
-                <RadzenCard>
-                    <RadzenText TextStyle="TextStyle.Body2" class="rz-text-secondary-color">Won Deals</RadzenText>
-                    <RadzenText TextStyle="TextStyle.H5">@FormatAed(_wonValue)</RadzenText>
+                <RadzenCard class="kpi-card">
+                    <div class="kpi-icon kpi-icon-success"><RadzenIcon Icon="emoji_events" /></div>
+                    <div class="kpi-body">
+                        <RadzenText TextStyle="TextStyle.Caption" class="kpi-label">Won Deals</RadzenText>
+                        <RadzenText TextStyle="TextStyle.H4" class="kpi-value">@FormatAed(_wonValue)</RadzenText>
+                    </div>
                 </RadzenCard>
             </RadzenColumn>
             <RadzenColumn Size="3">
-                <RadzenCard>
-                    <RadzenText TextStyle="TextStyle.Body2" class="rz-text-secondary-color">Active Campaigns</RadzenText>
-                    <RadzenText TextStyle="TextStyle.H5">@_activeCampaignCount</RadzenText>
+                <RadzenCard class="kpi-card">
+                    <div class="kpi-icon kpi-icon-warning"><RadzenIcon Icon="campaign" /></div>
+                    <div class="kpi-body">
+                        <RadzenText TextStyle="TextStyle.Caption" class="kpi-label">Active Campaigns</RadzenText>
+                        <RadzenText TextStyle="TextStyle.H4" class="kpi-value">@_activeCampaignCount</RadzenText>
+                    </div>
                 </RadzenCard>
             </RadzenColumn>
         </RadzenRow>
 
         <RadzenRow Gap="1rem">
             <RadzenColumn Size="8">
-                <RadzenCard>
-                    <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-mb-2">Pipeline by stage</RadzenText>
+                <RadzenCard class="panel-card">
+                    <RadzenStack Orientation="Orientation.Horizontal"
+                                 JustifyContent="JustifyContent.SpaceBetween"
+                                 AlignItems="AlignItems.Center" class="rz-mb-3">
+                        <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-mb-0">Pipeline by stage</RadzenText>
+                        <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary-color">
+                            @_openDealCount open · @FormatAed(_openPipelineValue)
+                        </RadzenText>
+                    </RadzenStack>
+
                     @if (_stageBreakdown.Count > 0)
                     {
-                        <RadzenStack Orientation="Orientation.Horizontal" Gap="0.125rem">
-                            @foreach (var stage in _stageBreakdown)
-                            {
-                                <div style="@StageStyle(stage)"
-                                     title="@($"{stage.Stage} — {stage.Count} deals, {FormatAed(stage.Value)}")">
-                                </div>
-                            }
-                        </RadzenStack>
+                        <div style="height: 280px;">
+                            <RadzenChart>
+                                <RadzenDonutSeries Data="@_stageBreakdown"
+                                                    CategoryProperty="Stage"
+                                                    ValueProperty="Value"
+                                                    Fills="@_stageFills">
+                                    <TitleTemplate>
+                                        <div style="text-align:center;">
+                                            <div style="font-size:.72rem;color:var(--rz-text-secondary-color);">Open Pipeline</div>
+                                            <div style="font-size:1.05rem;font-weight:700;">@FormatAed(_openPipelineValue)</div>
+                                        </div>
+                                    </TitleTemplate>
+                                    @* Hover a slice for count + value — this is the ONLY place that
+                                       detail lives now. There is no second legend duplicating it. *@
+                                    <TooltipTemplate Context="stage">
+                                        <div style="padding:.2rem .35rem;">
+                                            <div style="font-weight:600;">@stage.Stage</div>
+                                            <div>@stage.Count deal@(stage.Count == 1 ? "" : "s") · @FormatAed(stage.Value)</div>
+                                        </div>
+                                    </TooltipTemplate>
+                                </RadzenDonutSeries>
+                                @* Exactly one legend, explicitly configured — not left to an
+                                   unverified default, and nothing else on this page renders
+                                   a second one. *@
+                                <RadzenLegend Position="LegendPosition.Right" />
+                            </RadzenChart>
+                        </div>
                     }
                     else
                     {
@@ -104,15 +143,15 @@ else
             </RadzenColumn>
 
             <RadzenColumn Size="4">
-                <RadzenCard>
+                <RadzenCard class="panel-card">
                     <RadzenStack Orientation="Orientation.Horizontal"
                                  JustifyContent="JustifyContent.SpaceBetween"
                                  AlignItems="AlignItems.Center">
-                        <RadzenText TextStyle="TextStyle.Subtitle1">Needs Attention</RadzenText>
-                        <RadzenBadge BadgeStyle="BadgeStyle.Danger"
+                        <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-mb-0">Needs Attention</RadzenText>
+                        <RadzenBadge BadgeStyle="@(_attentionItems.Count > 0 ? BadgeStyle.Danger : BadgeStyle.Light)"
                                      Text="@_attentionItems.Count.ToString()" />
                     </RadzenStack>
-                    <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary-color rz-mb-2">
+                    <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary-color rz-mb-3">
                         Unqualified leads idle 14+ days and open opportunities past their expected close date.
                     </RadzenText>
                     @if (_attentionItems.Count == 0)
@@ -125,11 +164,14 @@ else
                     {
                         @foreach (var item in _attentionItems)
                         {
-                            <div class="rz-py-2" style="border-bottom: 1px solid var(--rz-border-color);">
-                                <RadzenText TextStyle="TextStyle.Body1">@item.Title</RadzenText>
-                                <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary-color">
-                                    @item.Detail
-                                </RadzenText>
+                            <div class="attention-row">
+                                <div class="attention-dot"></div>
+                                <div class="attention-body">
+                                    <RadzenText TextStyle="TextStyle.Body1" class="rz-mb-0">@item.Title</RadzenText>
+                                    <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary-color">
+                                        @item.Detail
+                                    </RadzenText>
+                                </div>
                             </div>
                         }
                     }
@@ -139,6 +181,59 @@ else
 
     </RadzenStack>
 }
+
+<style>
+    .kpi-card {
+        display: flex;
+        align-items: center;
+        gap: 0.9rem;
+        padding: 1rem 1.1rem;
+        border-radius: 12px;
+        box-shadow: 0 1px 3px rgba(0,0,0,.06);
+        transition: box-shadow .15s ease, transform .15s ease;
+    }
+    .kpi-card:hover {
+        box-shadow: 0 6px 16px rgba(0,0,0,.10);
+        transform: translateY(-1px);
+    }
+    .kpi-icon {
+        flex: 0 0 auto;
+        width: 44px;
+        height: 44px;
+        border-radius: 10px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+    .kpi-icon .rz-icon { font-size: 22px; }
+    .kpi-icon-primary { background: color-mix(in srgb, var(--rz-primary) 14%, transparent); color: var(--rz-primary); }
+    .kpi-icon-info     { background: color-mix(in srgb, var(--rz-info) 14%, transparent);    color: var(--rz-info); }
+    .kpi-icon-success  { background: color-mix(in srgb, var(--rz-success) 14%, transparent); color: var(--rz-success); }
+    .kpi-icon-warning  { background: color-mix(in srgb, var(--rz-warning) 16%, transparent); color: var(--rz-warning); }
+    .kpi-body { min-width: 0; }
+    .kpi-label { display: block; margin: 0 0 .15rem 0; text-transform: uppercase; letter-spacing: .03em; }
+    .kpi-value { margin: 0; font-weight: 700; }
+
+    .panel-card { border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+
+    .attention-row {
+        display: flex;
+        gap: .65rem;
+        align-items: flex-start;
+        padding: .6rem 0;
+        border-bottom: 1px solid var(--rz-border-color);
+    }
+    .attention-row:last-child { border-bottom: none; }
+    .attention-dot {
+        margin-top: .4rem;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--rz-danger);
+        flex: 0 0 auto;
+    }
+    .attention-body { min-width: 0; }
+</style>
 
 @code {
     // Cascaded from MainLayout — fires OnParametersSetAsync when BU switcher changes.
@@ -206,16 +301,28 @@ else
         _loading = false;
     }
 
+    // Statuses that represent a CLOSED opportunity. Everything else on the
+    // OpportunityStatus enum (Prospecting/Qualification/Proposal/Negotiation)
+    // is "open" for dashboard purposes.
+    private static readonly HashSet<string> ClosedStatuses = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "ClosedWon", "ClosedLost"
+    };
+    private const string WonStatus = "ClosedWon";
+
     private async Task LoadDashboardDataAsync(Guid tenantId, Guid buId)
     {
-        var pipeline = await TryLoadAsync("Pipeline",
-            () => Api.GetPipelineAsync(tenantId, buId),
-            new List<IESEnterprise.Web.Services.PipelineEntryDto>());
-
         var leads = await TryLoadAsync("Leads",
             () => Api.ListLeadsAsync(tenantId, buId),
             new List<IESEnterprise.Web.Services.LeadSummaryDto>());
 
+        // Opportunities is the CRM aggregate — the same data the /crm/opportunities
+        // Kanban reads. KPIs are derived from here, NOT from SalesManagement's
+        // SalesPipelineEntry projection: that table is only populated via the
+        // LeadConverted / OpportunityWon consumers, so any Opportunity created
+        // directly (not through lead conversion) never appears there. Deriving
+        // top-line KPIs from a partial, eventually-consistent read model produced
+        // silently-wrong zeros. See known issue #47 in the master handoff.
         var opportunities = await TryLoadAsync("Opportunities",
             () => Api.ListOpportunitiesAsync(tenantId, buId),
             new List<IESEnterprise.Web.Services.OpportunitySummaryDto>());
@@ -228,15 +335,22 @@ else
             () => Api.ListWorkflowCampaignsAsync(tenantId, buId),
             new List<IESEnterprise.Web.Services.WorkflowCampaignDto>());
 
-        var openEntries = pipeline.Where(p => p.IsOpen).ToList();
-        _openDealCount      = openEntries.Count;
-        _openPipelineValue  = openEntries.Sum(p => p.WeightedValue ?? p.EstimatedValue ?? 0m);
-        _wonValue           = pipeline.Where(p => p.IsWon).Sum(p => p.WeightedValue ?? p.EstimatedValue ?? 0m);
+        var openOpps = opportunities.Where(o => !ClosedStatuses.Contains(o.Status)).ToList();
 
-        _stageBreakdown = openEntries
-            .GroupBy(p => p.Stage)
-            .Select(g => new StageRow(g.Key, g.Count(), g.Sum(p => p.WeightedValue ?? p.EstimatedValue ?? 0m)))
+        _openDealCount     = openOpps.Count;
+        _openPipelineValue = openOpps.Sum(o => o.EstimatedValue ?? 0m);
+        _wonValue          = opportunities
+            .Where(o => string.Equals(o.Status, WonStatus, StringComparison.OrdinalIgnoreCase))
+            .Sum(o => o.EstimatedValue ?? 0m);
+
+        _stageBreakdown = openOpps
+            .GroupBy(o => o.Status)
+            .Select(g => new StageRow(g.Key, g.Count(), g.Sum(o => o.EstimatedValue ?? 0m)))
             .ToList();
+        // Built from the same ordered enumeration as _stageBreakdown above — index i
+        // here MUST correspond to _stageBreakdown[i], since RadzenDonutSeries.Fills
+        // is a positional list, not keyed by category name.
+        _stageFills = _stageBreakdown.Select(s => StageColor(s.Stage)).ToList();
 
         _activeCampaignCount =
             singleSend.Count(c => c.Status is "Scheduled" or "Sent") +
@@ -245,16 +359,25 @@ else
         var staleLeads = leads
             .Where(l => l.Status == "New" && l.CreatedAt < DateTimeOffset.UtcNow.AddDays(-14))
             .Select(l => new AttentionRow(
-                l.Description,
+                // FirstName/LastName over Description — Description is a free-text
+                // fallback, not the lead's name (rule from CRM Enhancement plan Track A).
+                string.IsNullOrWhiteSpace(l.FirstName) && string.IsNullOrWhiteSpace(l.LastName)
+                    ? l.Description
+                    : $"{l.FirstName} {l.LastName}".Trim(),
                 $"Unqualified since {l.CreatedAt:d MMM} ({(DateTimeOffset.UtcNow - l.CreatedAt).Days}d)"));
 
-        var overdueOpps = opportunities
-            .Where(o => o.Status == "Open"
-                     && o.CreatedAt.HasValue
-                     && o.CreatedAt < DateTimeOffset.UtcNow)
+        // BUG FIXED: previous filter compared o.Status == "Open", a literal that
+        // does not exist anywhere in the OpportunityStatus enum (real values are
+        // Prospecting/Qualification/Proposal/Negotiation/ClosedWon/ClosedLost) —
+        // so this list was unconditionally empty. Also compared CreatedAt against
+        // "now", which is true for every row ever created; the correct signal for
+        // "overdue" is ExpectedCloseDate, not CreatedAt.
+        var overdueOpps = openOpps
+            .Where(o => o.ExpectedCloseDate.HasValue
+                     && o.ExpectedCloseDate.Value < DateTimeOffset.UtcNow)
             .Select(o => new AttentionRow(
                 o.Title,
-                $"Expected close was {o.CreatedAt:d MMM yyyy} — now overdue"));
+                $"Expected close was {o.ExpectedCloseDate:d MMM yyyy} — now overdue"));
 
         _attentionItems = staleLeads.Concat(overdueOpps).ToList();
     }
@@ -281,13 +404,28 @@ else
             ? $"AED {v / 1_000_000:0.00}M"
             : $"AED {v / 1_000:0}K";
 
-    private string StageStyle(StageRow stage)
+    // Fixed palette (Radzen-style categorical set) so a given stage keeps the
+    // same color across renders/BU switches instead of shifting with insertion
+    // order — index derived from a stable hash of the stage name, not list position.
+    private static readonly string[] StagePalette =
+    [
+        "#2E6CDF", "#16A34A", "#F59E0B", "#DB2777", "#7C3AED", "#0891B2", "#DC2626"
+    ];
+
+    private static string StageColor(string stage)
     {
-        var total = _stageBreakdown.Sum(s => s.Value);
-        var pct   = total == 0 ? 0 : (double)(stage.Value / total) * 100;
-        return $"flex-basis: {Math.Max(pct, 8)}%; height: 36px; " +
-               $"background: var(--rz-primary); border-radius: 4px;";
+        // string.GetHashCode() is randomized per-process (since .NET Core 3+,
+        // as a hash-flood DoS mitigation) — using it here would make stage
+        // colors reshuffle on every app restart. Use a deterministic ordinal
+        // sum instead so a given stage name always maps to the same color.
+        var sum = 0;
+        foreach (var c in stage) sum += c;
+        return StagePalette[sum % StagePalette.Length];
     }
+
+    // RadzenDonutSeries.Fills is an index-matched list — Fills[i] colors Data[i].
+    // Recomputed alongside _stageBreakdown so index order always matches.
+    private List<string> _stageFills = new();
 
     private sealed record StageRow(string Stage, int Count, decimal Value);
     private sealed record AttentionRow(string Title, string Detail);

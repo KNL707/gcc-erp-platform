@@ -18,7 +18,7 @@
             <h1 class="leads-title">Leads</h1>
             <p class="leads-sub">Grouped by status · sortable · filterable</p>
         </div>
-        <RadzenButton Text="+ New Lead" ButtonStyle="ButtonStyle.Primary"
+        <RadzenButton Text="New Lead" Icon="person_add" ButtonStyle="ButtonStyle.Primary"
                       Style="border-radius:8px;font-weight:600;padding:.5rem 1.1rem;"
                       Click="@(() => _showCreate = true)" />
     </div>
@@ -28,31 +28,27 @@
         <RadzenAlert AlertStyle="AlertStyle.Danger" ShowIcon="true" class="rz-mb-4">@ClaimError</RadzenAlert>
     }
 
-    @* ── KPI row ─────────────────────────────────────────────────────────── *@
+    @* ── KPI strip ───────────────────────────────────────────────────────── *@
     @if (!_loading)
     {
-        <div class="kpi-row">
-            <div class="kpi-card kpi-new">
+        <RadzenCardGroup class="kpi-strip">
+            <RadzenCard class="kpi-card kpi-new">
                 <span class="kpi-num">@_all.Count(x => x.Status == "New")</span>
                 <span class="kpi-lbl">New</span>
-                <div class="kpi-bar" style="background:#3b82f6"></div>
-            </div>
-            <div class="kpi-card kpi-qualified">
+            </RadzenCard>
+            <RadzenCard class="kpi-card kpi-qualified">
                 <span class="kpi-num">@_all.Count(x => x.Status == "Qualified")</span>
                 <span class="kpi-lbl">Qualified</span>
-                <div class="kpi-bar" style="background:#10b981"></div>
-            </div>
-            <div class="kpi-card kpi-disqualified">
+            </RadzenCard>
+            <RadzenCard class="kpi-card kpi-disqualified">
                 <span class="kpi-num">@_all.Count(x => x.Status == "Disqualified")</span>
                 <span class="kpi-lbl">Disqualified</span>
-                <div class="kpi-bar" style="background:#ef4444"></div>
-            </div>
-            <div class="kpi-card kpi-total">
+            </RadzenCard>
+            <RadzenCard class="kpi-card kpi-total">
                 <span class="kpi-num">@_all.Count</span>
-                <span class="kpi-lbl">Total</span>
-                <div class="kpi-bar" style="background:#6366f1"></div>
-            </div>
-        </div>
+                <span class="kpi-lbl">Total Active</span>
+            </RadzenCard>
+        </RadzenCardGroup>
     }
 
     @* ── Data grid ───────────────────────────────────────────────────────── *@
@@ -239,6 +235,7 @@
                 <h2 class="dlg-title">New Lead</h2>
                 <button class="dlg-close" @onclick="@(() => { _showCreate = false; _formError = ""; })">✕</button>
             </div>
+            <RadzenTemplateForm TItem="CreateLeadFormAnchor" Data="@_createFormAnchor" Submit="@OnCreateLeadSubmit">
             <div class="dlg-body">
 
                 @* ── Mode toggle ────────────────────────────────────────── *@
@@ -262,17 +259,21 @@
                     <div class="field-row">
                         <div class="field-group">
                             <label>First Name <span class="req">*</span></label>
-                            <RadzenTextBox @bind-Value="_createFirstName" Placeholder="Ahmed" class="rz-w-full" />
+                            <RadzenTextBox Name="CreateFirstName" @bind-Value="_createFirstName" Placeholder="Ahmed" class="rz-w-full" />
+                            <RadzenRequiredValidator Component="CreateFirstName" Text="First name is required" Style="display:block" />
                         </div>
                         <div class="field-group">
                             <label>Last Name <span class="req">*</span></label>
-                            <RadzenTextBox @bind-Value="_createLastName" Placeholder="Al Rashidi" class="rz-w-full" />
+                            <RadzenTextBox Name="CreateLastName" @bind-Value="_createLastName" Placeholder="Al Rashidi" class="rz-w-full" />
+                            <RadzenRequiredValidator Component="CreateLastName" Text="Last name is required" Style="display:block" />
                         </div>
                     </div>
                     @* Row 2: Email *@
                     <div class="field-group">
                         <label>Email <span class="req">*</span></label>
-                        <RadzenTextBox @bind-Value="_createEmail" Placeholder="ahmed@company.ae" class="rz-w-full" />
+                        <RadzenTextBox Name="CreateEmail" @bind-Value="_createEmail" Placeholder="ahmed@company.ae" class="rz-w-full" />
+                        <RadzenRequiredValidator Component="CreateEmail" Text="Email is required" Style="display:block" />
+                        <RadzenEmailValidator Component="CreateEmail" Text="Enter a valid email address" Style="display:block" />
                     </div>
                     @* Row 3: Phone + Job Title *@
                     <div class="field-row">
@@ -367,7 +368,8 @@
                 <div class="field-row">
                     <div class="field-group">
                         <label>Source <span class="req">*</span></label>
-                        <RadzenDropDown @bind-Value="_createSource" Data="@LeadSources" class="rz-w-full" />
+                        <RadzenDropDown Name="CreateSource" @bind-Value="_createSource" Data="@LeadSources" class="rz-w-full" />
+                        <RadzenRequiredValidator Component="CreateSource" Text="Source is required" Style="display:block" />
                     </div>
                     <div class="field-group">
                         <label>Priority</label>
@@ -377,7 +379,7 @@
 
                 @* ── Estimated Budget — both modes ──────────────────────── *@
                 <div class="field-group">
-                    <label>Estimated Budget (AED)</label>
+                    <label>Estimated Budget</label>
                     <RadzenNumeric TValue="decimal?" @bind-Value="_createBudget" Step="1000" Format="N0" class="rz-w-full" />
                 </div>
 
@@ -386,12 +388,13 @@
 
             </div>
             <div class="dlg-footer">
-                <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
+                <RadzenButton Text="Cancel" ButtonType="ButtonType.Button" ButtonStyle="ButtonStyle.Light"
                               Click="@(() => { _showCreate = false; _formError = ""; })"
                               Disabled="@_saving" />
-                <RadzenButton Text="Create Lead" ButtonStyle="ButtonStyle.Primary"
-                              Click="@CreateLead" IsBusy="@_saving" BusyText="Creating…" />
+                <RadzenButton Text="Create Lead" ButtonType="ButtonType.Submit" ButtonStyle="ButtonStyle.Primary"
+                              IsBusy="@_saving" BusyText="Creating…" />
             </div>
+            </RadzenTemplateForm>
         </div>
     </div>
 }
@@ -476,9 +479,20 @@
                 @* ── Create Account section ── *@
                 <div class="convert-section-toggle">
                     <div class="convert-section-label">Create Account</div>
-                    <RadzenSwitch @bind-Value="_createAccountOnConvert" />
+                    <RadzenSwitch @bind-Value="_createAccountOnConvert" Disabled="@_selected.AccountId.HasValue" />
                 </div>
-                @if (_createAccountOnConvert)
+                @if (_selected.AccountId.HasValue)
+                {
+                    <div class="info-strip">
+                        <span class="info-strip-label">Linked Account</span>
+                        <span class="info-strip-val">
+                            @(!string.IsNullOrEmpty(_selected.AccountName)
+                                ? _selected.AccountName
+                                : _selected.AccountId.Value.ToString()[..8] + "…")
+                        </span>
+                    </div>
+                }
+                else if (_createAccountOnConvert)
                 {
                     <div class="convert-section-body">
                         <div class="field-group">
@@ -491,24 +505,20 @@
                         </div>
                     </div>
                 }
-                else if (_selected.AccountId.HasValue)
-                {
-                    <div class="info-strip">
-                        <span class="info-strip-label">Linked Account</span>
-                        <span class="info-strip-val">
-                            @(!string.IsNullOrEmpty(_selected.AccountName)
-                                ? _selected.AccountName
-                                : _selected.AccountId.Value.ToString()[..8] + "…")
-                        </span>
-                    </div>
-                }
 
                 @* ── Create Contact section ── *@
                 <div class="convert-section-toggle">
                     <div class="convert-section-label">Create Contact</div>
-                    <RadzenSwitch @bind-Value="_createContactOnConvert" />
+                    <RadzenSwitch @bind-Value="_createContactOnConvert" Disabled="@_selected.ContactId.HasValue" />
                 </div>
-                @if (_createContactOnConvert)
+                @if (_selected.ContactId.HasValue)
+                {
+                    <div class="info-strip">
+                        <span class="info-strip-label">Linked Contact</span>
+                        <span class="info-strip-val">@(_selected.ContactName)</span>
+                    </div>
+                }
+                else if (_createContactOnConvert)
                 {
                     <div class="convert-section-body">
                         <div class="field-row">
@@ -554,32 +564,58 @@
 
 <style>
     /* ── Shell ── */
-    .leads-shell  { max-width: 1400px; margin: 0 auto; padding: 0 .5rem 2rem; }
-    .leads-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; }
-    .leads-title  { font-size: 1.6rem; font-weight: 800; margin: 0 0 .2rem; letter-spacing: -.02em; color: var(--rz-text-color); }
+    .leads-shell  { max-width: 1440px; margin: 0 auto; padding: 0 .5rem 2.5rem; }
+    .leads-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.4rem; }
+    .leads-title  { font-size: 1.7rem; font-weight: 800; margin: 0 0 .2rem; letter-spacing: -.025em; color: var(--rz-text-color); }
     .leads-sub    { color: var(--rz-text-secondary-color); font-size: .8rem; margin: 0; }
 
-    /* ── KPI row ── */
-    .kpi-row  { display: flex; gap: .85rem; margin-bottom: 1.5rem; flex-wrap: wrap; }
-    .kpi-card {
-        position: relative; overflow: hidden;
-        background: var(--rz-card-background-color, #fff);
-        border: 1px solid var(--rz-border-disabled-color);
-        border-radius: 12px;
-        padding: 1rem 1.4rem 1.1rem;
-        min-width: 100px; flex: 1 1 100px;
-        display: flex; flex-direction: column; gap: .1rem;
+    /* ── KPI strip (RadzenCardGroup) ── */
+    .kpi-strip.rz-card-group {
+        display: flex; gap: .85rem; margin-bottom: 1.5rem; flex-wrap: wrap;
     }
+    .kpi-strip.rz-card-group .rz-card.kpi-card {
+        position: relative; overflow: hidden;
+        border-radius: 14px !important;
+        border: 1px solid var(--rz-border-disabled-color) !important;
+        box-shadow: 0 1px 2px rgba(15,23,42,.04) !important;
+        padding: 1.05rem 1.4rem 1.2rem !important;
+        min-width: 130px; flex: 1 1 130px;
+        display: flex; flex-direction: column; gap: .15rem;
+        transition: box-shadow .15s, transform .15s;
+    }
+    .kpi-strip.rz-card-group .rz-card.kpi-card:hover {
+        box-shadow: 0 6px 18px rgba(15,23,42,.08) !important;
+        transform: translateY(-1px);
+    }
+    .kpi-strip.rz-card-group .rz-card.kpi-card::after {
+        content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3px;
+    }
+    .kpi-new::after          { background: #3b82f6; }
+    .kpi-qualified::after    { background: #10b981; }
+    .kpi-disqualified::after { background: #ef4444; }
+    .kpi-total::after        { background: #6366f1; }
     .kpi-num  { font-size: 2rem; font-weight: 900; line-height: 1; letter-spacing: -.04em; color: var(--rz-text-color); }
-    .kpi-lbl  { font-size: .67rem; font-weight: 700; text-transform: uppercase; letter-spacing: .09em; color: var(--rz-text-secondary-color); }
-    .kpi-bar  { position: absolute; bottom: 0; left: 0; right: 0; height: 3px; border-radius: 0 0 12px 12px; }
+    .kpi-lbl  { font-size: .66rem; font-weight: 700; text-transform: uppercase; letter-spacing: .09em; color: var(--rz-text-secondary-color); }
 
     /* ── Grid card wrapper ── */
     .grid-card {
         background: var(--rz-card-background-color, #fff);
         border: 1px solid var(--rz-border-disabled-color);
-        border-radius: 12px;
+        border-radius: 14px;
         overflow: hidden;
+        box-shadow: 0 1px 3px rgba(15,23,42,.04);
+    }
+    .leads-grid :deep(.rz-data-grid-header),
+    .leads-grid :deep(.rz-grid-table > thead > tr > th) {
+        background: var(--rz-base-background-color) !important;
+        font-size: .68rem !important;
+        font-weight: 800 !important;
+        text-transform: uppercase;
+        letter-spacing: .05em;
+        color: var(--rz-text-secondary-color) !important;
+    }
+    .leads-grid :deep(.rz-data-row:hover) {
+        background: color-mix(in srgb, var(--rz-primary, #6366f1) 4%, transparent) !important;
     }
 
     /* ── Group header rows ── */
@@ -599,9 +635,10 @@
     .cell-lead    { display: flex; align-items: center; gap: .55rem; }
     .lead-avatar  {
         width: 28px; height: 28px; border-radius: 50%;
-        background: #6366f1; color: #fff;
+        background: linear-gradient(135deg, #818cf8, #6366f1); color: #fff;
         display: flex; align-items: center; justify-content: center;
         font-size: .72rem; font-weight: 800; flex-shrink: 0;
+        box-shadow: 0 1px 2px rgba(0,0,0,.12);
     }
     .lead-avatar.lg { width: 42px; height: 42px; font-size: 1rem; }
     .lead-name    { font-weight: 600; font-size: .845rem; }
@@ -674,7 +711,7 @@
     .convert-section-body   { background: var(--rz-base-background-color); border: 1px solid var(--rz-border-disabled-color); border-radius: 8px; padding: .9rem 1rem .1rem; margin-bottom: .6rem; }
     .convert-no-contact     { font-size: .78rem; color: var(--rz-text-secondary-color); font-style: italic; padding: .2rem 0 .8rem; }
 
-    @@media (max-width: 640px) { .field-row { grid-template-columns: 1fr; } .kpi-row { gap: .5rem; } }
+    @@media (max-width: 640px) { .field-row { grid-template-columns: 1fr; } .kpi-strip.rz-card-group { gap: .5rem; } }
     /* Session 7 — mode toggle sizing */
     .create-mode-toggle { width: 100%; }
     .create-mode-toggle .rz-selectbar-item { flex: 1; text-align: center; }
@@ -784,8 +821,49 @@
         StateHasChanged();
         try
         {
-            var leads = await Api.ListLeadsAsync(TenantId, BusinessUnitId);
-            _all = leads?.Select(ToItem).ToList() ?? [];
+            var leadsTask    = Api.ListLeadsAsync(TenantId, BusinessUnitId);
+            var accountsTask = Api.ListAccountsAsync(TenantId, BusinessUnitId);
+            var contactsTask = Api.ListContactsForPickerAsync(TenantId, BusinessUnitId);
+            await Task.WhenAll(leadsTask, accountsTask, contactsTask);
+
+            // LeadSummaryDto only carries AccountId, not the account's name — build
+            // a client-side lookup from the Accounts list so the grid (and the
+            // Convert dialog's "Linked Account" info-strip) can show a real name
+            // instead of a truncated GUID.
+            _accountNames = (accountsTask.Result ?? [])
+                .ToDictionary(a => a.AccountId, a => a.Name);
+
+            // Same problem, same fix, for Contact: LeadSummaryDto only carries
+            // ContactId, not the linked contact's name/phone. Leads created via
+            // "Existing Contact" mode (Session 7) never populate the Lead's own
+            // FirstName/LastName/Phone fields — that data lives on the Contact.
+            // ListContactsForPickerAsync already returns FullName + Phone flattened,
+            // so reuse it here instead of adding a new endpoint.
+            _contactsById = (contactsTask.Result ?? [])
+                .ToDictionary(c => c.ContactId, c => c);
+
+            // Defensive filter: leads that have just been converted occasionally
+            // still come back from ListLeadsAsync as "Converted" — but in rare
+            // cases the read model briefly still reports "Qualified" for a moment
+            // after conversion (suspected read-model cache lag server-side, not
+            // yet root-caused). Excluding "Converted" leads outright is the
+            // correct long-term behaviour regardless — a converted lead has no
+            // further actions available on this screen — and also happens to
+            // mask the transient re-appearance long enough for a page refresh to
+            // catch up. This is a client-side mitigation, not the real fix.
+            //
+            // Additional mitigation layered on top: leads converted earlier in
+            // THIS Blazor circuit (tracked in _convertedThisSession) are excluded
+            // even if the server still reports them as "Qualified" a moment later.
+            // If a lead still reappears after a full page refresh (not just
+            // immediately after converting), the server is not persisting the
+            // "Converted" status at all and this needs a backend fix, not a
+            // client-side filter.
+            _all = leadsTask.Result?
+                .Where(l => !string.Equals(l.Status, "Converted", StringComparison.OrdinalIgnoreCase))
+                .Where(l => !_convertedThisSession.Contains(l.Id))
+                .Select(l => ToItem(l, _accountNames, _contactsById))
+                .ToList() ?? [];
         }
         catch (Exception ex)
         {
@@ -796,6 +874,19 @@
             _loading = false;
         }
     }
+
+    // Session 9 — visual/UX pass: AccountId → Name lookup, built once per load.
+    private Dictionary<Guid, string> _accountNames = new();
+
+    // Session 10 — ContactId → ContactPickerDto lookup (Name/Phone/AccountName),
+    // built once per load, same pattern as _accountNames.
+    private Dictionary<Guid, ContactPickerDto> _contactsById = new();
+
+    // Session 10 — client-side mitigation for the converted-lead-reappears bug
+    // (see the long comment in LoadAsync). Tracks LeadIds converted successfully
+    // within this Blazor circuit so they never flash back into the grid even if
+    // the server briefly still reports "Qualified".
+    private readonly HashSet<Guid> _convertedThisSession = [];
 
     // Session 7 — contact picker support ─────────────────────────────────────
 
@@ -849,7 +940,8 @@
 
     // ── Mapping ──────────────────────────────────────────────────────────────
 
-    private static LeadItem ToItem(LeadSummaryDto l)
+    private static LeadItem ToItem(LeadSummaryDto l, IReadOnlyDictionary<Guid, string> accountNames,
+                                    IReadOnlyDictionary<Guid, ContactPickerDto> contactsById)
     {
         var contactName  = string.Empty;
         var responseType = string.Empty;
@@ -869,8 +961,22 @@
             }
         }
 
+        // Leads created via "Existing Contact" mode (Session 7) carry a ContactId
+        // but never populate the Lead's own FirstName/LastName/Phone — that data
+        // lives on the linked Contact. Resolve it from the picker lookup so the
+        // grid's Contact and Phone columns aren't blank for these leads.
+        ContactPickerDto? linkedContact = null;
+        if (l.ContactId.HasValue)
+            contactsById.TryGetValue(l.ContactId.Value, out linkedContact);
+
+        if (string.IsNullOrEmpty(contactName) && linkedContact is not null)
+            contactName = linkedContact.FullName;
+
+        var phone = !string.IsNullOrWhiteSpace(l.Phone) ? l.Phone : linkedContact?.Phone;
+
         // DisplayName: prefer FirstName + LastName from domain fields;
-        // fall back to campaign-parsed contactName; then truncated description
+        // fall back to campaign-parsed contactName; then linked-contact name;
+        // then truncated description
         string displayName;
         if (!string.IsNullOrWhiteSpace(l.FirstName) || !string.IsNullOrWhiteSpace(l.LastName))
         {
@@ -887,11 +993,16 @@
                 : (l.Description ?? "(No description)");
         }
 
+        var accountName = l.AccountId.HasValue && accountNames.TryGetValue(l.AccountId.Value, out var name)
+            ? name
+            : string.Empty;
+
         return new LeadItem(
             l.Id,
             displayName,
+            l.Description,      // raw Description — used as the Convert dialog's default Opportunity Title (Session 10 fix)
             contactName,
-            string.Empty,      // AccountName — not in LeadSummaryDto; resolved server-side if needed
+            accountName,       // resolved client-side from the Accounts lookup (Session 9 fix)
             responseType,
             l.Source,
             l.Status,
@@ -904,7 +1015,7 @@
             l.FirstName,
             l.LastName,
             l.Email,
-            l.Phone,
+            phone,              // resolved client-side from linked Contact when Lead.Phone is empty (Session 10 fix)
             l.Company,
             l.JobTitle,
             l.Country,
@@ -923,10 +1034,18 @@
     private void OpenConvert(LeadItem lead)
     {
         _selected                = lead;
-        _convertTitle            = lead.DisplayName;
-        _convertValue            = null;
+        // A5 fix: default the Opportunity Title from the lead's raw Description
+        // (the free-text field the user actually typed/received), not the
+        // derived DisplayName — DisplayName prefers FirstName+LastName even when
+        // the lead has a more specific Description on file.
+        _convertTitle            = !string.IsNullOrWhiteSpace(lead.Description) ? lead.Description! : lead.DisplayName;
+        // A3 fix: pre-fill from the lead's own Estimated Budget instead of blank.
+        _convertValue            = lead.EstimatedBudget;
         _convertCurrency         = "AED";
         _convertCloseDate        = null;
+        // A6 fix: never default these toggles on when the lead already has a
+        // linked Account/Contact — Save() below also hard-disables them in that
+        // case so the user can't flip them back on.
         _createAccountOnConvert  = false;
         _convertAccountName      = lead.Company ?? lead.DisplayName;
         _convertAccountType      = "Prospect";
@@ -940,6 +1059,15 @@
     }
 
     // ── Commands ─────────────────────────────────────────────────────────────
+
+    // Trivial anchor type for RadzenTemplateForm — the dialog's fields bind directly
+    // to local component fields (not to this model's properties); the form only needs
+    // a TItem/Data pair to host RadzenRequiredValidator/RadzenEmailValidator components
+    // and to raise Submit on Enter or the "Create Lead" submit button.
+    private sealed class CreateLeadFormAnchor { }
+    private readonly CreateLeadFormAnchor _createFormAnchor = new();
+
+    private async Task OnCreateLeadSubmit(CreateLeadFormAnchor _) => await CreateLead();
 
     private async Task CreateLead()
     {
@@ -1035,6 +1163,29 @@
     {
         _formError = string.Empty;
         if (string.IsNullOrWhiteSpace(_convertTitle)) { _formError = "Opportunity title is required."; return; }
+
+        // A7 fix: a converted lead's Opportunity needs both an Account and a
+        // Contact behind it. Block conversion client-side (mirroring whatever
+        // the server itself may also enforce) rather than letting the user
+        // create an orphaned Opportunity with no Account/Contact.
+        var willHaveAccount = _selected!.AccountId.HasValue || _createAccountOnConvert;
+        var willHaveContact = _selected.ContactId.HasValue || _createContactOnConvert;
+
+        if (!willHaveAccount)
+        {
+            _formError = "Please link an existing account or turn on \"Create Account\" before converting.";
+            return;
+        }
+        if (!willHaveContact)
+        {
+            // Specific message for the "account linked but contact missing" case,
+            // since that's the state most likely to be reached silently.
+            _formError = _selected.AccountId.HasValue
+                ? "This lead is linked to an account but has no contact. Please turn on \"Create Contact\" (or link one) before converting."
+                : "Please create or link a contact before converting.";
+            return;
+        }
+
         _saving = true;
         try
         {
@@ -1053,6 +1204,13 @@
                 ContactLastName:   string.IsNullOrWhiteSpace(_convertContactLast)  ? null : _convertContactLast.Trim(),
                 ContactEmail:      string.IsNullOrWhiteSpace(_convertContactEmail) ? null : _convertContactEmail.Trim(),
                 ContactPhone:      string.IsNullOrWhiteSpace(_convertContactPhone) ? null : _convertContactPhone.Trim()));
+
+            // A8 mitigation: remove this lead from the grid immediately so it can
+            // never be converted a second time in this session, even if the
+            // server's read model briefly still reports it as "Qualified" on the
+            // next LoadAsync(). See the long comment in LoadAsync for the caveat
+            // that this does not fix a server-side root cause if one exists.
+            _convertedThisSession.Add(_selected.LeadId);
 
             Notifications.Notify(NotificationSeverity.Success, "Converted to Opportunity");
             _showConvert = false;
@@ -1077,6 +1235,7 @@
     private sealed record LeadItem(
         Guid    LeadId,
         string  DisplayName,
+        string? Description,
         string  ContactName,
         string  AccountName,
         string  ResponseType,

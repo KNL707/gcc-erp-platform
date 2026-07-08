@@ -136,6 +136,21 @@ internal sealed class SqlServerUserRepository(SecurityDbContext db) : IUserRepos
             .Where(u => u.RoleAssignments.Any(ra => ra.RoleId == roleId && ra.RevokedAt is null))
             .ToList();
     }
+
+    public async Task<TenantId?> FindTenantIdByEmailAsync(string email, CancellationToken ct = default)
+    {
+        var normalized = email.Trim().ToLowerInvariant();
+
+        // IgnoreQueryFilters() is required here — the normal per-tenant filter can't
+        // apply because no tenant is known yet; this is the one deliberate exception.
+        var rawTenantId = await db.Users
+            .IgnoreQueryFilters()
+            .Where(u => u.Email == normalized)
+            .Select(u => EF.Property<Guid>(u, "TenantId"))
+            .FirstOrDefaultAsync(ct);
+
+        return rawTenantId == Guid.Empty ? null : new TenantId(rawTenantId);
+    }
 }
 
 // ─── SqlServerApplicationRoleRepository ──────────────────────────────────────

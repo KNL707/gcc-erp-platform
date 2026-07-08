@@ -36,17 +36,20 @@
 		<PackageReference Include="OpenIddict.Validation.AspNetCore" Version="7.5.0" />
 	</ItemGroup>
 
-	<ItemGroup>
+	<ItemGroup>		
 		<ProjectReference Include="..\IESEnterprise.ServiceDefaults\IESEnterprise.ServiceDefaults.csproj" />
 		<ProjectReference Include="..\..\Platform\IESEnterprise.Platform.SharedKernel\IESEnterprise.Platform.SharedKernel.csproj" />
 		<ProjectReference Include="..\..\Platform\IESEnterprise.Platform.Provisioning\IESEnterprise.Platform.Provisioning.csproj" />
+		<ProjectReference Include="..\..\Platform\IESEnterprise.Platform.MigrationRunner\IESEnterprise.Platform.MigrationRunner.csproj" />
 		<ProjectReference Include="..\..\Foundation\IESEnterprise.EnterpriseStructure\IESEnterprise.EnterpriseStructure.csproj" />
 		<ProjectReference Include="..\..\Foundation\IESEnterprise.SecurityAndAccess\IESEnterprise.SecurityAndAccess.csproj" />
 		<ProjectReference Include="..\..\Financial\IESEnterprise.FinancialLedger\IESEnterprise.FinancialLedger.csproj" />
 		<ProjectReference Include="..\..\Engagement\IESEnterprise.CustomerRelationship\IESEnterprise.CustomerRelationship.csproj" />
 		<ProjectReference Include="..\..\Engagement\IESEnterprise.SalesManagement\IESEnterprise.SalesManagement.csproj" />
 		<ProjectReference Include="..\..\Engagement\IESEnterprise.CampaignManagement\IESEnterprise.CampaignManagement.csproj" />
-		<ProjectReference Include="..\..\Foundation\IESEnterprise.EnterpriseStructure\IESEnterprise.EnterpriseStructure.csproj" />	
+		<ProjectReference Include="..\..\Foundation\IESEnterprise.EnterpriseStructure\IESEnterprise.EnterpriseStructure.csproj" />
+		<ProjectReference Include="..\..\AuditLog\IESEnterprise.AuditLog\IESEnterprise.AuditLog.csproj" />	
+		
 	</ItemGroup>
 
 </Project>

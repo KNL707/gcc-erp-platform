@@ -55,136 +55,160 @@
             <div class="form-error rz-mb-4">@_pageError</div>
         }
 
-        @* ── Two-card Customer Details layout ────────────────────────────── *@
-        <RadzenRow Gap="1rem" class="rz-mb-4">
-            <RadzenColumn Size="12" SizeMD="6">
-                <div class="lq-card">
-                    <div class="lq-card-title">Contact</div>
-                    @if (_lead.ContactId.HasValue)
-                    {
-                        <div class="lq-card-row">
-                            <span class="lq-mini-avatar" style="background:@AvatarColor(_lead.ContactFullName ?? "?")">
-                                @((_lead.ContactFullName ?? "?").Length > 0 ? _lead.ContactFullName![0].ToString().ToUpper() : "?")
-                            </span>
-                            <div>
-                                <div class="lq-card-primary">@_lead.ContactFullName</div>
-                                @if (!string.IsNullOrEmpty(_lead.ContactJobTitle))
-                                { <div class="lq-card-secondary">@_lead.ContactJobTitle</div> }
-                            </div>
-                        </div>
-                        <div class="lq-card-details">
-                            <div class="lq-detail-row">
-                                <span class="lq-detail-label">Email</span>
-                                <span class="lq-detail-val">@(_lead.ContactEmail ?? "—")</span>
-                            </div>
-                            <div class="lq-detail-row">
-                                <span class="lq-detail-label">Phone</span>
-                                <span class="lq-detail-val">@(_lead.ContactPhone ?? "—")</span>
-                            </div>
-                        </div>
-                    }
-                    else
-                    {
-                        <div class="lq-empty-state">No contact linked</div>
-                    }
-                </div>
-            </RadzenColumn>
+        <RadzenTemplateForm TItem="QualifyFormAnchor" Data="@_formAnchor" Submit="@OnSaveSubmit">
 
-            <RadzenColumn Size="12" SizeMD="6">
-                <div class="lq-card">
-                    <div class="lq-card-title">Account</div>
-                    @if (_lead.AccountId.HasValue)
-                    {
-                        <div class="lq-card-primary">@_lead.AccountName</div>
-                        <div class="lq-card-details">
-                            <div class="lq-detail-row">
-                                <span class="lq-detail-label">Type</span>
-                                <span class="lq-detail-val">@(_lead.AccountType ?? "—")</span>
+            @* ── Two-card Customer Details layout — equal height, side by side ── *@
+            <RadzenRow Gap="1rem" class="rz-mb-4 lq-equal-row">
+                <RadzenColumn Size="12" SizeMD="6" class="lq-equal-col">
+                    <RadzenCard class="lq-card">
+                        <div class="lq-card-title">Contact</div>
+                        @if (_lead.ContactId.HasValue)
+                        {
+                            <div class="lq-card-row">
+                                <span class="lq-mini-avatar" style="background:@AvatarColor(_lead.ContactFullName ?? "?")">
+                                    @((_lead.ContactFullName ?? "?").Length > 0 ? _lead.ContactFullName![0].ToString().ToUpper() : "?")
+                                </span>
+                                <div>
+                                    <div class="lq-card-primary">@_lead.ContactFullName</div>
+                                    @if (!string.IsNullOrEmpty(_lead.ContactJobTitle))
+                                    { <div class="lq-card-secondary">@_lead.ContactJobTitle</div> }
+                                </div>
                             </div>
-                            <div class="lq-detail-row">
-                                <span class="lq-detail-label">Website</span>
-                                <span class="lq-detail-val">@(_lead.AccountWebsite ?? "—")</span>
+                            <div class="lq-card-details">
+                                <div class="lq-detail-row">
+                                    <span class="lq-detail-label">Email</span>
+                                    <span class="lq-detail-val">@(_lead.ContactEmail ?? "—")</span>
+                                </div>
+                                <div class="lq-detail-row">
+                                    <span class="lq-detail-label">Phone</span>
+                                    <span class="lq-detail-val">@(_lead.ContactPhone ?? "—")</span>
+                                </div>
                             </div>
-                            <div class="lq-detail-row">
-                                <span class="lq-detail-label">Billing City</span>
-                                <span class="lq-detail-val">@(_lead.AccountBillingCity ?? "—")</span>
+                        }
+                        else
+                        {
+                            <div class="lq-empty-state">
+                                <span class="lq-empty-icon">◌</span>
+                                No contact linked
                             </div>
-                            <div class="lq-detail-row">
-                                <span class="lq-detail-label">Billing Country</span>
-                                <span class="lq-detail-val">@(_lead.AccountBillingCountry ?? "—")</span>
+                        }
+                    </RadzenCard>
+                </RadzenColumn>
+
+                <RadzenColumn Size="12" SizeMD="6" class="lq-equal-col">
+                    <RadzenCard class="lq-card">
+                        <div class="lq-card-title">Account</div>
+                        @if (_lead.AccountId.HasValue)
+                        {
+                            <div class="lq-card-primary">@_lead.AccountName</div>
+                            <div class="lq-card-details">
+                                <div class="lq-detail-row">
+                                    <span class="lq-detail-label">Type</span>
+                                    <span class="lq-detail-val">@(_lead.AccountType ?? "—")</span>
+                                </div>
+                                <div class="lq-detail-row">
+                                    <span class="lq-detail-label">Website</span>
+                                    <span class="lq-detail-val">@(_lead.AccountWebsite ?? "—")</span>
+                                </div>
+                                <div class="lq-detail-row">
+                                    <span class="lq-detail-label">Billing City</span>
+                                    <span class="lq-detail-val">@(_lead.AccountBillingCity ?? "—")</span>
+                                </div>
+                                <div class="lq-detail-row">
+                                    <span class="lq-detail-label">Billing Country</span>
+                                    <span class="lq-detail-val">@(_lead.AccountBillingCountry ?? "—")</span>
+                                </div>
                             </div>
-                        </div>
-                    }
-                    else
-                    {
-                        <div class="lq-empty-state">No account linked</div>
-                    }
-                </div>
-            </RadzenColumn>
-        </RadzenRow>
+                        }
+                        else
+                        {
+                            <div class="lq-empty-state">
+                                <span class="lq-empty-icon">◌</span>
+                                No account linked
+                            </div>
+                        }
+                    </RadzenCard>
+                </RadzenColumn>
+            </RadzenRow>
 
-        @* ── Link to Account — only rendered when no account linked yet ─────── *@
-        @if (!_lead.AccountId.HasValue)
-        {
-            <div class="lq-card rz-mb-4">
-                <div class="lq-card-title">Link to Account</div>
-                @if (_loadingAccounts)
-                {
-                    <p class="loading-note">Loading accounts…</p>
-                }
-                else if (_accounts.Count == 0)
-                {
-                    <RadzenAlert AlertStyle="AlertStyle.Warning" ShowIcon="true" Variant="Variant.Flat" AllowClose="false">
-                        No active accounts found. Create an account first.
-                    </RadzenAlert>
-                }
-                else
-                {
-                    <RadzenDropDown @bind-Value="_linkAccountId"
-                                    Data="_accounts"
-                                    TextProperty="Name"
-                                    ValueProperty="AccountId"
-                                    Placeholder="Select an account…"
-                                    class="rz-w-full" />
-                }
-            </div>
-        }
-
-        @* ── Qualification assessment ────────────────────────────────────── *@
-        <div class="lq-card rz-mb-4">
-            <div class="lq-card-title">Qualification Assessment</div>
-
-            <div class="field-group">
-                <label>Readiness Score (0–100)</label>
-                <RadzenNumeric TValue="int?" @bind-Value="_readinessScore"
-                               Min="0" Max="100" Step="5" class="rz-w-full" />
-                <RadzenProgressBar Value="@(_readinessScore ?? 0)" Max="100"
-                                    ShowValue="true" class="rz-mt-2" />
-            </div>
-
-            <div class="field-group">
-                <label>Purchase Likelihood</label>
-                <RadzenDropDown @bind-Value="_purchaseLikelihood"
-                                Data="@PurchaseLikelihoods"
-                                AllowClear="true"
-                                Placeholder="Select…"
-                                class="rz-w-full" />
-            </div>
-        </div>
-
-        @* ── Actions ──────────────────────────────────────────────────────── *@
-        <div class="lq-actions">
-            <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
-                          Click="@(() => Nav.NavigateTo("/crm/leads"))" Disabled="@_saving" />
-            <RadzenButton Text="Save" ButtonStyle="ButtonStyle.Primary"
-                          Click="@Save" IsBusy="@_savingDetails" BusyText="Saving…" Disabled="@_saving" />
-            @if (_lead.Status == "New")
+            @* ── Link to Account — only rendered when no account linked yet ───── *@
+            @if (!_lead.AccountId.HasValue)
             {
-                <RadzenButton Text="Qualify Lead →" ButtonStyle="ButtonStyle.Success"
-                              Click="@QualifyLead" IsBusy="@_qualifying" BusyText="Qualifying…"
-                              Disabled="@(_saving || (!_lead.AccountId.HasValue && _linkAccountId == Guid.Empty))" />
+                <RadzenCard class="lq-card rz-mb-4">
+                    <div class="lq-card-title">Link to Account</div>
+                    @if (_loadingAccounts)
+                    {
+                        <p class="loading-note">Loading accounts…</p>
+                    }
+                    else if (_accounts.Count == 0)
+                    {
+                        <RadzenAlert AlertStyle="AlertStyle.Warning" ShowIcon="true" Variant="Variant.Flat" AllowClose="false">
+                            No active accounts found. Create an account first.
+                        </RadzenAlert>
+                    }
+                    else
+                    {
+                        <RadzenDropDownDataGrid TValue="Guid?"
+                                                @bind-Value="_linkAccountId"
+                                                Data="_accounts"
+                                                ValueProperty="AccountId"
+                                                TextProperty="Name"
+                                                AllowFiltering="true"
+                                                FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive"
+                                                Placeholder="Search by account name, type or city…"
+                                                class="rz-w-full">
+                            <Columns>
+                                <RadzenDropDownDataGridColumn Property="Name"        Title="Account" Width="200px" />
+                                <RadzenDropDownDataGridColumn Property="AccountType" Title="Type"    Width="120px" />
+                                <RadzenDropDownDataGridColumn Property="BillingCity" Title="City"    Width="130px" />
+                            </Columns>
+                        </RadzenDropDownDataGrid>
+                    }
+                </RadzenCard>
             }
-        </div>
+
+            @* ── Qualification assessment ────────────────────────────────────── *@
+            <RadzenCard class="lq-card rz-mb-4">
+                <div class="lq-card-title">Qualification Assessment</div>
+
+                <div class="lq-assess-grid">
+                    <div class="field-group lq-readiness-field">
+                        <label>Readiness Score (0–100)</label>
+                        <div class="lq-readiness-input-row">
+                            <RadzenNumeric TValue="int?" Name="ReadinessScore" @bind-Value="_readinessScore"
+                                           Min="0" Max="100" Step="5" class="lq-readiness-numeric" />
+                            <span class="lq-readiness-value">@(_readinessScore.HasValue ? $"{_readinessScore}%" : "—")</span>
+                        </div>
+                        <RadzenProgressBar Value="@(_readinessScore ?? 0)" Max="100"
+                                            ShowValue="false" class="rz-mt-2 lq-readiness-bar" />
+                    </div>
+
+                    <div class="field-group">
+                        <label>Purchase Likelihood</label>
+                        <RadzenDropDown @bind-Value="_purchaseLikelihood"
+                                        Data="@PurchaseLikelihoods"
+                                        AllowClear="true"
+                                        Placeholder="Select…"
+                                        class="rz-w-full" />
+                    </div>
+                </div>
+            </RadzenCard>
+
+            @* ── Actions ──────────────────────────────────────────────────────── *@
+            <div class="lq-actions">
+                <RadzenButton Text="Cancel" ButtonType="ButtonType.Button" ButtonStyle="ButtonStyle.Light"
+                              Click="@(() => Nav.NavigateTo("/crm/leads"))" Disabled="@_saving" />
+                <RadzenButton Text="Save" ButtonType="ButtonType.Submit" ButtonStyle="ButtonStyle.Primary"
+                              IsBusy="@_savingDetails" BusyText="Saving…" Disabled="@_saving" />
+                @if (_lead.Status == "New")
+                {
+                    <RadzenButton Text="Qualify Lead →" ButtonType="ButtonType.Button" ButtonStyle="ButtonStyle.Success"
+                                  Click="@QualifyLead" IsBusy="@_qualifying" BusyText="Qualifying…"
+                                  Disabled="@(_saving || (!_lead.AccountId.HasValue && !_linkAccountId.HasValue))" />
+                }
+            </div>
+
+        </RadzenTemplateForm>
     }
 </div>
 
@@ -201,6 +225,7 @@
         width: 56px; height: 56px; border-radius: 50%;
         color: #fff; display: flex; align-items: center; justify-content: center;
         font-size: 1.4rem; font-weight: 800; flex-shrink: 0;
+        box-shadow: 0 2px 6px rgba(0,0,0,.15);
     }
     .lq-mini-avatar {
         width: 32px; height: 32px; border-radius: 50%;
@@ -217,7 +242,26 @@
     .status-qualified     { background: #d1fae5; color: #065f46; }
     .status-disqualified  { background: #fee2e2; color: #991b1b; }
 
-    .lq-card       { background: var(--rz-card-background-color, #fff); border: 1px solid var(--rz-border-disabled-color); border-radius: 12px; padding: 1.1rem 1.3rem; height: 100%; box-sizing: border-box; }
+    /* Base card — NEVER give this height:100%. Only the two Contact/Account
+       cards inside .lq-equal-row need to match height, and that is scoped
+       exclusively to .lq-equal-col below. Applying height:100% here was the
+       root cause of the huge empty space under standalone cards (Link to
+       Account / Qualification Assessment) further down the page — those are
+       block-level and had no reason to stretch, but height:100% resolved
+       against an ancestor with a large computed height and blew them out. */
+    .lq-card :deep(.rz-card),
+    .lq-card.rz-card {
+        border-radius: 12px !important;
+        padding: 1.1rem 1.3rem !important;
+        box-shadow: 0 1px 3px rgba(15,23,42,.05) !important;
+    }
+
+    /* Equal-height ONLY for the Contact/Account row — scoped narrowly */
+    .lq-equal-row { align-items: stretch; }
+    .lq-equal-col,
+    .lq-equal-col .lq-card,
+    .lq-equal-col .lq-card.rz-card { height: 100%; box-sizing: border-box; }
+
     .lq-card-title { font-size: .7rem; font-weight: 800; text-transform: uppercase; letter-spacing: .07em; color: var(--rz-text-secondary-color); margin-bottom: .8rem; }
     .lq-card-row   { display: flex; align-items: center; gap: .7rem; margin-bottom: .8rem; }
     .lq-card-primary   { font-size: .92rem; font-weight: 700; color: var(--rz-text-color); }
@@ -226,13 +270,24 @@
     .lq-detail-row     { display: flex; justify-content: space-between; font-size: .78rem; }
     .lq-detail-label   { color: var(--rz-text-secondary-color); font-weight: 600; }
     .lq-detail-val     { color: var(--rz-text-color); text-align: right; }
-    .lq-empty-state    { color: var(--rz-text-disabled-color, #9ca3af); font-size: .82rem; font-style: italic; padding: .5rem 0; }
+    .lq-empty-state    { display: flex; align-items: center; gap: .5rem; color: var(--rz-text-disabled-color, #9ca3af); font-size: .82rem; font-style: italic; padding: .5rem 0; }
+    .lq-empty-icon     { font-size: 1rem; opacity: .6; }
 
-    .field-group       { display: flex; flex-direction: column; gap: .3rem; margin-bottom: .9rem; }
-    .field-group:last-child { margin-bottom: 0; }
+    /* Qualification Assessment — two-column on desktop, stacked on mobile,
+       so the card's natural content height stays compact instead of one
+       long vertical column with awkward spacing. */
+    .lq-assess-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1.4rem; align-items: start; }
+    @@media (max-width: 640px) { .lq-assess-grid { grid-template-columns: 1fr; } }
+
+    .field-group       { display: flex; flex-direction: column; gap: .3rem; }
     .field-group label { font-size: .7rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--rz-text-secondary-color); }
     .loading-note { color: var(--rz-text-secondary-color); font-size: .82rem; padding: .4rem 0; }
     .form-error { background: #fef2f2; border: 1px solid #fecaca; border-radius: 8px; color: #991b1b; font-size: .82rem; padding: .65rem .9rem; }
+
+    .lq-readiness-input-row { display: flex; align-items: center; gap: .7rem; }
+    .lq-readiness-numeric   { max-width: 140px; }
+    .lq-readiness-value     { font-size: 1.15rem; font-weight: 800; color: var(--rz-text-color); min-width: 3ch; }
+    .lq-readiness-bar :deep(.rz-progressbar-value) { background: linear-gradient(90deg, #fb923c, #f97316); }
 
     .lq-actions { display: flex; justify-content: flex-end; gap: .6rem; padding-top: .5rem; }
 
@@ -241,6 +296,12 @@
 
 @code {
     [Parameter] public Guid LeadId { get; set; }
+
+    // Trivial anchor type for RadzenTemplateForm — fields bind directly to local
+    // component state (not to this model's properties); the form only needs a
+    // TItem/Data pair to host the Save submit button and future validators.
+    private sealed class QualifyFormAnchor { }
+    private readonly QualifyFormAnchor _formAnchor = new();
 
     private bool _loading         = true;
     private bool _loadingAccounts = false;
@@ -253,8 +314,8 @@
     private LeadDetailDto? _lead;
     private List<AccountResponse> _accounts = [];
 
-    private Guid  _linkAccountId      = Guid.Empty;
-    private int?  _readinessScore     = null;
+    private Guid?  _linkAccountId       = null;
+    private int?   _readinessScore      = null;
     private string? _purchaseLikelihood = null;
 
     private static readonly string[] PurchaseLikelihoods = ["Low", "Medium", "High"];
@@ -288,7 +349,7 @@
 
             _readinessScore      = _lead.ReadinessScore;
             _purchaseLikelihood  = _lead.PurchaseLikelihood;
-            _linkAccountId       = Guid.Empty;
+            _linkAccountId       = null;
 
             if (!_lead.AccountId.HasValue)
                 await LoadAccountsAsync();
@@ -317,6 +378,8 @@
 
     // ── Commands ─────────────────────────────────────────────────────────────
 
+    private async Task OnSaveSubmit(QualifyFormAnchor _) => await Save();
+
     private async Task Save()
     {
         if (_lead is null) return;
@@ -324,8 +387,8 @@
         _savingDetails = true;
         try
         {
-            var accountToLink = !_lead.AccountId.HasValue && _linkAccountId != Guid.Empty
-                ? (Guid?)_linkAccountId
+            var accountToLink = !_lead.AccountId.HasValue && _linkAccountId.HasValue
+                ? _linkAccountId
                 : null;
 
             await Api.SetLeadQualificationDetailsAsync(TenantId, LeadId,
@@ -349,6 +412,12 @@
     /// modal that this page replaces, including linking an account if one was
     /// picked but not yet saved via the Save button.
     ///
+    /// A9 fix: previously this could be clicked without ever calling Save(),
+    /// silently discarding any ReadinessScore/PurchaseLikelihood the user had
+    /// typed — QualifyLeadCommand carries neither field. Qualify now always
+    /// persists the qualification details first, then transitions status, so a
+    /// single click can never skip saving.
+    ///
     /// NOTE — inherited tech debt: QualifyLeadRequest.UserId is passed as
     /// Guid.Empty here, exactly as the old modal did. This page does not
     /// introduce that gap; wiring the real current-user id is out of scope
@@ -359,13 +428,19 @@
         if (_lead is null) return;
         _pageError = string.Empty;
 
-        var accountToUse = _lead.AccountId
-            ?? (_linkAccountId != Guid.Empty ? _linkAccountId : (Guid?)null);
+        var accountToUse = _lead.AccountId ?? _linkAccountId;
         if (accountToUse is null) { _pageError = "Please select an account before qualifying."; return; }
 
         _qualifying = true;
         try
         {
+            // Save first — this persists ReadinessScore/PurchaseLikelihood/AccountId
+            // via SetLeadQualificationDetailsCommand. QualifyLeadCommand only ever
+            // carries AccountId, so without this the assessment fields would be
+            // silently lost if the user never clicked Save separately.
+            await Save();
+            if (!string.IsNullOrEmpty(_pageError)) return; // Save() already reported the error
+
             await Api.QualifyLeadAsync(LeadId,
                 new QualifyLeadRequest(TenantId, BusinessUnitId, Guid.Empty, accountToUse));
 

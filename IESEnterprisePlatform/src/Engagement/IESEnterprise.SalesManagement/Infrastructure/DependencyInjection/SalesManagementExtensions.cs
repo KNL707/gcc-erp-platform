@@ -39,6 +39,9 @@ public static class SalesManagementExtensions
                 sql.EnableRetryOnFailure(maxRetryCount: 3);
                 sql.CommandTimeout(30);
             });
+            opts.AddInterceptors(new TenantReadOnlySaveChangesInterceptor(
+                                tenantCtx,
+                                sp.GetRequiredService<ITenantStore>()));
         });
 
         // ── Repositories ───────────────────────────────────────────────────────

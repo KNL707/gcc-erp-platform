@@ -2,6 +2,18 @@
 @inject ICurrentUserContext CurrentUser
 @inject NavigationManager Nav
 
+@code {
+    // FIX (rule 5.20): DisplayName/roles were being read before the principal
+    // was ever resolved, so they silently fell through to "Unknown" / empty.
+    // MainLayout wraps every page, so this is the one place that must resolve
+    // it before anything under it renders.
+    protected override async Task OnInitializedAsync()
+    {
+        if (CurrentUser is IESEnterprise.OpsPortal.Auth.BlazorCurrentUserContext blazorCtx)
+            await blazorCtx.InitialiseAsync();
+    }
+}
+
 <RadzenLayout>
 
     <RadzenHeader>
@@ -25,7 +37,7 @@
                 <RadzenButton Text="Sign out"
                               ButtonStyle="ButtonStyle.Light"
                               Size="ButtonSize.Small"
-                              Click="@(() => Nav.NavigateTo("/logout", forceLoad: true))" />
+                              Click="@(() => Nav.NavigateTo("/account/logout", forceLoad: true))" />
             </RadzenStack>
 
         </RadzenStack>

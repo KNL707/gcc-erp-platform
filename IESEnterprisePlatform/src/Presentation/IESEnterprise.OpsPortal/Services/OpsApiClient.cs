@@ -59,6 +59,21 @@ public sealed class OpsApiClient
         response.EnsureSuccessStatusCode();
     }
 
+    /// <summary>POST with no request body and no expected response body.</summary>
+    private async Task PostAsync(string url, CancellationToken ct = default)
+    {
+        var response = await _http.PostAsync(url, content: null, ct);
+        response.EnsureSuccessStatusCode();
+    }
+
+    /// <summary>POST with a request body and no expected response body.</summary>
+    private async Task PostAsync<TCommand>(
+        string url, TCommand command, CancellationToken ct = default)
+    {
+        var response = await _http.PostAsJsonAsync(url, command, _json, ct);
+        response.EnsureSuccessStatusCode();
+    }
+
     // =========================================================================
     // TENANT MANAGEMENT
     // =========================================================================
@@ -68,7 +83,7 @@ public sealed class OpsApiClient
         string? search = null,
         string? status = null,
         CancellationToken ct = default)
-    {        
+    {
         var parts = new List<string>();
         if (!string.IsNullOrWhiteSpace(search))
             parts.Add($"search={Uri.EscapeDataString(search)}");
@@ -100,6 +115,25 @@ public sealed class OpsApiClient
     /// <summary>Reactivates a suspended tenant.</summary>
     public Task ReactivateTenantAsync(Guid id, CancellationToken ct = default) =>
         PutAsync($"/api/tenants/{id}/reactivate", new { }, ct);
+
+    // ── Session 3 — ProvisioningStatus approval workflow ────────────────────
+
+    /// <summary>Lists tenants awaiting approval, with their recorded compliance checks.</summary>
+    public Task<IReadOnlyList<PendingApprovalTenantResponse>?> ListPendingApprovalTenantsAsync(
+        CancellationToken ct = default) =>
+        GetAsync<IReadOnlyList<PendingApprovalTenantResponse>>("/api/tenants/pending-approval", ct);
+
+    /// <summary>Submits a Draft tenant for approval. Draft -> PendingApproval.</summary>
+    public Task SubmitTenantForApprovalAsync(Guid id, CancellationToken ct = default) =>
+        PostAsync($"/api/tenants/{id}/submit-for-approval", ct);
+
+    /// <summary>Approves a PendingApproval tenant. PendingApproval -> Approved.</summary>
+    public Task ApproveTenantAsync(Guid id, CancellationToken ct = default) =>
+        PostAsync($"/api/tenants/{id}/approve", ct);
+
+    /// <summary>Rejects a PendingApproval tenant with a reason. PendingApproval -> Rejected.</summary>
+    public Task RejectTenantAsync(Guid id, string reason, CancellationToken ct = default) =>
+        PostAsync($"/api/tenants/{id}/reject", new RejectTenantRequest(reason), ct);
 }
 
 // ── DTOs — OpsPortal namespace, parallel to API contracts, never shared ───────
@@ -110,7 +144,10 @@ public sealed record TenantSummaryResponse(
     string CompanyName,
     string Slug,
     string Status,
-    DateTimeOffset ProvisionedAt);
+    DateTimeOffset ProvisionedAt,
+    // NEW (Session 3) — defaults so this still deserializes if the API's
+    // ListTenantsQuery handler hasn't been updated to populate it yet.
+    string ProvisioningStatus = "Draft");
 
 /// <summary>Matches GetTenantQuery → TenantResponse from Provisioning.</summary>
 public sealed record TenantDetailResponse(
@@ -122,7 +159,32 @@ public sealed record TenantDetailResponse(
     string Template,
     string Status,
     IReadOnlyList<string> EnabledModules,
-    DateTimeOffset ProvisionedAt);
+    DateTimeOffset ProvisionedAt,
+    // NEW (Session 3) — defaults so this still deserializes if the API's
+    // GetTenantQuery handler hasn't been updated to populate these yet.
+    string ProvisioningStatus = "Draft",
+    string? RejectionReason = null,
+    IReadOnlyList<ComplianceCheckResponse>? ComplianceChecks = null);
+
+/// <summary>A single compliance check recorded against a tenant during PendingApproval.</summary>
+public sealed record ComplianceCheckResponse(
+    Guid Id,
+    string CheckType,
+    string Status,
+    string? Details,
+    DateTimeOffset CheckedAt);
+
+/// <summary>Matches ListPendingApprovalTenantsQuery response — the Approvals screen's list.</summary>
+public sealed record PendingApprovalTenantResponse(
+    Guid TenantId,
+    string Slug,
+    string CompanyName,
+    string OwnerEmail,
+    DateTimeOffset ProvisionedAt,
+    IReadOnlyList<ComplianceCheckResponse> ComplianceChecks);
+
+/// <summary>Matches RejectTenantCommand's Reason parameter.</summary>
+public sealed record RejectTenantRequest(string Reason);
 
 /// <summary>
 /// Matches CreateTenantCommand signature exactly:

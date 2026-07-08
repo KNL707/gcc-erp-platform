@@ -1,8 +1,8 @@
 ﻿using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
 using IESEnterprise.Platform.Provisioning.Domain.Exceptions;
-using IESEnterprise.Platform.Provisioning.Domain.Ports;
 using IESEnterprise.Platform.Provisioning.Domain.ValueObjects;
 using MediatR;
+using IESEnterprise.Platform.Provisioning.Domain.Ports.Repositories;
 
 namespace IESEnterprise.Platform.Provisioning.Application.Commands.SuspendTenant;
 

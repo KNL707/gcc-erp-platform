@@ -34,6 +34,13 @@ public static class SecurityExtensions
 
             opts.UseSqlServer(connString, sql =>
                 sql.MigrationsHistoryTable("__EFMigrationsHistory", "security"));
+
+            // Session 7 — blocks writes for Suspended/Readonly tenants, pre-SaveChanges.
+            // Registered here (runtime), NOT in SecurityDbContextFactory (design-time
+            // migrations tooling) — see TenantReadOnlySaveChangesInterceptor's doc comment.
+            opts.AddInterceptors(new TenantReadOnlySaveChangesInterceptor(
+                tenantContext,
+                sp.GetRequiredService<ITenantStore>()));
         });
         // ── Seeding factory (used by AdminUserSeeder to bypass ITenantContext) ─
         services.AddTransient<SeededSecurityDbContextFactory>();  // Transient — resolves scoped ITenantConnectionResolver per-call
@@ -55,7 +62,7 @@ public static class SecurityExtensions
         // ── MediatR handlers registered via AddMediatR in Api project ─────────
         // Register MediatR handlers from this assembly
         services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(typeof(SecurityExtensions).Assembly));
-        
+
         return services;
     }
 }

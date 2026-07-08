@@ -4,7 +4,10 @@
 @inject NotificationService Notifications
 @inject TenantSlugAccessor SlugAccessor
 @inject IESEnterprise.Web.Services.ApiClient Api
+@inject ThemeService ThemeService
+@inject AuthenticationStateProvider AuthStateProvider
 @using IESEnterprise.Web.Auth
+@using Microsoft.AspNetCore.Components.Authorization
 
 <RadzenLayout>
 
@@ -313,6 +316,18 @@
 
         // If not authenticated, Blazor's auth redirect handles the login redirect.
         if (CurrentUser.UserId == Guid.Empty) return;
+
+        // ── Apply persisted theme preference ──────────────────────────────────
+        // Read the "theme" claim directly off the auth principal rather than
+        // through ICurrentUserContext — that interface's current shape isn't
+        // confirmed to expose a Theme property, and this avoids guessing at an
+        // edit to a file not in hand. triggerChange:false because nothing has
+        // rendered yet to react to the event; ThemeService.Theme is read fresh
+        // by ThemeSwitcher and whatever <RadzenTheme> element applies it.
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var themeClaim = authState.User.FindFirst("theme")?.Value;
+        if (!string.IsNullOrWhiteSpace(themeClaim))
+            ThemeService.SetTheme(themeClaim, triggerChange: false);
 
         // Wire up slug accessor so ApiClient sends the correct X-Tenant-Slug header.
         SlugAccessor.Slug = CurrentUser.TenantSlug;

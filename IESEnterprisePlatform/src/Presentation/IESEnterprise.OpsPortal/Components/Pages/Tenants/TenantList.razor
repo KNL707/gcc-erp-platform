@@ -65,6 +65,12 @@
                         </Template>
                     </RadzenDataGridColumn>
                     <RadzenDataGridColumn TItem="IESEnterprise.OpsPortal.Services.TenantSummaryResponse"
+                                          Property="ProvisioningStatus" Title="Approval" Width="140px">
+                        <Template Context="row">
+                            <RadzenBadge BadgeStyle="@ProvisioningBadge(row.ProvisioningStatus)" Text="@row.ProvisioningStatus" />
+                        </Template>
+                    </RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="IESEnterprise.OpsPortal.Services.TenantSummaryResponse"
                                           Property="ProvisionedAt" Title="Provisioned"
                                           Width="160px" FormatString="{0:dd MMM yyyy}" />
                     <RadzenDataGridColumn TItem="IESEnterprise.OpsPortal.Services.TenantSummaryResponse"
@@ -132,5 +138,16 @@
         "Provisioning" => BadgeStyle.Warning,
         "Suspended"    => BadgeStyle.Danger,
         _              => BadgeStyle.Light,
+    };
+
+    private static BadgeStyle ProvisioningBadge(string s) => s switch
+    {
+        "Draft"           => BadgeStyle.Light,
+        "PendingApproval" => BadgeStyle.Info,
+        "Approved"        => BadgeStyle.Primary,
+        "Provisioning"    => BadgeStyle.Warning,
+        "Active"          => BadgeStyle.Success,
+        "Rejected"        => BadgeStyle.Danger,
+        _                 => BadgeStyle.Light,
     };
 }

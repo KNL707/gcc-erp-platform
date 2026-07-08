@@ -1,6 +1,6 @@
 using IESEnterprise.Platform.Multitenancy;
 using IESEnterprise.Platform.Provisioning.Domain.Aggregates;
-using IESEnterprise.Platform.Provisioning.Domain.Ports;
+using IESEnterprise.Platform.Provisioning.Domain.Ports.Repositories;
 using IESEnterprise.Platform.Provisioning.Domain.ValueObjects;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -13,6 +13,12 @@ namespace IESEnterprise.Platform.Provisioning.Infrastructure;
 /// Seeds a default development tenant on first startup if none exist.
 /// Only runs in Development environment.
 /// Slug: "demo" — access via demo.localhost or X-Tenant-Slug: demo header.
+///
+/// Session 2: walks the seeded tenant through the full ProvisioningStatus
+/// workflow (Draft -> PendingApproval -> Approved -> Provisioning -> Active)
+/// in memory before a single AddAsync call, so the aggregate accumulates all
+/// four transition events and they are dispatched together in one outbox
+/// write (Decision #1, Option B) rather than via four separate saves.
 /// </summary>
 public sealed class DevTenantSeeder(IServiceProvider serviceProvider, ILogger<DevTenantSeeder> logger)
     : IHostedService
@@ -44,23 +50,25 @@ public sealed class DevTenantSeeder(IServiceProvider serviceProvider, ILogger<De
             enabledModules: ["EnterpriseStructure", "FinancialLedger", "CRM",
                              "SalesManagement", "CampaignManagement"]);
 
-        // Silo tier with dev connection string
-        // In DevTenantSeeder — pull from config so the password isn't hardcoded
+        // Pull from config so the password isn't hardcoded
         var connString = scope.ServiceProvider
             .GetRequiredService<IConfiguration>()
             .GetConnectionString("Platform")
             ?? "Server=THUNDER-BIRD\\SQLML;Database=IES_Enterprise_Model;User Id=sa;Password=sa@2026;TrustServerCertificate=True;";
 
-        tenant.CompleteProvisioning(dedicatedConnectionString: connString);
-        //tenant.CompleteProvisioning(
-        //    dedicatedConnectionString:
-        //        "Server=THUNDER-BIRD\\SQLML;Database=IES_Enterprise_Model;" +
-        //        "User Id=sa;Password=;TrustServerCertificate=True;");
+        // Walk the full approval workflow in memory. Each call raises its own
+        // domain event on the aggregate; nothing is persisted until AddAsync
+        // below, so all four events go out together in a single outbox dispatch.
+        tenant.SubmitForApproval();                                    // Draft -> PendingApproval
+        tenant.Approve();                                              // PendingApproval -> Approved
+        tenant.BeginProvisioning(dedicatedConnectionString: connString); // Approved -> Provisioning
+        tenant.MarkActive();                                           // Provisioning -> Active
 
         await repository.AddAsync(tenant, cancellationToken);
 
         logger.LogInformation(
-            "DevTenantSeeder: created tenant 'demo' (Id: {TenantId}). " +
+            "DevTenantSeeder: created tenant 'demo' (Id: {TenantId}) and walked it through " +
+            "Draft -> PendingApproval -> Approved -> Provisioning -> Active. " +
             "Pass X-Tenant-Slug: demo header or access via demo.localhost.",
             tenant.Id.Value);
     }

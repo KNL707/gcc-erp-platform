@@ -47,9 +47,9 @@ public static class OpenIddictEndpoints
 {
     public static void MapOpenIddictEndpoints(this WebApplication app)
     {
-        app.MapGet("/.well-known/openid-configuration", HandleDiscovery)
-            .WithName("DiscoveryEndpoint")
-            .ExcludeFromDescription();
+        //app.MapGet("/.well-known/openid-configuration", HandleDiscovery)
+        //    .WithName("DiscoveryEndpoint")
+        //    .ExcludeFromDescription();
 
         // ── POST /connect/token — password grant ──────────────────────────────
         app.MapPost("/connect/token", async (HttpContext context, CancellationToken ct) =>
@@ -154,16 +154,21 @@ public static class OpenIddictEndpoints
             //               by BlazorCurrentUserContext.InitialiseAsync() to populate
             //               AllowedBusinessUnitIds for the BU selector (issue #44)
 
-            
+
             var allAllowedBuIds = user.DataAccessPolicies
                 .Where(udap => udap.Policy != null && udap.Policy.AllowedBusinessUnitIds != null)
-                .SelectMany(udap => udap.Policy!.AllowedBusinessUnitIds.ToRaw())
+                .SelectMany(udap => udap.Policy!.AllowedBusinessUnitIds.Ids) // FIX: was .ToRaw() — a string,
+                                                                             // which SelectMany iterated as
+                                                                             // IEnumerable<char>, shredding
+                                                                             // each GUID into single characters.
                 .Select(id => id.ToString())
                 .Distinct()
                 .ToList(); // Evaluated immediately to prevent multiple execution paths
 
-            foreach (var buId in allAllowedBuIds)
-                identity.AddClaim(new Claim("bu_id", buId));
+            // FIX: removed the per-BU `foreach (var buId in allAllowedBuIds) AddClaim(new Claim("bu_id", buId))`
+            // loop that was here — it added one bu_id claim per BU with no destinations set (so OpenIddict
+            // would drop them from the token anyway), duplicating and conflicting with the single primaryBuId
+            // claim added below, which is the only bu_id claim that should exist.
 
             // Safe default check to prevent NullReferenceException
             var primaryBuId = allAllowedBuIds.FirstOrDefault() ?? Guid.Empty.ToString();
@@ -221,29 +226,29 @@ public static class OpenIddictEndpoints
     }
 
     // ── OIDC discovery document ───────────────────────────────────────────────
-    private static async Task HandleDiscovery(HttpContext context)
-    {
-        var baseUrl =
-            $"{context.Request.Scheme}://{context.Request.Host}{context.Request.PathBase}";
+    //private static async Task HandleDiscovery(HttpContext context)
+    //{
+    //    var baseUrl =
+    //        $"{context.Request.Scheme}://{context.Request.Host}{context.Request.PathBase}";
 
-        var discovery = new
-        {
-            issuer = baseUrl,
-            authorization_endpoint = $"{baseUrl}/connect/authorize",
-            token_endpoint = $"{baseUrl}/connect/token",
-            userinfo_endpoint = $"{baseUrl}/connect/userinfo",
-            end_session_endpoint = $"{baseUrl}/connect/logout",
-            jwks_uri = $"{baseUrl}/.well-known/jwks",
-            scopes_supported = new[] { "openid", "profile", "email", "roles", "offline_access" },
-            response_types_supported = new[] { "code" },
-            response_modes_supported = new[] { "query", "form_post" },
-            grant_types_supported = new[] { "password", "authorization_code", "refresh_token" },
-            subject_types_supported = new[] { "public" },
-            id_token_signing_alg_values_supported = new[] { "RS256" },
-            token_endpoint_auth_methods_supported = new[] { "client_secret_basic", "client_secret_post" },
-        };
+    //    var discovery = new
+    //    {
+    //        issuer = baseUrl,
+    //        authorization_endpoint = $"{baseUrl}/connect/authorize",
+    //        token_endpoint = $"{baseUrl}/connect/token",
+    //        userinfo_endpoint = $"{baseUrl}/connect/userinfo",
+    //        end_session_endpoint = $"{baseUrl}/connect/logout",
+    //        jwks_uri = $"{baseUrl}/.well-known/jwks",
+    //        scopes_supported = new[] { "openid", "profile", "email", "roles", "offline_access" },
+    //        response_types_supported = new[] { "code" },
+    //        response_modes_supported = new[] { "query", "form_post" },
+    //        grant_types_supported = new[] { "password", "authorization_code", "refresh_token" },
+    //        subject_types_supported = new[] { "public" },
+    //        id_token_signing_alg_values_supported = new[] { "RS256" },
+    //        token_endpoint_auth_methods_supported = new[] { "client_secret_basic", "client_secret_post" },
+    //    };
 
-        context.Response.ContentType = "application/json";
-        await context.Response.WriteAsJsonAsync(discovery);
-    }
+    //    context.Response.ContentType = "application/json";
+    //    await context.Response.WriteAsJsonAsync(discovery);
+    //}
 }

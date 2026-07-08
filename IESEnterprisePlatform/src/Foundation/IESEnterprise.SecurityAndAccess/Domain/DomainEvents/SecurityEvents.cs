@@ -40,6 +40,18 @@ public sealed record UserFullNameUpdated(
     string NewFullName,
     DateTimeOffset OccurredAt) : IDomainEvent;
 
+/// <summary>
+/// Raised when a user's theme preference changes (including being cleared).
+/// OldTheme/NewTheme are null when there was no prior preference / when the
+/// preference was cleared, respectively.
+/// </summary>
+public sealed record UserThemePreferenceChanged(
+    UserId UserId,
+    TenantId TenantId,
+    string? OldTheme,
+    string? NewTheme,
+    DateTimeOffset OccurredAt) : IDomainEvent;
+
 // ─── Role Assignment Events ───────────────────────────────────────────────────
 
 public sealed record RoleAssignedToUser(

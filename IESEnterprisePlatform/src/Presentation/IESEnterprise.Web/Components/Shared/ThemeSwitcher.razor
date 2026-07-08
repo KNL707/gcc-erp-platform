@@ -1,77 +1,89 @@
-@* ============================================================================
-   ThemeSwitcher.razor
-   Place in your shared Components folder (e.g. Components/Shared/ThemeSwitcher.razor
-   in both IESEnterprise.Web and IESEnterprise.OpsPortal — or in a shared RCL once
-   that's set up). Drop it into MainLayout.razor's header row once.
+@* Runtime theme switcher — Radzen.ThemeService (confirmed API, not guessed):
+       string Theme { get; }
+       void SetTheme(string theme, bool triggerChange = true)
+       event Action ThemeChanged
+   Source: https://blazor.radzen.com/docs/api/Radzen.ThemeService.html
 
-   PREREQUISITES (verified against Radzen's current get-started docs):
-     1. Program.cs:        builder.Services.AddRadzenComponents();
-     2. App.razor <head>:  <RadzenTheme Theme="material" />
-     3. App.razor scripts: <script src="_content/Radzen.Blazor/Radzen.Blazor.js?v=@(typeof(Radzen.Colors).Assembly.GetName().Version)"></script>
-        (you very likely already have this script tag since Radzen 8.3.0 components
-        are already in use — just confirm it's there, don't duplicate it)
-     4. _Imports.razor:    @using Radzen
-                            @using Radzen.Blazor
+   PERSISTENCE — now wired. Previously this component only called
+   ThemeService.SetTheme() locally (in-memory, lost on refresh). It now also
+   calls Api.UpdateThemePreferenceAsync so the choice survives to next login,
+   where it's read back via the JWT "theme" claim and applied on load
+   (see MainLayout.razor's OnInitializedAsync).
 
-   NOTE ON RTL: ThemeService.SetTheme() is verified (confirmed against Radzen's
-   CookieThemeService example: ThemeService.SetTheme(theme, persist)). I could NOT
-   verify that ThemeService itself exposes a direction/RTL toggle method — the public
-   demo page shows an RTL toggle alongside the theme dropdown, but I don't have
-   confirmation it's a ThemeService method vs. a separate <html dir="..."> concern
-   wired by the demo app itself. Rather than invent a method that might not compile,
-   the RTL toggle below sets `dir` via a tiny JS interop call. Swap this out if you
-   find ThemeService does handle it natively — that would be the cleaner path.
-   ============================================================================ *@
+   WIRING STILL REQUIRED (unchanged from before, confirm these exist):
+   1. Program.cs (IESEnterprise.Web):   builder.Services.AddRadzenComponents();
+   2. Root layout (App.razor or the top-level layout, NOT this component):
+        <RadzenTheme Theme="@ThemeService.Theme" />
 
+   Scoped to the five FREE themes only — Material 3 and Fluent are Pro-only,
+   deliberately excluded. Do not add them without confirming a license first.
+*@
 @inject ThemeService ThemeService
-@inject IJSRuntime JS
+@inject ApiClient Api
+@inject ICurrentUserContext CurrentUser
+@using IESEnterprise.Web.Auth
+@using IESEnterprise.Web.Services
 
-<RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" AlignItems="AlignItems.Center">
-    <RadzenButton Icon="@(_isDark ? "light_mode" : "dark_mode")"
-                  ButtonStyle="ButtonStyle.Light"
-                  Variant="Variant.Flat"
-                  Size="ButtonSize.Small"
-                  Click="@ToggleDarkMode"
-                  title="Toggle light / dark theme" />
-
-    <RadzenButton Text="@(_isRtl ? "RTL" : "LTR")"
-                  ButtonStyle="ButtonStyle.Light"
-                  Variant="Variant.Flat"
-                  Size="ButtonSize.Small"
-                  Click="@ToggleDirection"
-                  title="Toggle layout direction" />
-</RadzenStack>
+<RadzenDropDown TValue="string"
+                Data="@_freeThemes"
+                @bind-Value="@_currentTheme"
+                TextProperty="Text"
+                ValueProperty="Value"
+                Change="@OnThemeChanged"
+                Disabled="@_saving"
+                Style="width: 160px;" />
 
 @code {
-    private bool _isDark;
-    private bool _isRtl;
+    private string _currentTheme = "material";
+    private bool _saving;
+
+    private readonly List<ThemeOption> _freeThemes =
+    [
+        new("material",   "Material"),
+        new("standard",   "Standard"),
+        new("default",    "Default"),
+        new("humanistic", "Humanistic"),
+        new("software",   "Software")
+    ];
 
     protected override void OnInitialized()
     {
-        // ThemeService.Theme holds the current theme name (e.g. "material", "material-dark").
-        _isDark = ThemeService.Theme?.EndsWith("-dark", StringComparison.OrdinalIgnoreCase) ?? false;
+        // Reflect whatever the app is actually running as, rather than
+        // assuming "material" — ThemeService.Theme is the source of truth.
+        // MainLayout has already applied the persisted preference by the time
+        // this component renders, so this correctly reflects it, not a default.
+        _currentTheme = string.IsNullOrEmpty(ThemeService.Theme) ? "material" : ThemeService.Theme;
     }
 
-    private void ToggleDarkMode()
+    private async Task OnThemeChanged(object value)
     {
-        _isDark = !_isDark;
-        var baseTheme = ThemeService.Theme?.Replace("-dark", "") ?? "material";
-        // true = persist via AddRadzenCookieThemeService, if you've registered it.
-        // Drop the second argument if you haven't wired cookie persistence yet.
-        ThemeService.SetTheme(_isDark ? $"{baseTheme}-dark" : baseTheme);
+        if (value is not string theme) return;
+
+        // Apply immediately — don't make the user wait on a network round-trip
+        // to see their theme change.
+        ThemeService.SetTheme(theme);
+
+        // Persist in the background. Self-service only: RequestingUserId ==
+        // userId is enforced server-side; we pass CurrentUser.UserId for both
+        // since this component only ever changes the signed-in user's own theme.
+        _saving = true;
+        try
+        {
+            await Api.UpdateThemePreferenceAsync(
+                CurrentUser.UserId, CurrentUser.TenantId.Value, CurrentUser.UserId, theme);
+        }
+        catch
+        {
+            // Best-effort persistence. The theme still applied locally via
+            // ThemeService above — a failed save just means it won't survive
+            // to the next login. Not surfacing an error dialog for a cosmetic
+            // preference; revisit if silent failure proves confusing in practice.
+        }
+        finally
+        {
+            _saving = false;
+        }
     }
 
-    private async Task ToggleDirection()
-    {
-        _isRtl = !_isRtl;
-        await JS.InvokeVoidAsync(
-            "document.documentElement.setAttribute",
-            "dir",
-            _isRtl ? "rtl" : "ltr");
-        // This flips bidi text flow and flexbox main-axis ordering immediately.
-        // It will NOT fix any hardcoded ml-/mr- style physical spacing in custom
-        // CSS — that needs logical properties (margin-inline-start, etc.) per the
-        // earlier RTL recommendation. Radzen's own components handle this correctly
-        // out of the box since they use logical CSS internally.
-    }
+    private sealed record ThemeOption(string Value, string Text);
 }

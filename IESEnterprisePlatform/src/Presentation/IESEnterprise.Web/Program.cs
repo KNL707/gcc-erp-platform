@@ -5,6 +5,8 @@ using IESEnterprise.Web.Services;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Components.Authorization;
+using OpenIddict.Client;
+using OpenIddict.Client.AspNetCore;
 using Radzen;
 using System.Security.Claims;
 
@@ -35,19 +37,18 @@ builder.Services.AddScoped<ICurrentUserContext>(sp =>
 builder.Services.AddScoped<IESEnterprise.Web.Services.EnterpriseContext>();
 
 // ── API HttpClient ────────────────────────────────────────────────────────────
+var apiBaseUrl =
+    builder.Configuration["services__api__https__0"]
+    ?? builder.Configuration["services__api__http__0"]
+    ?? "https://localhost:7262";
+
 builder.Services.AddHttpClient("api", (sp, client) =>
 {
-    var config = sp.GetRequiredService<IConfiguration>();
-    var url =
-        config["services__api__https__0"]
-        ?? config["services__api__http__0"]
-        ?? "https://localhost:7262";
-
     sp.GetRequiredService<ILoggerFactory>()
       .CreateLogger("ApiClient")
-      .LogInformation(">>> API BASE URL: {Url}", url);
+      .LogInformation(">>> API BASE URL: {Url}", apiBaseUrl);
 
-    client.BaseAddress = new Uri(url);
+    client.BaseAddress = new Uri(apiBaseUrl);
 })
 .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
 {
@@ -59,43 +60,36 @@ builder.Services.AddHttpClient("api", (sp, client) =>
 
 builder.Services.AddScoped<ApiClient>();
 
-// ── Cookie authentication ─────────────────────────────────────────────────────
+// ── Cookie + OpenIddict Client authentication ─────────────────────────────────
 //
-// Auth flow:
-//   1. GET /account/login → plain HTML form
-//   2. POST /account/login → resource-owner password grant to API /connect/token
-//   3. Decode id_token JWT → copy all claims into cookie principal
-//   4. Cookie set → redirect to /
+// Session 5 migration — Web no longer performs a same-origin password-grant
+// POST to the Api. It now redirects unauthenticated users to the Api's real
+// OAuth authorization endpoint (/connect/authorize) via OpenIddict.Client.
+// The Api owns the entire login decision from here — including, per Session 5,
+// whether to challenge a tenant's external OIDC IdP or show its own local
+// SHA256 password form. Web only ever sees the final callback with tokens.
 //
-// FIX — IsPersistent = false (was true):
-//   Persistent cookies survive browser close and are stored on disk.
-//   Setting IsPersistent = false makes this a session cookie — it lives in
-//   browser memory only and is gone when the browser closes. This is the
-//   correct behaviour for a business application login.
+// This is what makes SSO possible at all: a same-origin form POST (the old
+// Flow A) has no redirect step to interpose a federation challenge into.
 //
-// FIX — OnValidatePrincipal: reject cookies issued before server startup.
-//   Without this, a cookie from a previous server run (same dev cert = still
-//   cryptographically valid) bypasses login and loads a stale principal with
-//   missing or old claims. This was the root cause of landing on dashboard
-//   with "Unknown" without seeing the login screen.
+// FIX carried over from the old flow — IsPersistent = false, OnValidatePrincipal
+// rejects cookies issued before this server process started. Same reasoning as
+// before: prevents a stale dev cookie from bypassing login after a restart.
 var serverStartTime = DateTimeOffset.UtcNow;
 
 builder.Services.AddAuthentication(options =>
 {
     options.DefaultScheme = CookieAuthenticationDefaults.AuthenticationScheme;
-    options.DefaultChallengeScheme = CookieAuthenticationDefaults.AuthenticationScheme;
     options.DefaultSignInScheme = CookieAuthenticationDefaults.AuthenticationScheme;
+    // The key change: an unauthenticated [Authorize] challenge now triggers
+    // the OpenIddict Client handler instead of a local login page redirect.
+    options.DefaultChallengeScheme = OpenIddictClientAspNetCoreDefaults.AuthenticationScheme;
 })
 .AddCookie(options =>
 {
-    options.LoginPath = "/account/login";
-    options.LogoutPath = "/account/logout";
-    options.AccessDeniedPath = "/access-denied";
     options.ExpireTimeSpan = TimeSpan.FromHours(8);
     options.SlidingExpiration = false;
 
-    // Reject cookies issued before this server process started.
-    // Forces a clean login on every dev restart — no more stale sessions.
     options.Events.OnValidatePrincipal = ctx =>
     {
         var issued = ctx.Properties.IssuedUtc;
@@ -116,6 +110,38 @@ builder.Services.AddAuthentication(options =>
         return Task.CompletedTask;
     };
 });
+
+// OpenIddict Client — this is Web acting as a client OF THE API (first-party,
+// statically registered "ies-web" application — already seeded by Api's
+// OpenIddictSeeder). This is separate from, and unaffected by, the still-open
+// question of how the Api itself challenges a TENANT's external IdP.
+builder.Services.AddOpenIddict()
+    .AddClient(options =>
+    {
+        options.AllowAuthorizationCodeFlow();
+
+        options.AddDevelopmentEncryptionCertificate()
+               .AddDevelopmentSigningCertificate();
+
+        options.UseAspNetCore()
+               .EnableRedirectionEndpointPassthrough()
+               .EnableStatusCodePagesIntegration();
+
+        options.UseSystemNetHttp()
+               .SetProductInformation("IESEnterprise.Web", "1.0.0");
+        //Tells OpenIddict not to look for a database to store tokens
+        options.DisableTokenStorage();
+        options.AddRegistration(new OpenIddictClientRegistration
+        {
+            Issuer = new Uri(apiBaseUrl),
+            ClientId = "ies-web",
+            ClientSecret = builder.Configuration["OpenIddict:Client:ClientSecret"]
+                         ?? "WebAppSecret-Change-In-Production",
+            Scopes = { "profile", "email", "roles", "offline_access" },
+            RedirectUri = new Uri("/signin-oidc", UriKind.Relative),
+            PostLogoutRedirectUri = new Uri("/signout-callback-oidc", UriKind.Relative),
+        });
+    });
 
 builder.Services.AddAuthorization();
 builder.Services.AddHttpContextAccessor();
@@ -138,147 +164,58 @@ app.UseAntiforgery();
 app.MapDefaultEndpoints();
 app.MapRazorPages();
 
-// ── GET /account/login ────────────────────────────────────────────────────────
-app.MapGet("/account/login", (HttpContext ctx) =>
+// ── GET/POST /signin-oidc — Authorization Code callback ──────────────────────
+// The Api has already made the entire login decision (local SHA256 or external
+// SSO challenge) by the time control reaches here. This endpoint only has to
+// finish the handshake and translate the result into Web's own session cookie.
+app.MapMethods("/signin-oidc", ["GET", "POST"], async (HttpContext ctx) =>
 {
-    // Already authenticated — skip the login form.
-    // OnValidatePrincipal above ensures this is only true for fresh cookies
-    // issued in the current server run — stale cookies are rejected before here.
-    if (ctx.User.Identity?.IsAuthenticated == true)
-        return Results.Redirect("/");
+    var result = await ctx.AuthenticateAsync(OpenIddictClientAspNetCoreDefaults.AuthenticationScheme);
 
-    var error = ctx.Request.Query["error"].ToString();
-    var errorHtml = string.IsNullOrEmpty(error)
-        ? string.Empty
-        : "<p class=\"error\">" + System.Net.WebUtility.HtmlEncode(error) + "</p>";
+    if (!result.Succeeded || result.Principal is null)
+        return Results.Redirect("/account/login-failed");
 
-    return Results.Content(BuildLoginHtml(errorHtml), "text/html");
-}).AllowAnonymous();
+    var sourceClaims = result.Principal.Claims.ToList();
 
-// ── POST /account/login ───────────────────────────────────────────────────────
-app.MapPost("/account/login", async (HttpContext ctx) =>
-{
-    var form = await ctx.Request.ReadFormAsync();
-    var email = form["email"].ToString().Trim().ToLowerInvariant();
-    var password = form["password"].ToString();
+    string ClaimVal(params string[] types)
+        => sourceClaims.FirstOrDefault(c => types.Contains(c.Type))?.Value ?? string.Empty;
 
-    if (string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(password))
-        return Results.Redirect("/account/login?error=" +
-            Uri.EscapeDataString("Email and password are required."));
-
-    var config = ctx.RequestServices.GetRequiredService<IConfiguration>();
-    var logger = ctx.RequestServices.GetRequiredService<ILoggerFactory>()
-                                    .CreateLogger("LoginHandler");
-    var apiBase =
-        config["services__api__https__0"]
-        ?? config["services__api__http__0"]
-        ?? "https://localhost:7262";
-
-    // ── POST resource-owner password grant to API /connect/token ──────────────
-    using var httpClient = new HttpClient(new HttpClientHandler
-    {
-        ServerCertificateCustomValidationCallback =
-            HttpClientHandler.DangerousAcceptAnyServerCertificateValidator
-    });
-    httpClient.BaseAddress = new Uri(apiBase);
-
-    var tokenRequest = new FormUrlEncodedContent(new Dictionary<string, string>
-    {
-        ["grant_type"] = "password",
-        ["username"] = email,
-        ["password"] = password,
-        ["scope"] = "openid profile email roles",
-        ["client_id"] = "ies-web",
-        ["client_secret"] = config["OpenIddict:Client:ClientSecret"]
-                         ?? "WebAppSecret-Change-In-Production",
-    });
-
-    HttpResponseMessage tokenResponse;
-    try
-    {
-        tokenResponse = await httpClient.PostAsync("/connect/token", tokenRequest);
-    }
-    catch (Exception ex)
-    {
-        logger.LogError(ex, "LoginHandler: could not reach API at {Base}", apiBase);
-        return Results.Redirect("/account/login?error=" +
-            Uri.EscapeDataString("Could not reach the authentication server. Try again."));
-    }
-
-    if (!tokenResponse.IsSuccessStatusCode)
-        return Results.Redirect("/account/login?error=" +
-            Uri.EscapeDataString("Invalid email or password."));
-
-    var tokenJson = await tokenResponse.Content.ReadFromJsonAsync<TokenResponse>();
-
-    if (tokenJson?.AccessToken is null)
-        return Results.Redirect("/account/login?error=" +
-            Uri.EscapeDataString("Authentication failed — no token received."));
-
-    // ── Decode id_token JWT ───────────────────────────────────────────────────
-    // id_token is a plain signed JWT. Web reads claims from id_token because
-    // the access_token may be opaque. All custom claims (tenant_id, bu_id,
-    // allowed_bus, role) now have IdentityToken destination set in
-    // Api\Program.cs CompleteAuthorizationAsync — so they appear here.
-    if (string.IsNullOrEmpty(tokenJson.IdToken))
-        return Results.Redirect("/account/login?error=" +
-            Uri.EscapeDataString("Authentication failed — id_token missing from response."));
-
-    var jwt = new System.IdentityModel.Tokens.Jwt.JwtSecurityToken(tokenJson.IdToken);
-
-    logger.LogInformation("id_token claims: {Claims}",
-        string.Join(" | ", jwt.Claims.Select(c => $"{c.Type}={c.Value}")));
-
-    string JwtVal(params string[] types)
-    {
-        foreach (var t in types)
-        {
-            var v = jwt.Claims.FirstOrDefault(c => c.Type == t)?.Value;
-            if (!string.IsNullOrEmpty(v)) return v;
-        }
-        return string.Empty;
-    }
-
-    var tenantId = JwtVal("tenant_id");
-    var tenantSlug = JwtVal("tenant_slug");
-    var buId = JwtVal("bu_id");
-    var allowedBus = JwtVal("allowed_bus"); // FIX: extract allowed_bus from id_token
-    var sub = JwtVal("sub");
-    var name = JwtVal("name");
-    var userEmail = JwtVal("email");
-
-    if (string.IsNullOrEmpty(tenantId))
-    {
-        logger.LogError(
-            "LoginHandler: tenant_id absent from id_token. " +
-            "Verify CompleteAuthorizationAsync adds IdentityToken destination to tenant_id. " +
-            "All id_token claims: {Claims}",
-            string.Join(" | ", jwt.Claims.Select(c => $"{c.Type}={c.Value}")));
-
-        return Results.Redirect("/account/login?error=" +
-            Uri.EscapeDataString("Login error: tenant_id missing from token. Check API logs."));
-    }
-
-    // ── Build cookie principal ────────────────────────────────────────────────
     var claims = new List<Claim>
     {
-        new(ClaimTypes.NameIdentifier, sub),
-        new("sub",             sub),
-        new(ClaimTypes.Name,   name),           // read by BlazorCurrentUserContext.DisplayName
-        new("name",            name),           // fallback for OpenIddict claim type readers
-        new(ClaimTypes.Email,  userEmail),
-        new("email",           userEmail),
-        new("tenant_id",       tenantId),
-        new("tenant_slug",     tenantSlug),
-        new("bu_id",           buId),
-        new("allowed_bus",     allowedBus),     // FIX: was missing — needed for AllowedBusinessUnitIds
-        new("urn:oidc:access_token", tokenJson.AccessToken),
+        new(ClaimTypes.NameIdentifier, ClaimVal("sub")),
+        new("sub",            ClaimVal("sub")),
+        new(ClaimTypes.Name,  ClaimVal("name")),
+        new("name",           ClaimVal("name")),
+        new(ClaimTypes.Email, ClaimVal("email")),
+        new("email",          ClaimVal("email")),
+        new("tenant_id",      ClaimVal("tenant_id")),
+        new("tenant_slug",    ClaimVal("tenant_slug")),
+        new("bu_id",          ClaimVal("bu_id")),
+        new("allowed_bus",    ClaimVal("allowed_bus")),
+        new("theme",          ClaimVal("theme")),
     };
 
-    // Copy role claims from id_token
-    foreach (var rc in jwt.Claims.Where(c =>
-        c.Type is "role" or "roles" or ClaimTypes.Role))
+    foreach (var rc in sourceClaims.Where(c => c.Type is "role" or "roles" or ClaimTypes.Role))
         claims.Add(new Claim(ClaimTypes.Role, rc.Value));
+
+    // Carry the access token forward for ApiClient's bearer-token calls —
+    // same purpose as the old "urn:oidc:access_token" claim, now sourced from
+    // the token response instead of a manually decoded id_token.
+    var accessToken = result.Properties?.GetTokenValue(OpenIddictClientAspNetCoreConstants.Tokens.BackchannelAccessToken)
+                    ?? result.Properties?.GetTokenValue("access_token");
+    if (!string.IsNullOrEmpty(accessToken))
+        claims.Add(new Claim("urn:oidc:access_token", accessToken));
+
+    if (string.IsNullOrEmpty(ClaimVal("tenant_id")))
+    {
+        ctx.RequestServices.GetRequiredService<ILoggerFactory>()
+            .CreateLogger("SignInOidcHandler")
+            .LogError("tenant_id absent from callback principal. Claims: {Claims}",
+                string.Join(" | ", sourceClaims.Select(c => $"{c.Type}={c.Value}")));
+
+        return Results.Redirect("/account/login-failed?error=" +
+            Uri.EscapeDataString("Login error: tenant_id missing from token."));
+    }
 
     var identity = new ClaimsIdentity(
         claims,
@@ -286,92 +223,53 @@ app.MapPost("/account/login", async (HttpContext ctx) =>
         ClaimTypes.Name,
         ClaimTypes.Role);
 
-    // FIX: IsPersistent = false — session cookie only, gone on browser close.
-    // Was IsPersistent = true which wrote to disk and survived DevTools clearing.
     await ctx.SignInAsync(
         CookieAuthenticationDefaults.AuthenticationScheme,
         new ClaimsPrincipal(identity),
-        new AuthenticationProperties
-        {
-            IsPersistent = false,
-        });
+        new AuthenticationProperties { IsPersistent = false });
 
-    return Results.Redirect("/");
-})
-.DisableAntiforgery()
-.AllowAnonymous();
+    var returnUrl = result.Properties?.RedirectUri;
+    return Results.Redirect(string.IsNullOrWhiteSpace(returnUrl) ? "/" : returnUrl);
+});
+
+// ── GET /login-challenge — entry point RedirectToLogin.razor navigates to ────
+// Blazor Server's SignalR circuit cannot itself issue an HTTP redirect, so the
+// existing pattern (rule 5.23) does a real browser navigation (forceLoad) to a
+// plain endpoint outside the circuit, which is what actually triggers the
+// OpenIddict Client challenge to the Api.
+app.MapGet("/login-challenge", (HttpContext ctx, string? returnUrl) =>
+    Results.Challenge(
+        new AuthenticationProperties { RedirectUri = string.IsNullOrWhiteSpace(returnUrl) ? "/" : returnUrl },
+        [OpenIddictClientAspNetCoreDefaults.AuthenticationScheme]))
+    .AllowAnonymous();
+
+// ── GET /account/login-failed — terminal error page (no local login form here anymore) ──
+app.MapGet("/account/login-failed", (HttpContext ctx) =>
+{
+    var error = ctx.Request.Query["error"].ToString();
+    var message = string.IsNullOrEmpty(error) ? "Sign-in failed. Please try again." : error;
+    return Results.Content(
+        $"<!DOCTYPE html><html><body style=\"font-family:sans-serif;padding:2rem;\">" +
+        $"<h3>Sign-in failed</h3><p>{System.Net.WebUtility.HtmlEncode(message)}</p>" +
+        $"<a href=\"/login-challenge\">Try again</a></body></html>",
+        "text/html");
+}).AllowAnonymous();
 
 // ── GET /account/logout ───────────────────────────────────────────────────────
 app.MapGet("/account/logout", async (HttpContext ctx) =>
 {
     await ctx.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-    return Results.Redirect("/account/login");
+    return Results.SignOut(
+        new AuthenticationProperties { RedirectUri = "/" },
+        [OpenIddictClientAspNetCoreDefaults.AuthenticationScheme]);
 }).AllowAnonymous();
+
+// ── GET/POST /signout-callback-oidc ───────────────────────────────────────────
+app.MapMethods("/signout-callback-oidc", ["GET", "POST"], () => Results.Redirect("/"))
+    .AllowAnonymous();
 
 // ── Blazor Server ─────────────────────────────────────────────────────────────
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 
 app.Run();
-
-// ── BuildLoginHtml ────────────────────────────────────────────────────────────
-static string BuildLoginHtml(string errorHtml)
-{
-    const string css =
-        "*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }" +
-        "body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;" +
-        "  background: #0f1117; color: #e2e8f0; display: flex; align-items: center;" +
-        "  justify-content: center; min-height: 100vh; }" +
-        ".card { background: #1a1d27; border: 1px solid #2d3148; border-radius: 12px;" +
-        "  padding: 40px 36px; width: 100%; max-width: 400px; }" +
-        ".logo { font-size: 22px; font-weight: 700; color: #6366f1; margin-bottom: 8px; }" +
-        ".subtitle { font-size: 13px; color: #64748b; margin-bottom: 28px; }" +
-        "label { display: block; font-size: 13px; color: #94a3b8; margin-bottom: 6px; }" +
-        "input[type=email], input[type=password] { display: block; width: 100%;" +
-        "  background: #0f1117; border: 1px solid #2d3148; border-radius: 8px;" +
-        "  padding: 10px 14px; font-size: 14px; color: #e2e8f0; margin-bottom: 18px;" +
-        "  outline: none; transition: border-color .15s; }" +
-        "input[type=email]:focus, input[type=password]:focus { border-color: #6366f1; }" +
-        "button { width: 100%; background: #6366f1; color: #fff; border: none;" +
-        "  border-radius: 8px; padding: 11px; font-size: 14px; font-weight: 600;" +
-        "  cursor: pointer; transition: background .15s; }" +
-        "button:hover { background: #4f52c9; }" +
-        ".error { background: #3b1f1f; border: 1px solid #7f1d1d; border-radius: 8px;" +
-        "  color: #fca5a5; font-size: 13px; padding: 10px 14px; margin-bottom: 18px; }";
-
-    const string template =
-        "<!DOCTYPE html><html lang=\"en\"><head>" +
-        "  <meta charset=\"utf-8\"/>" +
-        "  <meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"/>" +
-        "  <title>IES Enterprise \u2014 Sign In</title>" +
-        "  <style>__CSS__</style></head><body>" +
-        "  <div class=\"card\">" +
-        "    <div class=\"logo\">IES Enterprise</div>" +
-        "    <div class=\"subtitle\">Sign in to continue</div>" +
-        "    __ERROR__" +
-        "    <form method=\"post\" action=\"/account/login\">" +
-        "      <label for=\"email\">Email address</label>" +
-        "      <input id=\"email\" name=\"email\" type=\"email\"" +
-        "             autocomplete=\"email\" required autofocus" +
-        "             placeholder=\"you@company.com\"/>" +
-        "      <label for=\"password\">Password</label>" +
-        "      <input id=\"password\" name=\"password\" type=\"password\"" +
-        "             autocomplete=\"current-password\" required" +
-        "             placeholder=\"\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\"/>" +
-        "      <button type=\"submit\">Sign in</button>" +
-        "    </form>" +
-        "  </div></body></html>";
-
-    return template.Replace("__CSS__", css).Replace("__ERROR__", errorHtml);
-}
-
-// ── Token response DTO ────────────────────────────────────────────────────────
-file sealed record TokenResponse(
-    [property: System.Text.Json.Serialization.JsonPropertyName("access_token")]
-    string? AccessToken,
-    [property: System.Text.Json.Serialization.JsonPropertyName("id_token")]
-    string? IdToken,
-    [property: System.Text.Json.Serialization.JsonPropertyName("token_type")]
-    string? TokenType,
-    [property: System.Text.Json.Serialization.JsonPropertyName("expires_in")]
-    int ExpiresIn);

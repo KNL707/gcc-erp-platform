@@ -4,9 +4,11 @@ using IESEnterprise.SecurityAndAccess.Application.Handlers;
 using IESEnterprise.SecurityAndAccess.Domain.Aggregates;
 using IESEnterprise.SecurityAndAccess.Domain.ValueObjects;
 using IESEnterprise.SecurityAndAccess.Infrastructure.Persistence.Configurations;
+using IESEnterprise.SecurityAndAccess.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+
 
 namespace IESEnterprise.SecurityAndAccess.Infrastructure.Persistence;
 
@@ -32,6 +34,7 @@ public class SecurityDbContext : DbContext, ISecurityQueryContext
     public DbSet<DataAccessPolicy> DataAccessPolicies => Set<DataAccessPolicy>();
     public DbSet<UserRoleAssignment> UserRoleAssignments => Set<UserRoleAssignment>();
     public DbSet<UserDataAccessPolicy> UserDataAccessPolicies => Set<UserDataAccessPolicy>();
+    public DbSet<UserPreferencesRow> UserPreferences => Set<UserPreferencesRow>();
 
     // ✅ ISecurityQueryContext — explicit interface implementation with AsNoTracking
     IQueryable<User> ISecurityQueryContext.Users => Users.AsNoTracking();
@@ -65,41 +68,11 @@ public class SecurityDbContext : DbContext, ISecurityQueryContext
         // All ValueConverter mappings are defined per-property inside these configurations.
         // ConfigureConventions is NOT available in this EF Core setup.
         modelBuilder.ApplyConfiguration(new UserConfiguration());
+        modelBuilder.ApplyConfiguration(new UserPreferencesRowConfiguration());
         modelBuilder.ApplyConfiguration(new ApplicationRoleConfiguration());
         modelBuilder.ApplyConfiguration(new DataAccessPolicyConfiguration());
         modelBuilder.ApplyConfiguration(new UserRoleAssignmentConfiguration());
         modelBuilder.ApplyConfiguration(new UserDataAccessPolicyConfiguration());
+
     }
-}
-
-// ─── Design-Time Factory ──────────────────────────────────────────────────────
-// ✅ FixedSchemaResolver.Resolve(string) matches the actual interface signature
-public sealed class SecurityDbContextFactory : IDesignTimeDbContextFactory<SecurityDbContext>
-{
-    public SecurityDbContext CreateDbContext(string[] args)
-    {
-        var optionsBuilder = new DbContextOptionsBuilder<SecurityDbContext>();
-        optionsBuilder.UseSqlServer(
-            "Server=THUNDER-BIRD\\SQLML;Database=IES_Enterprise_Model;User Id=sa;Password=;TrustServerCertificate=True;");
-
-        return new SecurityDbContext(
-            optionsBuilder.Options,
-            new FixedSchemaResolver(),
-            new DesignTimeTenantContext());
-    }
-}
-
-// ─── Design-Time Helpers ──────────────────────────────────────────────────────
-// ✅ FixedSchemaResolver implements Resolve(string), NOT Resolve()
-file sealed class FixedSchemaResolver : ITenantSchemaResolver
-{
-    public string Resolve(string defaultSchema) => defaultSchema;
-}
-
-public sealed class DesignTimeTenantContext : ITenantContext
-{
-    // ✅ Matches ITenantContext interface exactly per v7 handoff
-    public TenantId CurrentTenantId => new(Guid.Empty);
-    public string CurrentTenantSlug => "demo";
-    public bool IsResolved => true;
 }
