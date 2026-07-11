@@ -4,23 +4,38 @@
        event Action ThemeChanged
    Source: https://blazor.radzen.com/docs/api/Radzen.ThemeService.html
 
-   PERSISTENCE — now wired. Previously this component only called
-   ThemeService.SetTheme() locally (in-memory, lost on refresh). It now also
-   calls Api.UpdateThemePreferenceAsync so the choice survives to next login,
-   where it's read back via the JWT "theme" claim and applied on load
-   (see MainLayout.razor's OnInitializedAsync).
+   PERSISTENCE — wired. Calls Api.UpdateThemePreferenceAsync so the choice
+   survives to next login, where it's read back via the JWT "theme" claim and
+   applied on load (see MainLayout.razor's OnInitializedAsync).
 
-   WIRING STILL REQUIRED (unchanged from before, confirm these exist):
-   1. Program.cs (IESEnterprise.Web):   builder.Services.AddRadzenComponents();
-   2. Root layout (App.razor or the top-level layout, NOT this component):
-        <RadzenTheme Theme="@ThemeService.Theme" />
+   IMPORTANT — App.razor currently binds <RadzenTheme Theme="@ThemeService.Theme">
+   explicitly (reverted after an earlier attempt at self-managed binding broke
+   the entire UI — removing that explicit binding and the static stylesheet
+   link is what caused it). Because of that explicit binding, a live in-session
+   switch here updates ThemeService.Theme immediately but is only GUARANTEED to
+   repaint on next full navigation/reload, not necessarily instantly in-place —
+   this is a known, accepted limitation, not a bug to "fix" by touching
+   App.razor again. Persisted choice always applies correctly on next login
+   regardless.
 
-   Scoped to the five FREE themes only — Material 3 and Fluent are Pro-only,
-   deliberately excluded. Do not add them without confirming a license first.
+   STYLING — restyled compact/subtle for header placement (dark RadzenHeader
+   background, sits next to the BU dropdown / user name / Sign out button).
+   Kept as a plain RadzenDropDown (no untested Radzen popup/menu API) — only
+   the CSS changed, to avoid introducing a new unverified component surface.
+
+   THEME LIST — all 10 confirmed FREE themes per Radzen's official GitHub
+   README (github.com/radzenhq/radzen-blazor) and live theme-service demo
+   (blazor.radzen.com/theme-service): Material, Material Dark, Standard,
+   Standard Dark, Default, Dark (Default's dark variant — officially just
+   named "Dark", not "Default Dark"), Humanistic, Humanistic Dark, Software,
+   Software Dark. Material 3 (+ Dark/Expressive variants) and Fluent (+ Dark)
+   are Pro-only and deliberately excluded — do not add them without
+   confirming a license first.
 *@
 @inject ThemeService ThemeService
 @inject ApiClient Api
 @inject ICurrentUserContext CurrentUser
+@inject ILogger<ThemeSwitcher> Logger
 @using IESEnterprise.Web.Auth
 @using IESEnterprise.Web.Services
 
@@ -31,7 +46,32 @@
                 ValueProperty="Value"
                 Change="@OnThemeChanged"
                 Disabled="@_saving"
-                Style="width: 160px;" />
+                AllowClear="false"
+                class="theme-switcher-dd" />
+
+<style>
+    /* Subtle header control — transparent, thin border, small footprint.
+       Matches the muted look of the surrounding header text/buttons rather
+       than a full-width form input. */
+    ::deep .theme-switcher-dd {
+        width: 150px;
+        min-width: 150px;
+        background: transparent;
+        border: 1px solid rgba(255,255,255,.25);
+        border-radius: 6px;
+    }
+
+    ::deep .theme-switcher-dd .rz-dropdown-trigger,
+    ::deep .theme-switcher-dd .rz-inputtext {
+        color: #fff;
+        font-size: .8rem;
+        background: transparent;
+    }
+
+    ::deep .theme-switcher-dd:hover {
+        border-color: rgba(255,255,255,.5);
+    }
+</style>
 
 @code {
     private string _currentTheme = "material";
@@ -39,11 +79,16 @@
 
     private readonly List<ThemeOption> _freeThemes =
     [
-        new("material",   "Material"),
-        new("standard",   "Standard"),
-        new("default",    "Default"),
-        new("humanistic", "Humanistic"),
-        new("software",   "Software")
+        new("material",        "Material"),
+        new("material-dark",   "Material Dark"),
+        new("standard",        "Standard"),
+        new("standard-dark",   "Standard Dark"),
+        new("default",         "Default"),
+        new("dark",             "Dark"),
+        new("humanistic",      "Humanistic"),
+        new("humanistic-dark", "Humanistic Dark"),
+        new("software",        "Software"),
+        new("software-dark",   "Software Dark")
     ];
 
     protected override void OnInitialized()
@@ -60,7 +105,9 @@
         if (value is not string theme) return;
 
         // Apply immediately — don't make the user wait on a network round-trip
-        // to see their theme change.
+        // to see their theme change. The self-managing <RadzenTheme> in
+        // App.razor is subscribed to ThemeService.ThemeChanged and swaps its
+        // stylesheet link in response to this call.
         ThemeService.SetTheme(theme);
 
         // Persist in the background. Self-service only: RequestingUserId ==
@@ -69,15 +116,24 @@
         _saving = true;
         try
         {
+            // TEMP DIAGNOSTIC — remove once the silent-failure cause is found.
+            // Confirms this try block is actually reached and shows exactly
+            // what values are about to be sent, before the HTTP call.
+            // Logger.LogWarning(
+            //     "ThemeSwitcher: attempting save. UserId={UserId} TenantId={TenantId} Theme={Theme}",
+            //     CurrentUser.UserId, CurrentUser.TenantId, theme);
+
             await Api.UpdateThemePreferenceAsync(
                 CurrentUser.UserId, CurrentUser.TenantId.Value, CurrentUser.UserId, theme);
+
+            Logger.LogWarning("ThemeSwitcher: save call completed without throwing.");
         }
-        catch
+        catch (Exception ex)
         {
-            // Best-effort persistence. The theme still applied locally via
-            // ThemeService above — a failed save just means it won't survive
-            // to the next login. Not surfacing an error dialog for a cosmetic
-            // preference; revisit if silent failure proves confusing in practice.
+            // TEMP DIAGNOSTIC — was a bare catch{}, which is exactly why this
+            // failure went unnoticed through several previous fix attempts.
+            // Logging at Error so it's impossible to miss in the console.
+            Logger.LogError(ex, "ThemeSwitcher: save failed — {Message}", ex.Message);
         }
         finally
         {

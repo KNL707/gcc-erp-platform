@@ -21,6 +21,7 @@ namespace IESEnterprise.Platform.MigrationRunner.Infrastructure;
 /// </summary>
 public sealed class SqlMigrationRunnerFactory(
     ITenantRepository tenantRepository,
+    ITenantConnectionResolver connectionResolver,
     ILoggerFactory loggerFactory) : IMigrationRunnerFactory
 {
     public IMigrationRunner Create(string tenantSlug, string contextName) =>
@@ -28,30 +29,37 @@ public sealed class SqlMigrationRunnerFactory(
             tenantSlug,
             contextName,
             tenantRepository,
+            connectionResolver,
             loggerFactory.CreateLogger<SqlMigrationRunner>());
 }
 
 /// <summary>
-/// Runs EF Core migrations for a single tenant-context combination against that
-/// tenant's real dedicated database.
+/// Runs EF Core migrations for a single tenant-context combination.
 ///
-/// Resolves the connection string via ITenantRepository (NOT ITenantStore) —
-/// ITenantStore.FindBySlugAsync filters to TenantStatus.Active only, but at the
-/// point migrations run the tenant is still Provisioning (MarkActive() hasn't
-/// been called yet), so that lookup would always return null here.
+/// Connection string resolution goes through ITenantConnectionResolver
+/// (HybridTenantConnectionResolver) instead of reading tenant.DedicatedConnectionString
+/// directly — that field is only ever populated for Isolated-tier tenants;
+/// Standard-tier tenants (the current default, per CreateTenantHandler) use the
+/// shared pool connection string from ConnectionStrings:Platform. Reading
+/// DedicatedConnectionString unconditionally here previously threw
+/// "has no DedicatedConnectionString — cannot migrate" for every Standard-tier
+/// tenant, since HybridTenantConnectionResolver's tier-aware fallback logic was
+/// being bypassed entirely. This reuses that resolver instead of duplicating
+/// (and getting wrong) a second copy of the same tier-selection logic.
+///
+/// Still resolves the TENANT ITSELF via ITenantRepository (NOT ITenantStore) —
+/// ITenantStore.FindBySlugAsync filters to Active/Readonly/Suspended/Provisioning
+/// only for a different reason (request-time gating); ITenantRepository has no
+/// such status filter and is always safe to use for internal migration lookups.
 ///
 /// Constructs each context's DbContext directly using rule 5.3's fixed
-/// constructor shape (DbContextOptions, ITenantSchemaResolver, ITenantContext),
-/// the same shape every per-context design-time factory already uses — this is
-/// the identical pattern applied for real runtime migration instead of design-time
-/// tooling. MigrateAsync() only calls Database.MigrateAsync(), which doesn't
-/// execute tenant-scoped queries, so a lightweight ITenantContext carrying the
-/// real tenant's id/slug (not a Guid.Empty design-time placeholder) is sufficient.
+/// constructor shape (DbContextOptions, ITenantSchemaResolver, ITenantContext).
 /// </summary>
 internal sealed class SqlMigrationRunner(
     string tenantSlug,
     string contextName,
     ITenantRepository tenantRepository,
+    ITenantConnectionResolver connectionResolver,
     ILogger<SqlMigrationRunner> logger) : IMigrationRunner
 {
     public async Task MigrateAsync(CancellationToken cancellationToken = default)
@@ -63,9 +71,10 @@ internal sealed class SqlMigrationRunner(
         var tenant = await tenantRepository.FindBySlugAsync(new TenantSlug(tenantSlug), cancellationToken)
             ?? throw new InvalidOperationException($"Tenant '{tenantSlug}' was not found.");
 
-        var connectionString = tenant.DedicatedConnectionString
-            ?? throw new InvalidOperationException(
-                $"Tenant '{tenantSlug}' has no DedicatedConnectionString — cannot migrate.");
+        // Tier-aware resolution — dedicated connection for Isolated tier, shared
+        // pool connection for Standard tier. Same resolver used everywhere else
+        // in the codebase for this exact decision.
+        var connectionString = connectionResolver.Resolve(tenantSlug, contextName);
 
         var schema = ContextRegistry.GetSchema(contextName);
         var schemaResolver = new FixedSchemaResolver(schema);
@@ -77,27 +86,21 @@ internal sealed class SqlMigrationRunner(
 
         await using DbContext context = contextName switch
         {
-            // 1 arg — no schema resolver at all; schema is set per-entity in its configs.
             "enterprise" => new EnterpriseStructureDbContext(
                 BuildOptions<EnterpriseStructureDbContext>(connectionString, schema)),
 
-            // 3 args — options, schemaResolver, tenantContext.
             "security" => new SecurityDbContext(
                 BuildOptions<SecurityDbContext>(connectionString, schema), schemaResolver, tenantContext),
 
-            // 2 args — options, schemaResolver only.
             "ledger" => new LedgerDbContext(
                 BuildOptions<LedgerDbContext>(connectionString, schema), schemaResolver),
 
-            // 2 args — options, schemaResolver only.
             "crm" => new CrmDbContext(
                 BuildOptions<CrmDbContext>(connectionString, schema), schemaResolver),
 
-            // 2 args — options, schemaResolver only.
             "sales" => new SalesDbContext(
                 BuildOptions<SalesDbContext>(connectionString, schema), schemaResolver),
 
-            // 3 args — options, schemaResolver, tenantContext.
             "marketing" => new MarketingDbContext(
                 BuildOptions<MarketingDbContext>(connectionString, schema), schemaResolver, tenantContext),
 
@@ -121,12 +124,6 @@ internal sealed class SqlMigrationRunner(
             sql.MigrationsHistoryTable("__EFMigrationsHistory", schema));
         return builder.Options;
     }
-
-    // ── Minimal ITenantSchemaResolver / ITenantContext for runtime migration ──
-    // Same shape as the private nested classes each per-context XxxDbContextFactory
-    // already declares for design-time tooling (rule 5.3) — duplicated here as
-    // standalone internal classes since those are private to their own factories
-    // and can't be reused across project boundaries.
 
     private sealed class FixedSchemaResolver(string schema) : ITenantSchemaResolver
     {

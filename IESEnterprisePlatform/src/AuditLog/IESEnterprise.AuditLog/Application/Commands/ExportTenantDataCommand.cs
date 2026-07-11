@@ -36,9 +36,10 @@ internal sealed class ExportTenantDataHandler(
             ?? throw new TenantNotFoundException($"Tenant '{command.TenantId}' was not found.");
 
         var tenantId = new TenantId(command.TenantId);
+
         var auditEntries = await auditEntryRepository.ListByTenantAsync(
-            tenantId, businessUnitId: null, sourceContext: null,
-            from: null, to: null, page: 1, pageSize: MaxAuditEntriesInExport, ct);
+                tenantId, tenant.Slug, businessUnitId: null, sourceContext: null,
+                from: null, to: null, page: 1, pageSize: MaxAuditEntriesInExport, ct);
 
         var manifest = new
         {

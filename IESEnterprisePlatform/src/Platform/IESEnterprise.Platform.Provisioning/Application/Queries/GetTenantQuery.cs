@@ -19,6 +19,7 @@ public sealed record TenantResponse(
     string Tier,
     string Template,
     string Status,
+    string ProvisioningStatus,
     IReadOnlyList<string> EnabledModules,
     DateTimeOffset ProvisionedAt);
 
@@ -41,6 +42,7 @@ internal sealed class GetTenantQueryHandler(
             tenant.Tier.ToString(),
             tenant.Template.Code,
             tenant.Status.ToString(),
+            tenant.ProvisioningStatus.ToString(),
             tenant.EnabledModules,
             tenant.ProvisionedAt);
     }

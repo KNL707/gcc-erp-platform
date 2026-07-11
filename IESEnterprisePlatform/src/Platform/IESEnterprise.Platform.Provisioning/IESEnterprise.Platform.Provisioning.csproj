@@ -15,6 +15,10 @@
 	</PropertyGroup>
 
 	<ItemGroup>
+	  <Compile Remove="Infrastructure\Messaging\UserCreatedDirectoryConsumer.cs" />
+	</ItemGroup>
+
+	<ItemGroup>
 	  <None Include="Application\Commands\ReactivateTenantCommand.cs" />
 	</ItemGroup>
 

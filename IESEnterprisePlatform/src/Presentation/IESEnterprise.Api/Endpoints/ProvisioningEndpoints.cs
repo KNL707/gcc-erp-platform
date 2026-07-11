@@ -107,9 +107,18 @@ public static class ProvisioningEndpoints
             Guid id,
             IMediator mediator,
             CancellationToken ct) =>
-        {
-            await mediator.Send(new SubmitTenantForApprovalCommand(id), ct);
-            return Results.NoContent();
+        { 
+            try
+            {
+                await mediator.Send(new SubmitTenantForApprovalCommand(id), ct);
+                return Results.NoContent();
+            }
+            catch (Exception ex)
+            {
+                // Log the exception (you can use a logging framework here)
+                Console.WriteLine($"Error submitting tenant for approval: {ex.Message}");
+                return Results.Problem("An error occurred while submitting the tenant for approval.");
+            }
         }).AllowAnonymous();
 
         // POST /api/tenants/{id}/approve

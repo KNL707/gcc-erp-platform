@@ -94,7 +94,11 @@ public enum TenantSummaryStatus
     /// <summary>
     ///   The tenant is suspended and cannot read or write data. This value is not returned by ITenantStore, but is used in TenantResolutionMiddleware to return a 403 Forbidden response.
     /// </summary>
-    Suspended = 3, 
+    Suspended = 3,
+    /// <summary>
+    ///     The tenant is in the process of being provisioned and cannot read or write data. This value is not returned by ITenantStore, but is used in TenantResolutionMiddleware to return a 403 Forbidden response.
+    /// </summary>
+    Provisioning = 4,
 }
 
 /// <summary>

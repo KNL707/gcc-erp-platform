@@ -53,6 +53,15 @@ public static class SecurityExtensions
         services.AddScoped<IApplicationRoleRepository, SqlServerApplicationRoleRepository>();
         services.AddScoped<IDataAccessPolicyRepository, SqlServerDataAccessPolicyRepository>();
 
+        // SqlServerUserPreferencesStore confirmed working: table schema verified
+        // (security.UserPreferences — UserId, TenantId, Theme, UpdatedAt columns
+        // all present), migration applied. Swapped in from the temporary
+        // NoOpUserPreferencesStore placeholder, which was silently accepting
+        // writes and doing nothing — that was the actual root cause of theme
+        // preferences never persisting across login sessions.
+        services.AddScoped<IESEnterprise.SecurityAndAccess.Application.Ports.IUserPreferencesStore,
+            IESEnterprise.SecurityAndAccess.Infrastructure.Persistence.Repositories.SqlServerUserPreferencesStore>();
+
         // ── Password hasher (ASP.NET Core Identity convention) ────────────────
         services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();
 

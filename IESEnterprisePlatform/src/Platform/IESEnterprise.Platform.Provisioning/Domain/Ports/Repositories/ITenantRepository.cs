@@ -47,6 +47,12 @@ public interface ITenantRepository
     Task<IReadOnlyList<Tenant>> GetAllActiveAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Returns all Tenants, regardless of their status.
+    /// </summary>
+    /// <returns></returns>
+    Task<IReadOnlyList<Tenant>> GetAllAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Returns all Tenants currently in the given ProvisioningStatus.
     /// Session 3: used by the OpsPortal Approvals screen to list PendingApproval
     /// tenants (their TenantStatus is still Provisioning at that point, so
@@ -54,4 +60,5 @@ public interface ITenantRepository
     /// </summary>
     Task<IReadOnlyList<Tenant>> GetByProvisioningStatusAsync(
         ProvisioningStatus status, CancellationToken cancellationToken = default);
+
 }

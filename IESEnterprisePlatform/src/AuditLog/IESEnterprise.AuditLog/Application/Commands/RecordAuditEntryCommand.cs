@@ -12,7 +12,7 @@ namespace IESEnterprise.AuditLog.Application.Commands;
 /// resolved by the caller — this handler never performs a cross-context lookup.
 /// </summary>
 public sealed record RecordAuditEntryCommand(
-    Guid TenantId, Guid? BusinessUnitId,
+    Guid TenantId, string TenantSlug, Guid? BusinessUnitId,
     string SourceContext, string Action, Guid ActorUserId,
     string ActorDisplayName, string ActorEmail,
     string EntityType, string EntityId, string EntityDescription,
@@ -30,7 +30,7 @@ internal sealed class RecordAuditEntryHandler(IAuditEntryRepository repository)
             command.EntityType, command.EntityId, command.EntityDescription,
             command.DetailsJson);
 
-        await repository.AddAsync(entry, ct);
+        await repository.AddAsync(entry, command.TenantSlug, ct);
         return entry.Id.Value;
     }
 }

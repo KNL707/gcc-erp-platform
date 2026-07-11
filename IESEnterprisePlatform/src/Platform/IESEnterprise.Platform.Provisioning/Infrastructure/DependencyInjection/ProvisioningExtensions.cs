@@ -39,12 +39,18 @@ public static class ProvisioningExtensions
         services.AddScoped<ITenantRepository>(
             sp => sp.GetRequiredService<SqlServerTenantRepository>());
         services.AddScoped<ITenantStore>(
-            sp => sp.GetRequiredService<SqlServerTenantRepository>());
+            sp => sp.GetRequiredService<SqlServerTenantRepository>());        
+        services.AddScoped<IPlatformOperatorRepository, SqlServerPlatformOperatorRepository>();
+        
+        // R2 — Subdomain-First Tenant Resolution: central directory read-model
+        services.AddScoped<ITenantUserDirectoryRepository, SqlServerTenantUserDirectoryRepository>();
+
 
         // Session 4 — regional connection string resolution. Stub only: always
         // resolves to the single existing "Platform" connection regardless of
         // HostingRegion. Stateless / IConfiguration-backed, so Singleton is safe.
         services.AddSingleton<IRegionalConnectionStringProvider, SingleRegionConnectionStringProvider>();
+        
 
         services.AddSingleton<IKeyVaultService, NullKeyVaultService>();
         // Note: TenantMigrationOrchestrator requires IMigrationRunnerFactory

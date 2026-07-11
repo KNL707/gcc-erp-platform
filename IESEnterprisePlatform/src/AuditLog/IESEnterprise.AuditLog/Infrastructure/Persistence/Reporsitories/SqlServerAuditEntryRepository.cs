@@ -8,10 +8,11 @@ using Microsoft.EntityFrameworkCore;
 namespace IESEnterprise.AuditLog.Infrastructure.Persistence.Repositories;
 
 public sealed class SqlServerAuditEntryRepository(
-    AuditLogDbContext db, IOutboxDispatcher dispatcher) : IAuditEntryRepository
+    IAuditLogDbContextResolver dbResolver, IOutboxDispatcher dispatcher) : IAuditEntryRepository
 {
-    public async Task AddAsync(AuditEntry entry, CancellationToken ct = default)
+    public async Task AddAsync(AuditEntry entry, string tenantSlug, CancellationToken ct = default)
     {
+        await using var db = dbResolver.CreateFor(tenantSlug);
         await db.AuditEntries.AddAsync(entry, ct);
         await db.SaveChangesAsync(ct);
         await dispatcher.DispatchAsync(entry.DomainEvents, ct);
@@ -19,27 +20,28 @@ public sealed class SqlServerAuditEntryRepository(
     }
 
     public async Task<AuditEntry?> FindByIdAsync(
-        AuditEntryId id, TenantId tenantId, CancellationToken ct = default) =>
-        await db.AuditEntries.FirstOrDefaultAsync(
+        AuditEntryId id, TenantId tenantId, string tenantSlug, CancellationToken ct = default)
+    {
+        await using var db = dbResolver.CreateFor(tenantSlug);
+        return await db.AuditEntries.FirstOrDefaultAsync(
             e => EF.Property<Guid>(e, "Id") == id.Value
               && EF.Property<Guid>(e, "TenantId") == tenantId.Value, ct);
+    }
 
     public async Task<IReadOnlyList<AuditEntry>> ListByTenantAsync(
-        TenantId tenantId, Guid? businessUnitId, string? sourceContext,
+        TenantId tenantId, string tenantSlug, Guid? businessUnitId, string? sourceContext,
         DateTimeOffset? from, DateTimeOffset? to,
         int page, int pageSize, CancellationToken ct = default)
     {
+        await using var db = dbResolver.CreateFor(tenantSlug);
+
         var query = db.AuditEntries.AsNoTracking()
             .Where(e => EF.Property<Guid>(e, "TenantId") == tenantId.Value);
 
-        if (businessUnitId is not null)
-            query = query.Where(e => e.BusinessUnitId == businessUnitId);
-        if (!string.IsNullOrWhiteSpace(sourceContext))
-            query = query.Where(e => e.SourceContext == sourceContext);
-        if (from is not null)
-            query = query.Where(e => e.OccurredAt >= from);
-        if (to is not null)
-            query = query.Where(e => e.OccurredAt <= to);
+        if (businessUnitId is not null) query = query.Where(e => e.BusinessUnitId == businessUnitId);
+        if (!string.IsNullOrWhiteSpace(sourceContext)) query = query.Where(e => e.SourceContext == sourceContext);
+        if (from is not null) query = query.Where(e => e.OccurredAt >= from);
+        if (to is not null) query = query.Where(e => e.OccurredAt <= to);
 
         return await query
             .OrderByDescending(e => e.OccurredAt)

@@ -14,6 +14,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Remove="Infrastructure\Persistence\NoOpUserPreferencesStore.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\Platform\IESEnterprise.Platform.SharedKernel\IESEnterprise.Platform.SharedKernel.csproj" />
     <ProjectReference Include="..\..\Platform\IESEnterprise.Platform.Multitenancy\IESEnterprise.Platform.Multitenancy.csproj" />
   </ItemGroup>

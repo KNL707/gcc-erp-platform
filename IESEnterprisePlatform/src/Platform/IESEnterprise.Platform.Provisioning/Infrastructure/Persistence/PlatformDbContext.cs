@@ -1,4 +1,5 @@
 using IESEnterprise.Platform.Provisioning.Domain.Aggregates;
+using IESEnterprise.Platform.Provisioning.Domain.ReadModels;
 using IESEnterprise.Platform.Provisioning.Domain.ValueObjects;
 using IESEnterprise.Platform.Provisioning.Infrastructure.Persistence.Configurations;
 using MassTransit;
@@ -10,7 +11,8 @@ namespace IESEnterprise.Platform.Provisioning.Infrastructure.Persistence;
 
 /// <summary>
 /// The platform-level DbContext. Uses the "platform" schema.
-/// Owns: Tenants, MassTransit Outbox/Inbox tables, OpenIddict auth tables.
+/// Owns: Tenants, TenantUserDirectoryEntries (R2 read-model), MassTransit
+/// Outbox/Inbox tables, OpenIddict auth tables.
 ///
 /// OpenIddict tables live here because the API is the embedded IDP (ADR-006).
 /// They are schema-scoped to "platform" alongside the Tenant and Outbox tables.
@@ -47,6 +49,9 @@ public sealed class PlatformDbContext : DbContext
     }
 
     public DbSet<Tenant> Tenants => Set<Tenant>();
+    public DbSet<TenantUserDirectoryEntry> TenantUserDirectoryEntries => Set<TenantUserDirectoryEntry>();
+    public DbSet<PlatformOperator> PlatformOperators => Set<PlatformOperator>();
+
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -58,6 +63,10 @@ public sealed class PlatformDbContext : DbContext
         // at EF Core 10 design-time (rule 5.13).
         modelBuilder.ApplyConfiguration(new TenantConfiguration());
 
+        // ── TenantUserDirectoryEntry read-model (R2 — Subdomain-First Tenant
+        //    Resolution plan). Same explicit-registration rule as above.
+        modelBuilder.ApplyConfiguration(new TenantUserDirectoryEntryConfiguration());
+        modelBuilder.ApplyConfiguration(new PlatformOperatorConfiguration());
         // ── MassTransit Transactional Outbox ──────────────────────────────────
         modelBuilder.AddInboxStateEntity();
         modelBuilder.AddOutboxMessageEntity();

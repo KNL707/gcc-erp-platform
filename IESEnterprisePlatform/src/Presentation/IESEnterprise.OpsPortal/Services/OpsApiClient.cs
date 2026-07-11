@@ -134,6 +134,8 @@ public sealed class OpsApiClient
     /// <summary>Rejects a PendingApproval tenant with a reason. PendingApproval -> Rejected.</summary>
     public Task RejectTenantAsync(Guid id, string reason, CancellationToken ct = default) =>
         PostAsync($"/api/tenants/{id}/reject", new RejectTenantRequest(reason), ct);
+
+
 }
 
 // ── DTOs — OpsPortal namespace, parallel to API contracts, never shared ───────
@@ -144,10 +146,8 @@ public sealed record TenantSummaryResponse(
     string CompanyName,
     string Slug,
     string Status,
-    DateTimeOffset ProvisionedAt,
-    // NEW (Session 3) — defaults so this still deserializes if the API's
-    // ListTenantsQuery handler hasn't been updated to populate it yet.
-    string ProvisioningStatus = "Draft");
+    string ProvisioningStatus,
+    DateTimeOffset ProvisionedAt);
 
 /// <summary>Matches GetTenantQuery → TenantResponse from Provisioning.</summary>
 public sealed record TenantDetailResponse(

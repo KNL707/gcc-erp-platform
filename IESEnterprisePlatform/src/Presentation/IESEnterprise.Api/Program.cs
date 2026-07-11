@@ -8,11 +8,8 @@ using IESEnterprise.CustomerRelationship.Infrastructure.DependencyInjection;
 using IESEnterprise.CustomerRelationship.Infrastructure.Messaging;
 using IESEnterprise.EnterpriseStructure.Infrastructure.Extensions;
 using IESEnterprise.FinancialLedger.Infrastructure.DependencyInjection;
-using IESEnterprise.Platform.MigrationRunner.Infrastructure;
-using IESEnterprise.Platform.MigrationRunner.Messaging;
 using IESEnterprise.Platform.Multitenancy;
 using IESEnterprise.Platform.Provisioning.Application.Commands;
-using IESEnterprise.Platform.Provisioning.Application.Ports;
 using IESEnterprise.Platform.Provisioning.Application.Queries;
 using IESEnterprise.Platform.Provisioning.Infrastructure;
 using IESEnterprise.Platform.Provisioning.Infrastructure.Archival;
@@ -20,7 +17,6 @@ using IESEnterprise.Platform.Provisioning.Infrastructure.DependencyInjection;
 using IESEnterprise.Platform.Provisioning.Infrastructure.Messaging;
 using IESEnterprise.Platform.Provisioning.Infrastructure.Persistence;
 using IESEnterprise.Platform.Provisioning.Infrastructure.Persistence.Outbox;
-using IESEnterprise.Platform.Provisioning.Infrastructure.Services;
 using IESEnterprise.SalesManagement.Infrastructure.DependencyInjection;
 using IESEnterprise.SecurityAndAccess.Application.Commands;
 using IESEnterprise.SecurityAndAccess.Application.Ports;
@@ -28,11 +24,9 @@ using IESEnterprise.SecurityAndAccess.Application.Queries;
 using IESEnterprise.SecurityAndAccess.Infrastructure.DependencyInjection;
 using IESEnterprise.SecurityAndAccess.Infrastructure.Services;
 using MassTransit;
-using MassTransit.RabbitMqTransport;
 using MediatR;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
-using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using OpenIddict.Abstractions;
@@ -49,7 +43,6 @@ builder.Services.AddMultitenancy();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUser, HttpContextCurrentUser>();
 builder.Services.AddScoped<IOutboxDispatcher, MassTransitOutboxDispatcher>();
-builder.Services.AddScoped<IMigrationRunnerFactory, SqlMigrationRunnerFactory>();
 // ── MediatR ───────────────────────────────────────────────────────────────────
 builder.Services.AddMediatR(cfg =>
 {
@@ -87,9 +80,9 @@ builder.Services.AddMassTransit(x =>
 {
     x.AddConsumer<CampaignResponseRecordedConsumer>();
     x.AddConsumer<TenantSubmittedForApprovalConsumer>();   
-    x.AddConsumer<TenantProvisioningStartedConsumer>();
     x.AddConsumer<TenantSuspendedConsumer>();
     x.AddConsumer<ArchiveTenantAfterGracePeriodConsumer>();
+    x.AddConsumer<TenantApprovedConsumer>();
     x.AddCampaignManagementConsumers();
     x.AddDelayedMessageScheduler();
     x.AddConsumer<TenantLifecycleAuditConsumer>();
@@ -167,7 +160,7 @@ builder.Services.AddOpenIddict()
     })
     .AddServer(options =>
     {
-        options.SetIssuer(new Uri(issuerUrl));
+        options.SetIssuer(new Uri(issuerUrl.TrimEnd('/') + "/"));
         options.SetAuthorizationEndpointUris("/connect/authorize")
                .SetTokenEndpointUris("/connect/token")
                .SetEndSessionEndpointUris("/connect/logout")
@@ -257,8 +250,8 @@ builder.Services.AddAuthorization(options =>
 
 builder.Services.AddOpenApi();
 builder.Services.AddHostedService<OpenIddictSeeder>();
-builder.Services.AddHostedService<IESEnterprise.Platform.Provisioning.Infrastructure.DevTenantSeeder>();
-builder.Services.AddScoped<TenantMigrationOrchestrator>();
+builder.Services.AddHostedService<DevTenantSeeder>();
+builder.Services.AddHostedService<PlatformOperatorSeeder>();
 
 // ── Session 6 — ApiRateLimitPerMinute: hard-block, no bypass ──────────────────
 // TenantQuotaContext is populated once per request (see the small middleware
@@ -278,6 +271,17 @@ builder.Services.AddRateLimiter(options =>
             "{\"error\":\"rate_limit_exceeded\",\"message\":\"Too many requests for this tenant. Please slow down.\"}",
             ct);
     };
+
+    options.AddPolicy("WorkspaceLookup", httpContext =>
+        RateLimitPartition.GetSlidingWindowLimiter(
+            partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            factory: _ => new SlidingWindowRateLimiterOptions
+            {
+                PermitLimit = 5,
+                Window = TimeSpan.FromMinutes(1),
+                SegmentsPerWindow = 4,
+                QueueLimit = 0 // reject immediately — anti-enumeration, not fairness/backpressure
+            }));
 
     // A single global limiter, partitioned per tenant. No named policy is
     // attached per-endpoint — every tenant-scoped request goes through this,
@@ -317,10 +321,19 @@ var app = builder.Build();
 var seederLogger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("AdminUserSeeder");
 await AdminUserSeeder.SeedAsync(app.Services, seederLogger);
 
-app.UseMiddleware<IESEnterprise.Platform.Multitenancy.TenantResolutionMiddleware>();
+//app.UseMiddleware<IESEnterprise.Platform.Multitenancy.TenantResolutionMiddleware>();
 
 app.MapDefaultEndpoints();
 if (app.Environment.IsDevelopment()) app.MapOpenApi();
+
+// Cosmetic only — the Aspire dashboard links to the service root by default.
+// This project is a Minimal API + a couple of pre-auth Razor Pages; it has no
+// real "home page", so without this, clicking the link in Aspire's Resources
+// view always 404s. Not required for any functionality.
+app.MapGet("/", () => Results.Ok(new { status = "healthy", service = "IESEnterprise.Api" }))
+    .AllowAnonymous()
+    .ExcludeFromDescription();
+
 app.MapRazorPages();
 app.MapOpenIddictEndpoints();
 app.UseHttpsRedirection();
@@ -377,6 +390,7 @@ app.MapCampaignEndpoints();
 app.MapCrmEndpoints();
 app.MapSalesEndpoints();
 app.MapSecurityEndpoints();
+app.MapWorkspaceLookupEndpoints();
 
 // ── GET /connect/authorize ────────────────────────────────────────────────────
 app.MapGet("/connect/authorize", async (HttpContext ctx) =>
@@ -422,15 +436,35 @@ app.MapPost("/account/login/identify", async (HttpContext ctx) =>
 
     var mediator = ctx.RequestServices.GetRequiredService<IMediator>();
 
-    // Same generic error on "no such email" as on "wrong password" below —
-    // deliberately avoids confirming whether an email exists in the system.
-    var tenantId = await mediator.Send(new ResolveTenantIdByEmailQuery(email), ctx.RequestAborted);
+    var workspaces = await mediator.Send(new FindWorkspacesForEmailQuery(email), ctx.RequestAborted);
 
-    if (tenantId is null)
+    if (workspaces.Count == 0)
     {
         return Results.Redirect("/account/login?returnUrl=" + Uri.EscapeDataString(returnUrl) +
             "&error=" + Uri.EscapeDataString("Invalid email or password."));
     }
+
+    if (workspaces.Count > 1)
+    {
+        // Stopgap per earlier agreement — treat as failure until a real picker exists.
+        return Results.Redirect("/account/login?returnUrl=" + Uri.EscapeDataString(returnUrl) +
+            "&error=" + Uri.EscapeDataString("Invalid email or password."));
+    }
+
+    // Exactly one match — resolve slug -> the real Tenant record to get TenantId.
+    var tenantStore = ctx.RequestServices.GetRequiredService<ITenantStore>();
+    var tenant = await tenantStore.FindBySlugAsync(workspaces[0].TenantSlug, ctx.RequestAborted);
+
+    if (tenant is null)
+    {
+        // Directory says this email belongs to a workspace that no longer resolves
+        // (deleted/renamed since the directory entry was written) — same generic
+        // failure, not a 500.
+        return Results.Redirect("/account/login?returnUrl=" + Uri.EscapeDataString(returnUrl) +
+            "&error=" + Uri.EscapeDataString("Invalid email or password."));
+    }
+
+    var tenantId = tenant.TenantId; // proceed exactly as the old code did from here
 
     var sso = await mediator.Send(new GetTenantSsoConfigQuery(tenantId.Value), ctx.RequestAborted);
 

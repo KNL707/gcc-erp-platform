@@ -12,7 +12,6 @@ namespace IESEnterprise.Platform.Provisioning.Application.Commands.ApproveTenant
 /// which begins provisioning. Called from the OpsPortal Approvals screen.
 /// </summary>
 [Permission("Tenant:Approve")]
-
 public sealed record ApproveTenantCommand(Guid TenantId) : ICommand<Unit>;
 
 internal sealed class ApproveTenantHandler(

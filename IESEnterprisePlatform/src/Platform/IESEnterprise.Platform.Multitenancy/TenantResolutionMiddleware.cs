@@ -66,6 +66,9 @@ public sealed class TenantResolutionMiddleware
         "/login",                 // Login page — accessible before tenant is known
         "/logout",                // Logout — clears session, no tenant needed
         "/account",               // Login/logout pages
+        "/workspace",             // Tenant picker page — this middleware redirects here when
+                                   // no subdomain/header is present; MUST be excluded or the
+                                   // picker page itself triggers another redirect (infinite loop)
         "/favicon.ico",           // Browser auto-request
         "/openapi",               // OpenAPI JSON document (MapOpenApi default)
         "/swagger",               // Swagger UI (if added later)
@@ -108,8 +111,24 @@ public sealed class TenantResolutionMiddleware
 
         if (string.IsNullOrWhiteSpace(slug))
         {
+            // Distinguish "no subdomain at all" (redirect to the picker R4 built) from
+            // "a header/claim attempt was made and still failed" (keep the existing
+            // diagnostic 400 — that case is a client/API-integration bug, not an end
+            // user who just typed the bare domain, and deserves a real error, not a
+            // silent redirect that would hide it).
+            var host = context.Request.Host.Host;
+            var hasSubdomainAttempt = host.Split('.').Length >= 3;
+            var hasHeaderAttempt = context.Request.Headers.ContainsKey("X-Tenant-Slug");
+
+            if (!hasSubdomainAttempt && !hasHeaderAttempt)
+            {
+                _logger.LogDebug("No subdomain present — redirecting to workspace picker. Host: {Host}", host);
+                context.Response.Redirect("/workspace");
+                return;
+            }
+
             _logger.LogWarning(
-                "Tenant resolution failed — no slug found. Path: {Path}", path);
+                "Tenant resolution failed — slug found in host/header but did not resolve. Path: {Path}", path);
 
             context.Response.StatusCode = StatusCodes.Status400BadRequest;
             await context.Response.WriteAsync(
@@ -146,6 +165,17 @@ public sealed class TenantResolutionMiddleware
             context.Response.StatusCode = StatusCodes.Status403Forbidden;
             await context.Response.WriteAsync(
                 $"Tenant '{slug}' is suspended.");
+            return;
+        }
+
+        if (tenant.Status == TenantSummaryStatus.Provisioning)
+        {
+            _logger.LogInformation(
+                "Tenant resolution blocked — slug '{Slug}' is still provisioning.", slug);
+
+            context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+            await context.Response.WriteAsync(
+                $"Tenant '{slug}' is being provisioned. Please try again shortly.");
             return;
         }
 

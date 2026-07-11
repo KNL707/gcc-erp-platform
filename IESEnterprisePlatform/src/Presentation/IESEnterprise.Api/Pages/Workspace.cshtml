@@ -1,0 +1,504 @@
+@page "/workspace"
+@model IESEnterprise.Api.Pages.WorkspaceModel
+@{
+    // Standalone page — no confirmed shared _Layout.cshtml exists for Razor Pages in
+    // this app yet (LoginPageModel never renders a view, so there was nothing to check
+    // this against). If a shared layout is introduced later, reconcile this page to use
+    // it instead of duplicating <html>/<head> here.
+    Layout = null;
+}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>IES Enterprise — Find your workspace</title>
+
+    @* Best-guess reference to the Radzen Material Dark bundle already used on the Blazor
+       side. NOT VERIFIED against this project's actual App.razor <head> in this session —
+       confirm the exact filename there before relying on it. If the path is wrong the
+       request 404s silently (onerror removes the tag) and the hand-built CSS below, which
+       approximates the same Material Dark palette, still renders a correct, on-brand page. *@
+    <link rel="stylesheet" href="_content/Radzen.Blazor/css/material-dark-base.css" onerror="this.remove()" />
+
+    <style>
+        /* Fallback / base styling — approximates Radzen Material Dark tokens.
+           If the stylesheet above loads successfully and defines these same
+           custom properties, its values take precedence automatically since
+           this block is not !important and comes first in source order. */
+        :root {
+            --rz-base-background-color: #263238;
+            --rz-surface-color: #2f3b42;
+            --rz-primary: #1e88e5;
+            --rz-primary-hover: #1976d2;
+            --rz-text-color: #eceff1;
+            --rz-text-secondary-color: #90a4ae;
+            --rz-danger: #ef5350;
+            --rz-border-color: #37474f;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: radial-gradient(circle at top, #2c3a42 0%, var(--rz-base-background-color) 65%);
+            font-family: "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            color: var(--rz-text-color);
+        }
+
+        .workspace-card {
+            width: 100%;
+            max-width: 400px;
+            margin: 24px;
+            padding: 40px 36px;
+            background: var(--rz-surface-color);
+            border: 1px solid var(--rz-border-color);
+            border-radius: 12px;
+            box-shadow: 0 20px 48px rgba(0, 0, 0, 0.45);
+        }
+
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 28px;
+        }
+
+        .brand-mark {
+            width: 34px;
+            height: 34px;
+            border-radius: 8px;
+            background: linear-gradient(135deg, var(--rz-primary), #64b5f6);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 700;
+            color: #0b1418;
+            font-size: 15px;
+            flex-shrink: 0;
+        }
+
+        .brand-name {
+            font-size: 15px;
+            font-weight: 600;
+            letter-spacing: .2px;
+        }
+
+        h1 {
+            font-size: 22px;
+            font-weight: 600;
+            margin: 0 0 6px;
+        }
+
+        .subtitle {
+            font-size: 14px;
+            color: var(--rz-text-secondary-color);
+            margin: 0 0 28px;
+            line-height: 1.5;
+        }
+
+        label {
+            display: block;
+            font-size: 13px;
+            font-weight: 500;
+            color: var(--rz-text-secondary-color);
+            margin-bottom: 8px;
+        }
+
+        .slug-input-row {
+            display: flex;
+            align-items: stretch;
+            border: 1px solid var(--rz-border-color);
+            border-radius: 8px;
+            overflow: hidden;
+            background: #1e262b;
+            transition: border-color .15s ease;
+        }
+
+        .slug-input-row:focus-within {
+            border-color: var(--rz-primary);
+        }
+
+        .slug-input-row input {
+            flex: 1;
+            min-width: 0;
+            border: none;
+            outline: none;
+            background: transparent;
+            padding: 13px 14px;
+            font-size: 15px;
+            color: var(--rz-text-color);
+        }
+
+        .slug-suffix {
+            display: flex;
+            align-items: center;
+            padding: 0 14px;
+            font-size: 14px;
+            color: var(--rz-text-secondary-color);
+            background: #232c31;
+            border-left: 1px solid var(--rz-border-color);
+            white-space: nowrap;
+        }
+
+        .field-error {
+            margin-top: 10px;
+            font-size: 13px;
+            color: var(--rz-danger);
+        }
+
+        button[type="submit"] {
+            width: 100%;
+            margin-top: 22px;
+            padding: 13px;
+            border: none;
+            border-radius: 8px;
+            background: var(--rz-primary);
+            color: #ffffff;
+            font-size: 15px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background .15s ease;
+        }
+
+        button[type="submit"]:hover {
+            background: var(--rz-primary-hover);
+        }
+
+        .divider {
+            margin: 26px 0 18px;
+            border: none;
+            border-top: 1px solid var(--rz-border-color);
+        }
+
+        .secondary-action {
+            font-size: 13px;
+            color: var(--rz-text-secondary-color);
+            text-align: center;
+        }
+
+        .secondary-action .disabled-link {
+            color: var(--rz-text-secondary-color);
+            opacity: .6;
+            cursor: not-allowed;
+            text-decoration: underline dotted;
+        }
+
+        .secondary-action .lookup-trigger {
+            color: var(--rz-primary);
+            cursor: pointer;
+            text-decoration: underline dotted;
+            background: none;
+            border: none;
+            font: inherit;
+            padding: 0;
+        }
+
+        .secondary-action .lookup-trigger:hover {
+            color: var(--rz-primary-hover);
+        }
+
+        .email-lookup-panel {
+            margin-top: 18px;
+            display: none;
+        }
+
+        .email-lookup-panel.open {
+            display: block;
+        }
+
+        .email-lookup-row {
+            display: flex;
+            align-items: stretch;
+            gap: 8px;
+        }
+
+        .email-lookup-row input[type="email"] {
+            flex: 1 1 auto;
+            width: 100% !important;
+            min-width: 0;
+            box-sizing: border-box;
+            border: 1px solid var(--rz-border-color);
+            border-radius: 8px;
+            background: #1e262b;
+            padding: 11px 14px;
+            font-size: 14px;
+            color: var(--rz-text-color);
+            outline: none;
+        }
+
+        .email-lookup-row input[type="email"]:focus {
+            border-color: var(--rz-primary);
+        }
+
+        .email-lookup-row button {
+            flex: 0 0 auto;
+            width: auto !important;
+            min-width: 84px;
+            border: none;
+            border-radius: 8px;
+            background: var(--rz-primary);
+            color: #fff;
+            font-size: 14px;
+            font-weight: 600;
+            padding: 0 18px;
+            cursor: pointer;
+        }
+
+        .email-lookup-row button:hover {
+            background: var(--rz-primary-hover);
+        }
+
+        .email-lookup-row button:disabled {
+            opacity: .6;
+            cursor: not-allowed;
+        }
+
+        .lookup-status {
+            margin-top: 10px;
+            font-size: 13px;
+            color: var(--rz-text-secondary-color);
+        }
+
+        .lookup-status.error {
+            color: var(--rz-danger);
+        }
+
+        .lookup-results {
+            list-style: none;
+            margin: 12px 0 0;
+            padding: 0;
+        }
+
+        .lookup-result-item + .lookup-result-item {
+            margin-top: 6px;
+        }
+
+        .lookup-result-item a {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 10px;
+            padding: 10px 14px;
+            border: 1px solid var(--rz-border-color);
+            border-radius: 8px;
+            background: #1e262b;
+            color: var(--rz-text-color);
+            text-decoration: none;
+            font-size: 14px;
+            transition: border-color .15s ease, background .15s ease;
+        }
+
+        .lookup-result-item a:hover {
+            border-color: var(--rz-primary);
+            background: #232c31;
+        }
+
+        .lookup-result-item .company-name {
+            font-weight: 600;
+        }
+
+        .lookup-result-item .tenant-slug {
+            color: var(--rz-text-secondary-color);
+            font-size: 12px;
+        }
+    </style>
+</head>
+<body>
+    <main class="workspace-card">
+        <div class="brand">
+            <div class="brand-mark">IE</div>
+            <div class="brand-name">IES Enterprise</div>
+        </div>
+
+        <h1>Find your workspace</h1>
+        <p class="subtitle">Enter your workspace address to sign in.</p>
+
+        <form method="post" novalidate>
+            <label for="WorkspaceSlug">Workspace address</label>
+            <div class="slug-input-row">
+                <input type="text"
+                       id="WorkspaceSlug"
+                       name="WorkspaceSlug"
+                       value="@Model.WorkspaceSlug"
+                       placeholder="acme"
+                       autocomplete="off"
+                       autocapitalize="none"
+                       spellcheck="false"
+                       maxlength="63"
+                       required />
+                <span class="slug-suffix">.@Model.DisplayBaseDomain</span>
+            </div>
+
+            @if (!string.IsNullOrEmpty(Model.ErrorMessage))
+            {
+                <p class="field-error">@Model.ErrorMessage</p>
+            }
+
+            <button type="submit">Continue</button>
+        </form>
+
+        <hr class="divider" />
+        <p class="secondary-action">
+            Don't know your workspace address?
+            <button type="button" id="lookupTrigger" class="lookup-trigger">Find it by email</button>
+        </p>
+
+        <div class="email-lookup-panel" id="lookupPanel">
+            <form id="lookupForm" novalidate>
+                <label for="LookupEmail">Your email address</label>
+                <div class="email-lookup-row">
+                    <input type="email"
+                           id="LookupEmail"
+                           name="LookupEmail"
+                           placeholder="you@company.com"
+                           autocomplete="email"
+                           required />
+                    <button type="submit" id="lookupSubmit">Search</button>
+                </div>
+            </form>
+            <div id="lookupStatus" class="lookup-status" style="display:none;"></div>
+            <ul id="lookupResults" class="lookup-results"></ul>
+        </div>
+    </main>
+
+    <script>
+        // Base domain + current scheme/port, reused by the email-lookup results to
+        // build the same kind of link WorkspaceModel.OnPost() redirects to server-side —
+        // kept in one place (server-rendered here) so the two never drift apart.
+        var baseDomain = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.DisplayBaseDomain));
+    </script>
+
+    <script>
+        // Client-side check is UX-only — WorkspaceModel.OnPost() re-validates identically
+        // and is the actual gate. This only stops an obviously-empty submit early; it does
+        // NOT duplicate the full format/reserved-word messaging, to avoid maintaining two
+        // copies of that logic that can drift apart (see the ReservedSlugs comment in
+        // Workspace.cshtml.cs for why that's worth avoiding here specifically).
+        (function () {
+            var input = document.getElementById('WorkspaceSlug');
+            var form = input.closest('form');
+
+            form.addEventListener('submit', function (e) {
+                if (!input.value.trim()) {
+                    e.preventDefault();
+                    input.focus();
+                }
+            });
+        })();
+
+        // Email-lookup panel — calls the existing POST /account/find-workspaces
+        // endpoint (WorkspaceLookupEndpoints.cs). This is a plain Minimal API route,
+        // not a Razor Pages handler, so no antiforgery token is needed here (the app
+        // has no global antiforgery middleware registered — confirmed against
+        // Program.cs before wiring this).
+        (function () {
+            var trigger   = document.getElementById('lookupTrigger');
+            var panel     = document.getElementById('lookupPanel');
+            var form      = document.getElementById('lookupForm');
+            var emailInput = document.getElementById('LookupEmail');
+            var submitBtn = document.getElementById('lookupSubmit');
+            var statusEl  = document.getElementById('lookupStatus');
+            var resultsEl = document.getElementById('lookupResults');
+
+            trigger.addEventListener('click', function () {
+                var willOpen = !panel.classList.contains('open');
+                panel.classList.toggle('open');
+                if (willOpen) emailInput.focus();
+            });
+
+            function setStatus(message, isError) {
+                if (!message) {
+                    statusEl.style.display = 'none';
+                    statusEl.textContent = '';
+                    return;
+                }
+                statusEl.textContent = message;
+                statusEl.className = 'lookup-status' + (isError ? ' error' : '');
+                statusEl.style.display = 'block';
+            }
+
+            function buildWorkspaceUrl(slug) {
+                var scheme = window.location.protocol.replace(':', '');
+                var host = slug + '.' + baseDomain;
+                var port = window.location.port;
+                var isDefaultPort =
+                    (scheme === 'https' && (port === '' || port === '443')) ||
+                    (scheme === 'http' && (port === '' || port === '80'));
+                if (port && !isDefaultPort) host += ':' + port;
+                return scheme + '://' + host + '/';
+            }
+
+            function renderResults(workspaces) {
+                resultsEl.innerHTML = '';
+                if (!workspaces || workspaces.length === 0) {
+                    setStatus('No workspace found for that email address.', false);
+                    return;
+                }
+                setStatus(null);
+                workspaces.forEach(function (ws) {
+                    var li = document.createElement('li');
+                    li.className = 'lookup-result-item';
+                    var a = document.createElement('a');
+                    a.href = buildWorkspaceUrl(ws.tenantSlug);
+                    var nameSpan = document.createElement('span');
+                    nameSpan.className = 'company-name';
+                    nameSpan.textContent = ws.companyName;
+                    var slugSpan = document.createElement('span');
+                    slugSpan.className = 'tenant-slug';
+                    slugSpan.textContent = ws.tenantSlug + '.' + baseDomain;
+                    a.appendChild(nameSpan);
+                    a.appendChild(slugSpan);
+                    li.appendChild(a);
+                    resultsEl.appendChild(li);
+                });
+            }
+
+            form.addEventListener('submit', function (e) {
+                e.preventDefault();
+                var email = emailInput.value.trim();
+                if (!email) {
+                    emailInput.focus();
+                    return;
+                }
+
+                resultsEl.innerHTML = '';
+                setStatus('Searching…', false);
+                submitBtn.disabled = true;
+
+                fetch('/account/find-workspaces', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ email: email })
+                })
+                    .then(function (res) {
+                        if (!res.ok) {
+                            // Rate limiter (WorkspaceLookup policy) returns 429 when tripped —
+                            // surface that distinctly rather than a generic error.
+                            if (res.status === 429) {
+                                throw new Error('Too many attempts. Please wait a moment and try again.');
+                            }
+                            throw new Error('Something went wrong. Please try again.');
+                        }
+                        return res.json();
+                    })
+                    .then(function (data) {
+                        renderResults(data);
+                    })
+                    .catch(function (err) {
+                        setStatus(err.message || 'Something went wrong. Please try again.', true);
+                    })
+                    .finally(function () {
+                        submitBtn.disabled = false;
+                    });
+            });
+        })();
+    </script>
+</body>
+</html>

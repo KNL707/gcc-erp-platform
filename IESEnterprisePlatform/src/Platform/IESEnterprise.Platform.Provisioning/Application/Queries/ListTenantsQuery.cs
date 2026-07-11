@@ -19,6 +19,7 @@ public sealed record TenantSummaryResponse(
     string CompanyName,
     string Slug,
     string Status,
+    string ProvisioningStatus,
     DateTimeOffset ProvisionedAt);
 
 internal sealed class ListTenantsQueryHandler(
@@ -28,14 +29,9 @@ internal sealed class ListTenantsQueryHandler(
         ListTenantsQuery query,
         CancellationToken ct)
     {
-        // Load all — ITenantRepository does not expose filter queries.
-        // Filtering is applied in-memory on the read side (CQRS read path).
-        // Phase 2: push predicates into a dedicated read-model DbContext query.
-        var allActive = await repo.GetAllActiveAsync(ct);
+        var allTenants = await repo.GetAllAsync(ct);
+        IEnumerable<Tenant> results = allTenants;
 
-        IEnumerable<Tenant> results = allActive;
-
-        // Status filter — if "All" or null, skip
         if (!string.IsNullOrWhiteSpace(query.Status)
             && query.Status != "All"
             && Enum.TryParse<TenantStatus>(query.Status, ignoreCase: true, out var statusEnum))
@@ -43,7 +39,6 @@ internal sealed class ListTenantsQueryHandler(
             results = results.Where(t => t.Status == statusEnum);
         }
 
-        // Search filter — matches slug or company name (case-insensitive)
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
             var search = query.Search.Trim().ToLowerInvariant();
@@ -59,6 +54,7 @@ internal sealed class ListTenantsQueryHandler(
                 t.CompanyName,
                 t.Slug.Value,
                 t.Status.ToString(),
+                t.ProvisioningStatus.ToString(),   // NEW
                 t.ProvisionedAt))
             .ToList();
     }

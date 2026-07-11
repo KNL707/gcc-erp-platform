@@ -57,13 +57,34 @@ public static class OpenIddictEndpoints
             var request = context.GetOpenIddictServerRequest()
                 ?? throw new InvalidOperationException("OpenIddict request not found.");
 
+            if (request.IsAuthorizationCodeGrantType() || request.IsRefreshTokenGrantType())
+            {
+                var result = await context.AuthenticateAsync(
+                    OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
+
+                if (!result.Succeeded || result.Principal is null)
+                {
+                    context.Response.StatusCode = StatusCodes.Status400BadRequest;
+                    await context.Response.WriteAsJsonAsync(new
+                    {
+                        error = "invalid_grant",
+                        error_description = "The token is no longer valid."
+                    }, cancellationToken: ct);
+                    return;
+                }
+
+                await context.SignInAsync(
+                    OpenIddictServerAspNetCoreDefaults.AuthenticationScheme, result.Principal);
+                return;
+            }
+
             if (!request.IsPasswordGrantType())
             {
                 context.Response.StatusCode = StatusCodes.Status400BadRequest;
                 await context.Response.WriteAsJsonAsync(new
                 {
                     error = "unsupported_grant_type",
-                    error_description = "Only password grant is supported."
+                    error_description = "Supported grant types: password, authorization_code, refresh_token."
                 }, cancellationToken: ct);
                 return;
             }

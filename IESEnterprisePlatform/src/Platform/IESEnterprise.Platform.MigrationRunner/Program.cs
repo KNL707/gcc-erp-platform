@@ -25,6 +25,14 @@ using Microsoft.Extensions.Hosting;
 // same ITenantRepository/ITenantStore registration, same MediatR assembly scan.
 var builder = Host.CreateApplicationBuilder(args);
 
+// AddMemoryCache — required because SqlServerTenantRepository's constructor takes
+// IMemoryCache (used for its ITenantStore caching layer). The Api host has this
+// registered elsewhere in its own Program.cs; this is a separate Generic Host
+// with its own DI container, so it needs its own registration. Missing this
+// caused every TenantProvisioningStarted message to fault at consumer
+// activation with "Unable to resolve service for type 'IMemoryCache'".
+builder.Services.AddMemoryCache();
+
 builder.Services.AddProvisioning(builder.Configuration);
 
 // This is the ONLY process where these are registered — see

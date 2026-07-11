@@ -21,6 +21,7 @@ builder.Services.AddRazorPages();
 builder.Services.AddMemoryCache();
 builder.Services.AddCascadingAuthenticationState();
 
+builder.Services.AddRadzenComponents();
 builder.Services.AddScoped<DialogService>();
 builder.Services.AddScoped<NotificationService>();
 builder.Services.AddScoped<TooltipService>();
@@ -125,6 +126,7 @@ builder.Services.AddOpenIddict()
 
         options.UseAspNetCore()
                .EnableRedirectionEndpointPassthrough()
+               .EnablePostLogoutRedirectionEndpointPassthrough()
                .EnableStatusCodePagesIntegration();
 
         options.UseSystemNetHttp()
@@ -133,7 +135,7 @@ builder.Services.AddOpenIddict()
         options.DisableTokenStorage();
         options.AddRegistration(new OpenIddictClientRegistration
         {
-            Issuer = new Uri(apiBaseUrl),
+            Issuer = new Uri(apiBaseUrl.TrimEnd('/') + "/"),
             ClientId = "ies-web",
             ClientSecret = builder.Configuration["OpenIddict:Client:ClientSecret"]
                          ?? "WebAppSecret-Change-In-Production",

@@ -75,8 +75,6 @@ public sealed class SqlServerTenantRepository(
     public async Task UpdateAsync(
         Tenant tenant, CancellationToken cancellationToken = default)
     {
-        dbContext.Tenants.Update(tenant);
-
         foreach (var domainEvent in tenant.DomainEvents)
             await publishEndpoint.Publish(domainEvent, domainEvent.GetType(), cancellationToken);
 
@@ -109,10 +107,10 @@ public sealed class SqlServerTenantRepository(
             return cached;
 
         var tenant = await dbContext.Tenants
-            .FirstOrDefaultAsync(t =>
-                t.Slug == new TenantSlug(slug) &&
-                (t.Status == TenantStatus.Active || t.Status == TenantStatus.Readonly || t.Status == TenantStatus.Suspended),
-                cancellationToken);
+        .FirstOrDefaultAsync(t =>
+        t.Slug == new TenantSlug(slug) &&
+        (t.Status == TenantStatus.Active || t.Status == TenantStatus.Readonly || t.Status == TenantStatus.Suspended || t.Status == TenantStatus.Provisioning),
+        cancellationToken);
 
         if (tenant is null)
             return null;
@@ -133,10 +131,10 @@ public sealed class SqlServerTenantRepository(
             return cached;
 
         var tenant = await dbContext.Tenants
-            .FirstOrDefaultAsync(t =>
-                t.Id == new TenantId(tenantId.Value) &&
-                (t.Status == TenantStatus.Active || t.Status == TenantStatus.Readonly || t.Status == TenantStatus.Suspended),
-                cancellationToken);
+        .FirstOrDefaultAsync(t =>
+        t.Id == new TenantId(tenantId.Value) &&
+        (t.Status == TenantStatus.Active || t.Status == TenantStatus.Readonly || t.Status == TenantStatus.Suspended),
+        cancellationToken);
 
         if (tenant is null)
             return null;
@@ -178,6 +176,7 @@ public sealed class SqlServerTenantRepository(
             TenantStatus.Active => TenantSummaryStatus.Active,
             TenantStatus.Readonly => TenantSummaryStatus.Readonly,
             TenantStatus.Suspended => TenantSummaryStatus.Suspended,
+            TenantStatus.Provisioning => TenantSummaryStatus.Provisioning,
             _ => throw new InvalidOperationException(
                 $"Tenant '{tenant.Id}' with status '{tenant.Status}' should have been filtered " +
                 "out of the query before reaching MapToSummary — only Active/Readonly/Suspended are mappable."),
@@ -189,4 +188,7 @@ public sealed class SqlServerTenantRepository(
         cache.Remove($"tenant:slug:{slug}");
         // id-based cache entry will expire naturally
     }
+
+    public async Task<IReadOnlyList<Tenant>> GetAllAsync(CancellationToken cancellationToken = default) =>
+    await dbContext.Tenants.ToListAsync(cancellationToken);
 }

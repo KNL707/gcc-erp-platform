@@ -21,7 +21,7 @@
                 <!-- Company Name -->
                 <RadzenStack Gap="0.25rem">
                     <RadzenLabel Text="Company Name *" />
-                    <RadzenTextBox @bind-Value="_model.CompanyName"
+                    <RadzenTextBox Name="CompanyName" @bind-Value="_model.CompanyName"
                                    Placeholder="e.g. Acme Enterprises Ltd"
                                    Style="width:100%;" />
                     <RadzenRequiredValidator Component="CompanyName" Text="Company name is required." />
@@ -30,7 +30,7 @@
                 <!-- Tenant Slug -->
                 <RadzenStack Gap="0.25rem">
                     <RadzenLabel Text="Tenant Slug *" />
-                    <RadzenTextBox @bind-Value="_model.Slug"
+                    <RadzenTextBox Name="Slug" @bind-Value="_model.Slug"
                                    Placeholder="e.g. acme-enterprises"
                                    Style="width:100%;"
                                    Change="@NormaliseSlug" />
@@ -48,7 +48,7 @@
                 <!-- Owner Email -->
                 <RadzenStack Gap="0.25rem">
                     <RadzenLabel Text="Owner Email *" />
-                    <RadzenTextBox @bind-Value="_model.OwnerEmail"
+                    <RadzenTextBox Name="OwnerEmail" @bind-Value="_model.OwnerEmail"
                                    Placeholder="owner@company.com"
                                    Style="width:100%;" />
                     <RadzenRequiredValidator Component="OwnerEmail" Text="Owner email is required." />
@@ -58,7 +58,7 @@
                 <!-- Template -->
                 <RadzenStack Gap="0.25rem">
                     <RadzenLabel Text="Provisioning Template *" />
-                    <RadzenDropDown @bind-Value="_model.TemplateCode"
+                    <RadzenDropDown Name="TemplateCode" @bind-Value="_model.TemplateCode"
                                     Data="_templates"
                                     TextProperty="DisplayName"
                                     ValueProperty="Code"

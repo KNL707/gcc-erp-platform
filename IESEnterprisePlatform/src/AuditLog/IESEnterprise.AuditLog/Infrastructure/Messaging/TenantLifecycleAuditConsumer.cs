@@ -70,17 +70,18 @@ public sealed class TenantLifecycleAuditConsumer(IMediator mediator) :
             context.CancellationToken);
 
     private Task Record(
-        Guid tenantId, string slug, string action, string? detailsJson, CancellationToken ct) =>
-        mediator.Send(new RecordAuditEntryCommand(
-            TenantId: tenantId,
-            BusinessUnitId: null,
-            SourceContext: SourceContext,
-            Action: action,
-            ActorUserId: SystemActorId,
-            ActorDisplayName: SystemActorName,
-            ActorEmail: SystemActorEmail,
-            EntityType: "Tenant",
-            EntityId: tenantId.ToString(),
-            EntityDescription: slug,
-            DetailsJson: detailsJson), ct);
+    Guid tenantId, string slug, string action, string? detailsJson, CancellationToken ct) =>
+    mediator.Send(new RecordAuditEntryCommand(
+        TenantId: tenantId,
+        TenantSlug: slug,
+        BusinessUnitId: null,
+        SourceContext: SourceContext,
+        Action: action,
+        ActorUserId: SystemActorId,
+        ActorDisplayName: SystemActorName,
+        ActorEmail: SystemActorEmail,
+        EntityType: "Tenant",
+        EntityId: tenantId.ToString(),
+        EntityDescription: slug,
+        DetailsJson: detailsJson), ct);
 }

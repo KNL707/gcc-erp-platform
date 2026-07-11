@@ -417,11 +417,26 @@ internal sealed class RevokeRoleFromUserHandler(IUserRepository userRepo)
 internal sealed class SetUserThemePreferenceHandler(IUserPreferencesStore preferencesStore)
     : IRequestHandler<SetUserThemePreferenceCommand, Unit>
 {
-    // Free Radzen Blazor themes only. Material 3 / Fluent are Pro-only — do not
+    // Free Radzen Blazor themes only — all 10, confirmed against Radzen's
+    // official GitHub README (github.com/radzenhq/radzen-blazor) and live
+    // theme-service demo (blazor.radzen.com/theme-service): 5 light + their
+    // dark variants. Note "Default"'s dark variant is officially just named
+    // "Dark", not "Default Dark" — that's not a typo below.
+    // Material 3 (+ Dark/Expressive) and Fluent (+ Dark) are Pro-only — do not
     // add them here without confirming an active Radzen Blazor Pro license.
+    //
+    // BUG FIX: this whitelist previously only had the 5 light entries, so any
+    // dark theme selected in ThemeSwitcher.razor threw here (500), silently
+    // swallowed by that component's best-effort catch block — the theme
+    // applied visually for the session but never persisted, reverting to
+    // "material" on every subsequent login.
     internal static readonly HashSet<string> AllowedThemes = new(StringComparer.OrdinalIgnoreCase)
     {
-        "material", "standard", "default", "humanistic", "software"
+        "material",   "material-dark",
+        "standard",   "standard-dark",
+        "default",    "dark",
+        "humanistic", "humanistic-dark",
+        "software",   "software-dark"
     };
 
     public async Task<Unit> Handle(SetUserThemePreferenceCommand cmd, CancellationToken ct)

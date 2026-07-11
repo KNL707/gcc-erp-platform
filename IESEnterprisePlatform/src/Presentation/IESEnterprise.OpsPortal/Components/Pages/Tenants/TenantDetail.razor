@@ -4,6 +4,8 @@
 @inject NavigationManager Nav
 @inject NotificationService Notifications
 @inject DialogService Dialog
+@inject Radzen.DialogService DialogService
+@inject Radzen.NotificationService Notifications
 
 <PageTitle>Tenant Detail — IES Ops Portal</PageTitle>
 
@@ -25,8 +27,8 @@ else
             <RadzenButton Icon="arrow_back" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
                           Click="@(() => Nav.NavigateTo("/tenants"))" />
             <RadzenText TextStyle="TextStyle.H4">@_tenant.CompanyName</RadzenText>
-            <RadzenBadge BadgeStyle="@Badge(_tenant.Status)" Text="@_tenant.Status" />
-            <RadzenBadge BadgeStyle="@ProvisioningBadge(_tenant.ProvisioningStatus)" Text="@_tenant.ProvisioningStatus" />
+            <RadzenBadge BadgeStyle="@Badge(_tenant.Status)" Text="@($"Infrastructure: {_tenant.Status}")" />
+            <RadzenBadge BadgeStyle="@ProvisioningBadge(_tenant.ProvisioningStatus)" Text="@($"Approval: {_tenant.ProvisioningStatus}")" />
         </RadzenStack>
 
         @if (_tenant.ProvisioningStatus == "Rejected" && !string.IsNullOrWhiteSpace(_tenant.RejectionReason))
@@ -89,16 +91,30 @@ else
                 </RadzenStack>
             </RadzenCard>
         }
-
         <RadzenCard>
             <RadzenText TextStyle="TextStyle.H6" Style="margin-bottom:1rem;">Actions</RadzenText>
             <RadzenStack Orientation="Orientation.Horizontal" Gap="0.75rem">
+
+                @* 1. Draft State: Submit for Approval *@
                 @if (_tenant.ProvisioningStatus == "Draft")
                 {
                     <RadzenButton Text="Submit for Approval" Icon="send"
                                   ButtonStyle="ButtonStyle.Primary" IsBusy="_busy"
                                   Click="@SubmitForApprovalAsync" />
                 }
+
+                @* 2. PendingApproval State: Approve or Reject *@
+                @if (_tenant.ProvisioningStatus == "PendingApproval")
+                {
+                    <RadzenButton Text="Approve Tenant" Icon="check"
+                                  ButtonStyle="ButtonStyle.Success" IsBusy="_busy"
+                                  Click="@ApproveAsync" />
+                    <RadzenButton Text="Reject Tenant" Icon="close"
+                                  ButtonStyle="ButtonStyle.Danger" IsBusy="_busy"
+                                  Click="@RejectAsync" />
+                }
+
+                @* 3. Active/Suspended State: Lifecycle Management *@
                 @if (_tenant.Status == "Active")
                 {
                     <RadzenButton Text="Suspend Tenant" Icon="pause_circle"
@@ -111,6 +127,7 @@ else
                                   ButtonStyle="ButtonStyle.Success" IsBusy="_busy"
                                   Click="@ReactivateAsync" />
                 }
+
             </RadzenStack>
         </RadzenCard>
 
@@ -137,7 +154,10 @@ else
     private async Task LoadAsync()
     {
         _loading = true;
-        try   { _tenant = await Api.GetTenantAsync(TenantId); }
+        try   
+        { 
+            _tenant = await Api.GetTenantAsync(TenantId); 
+        }
         catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Load failed", ex.Message); }
         finally { _loading = false; }
     }
@@ -154,6 +174,66 @@ else
             "Suspend Tenant",
             new ConfirmOptions { OkButtonText = "Suspend", CancelButtonText = "Cancel" });
         if (ok == true) await SuspendAsync();
+    }
+
+    private async Task ApproveAsync()
+    {
+        _busy = true;
+        try
+        {
+            // Assuming your DTO uses .Id. Change to .TenantId if necessary.
+            await Api.ApproveTenantAsync(TenantId);
+
+            Notifications.Notify(NotificationSeverity.Warning, "Tenant ", $"'{_tenant!.CompanyName}' has been approved. Provisioning will begin shortly.");
+
+            await LoadAsync(); // Refresh the page data to update the status badge and hide buttons
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Failed", ex.Message);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task RejectAsync()
+    {
+        bool? confirmed = await DialogService.Confirm(
+            "Are you sure you want to reject this tenant application?",
+            "Confirm Rejection",
+            new ConfirmOptions { OkButtonText = "Yes, Reject", CancelButtonText = "Cancel" });
+
+        if (confirmed != true) return;
+
+        var reason = await DialogService.OpenAsync<RejectionReasonDialog>(
+       "Rejection Reason",
+       new Dictionary<string, object> { },
+       new DialogOptions { Width = "500px", CloseDialogOnOverlayClick = false });
+
+
+        if (string.IsNullOrWhiteSpace(reason))
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Failed", "Rejection reason is required.");
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            await Api.RejectTenantAsync(TenantId, reason);
+            Notifications.Notify(NotificationSeverity.Warning, "Rejected", $"'{_tenant!.CompanyName}' has been rejected.");
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Failed", ex.Message);
+        }
+        finally
+        {
+            _busy = false;
+        }
     }
 
     private async Task SuspendAsync()

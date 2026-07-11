@@ -7,6 +7,7 @@
 @inject ThemeService ThemeService
 @inject AuthenticationStateProvider AuthStateProvider
 @using IESEnterprise.Web.Auth
+@using IESEnterprise.Web.Components.Shared
 @using Microsoft.AspNetCore.Components.Authorization
 
 <RadzenLayout>
@@ -31,6 +32,7 @@
                 {
                     <RadzenText TextStyle="TextStyle.Body2" Style="color:white;">@_businessUnits[0].Name</RadzenText>
                 }
+                <ThemeSwitcher />
                 <RadzenText TextStyle="TextStyle.Body2" Style="color:white;">@CurrentUser.DisplayName</RadzenText>
                 <RadzenButton Text="Sign out" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
                               Click="@(() => Nav.NavigateTo("/account/logout", forceLoad: true))" />
@@ -321,13 +323,21 @@
         // Read the "theme" claim directly off the auth principal rather than
         // through ICurrentUserContext — that interface's current shape isn't
         // confirmed to expose a Theme property, and this avoids guessing at an
-        // edit to a file not in hand. triggerChange:false because nothing has
-        // rendered yet to react to the event; ThemeService.Theme is read fresh
-        // by ThemeSwitcher and whatever <RadzenTheme> element applies it.
+        // edit to a file not in hand. triggerChange:true is REQUIRED here —
+        // App.razor's <RadzenTheme Theme="@ThemeService.Theme"> renders once,
+        // before this component's OnInitializedAsync even runs (App.razor is
+        // the circuit root, this is a descendant). Without triggering the
+        // ThemeChanged event, RadzenTheme never re-renders its stylesheet
+        // <link> to reflect the persisted preference — the dropdown shows the
+        // correct saved theme, but the page itself stays on whatever rendered
+        // first. This is the exact same mechanism ThemeSwitcher.razor's live
+        // switch already relies on (default triggerChange:true there) —
+        // confirmed working via network capture (material-dark-base.css
+        // loading, page repainting instantly on manual switch).
         var authState = await AuthStateProvider.GetAuthenticationStateAsync();
         var themeClaim = authState.User.FindFirst("theme")?.Value;
         if (!string.IsNullOrWhiteSpace(themeClaim))
-            ThemeService.SetTheme(themeClaim, triggerChange: false);
+            ThemeService.SetTheme(themeClaim, triggerChange: true);
 
         // Wire up slug accessor so ApiClient sends the correct X-Tenant-Slug header.
         SlugAccessor.Slug = CurrentUser.TenantSlug;
