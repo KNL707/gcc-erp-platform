@@ -1,5 +1,6 @@
 ﻿using IESEnterprise.Platform.MigrationRunner.Infrastructure;
 using IESEnterprise.Platform.MigrationRunner.Messaging;
+using IESEnterprise.Platform.Multitenancy;
 using IESEnterprise.Platform.Provisioning.Domain.Ports.Repositories;
 using IESEnterprise.Platform.Provisioning.Infrastructure;
 using IESEnterprise.Platform.Provisioning.Infrastructure.DependencyInjection;
@@ -32,6 +33,7 @@ var builder = Host.CreateApplicationBuilder(args);
 // caused every TenantProvisioningStarted message to fault at consumer
 // activation with "Unable to resolve service for type 'IMemoryCache'".
 builder.Services.AddMemoryCache();
+builder.Services.AddSingleton<ITenantConnectionResolver, HybridTenantConnectionResolver>();   
 
 builder.Services.AddProvisioning(builder.Configuration);
 
