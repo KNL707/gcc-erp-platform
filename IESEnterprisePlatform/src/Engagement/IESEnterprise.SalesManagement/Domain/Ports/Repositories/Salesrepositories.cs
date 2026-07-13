@@ -4,6 +4,7 @@ using IESEnterprise.SalesManagement.Domain.ValueObjects;
 
 namespace IESEnterprise.SalesManagement.Domain.Ports.Repositories;
 
+
 public interface ISalesMethodRepository
 {
     Task<SalesMethod?> FindByIdAsync(SalesMethodId id, TenantId tenantId, CancellationToken ct = default);

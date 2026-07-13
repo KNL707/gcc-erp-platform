@@ -18,10 +18,21 @@
    App.razor again. Persisted choice always applies correctly on next login
    regardless.
 
-   STYLING — restyled compact/subtle for header placement (dark RadzenHeader
-   background, sits next to the BU dropdown / user name / Sign out button).
-   Kept as a plain RadzenDropDown (no untested Radzen popup/menu API) — only
-   the CSS changed, to avoid introducing a new unverified component surface.
+   TRIGGER — gear icon, matching the official Radzen demo site's own settings-
+   panel pattern (blazor.radzen.com uses a gear icon that opens a theme list —
+   confirmed by fetching that page directly). Rebuilt from a RadzenDropDown to
+   a RadzenProfileMenu, reusing the EXACT component already proven working for
+   the user-account dropdown in MainLayout.razor.
+
+   BUG FIX: an earlier version of this file repurposed RadzenProfileMenuItem's
+   Path property as a data carrier for the theme identifier. That was wrong —
+   Path genuinely triggers real browser navigation (it wraps a NavLink
+   internally, confirmed against Radzen's own source), which is exactly why
+   selecting any theme 404'd to a nonexistent "/material-dark" route. Fixed
+   by switching to RadzenProfileMenuItem.Value — the property Radzen's own
+   documented example uses for exactly this non-navigational-action case
+   (<RadzenProfileMenuItem Text="Logout" Value="logout" />). Value carries
+   data without triggering navigation; Path is left unset on every item here.
 
    THEME LIST — all 10 confirmed FREE themes per Radzen's official GitHub
    README (github.com/radzenhq/radzen-blazor) and live theme-service demo
@@ -39,37 +50,29 @@
 @using IESEnterprise.Web.Auth
 @using IESEnterprise.Web.Services
 
-<RadzenDropDown TValue="string"
-                Data="@_freeThemes"
-                @bind-Value="@_currentTheme"
-                TextProperty="Text"
-                ValueProperty="Value"
-                Change="@OnThemeChanged"
-                Disabled="@_saving"
-                AllowClear="false"
-                class="theme-switcher-dd" />
+<RadzenProfileMenu Click="@OnThemeItemClick" class="theme-gear-menu">
+    <Template>
+        <RadzenIcon Icon="settings" Style="@($"color:#fff; opacity:{(_saving ? "0.5" : "1")};")" />
+    </Template>
+    <ChildContent>
+        @foreach (var theme in _freeThemes)
+        {
+            <RadzenProfileMenuItem Value="@theme.Value"
+                                    Text="@theme.Text"
+                                    Icon="@(theme.Value == _currentTheme ? "check" : "")" />
+        }
+    </ChildContent>
+</RadzenProfileMenu>
 
 <style>
-    /* Subtle header control — transparent, thin border, small footprint.
-       Matches the muted look of the surrounding header text/buttons rather
-       than a full-width form input. */
-    ::deep .theme-switcher-dd {
-        width: 150px;
-        min-width: 150px;
+    /* Icon-only trigger, no visible box/border — matches the subtle,
+       professional look asked for; consistent with the header's other icon
+       controls rather than a full dropdown input. */
+    ::deep .theme-gear-menu .rz-profile-menu-button,
+    ::deep .theme-gear-menu .rz-profile {
         background: transparent;
-        border: 1px solid rgba(255,255,255,.25);
-        border-radius: 6px;
-    }
-
-    ::deep .theme-switcher-dd .rz-dropdown-trigger,
-    ::deep .theme-switcher-dd .rz-inputtext {
-        color: #fff;
-        font-size: .8rem;
-        background: transparent;
-    }
-
-    ::deep .theme-switcher-dd:hover {
-        border-color: rgba(255,255,255,.5);
+        box-shadow: none;
+        padding: .25rem;
     }
 </style>
 
@@ -100,14 +103,17 @@
         _currentTheme = string.IsNullOrEmpty(ThemeService.Theme) ? "material" : ThemeService.Theme;
     }
 
-    private async Task OnThemeChanged(object value)
+    // item.Value carries the theme identifier — NOT item.Path (see bug-fix
+    // note above). Value never triggers navigation, so this is now safe.
+    private Task OnThemeItemClick(RadzenProfileMenuItem item)
+        => item.Value is string theme ? ApplyAndSaveThemeAsync(theme) : Task.CompletedTask;
+
+    private async Task ApplyAndSaveThemeAsync(string theme)
     {
-        if (value is not string theme) return;
+        _currentTheme = theme;
 
         // Apply immediately — don't make the user wait on a network round-trip
-        // to see their theme change. The self-managing <RadzenTheme> in
-        // App.razor is subscribed to ThemeService.ThemeChanged and swaps its
-        // stylesheet link in response to this call.
+        // to see their theme change.
         ThemeService.SetTheme(theme);
 
         // Persist in the background. Self-service only: RequestingUserId ==
@@ -116,12 +122,9 @@
         _saving = true;
         try
         {
-            // TEMP DIAGNOSTIC — remove once the silent-failure cause is found.
-            // Confirms this try block is actually reached and shows exactly
-            // what values are about to be sent, before the HTTP call.
-            // Logger.LogWarning(
-            //     "ThemeSwitcher: attempting save. UserId={UserId} TenantId={TenantId} Theme={Theme}",
-            //     CurrentUser.UserId, CurrentUser.TenantId, theme);
+            Logger.LogWarning(
+                "ThemeSwitcher: attempting save. UserId={UserId} TenantId={TenantId} Theme={Theme}",
+                CurrentUser.UserId, CurrentUser.TenantId, theme);
 
             await Api.UpdateThemePreferenceAsync(
                 CurrentUser.UserId, CurrentUser.TenantId.Value, CurrentUser.UserId, theme);
@@ -130,9 +133,6 @@
         }
         catch (Exception ex)
         {
-            // TEMP DIAGNOSTIC — was a bare catch{}, which is exactly why this
-            // failure went unnoticed through several previous fix attempts.
-            // Logging at Error so it's impossible to miss in the console.
             Logger.LogError(ex, "ThemeSwitcher: save failed — {Message}", ex.Message);
         }
         finally

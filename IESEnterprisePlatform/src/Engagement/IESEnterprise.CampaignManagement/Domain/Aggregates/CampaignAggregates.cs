@@ -513,7 +513,7 @@ public sealed class CampaignResponse : AggregateRoot<CampaignResponseId>
             businessUnitId,
             contactId,
             campaignId,
-            responseType.ToString(),  // primitive string — not enum ref in event
+            responseType.ToString(),  
             DateTimeOffset.UtcNow));
 
         return response;

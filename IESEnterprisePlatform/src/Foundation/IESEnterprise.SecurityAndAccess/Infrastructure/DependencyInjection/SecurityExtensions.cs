@@ -41,6 +41,10 @@ public static class SecurityExtensions
             opts.AddInterceptors(new TenantReadOnlySaveChangesInterceptor(
                 tenantContext,
                 sp.GetRequiredService<ITenantStore>()));
+            opts.AddInterceptors(
+                new TenantReadOnlySaveChangesInterceptor(tenantContext, sp.GetRequiredService<ITenantStore>()),
+                new PoolTenantConnectionInterceptor(tenantContext,
+                            sp.GetRequiredService<ILoggerFactory>().CreateLogger<PoolTenantConnectionInterceptor>()));
         });
         // ── Seeding factory (used by AdminUserSeeder to bypass ITenantContext) ─
         services.AddTransient<SeededSecurityDbContextFactory>();  // Transient — resolves scoped ITenantConnectionResolver per-call

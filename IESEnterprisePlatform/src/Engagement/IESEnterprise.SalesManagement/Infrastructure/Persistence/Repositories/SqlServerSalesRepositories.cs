@@ -15,8 +15,7 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Repositories;
 
 internal sealed class SqlServerSalesMethodRepository(SalesDbContext db) : ISalesMethodRepository
 {
-    public async Task<SalesMethod?> FindByIdAsync(
-        SalesMethodId id, TenantId tenantId, CancellationToken ct = default)
+    public async Task<SalesMethod?> FindByIdAsync(        SalesMethodId id, TenantId tenantId, CancellationToken ct = default)
     {
         var tid = tenantId.Value;
         return await db.SalesMethods

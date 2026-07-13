@@ -41,11 +41,17 @@ public static class CampaignManagementExtensions
             var tenantContext = sp.GetRequiredService<ITenantContext>();
             var connResolver = sp.GetRequiredService<ITenantConnectionResolver>();
 
-            // ITenantConnectionResolver.Resolve(tenantSlug, contextName) — two args (rule 5.3)
+            // FIXED (was silent fallback to ConnectionStrings:Platform) — see the
+            // identical fix and full explanation in CustomerRelationshipExtensions.cs.
+            // Same bug, same root cause, same fix: fail loudly instead of silently
+            // connecting every unresolved consumer-triggered write to
+            // IES_Enterprise_Model regardless of the actual tenant.
             var connString = tenantContext.IsResolved
                 ? connResolver.Resolve(tenantContext.CurrentTenantSlug, "marketing")
-                : configuration.GetConnectionString("Platform")
-                  ?? "Server=THUNDER-BIRD\\SQLML;Database=IES_Enterprise_Model;User Id=sa;Password=sa@2026;TrustServerCertificate=True;";
+                : throw new InvalidOperationException(
+                    "MarketingDbContext was constructed with no resolved ITenantContext. " +
+                    "See RLS_Session_1_5_Tenant_Context_For_Consumers.md — this must not " +
+                    "silently fall back to ConnectionStrings:Platform.");
 
             options.UseSqlServer(connString, sql =>
                 sql.MigrationsHistoryTable("__EFMigrationsHistory", "marketing"));
@@ -55,7 +61,7 @@ public static class CampaignManagementExtensions
         });
 
         services.Configure<SmtpSettings>(configuration.GetSection(SmtpSettings.SectionName));
-        
+
         // Infrastructure services — scoped (same lifetime as DbContext/request)
         services.AddScoped<CampaignOutboxDispatcher>();
         services.AddScoped<CampaignResponseRecordedPublisher>();

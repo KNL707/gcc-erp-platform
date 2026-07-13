@@ -12,7 +12,10 @@ public sealed class SqlServerAuditEntryRepository(
 {
     public async Task AddAsync(AuditEntry entry, string tenantSlug, CancellationToken ct = default)
     {
-        await using var db = dbResolver.CreateFor(tenantSlug);
+        // FIXED — CreateFor is now async (see AuditLogDbContextResolver.cs,
+        // RLS_Standard_Pool_Plan_Tenancy_v2.md Session 1.5/2), so it must be
+        // awaited before the resulting AuditLogDbContext can be used.
+        await using var db = await dbResolver.CreateFor(tenantSlug, ct);
         await db.AuditEntries.AddAsync(entry, ct);
         await db.SaveChangesAsync(ct);
         await dispatcher.DispatchAsync(entry.DomainEvents, ct);
@@ -22,7 +25,7 @@ public sealed class SqlServerAuditEntryRepository(
     public async Task<AuditEntry?> FindByIdAsync(
         AuditEntryId id, TenantId tenantId, string tenantSlug, CancellationToken ct = default)
     {
-        await using var db = dbResolver.CreateFor(tenantSlug);
+        await using var db = await dbResolver.CreateFor(tenantSlug, ct);
         return await db.AuditEntries.FirstOrDefaultAsync(
             e => EF.Property<Guid>(e, "Id") == id.Value
               && EF.Property<Guid>(e, "TenantId") == tenantId.Value, ct);
@@ -33,7 +36,7 @@ public sealed class SqlServerAuditEntryRepository(
         DateTimeOffset? from, DateTimeOffset? to,
         int page, int pageSize, CancellationToken ct = default)
     {
-        await using var db = dbResolver.CreateFor(tenantSlug);
+        await using var db = await dbResolver.CreateFor(tenantSlug, ct);
 
         var query = db.AuditEntries.AsNoTracking()
             .Where(e => EF.Property<Guid>(e, "TenantId") == tenantId.Value);

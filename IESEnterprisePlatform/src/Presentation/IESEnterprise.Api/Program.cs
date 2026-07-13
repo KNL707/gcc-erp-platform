@@ -83,6 +83,7 @@ builder.Services.AddMassTransit(x =>
     x.AddConsumer<TenantSuspendedConsumer>();
     x.AddConsumer<ArchiveTenantAfterGracePeriodConsumer>();
     x.AddConsumer<TenantApprovedConsumer>();
+    x.AddSalesManagementConsumers();
     x.AddCampaignManagementConsumers();
     x.AddDelayedMessageScheduler();
     x.AddConsumer<TenantLifecycleAuditConsumer>();
@@ -101,10 +102,11 @@ builder.Services.AddMassTransit(x =>
         else
             cfg.Host("localhost", "/", h => { h.Username("admin"); h.Password("Rbmq@1234"); });
 
+        cfg.UseConsumeFilter(typeof(TenantContextConsumeFilter<>), ctx);
         // Session 7 — real 30-day delayed redelivery, not polling. Requires the
         // rabbitmq_delayed_message_exchange plugin (confirmed enabled: [E*] in
         // `rabbitmq-plugins list` against the running container).
-        
+
         cfg.UseDelayedMessageScheduler();
 
         cfg.ConfigureEndpoints(ctx);

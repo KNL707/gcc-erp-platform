@@ -48,7 +48,10 @@ else
             }
         </RadzenStack>
 
-        <RadzenRow Gap="1rem">
+        @if (_showSales)
+        {
+            <RadzenText TextStyle="TextStyle.Overline" class="section-eyebrow">Sales &amp; Pipeline</RadzenText>
+            <RadzenRow Gap="1rem">
             <RadzenColumn Size="3">
                 <RadzenCard class="kpi-card">
                     <div class="kpi-icon kpi-icon-primary"><RadzenIcon Icon="trending_up" /></div>
@@ -88,7 +91,47 @@ else
         </RadzenRow>
 
         <RadzenRow Gap="1rem">
-            <RadzenColumn Size="8">
+            <RadzenColumn Size="3">
+                <RadzenCard class="kpi-card">
+                    <div class="kpi-icon kpi-icon-success"><RadzenIcon Icon="percent" /></div>
+                    <div class="kpi-body">
+                        <RadzenText TextStyle="TextStyle.Caption" class="kpi-label">Win Rate</RadzenText>
+                        <RadzenText TextStyle="TextStyle.H4" class="kpi-value">@(_winRatePercent.HasValue ? $"{_winRatePercent:0.#}%" : "—")</RadzenText>
+                    </div>
+                </RadzenCard>
+            </RadzenColumn>
+            <RadzenColumn Size="3">
+                <RadzenCard class="kpi-card">
+                    <div class="kpi-icon kpi-icon-warning"><RadzenIcon Icon="warning" /></div>
+                    <div class="kpi-body">
+                        <RadzenText TextStyle="TextStyle.Caption" class="kpi-label">At-Risk Pipeline</RadzenText>
+                        <RadzenText TextStyle="TextStyle.H4" class="kpi-value">@FormatAed(_atRiskPipelineValue)</RadzenText>
+                        <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary-color">@_atRiskDealCount overdue deal@(_atRiskDealCount == 1 ? "" : "s")</RadzenText>
+                    </div>
+                </RadzenCard>
+            </RadzenColumn>
+            <RadzenColumn Size="3">
+                <RadzenCard class="kpi-card">
+                    <div class="kpi-icon kpi-icon-info"><RadzenIcon Icon="swap_horiz" /></div>
+                    <div class="kpi-body">
+                        <RadzenText TextStyle="TextStyle.Caption" class="kpi-label">Lead Conversion</RadzenText>
+                        <RadzenText TextStyle="TextStyle.H4" class="kpi-value">@(_leadConversionPercent.HasValue ? $"{_leadConversionPercent:0.#}%" : "—")</RadzenText>
+                    </div>
+                </RadzenCard>
+            </RadzenColumn>
+            <RadzenColumn Size="3">
+                <RadzenCard class="kpi-card">
+                    <div class="kpi-icon kpi-icon-primary"><RadzenIcon Icon="pending_actions" /></div>
+                    <div class="kpi-body">
+                        <RadzenText TextStyle="TextStyle.Caption" class="kpi-label">Unconverted Lead Value</RadzenText>
+                        <RadzenText TextStyle="TextStyle.H4" class="kpi-value">@FormatAed(_unconvertedLeadValue)</RadzenText>
+                    </div>
+                </RadzenCard>
+            </RadzenColumn>
+        </RadzenRow>
+
+        <RadzenRow Gap="1rem">
+            <RadzenColumn Size="6">
                 <RadzenCard class="panel-card">
                     <RadzenStack Orientation="Orientation.Horizontal"
                                  JustifyContent="JustifyContent.SpaceBetween"
@@ -102,30 +145,36 @@ else
                     @if (_stageBreakdown.Count > 0)
                     {
                         <div style="height: 280px;">
-                            <RadzenChart>
-                                <RadzenDonutSeries Data="@_stageBreakdown"
-                                                    CategoryProperty="Stage"
-                                                    ValueProperty="Value"
-                                                    Fills="@_stageFills">
-                                    <TitleTemplate>
-                                        <div style="text-align:center;">
-                                            <div style="font-size:.72rem;color:var(--rz-text-secondary-color);">Open Pipeline</div>
-                                            <div style="font-size:1.05rem;font-weight:700;">@FormatAed(_openPipelineValue)</div>
-                                        </div>
-                                    </TitleTemplate>
-                                    @* Hover a slice for count + value — this is the ONLY place that
-                                       detail lives now. There is no second legend duplicating it. *@
+                            @* Click any bar to jump to the full pipeline — same
+                               destination as "View full pipeline" below, just a
+                               second, more direct entry point. SeriesClick is a
+                               confirmed RadzenChart API (EventCallback<SeriesClickEventArgs>). *@
+                            <RadzenChart SeriesClick="@(args => Nav.NavigateTo("/sales/pipeline"))">
+                                @* Fixed pixel width + margin, instead of leaving Radzen to
+                                   auto-size against however wide the column happens to be —
+                                   that auto-sizing is exactly what produced fat, unevenly
+                                   spaced blocks when only 2-4 categories stretch across a
+                                   wide chart. Radius gives rounded tops instead of flat
+                                   rectangles. RadzenColumnOptions is a RadzenChart-level
+                                   sibling, NOT a child of RadzenColumnSeries — RadzenColumnSeries
+                                   only accepts ChildContent/TooltipTemplate (RZ9996 if nested). *@
+                                <RadzenColumnOptions Width="56" Margin="24" Radius="6" />
+                                <RadzenColumnSeries Data="@_stageBreakdown"
+                                                     CategoryProperty="Stage"
+                                                     ValueProperty="Value"
+                                                     Title="Pipeline"
+                                                     Fills="@_stageFills">
+                                    @* Hover a bar for count + value, in a styled card matching
+                                       the app's own theme colors rather than an unstyled box. *@
                                     <TooltipTemplate Context="stage">
-                                        <div style="padding:.2rem .35rem;">
-                                            <div style="font-weight:600;">@stage.Stage</div>
-                                            <div>@stage.Count deal@(stage.Count == 1 ? "" : "s") · @FormatAed(stage.Value)</div>
+                                        <div class="chart-tooltip">
+                                            <div class="chart-tooltip-title">@stage.Stage</div>
+                                            <div class="chart-tooltip-body">@stage.Count deal@(stage.Count == 1 ? "" : "s") · @FormatAed(stage.Value)</div>
                                         </div>
                                     </TooltipTemplate>
-                                </RadzenDonutSeries>
-                                @* Exactly one legend, explicitly configured — not left to an
-                                   unverified default, and nothing else on this page renders
-                                   a second one. *@
-                                <RadzenLegend Position="LegendPosition.Right" />
+                                </RadzenColumnSeries>
+                                <RadzenCategoryAxis Padding="20" />
+                                <RadzenValueAxis Formatter="@(v => FormatAed((decimal)(double)v))" />
                             </RadzenChart>
                         </div>
                     }
@@ -142,52 +191,311 @@ else
                 </RadzenCard>
             </RadzenColumn>
 
-            <RadzenColumn Size="4">
+            <RadzenColumn Size="6">
                 <RadzenCard class="panel-card">
-                    <RadzenStack Orientation="Orientation.Horizontal"
-                                 JustifyContent="JustifyContent.SpaceBetween"
-                                 AlignItems="AlignItems.Center">
-                        <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-mb-0">Needs Attention</RadzenText>
-                        <RadzenBadge BadgeStyle="@(_attentionItems.Count > 0 ? BadgeStyle.Danger : BadgeStyle.Light)"
-                                     Text="@_attentionItems.Count.ToString()" />
-                    </RadzenStack>
-                    <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary-color rz-mb-3">
-                        Unqualified leads idle 14+ days and open opportunities past their expected close date.
-                    </RadzenText>
-                    @if (_attentionItems.Count == 0)
+                    <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-mb-3">Opportunities Created — Last 6 Months</RadzenText>
+                    @if (_monthlyOpportunities.Count > 0)
                     {
-                        <RadzenText TextStyle="TextStyle.Body2" class="rz-text-secondary-color">
-                            Nothing needs attention right now.
-                        </RadzenText>
+                        <div style="height: 280px;">
+                            @* Real CreatedAt-based trend — confirmed present on
+                               OpportunitySummaryDto. Deliberately NOT a "revenue by
+                               employee" chart: AssignedToUserName isn't exposed by
+                               the current API DTO, so that breakdown isn't built
+                               here rather than faking it — see chat notes. *@
+                            <RadzenChart>
+                                <RadzenColumnOptions Width="40" Margin="16" Radius="6" />
+                                <RadzenColumnSeries Data="@_monthlyOpportunities"
+                                                     CategoryProperty="MonthLabel"
+                                                     ValueProperty="Count"
+                                                     Title="Opportunities"
+                                                     Fills="@_monthlyFills">
+                                    <TooltipTemplate Context="m">
+                                        <div class="chart-tooltip">
+                                            <div class="chart-tooltip-title">@m.MonthLabel</div>
+                                            <div class="chart-tooltip-body">@m.Count opportunit@(m.Count == 1 ? "y" : "ies") created</div>
+                                        </div>
+                                    </TooltipTemplate>
+                                </RadzenColumnSeries>
+                                <RadzenCategoryAxis Padding="20" />
+                                <RadzenValueAxis />
+                            </RadzenChart>
+                        </div>
                     }
                     else
                     {
-                        @foreach (var item in _attentionItems)
-                        {
-                            <div class="attention-row">
-                                <div class="attention-dot"></div>
-                                <div class="attention-body">
-                                    <RadzenText TextStyle="TextStyle.Body1" class="rz-mb-0">@item.Title</RadzenText>
-                                    <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary-color">
-                                        @item.Detail
-                                    </RadzenText>
-                                </div>
-                            </div>
-                        }
+                        <RadzenText TextStyle="TextStyle.Body2" class="rz-text-secondary-color">
+                            No opportunities created in the last 6 months yet.
+                        </RadzenText>
                     }
                 </RadzenCard>
             </RadzenColumn>
         </RadzenRow>
 
+        <RadzenRow Gap="1rem">
+            <RadzenColumn Size="6">
+                <RadzenCard class="panel-card">
+                    <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-mb-3">Lead Funnel</RadzenText>
+                    @if (_leadFunnel.Count > 0)
+                    {
+                        <div style="height: 280px;">
+                            <RadzenChart>
+                                <RadzenColumnOptions Width="56" Margin="24" Radius="6" />
+                                <RadzenColumnSeries Data="@_leadFunnel"
+                                                     CategoryProperty="Stage"
+                                                     ValueProperty="Count"
+                                                     Title="Leads"
+                                                     Fills="@_leadFunnelFills">
+                                    <TooltipTemplate Context="f">
+                                        <div class="chart-tooltip">
+                                            <div class="chart-tooltip-title">@f.Stage</div>
+                                            <div class="chart-tooltip-body">@f.Count lead@(f.Count == 1 ? "" : "s")</div>
+                                        </div>
+                                    </TooltipTemplate>
+                                </RadzenColumnSeries>
+                                <RadzenCategoryAxis Padding="20" />
+                                <RadzenValueAxis />
+                            </RadzenChart>
+                        </div>
+                    }
+                    else
+                    {
+                        <RadzenText TextStyle="TextStyle.Body2" class="rz-text-secondary-color">
+                            No leads for this business unit yet.
+                        </RadzenText>
+                    }
+                </RadzenCard>
+            </RadzenColumn>
+
+            <RadzenColumn Size="6">
+                <RadzenCard class="panel-card">
+                    <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-mb-3">Purchase Likelihood</RadzenText>
+                    @if (_purchaseLikelihood.Count > 0)
+                    {
+                        <div style="height: 280px;">
+                            @* PurchaseLikelihood is a free-form nullable string on the DTO —
+                               "Not set" bucket is real leads without this field populated,
+                               not a fabricated category. See LoadDashboardDataAsync notes.
+                               Donut instead of bars — a same-total, few-category breakdown
+                               like this reads as "share of total" more naturally as a donut;
+                               reusing the exact RadzenDonutSeries pattern already proven
+                               compiling earlier in this file for the old Pipeline chart. *@
+                            <RadzenChart>
+                                <RadzenDonutSeries Data="@_purchaseLikelihood"
+                                                    CategoryProperty="Stage"
+                                                    ValueProperty="Count"
+                                                    Fills="@_purchaseLikelihoodFills">
+                                    <TitleTemplate>
+                                        <div style="text-align:center;">
+                                            <div style="font-size:.72rem;color:var(--rz-text-secondary-color);">Total Leads</div>
+                                            <div style="font-size:1.05rem;font-weight:700;">@_purchaseLikelihood.Sum(p => p.Count)</div>
+                                        </div>
+                                    </TitleTemplate>
+                                    <TooltipTemplate Context="p">
+                                        <div class="chart-tooltip">
+                                            <div class="chart-tooltip-title">@p.Stage</div>
+                                            <div class="chart-tooltip-body">@p.Count lead@(p.Count == 1 ? "" : "s")</div>
+                                        </div>
+                                    </TooltipTemplate>
+                                </RadzenDonutSeries>
+                                <RadzenLegend Position="LegendPosition.Right" />
+                            </RadzenChart>
+                        </div>
+                    }
+                    else
+                    {
+                        <RadzenText TextStyle="TextStyle.Body2" class="rz-text-secondary-color">
+                            No leads for this business unit yet.
+                        </RadzenText>
+                    }
+                </RadzenCard>
+            </RadzenColumn>
+        </RadzenRow>
+
+        @* ── Needs Attention — moved from a tall side panel (mostly empty
+           whitespace whenever there's nothing to flag) to a compact full-width
+           strip. Empty state collapses to one reassuring line instead of a
+           half-empty card; non-empty state lists items horizontally-wrapped
+           rather than stacked, so it doesn't dominate the page on a day with
+           several flagged items. *@
+        <RadzenCard class="@AttentionStripClass">
+            <RadzenStack Orientation="Orientation.Horizontal"
+                         JustifyContent="JustifyContent.SpaceBetween"
+                         AlignItems="AlignItems.Center"
+                         class="@(_attentionItems.Count > 0 ? "rz-mb-2" : "")">
+                <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap=".5rem">
+                    <RadzenIcon Icon="@(_attentionItems.Count > 0 ? "warning" : "check_circle")"
+                                Style="@(_attentionItems.Count > 0 ? "color:var(--rz-danger);" : "color:var(--rz-success);")" />
+                    <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-mb-0">Needs Attention</RadzenText>
+                </RadzenStack>
+                <RadzenBadge BadgeStyle="@(_attentionItems.Count > 0 ? BadgeStyle.Danger : BadgeStyle.Light)"
+                             Text="@_attentionItems.Count.ToString()" />
+            </RadzenStack>
+            @if (_attentionItems.Count == 0)
+            {
+                <RadzenText TextStyle="TextStyle.Body2" class="rz-text-secondary-color rz-mb-0">
+                    All caught up — no unqualified leads idle 14+ days or opportunities past their expected close date.
+                </RadzenText>
+            }
+            else
+            {
+                <div class="attention-wrap">
+                    @foreach (var item in _attentionItems)
+                    {
+                        <div class="attention-chip">
+                            <div class="attention-dot"></div>
+                            <div class="attention-body">
+                                <RadzenText TextStyle="TextStyle.Body2" class="rz-mb-0">@item.Title</RadzenText>
+                                <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary-color">
+                                    @item.Detail
+                                </RadzenText>
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+        </RadzenCard>
+
+        }
+
+        @if (_showCampaigns)
+        {
+            <RadzenText TextStyle="TextStyle.Overline" class="section-eyebrow">Campaigns</RadzenText>
+            <RadzenRow Gap="1rem">
+                <RadzenColumn Size="3">
+                    <RadzenCard class="kpi-card">
+                        <div class="kpi-icon kpi-icon-warning"><RadzenIcon Icon="campaign" /></div>
+                        <div class="kpi-body">
+                            <RadzenText TextStyle="TextStyle.Caption" class="kpi-label">Active Campaigns</RadzenText>
+                            <RadzenText TextStyle="TextStyle.H4" class="kpi-value">@_activeCampaignCount</RadzenText>
+                        </div>
+                    </RadzenCard>
+                </RadzenColumn>
+                <RadzenColumn Size="3">
+                    <RadzenCard class="kpi-card">
+                        <div class="kpi-icon kpi-icon-info"><RadzenIcon Icon="group_work" /></div>
+                        <div class="kpi-body">
+                            <RadzenText TextStyle="TextStyle.Caption" class="kpi-label">Segments</RadzenText>
+                            <RadzenText TextStyle="TextStyle.H4" class="kpi-value">@_segmentCount</RadzenText>
+                        </div>
+                    </RadzenCard>
+                </RadzenColumn>
+                <RadzenColumn Size="6">
+                    <RadzenCard class="panel-card" Style="display:flex; align-items:center; justify-content:space-between; height:100%;">
+                        <RadzenText TextStyle="TextStyle.Body2" class="rz-text-secondary-color rz-mb-0">
+                            Manage single-send and workflow campaigns, and audience segments.
+                        </RadzenText>
+                        <RadzenButton Text="Go to Campaigns" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                                      Click="@(() => Nav.NavigateTo("/campaigns"))" />
+                    </RadzenCard>
+                </RadzenColumn>
+            </RadzenRow>
+        }
+
+        @if (_showFinance)
+        {
+            <RadzenText TextStyle="TextStyle.Overline" class="section-eyebrow">Finance</RadzenText>
+            <RadzenRow Gap="1rem">
+                <RadzenColumn Size="4">
+                    <RadzenCard class="kpi-card">
+                        <div class="kpi-icon kpi-icon-primary"><RadzenIcon Icon="account_balance" /></div>
+                        <div class="kpi-body">
+                            <RadzenText TextStyle="TextStyle.Caption" class="kpi-label">Ledger Status</RadzenText>
+                            <RadzenText TextStyle="TextStyle.H4" class="kpi-value">@(_ledgerStatus ?? "Not initialised")</RadzenText>
+                        </div>
+                    </RadzenCard>
+                </RadzenColumn>
+                @if (!string.IsNullOrEmpty(_ledgerCurrency))
+                {
+                    <RadzenColumn Size="4">
+                        <RadzenCard class="kpi-card">
+                            <div class="kpi-icon kpi-icon-success"><RadzenIcon Icon="paid" /></div>
+                            <div class="kpi-body">
+                                <RadzenText TextStyle="TextStyle.Caption" class="kpi-label">Base Currency</RadzenText>
+                                <RadzenText TextStyle="TextStyle.H4" class="kpi-value">@_ledgerCurrency</RadzenText>
+                            </div>
+                        </RadzenCard>
+                    </RadzenColumn>
+                }
+                <RadzenColumn Size="4">
+                    <RadzenCard class="panel-card" Style="display:flex; align-items:center; justify-content:center; height:100%;">
+                        <RadzenButton Text="Go to Ledger" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                                      Click="@(() => Nav.NavigateTo("/finance/ledger"))" />
+                    </RadzenCard>
+                </RadzenColumn>
+            </RadzenRow>
+        }
+
+        @if (_showAdmin)
+        {
+            <RadzenText TextStyle="TextStyle.Overline" class="section-eyebrow">Administration</RadzenText>
+            <RadzenRow Gap="1rem">
+                <RadzenColumn Size="3">
+                    <RadzenCard class="kpi-card">
+                        <div class="kpi-icon kpi-icon-primary"><RadzenIcon Icon="group" /></div>
+                        <div class="kpi-body">
+                            <RadzenText TextStyle="TextStyle.Caption" class="kpi-label">Users</RadzenText>
+                            <RadzenText TextStyle="TextStyle.H4" class="kpi-value">@_userCount</RadzenText>
+                        </div>
+                    </RadzenCard>
+                </RadzenColumn>
+                <RadzenColumn Size="3">
+                    <RadzenCard class="kpi-card">
+                        <div class="kpi-icon kpi-icon-info"><RadzenIcon Icon="security" /></div>
+                        <div class="kpi-body">
+                            <RadzenText TextStyle="TextStyle.Caption" class="kpi-label">Application Roles</RadzenText>
+                            <RadzenText TextStyle="TextStyle.H4" class="kpi-value">@_roleCount</RadzenText>
+                        </div>
+                    </RadzenCard>
+                </RadzenColumn>
+                <RadzenColumn Size="3">
+                    <RadzenCard class="kpi-card">
+                        <div class="kpi-icon kpi-icon-warning"><RadzenIcon Icon="policy" /></div>
+                        <div class="kpi-body">
+                            <RadzenText TextStyle="TextStyle.Caption" class="kpi-label">Data Access Policies</RadzenText>
+                            <RadzenText TextStyle="TextStyle.H4" class="kpi-value">@_policyCount</RadzenText>
+                        </div>
+                    </RadzenCard>
+                </RadzenColumn>
+                <RadzenColumn Size="3">
+                    <RadzenCard class="panel-card" Style="display:flex; align-items:center; justify-content:center; height:100%;">
+                        <RadzenButton Text="Manage Users" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                                      Click="@(() => Nav.NavigateTo("/security/users"))" />
+                    </RadzenCard>
+                </RadzenColumn>
+            </RadzenRow>
+        }
+
+        @if (!_showSales && !_showCampaigns && !_showFinance && !_showAdmin)
+        {
+            <RadzenCard class="panel-card" Style="text-align:center; padding:3rem 1rem;">
+                <RadzenIcon Icon="dashboard" Style="font-size:2.5rem; color:var(--rz-text-secondary-color);" />
+                <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-mt-2">
+                    No dashboard widgets are configured for your current role yet.
+                </RadzenText>
+                <RadzenText TextStyle="TextStyle.Body2" class="rz-text-secondary-color">
+                    Contact your administrator if you believe this is unexpected.
+                </RadzenText>
+            </RadzenCard>
+        }
+
     </RadzenStack>
 }
 
 <style>
+    .section-eyebrow {
+        display: block;
+        margin: .25rem 0 -.5rem 0;
+        color: var(--rz-text-secondary-color);
+        letter-spacing: .06em;
+        font-weight: 600;
+    }
+
     .kpi-card {
         display: flex;
         align-items: center;
         gap: 0.9rem;
         padding: 1rem 1.1rem;
+        min-height: 88px;
         border-radius: 12px;
         box-shadow: 0 1px 3px rgba(0,0,0,.06);
         transition: box-shadow .15s ease, transform .15s ease;
@@ -216,14 +524,31 @@ else
 
     .panel-card { border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
 
-    .attention-row {
-        display: flex;
-        gap: .65rem;
-        align-items: flex-start;
-        padding: .6rem 0;
-        border-bottom: 1px solid var(--rz-border-color);
+    /* Needs Attention — compact strip instead of a tall side panel. Empty
+       state (has-items absent) gets a subtle success-tinted left border;
+       non-empty gets a danger-tinted one, so the strip's severity is visible
+       even at a glance before reading any text. */
+    .attention-strip {
+        border-left: 3px solid var(--rz-success);
     }
-    .attention-row:last-child { border-bottom: none; }
+    .attention-strip.has-items {
+        border-left: 3px solid var(--rz-danger);
+    }
+    .attention-wrap {
+        display: flex;
+        flex-wrap: wrap;
+        gap: .75rem;
+    }
+    .attention-chip {
+        display: flex;
+        gap: .5rem;
+        align-items: flex-start;
+        padding: .5rem .75rem;
+        border-radius: 8px;
+        background: var(--rz-base-100, rgba(0,0,0,.03));
+        min-width: 220px;
+        flex: 1 1 260px;
+    }
     .attention-dot {
         margin-top: .4rem;
         width: 8px;
@@ -233,6 +558,19 @@ else
         flex: 0 0 auto;
     }
     .attention-body { min-width: 0; }
+
+    /* Chart hover tooltips — a real styled card instead of bare, unstyled
+       text, using theme CSS variables so it looks correct across all 10
+       free themes rather than a single hardcoded light/dark color. */
+    .chart-tooltip {
+        padding: .4rem .6rem;
+        background: var(--rz-base-background-color, #fff);
+        border: 1px solid var(--rz-border-color, #e2e8f0);
+        border-radius: 6px;
+        box-shadow: 0 2px 8px rgba(0,0,0,.15);
+    }
+    .chart-tooltip-title { font-weight: 600; margin-bottom: .15rem; }
+    .chart-tooltip-body { color: var(--rz-text-secondary-color); font-size: .85rem; }
 </style>
 
 @code {
@@ -246,11 +584,26 @@ else
     private Guid    _loadedBuId       = Guid.Empty;
     private readonly List<string> _failedWidgets = new();
 
+    // ── Role gates — WHICH sections render at all. Must be kept in sync with
+    // MainLayout.razor's nav-visibility role checks (same seeded role name
+    // strings, see SystemRoleSeeder). Admin sees every section.
+    private bool _showSales;
+    private bool _showCampaigns;
+    private bool _showFinance;
+    private bool _showAdmin;
+
     private int          _openDealCount;
     private decimal      _openPipelineValue;
     private decimal      _wonValue;
     private int          _activeCampaignCount;
+    private int          _segmentCount;
+    private string?      _ledgerStatus;
+    private string?      _ledgerCurrency;
+    private int          _userCount;
+    private int          _roleCount;
+    private int          _policyCount;
     private List<StageRow>     _stageBreakdown = new();
+    private List<MonthlyOpportunityRow> _monthlyOpportunities = new();
     private List<AttentionRow> _attentionItems  = new();
 
     protected override async Task OnInitializedAsync()
@@ -262,6 +615,28 @@ else
             return;
 
         await ((IESEnterprise.Web.Auth.BlazorCurrentUserContext)UserContext).InitialiseAsync();
+
+        // NOTE: "Security Administrator" is the only admin role string this file
+        // has ever confirmed against — matches the pre-existing _canAct check
+        // below exactly. Do not add "EnterpriseAdministrator" or other variants
+        // seen elsewhere in the codebase's history without confirming the
+        // actual seeded role name first (different handoff versions disagree).
+        var isAdmin = UserContext.IsInRole("Security Administrator");
+
+        _showSales = isAdmin
+                  || UserContext.IsInRole("Sales Manager / Director")
+                  || UserContext.IsInRole("Sales Representative")
+                  || UserContext.IsInRole("AccountManager");
+
+        _showCampaigns = isAdmin
+                  || UserContext.IsInRole("Marketing / Campaign Manager")
+                  || UserContext.IsInRole("Marketing Specialist / Creator");
+
+        _showFinance = isAdmin
+                  || UserContext.IsInRole("Financial Controller")
+                  || UserContext.IsInRole("ChartOfAccountsOwner");
+
+        _showAdmin = isAdmin;
 
         _canAct = UserContext.IsInRole("Security Administrator")
                || UserContext.IsInRole("Sales Manager / Director")
@@ -310,76 +685,238 @@ else
     };
     private const string WonStatus = "ClosedWon";
 
+    // Left-to-right bar order for the pipeline chart — the four open
+    // OpportunityStatus values in their natural sequence (confirmed real
+    // enum values, same ones referenced in the overdueOpps bug-fix note below).
+    private static readonly Dictionary<string, int> StageOrder = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Prospecting"] = 0,
+        ["Qualification"] = 1,
+        ["Proposal"] = 2,
+        ["Negotiation"] = 3
+    };
+
     private async Task LoadDashboardDataAsync(Guid tenantId, Guid buId)
     {
-        var leads = await TryLoadAsync("Leads",
-            () => Api.ListLeadsAsync(tenantId, buId),
-            new List<IESEnterprise.Web.Services.LeadSummaryDto>());
+        // ── Sales & Pipeline — only load if the section will actually render ──
+        if (_showSales)
+        {
+            var leads = await TryLoadAsync("Leads",
+                () => Api.ListLeadsAsync(tenantId, buId),
+                new List<IESEnterprise.Web.Services.LeadSummaryDto>());
 
-        // Opportunities is the CRM aggregate — the same data the /crm/opportunities
-        // Kanban reads. KPIs are derived from here, NOT from SalesManagement's
-        // SalesPipelineEntry projection: that table is only populated via the
-        // LeadConverted / OpportunityWon consumers, so any Opportunity created
-        // directly (not through lead conversion) never appears there. Deriving
-        // top-line KPIs from a partial, eventually-consistent read model produced
-        // silently-wrong zeros. See known issue #47 in the master handoff.
-        var opportunities = await TryLoadAsync("Opportunities",
-            () => Api.ListOpportunitiesAsync(tenantId, buId),
-            new List<IESEnterprise.Web.Services.OpportunitySummaryDto>());
+            // Opportunities is the CRM aggregate — the same data the /crm/opportunities
+            // Kanban reads. KPIs are derived from here, NOT from SalesManagement's
+            // SalesPipelineEntry projection: that table is only populated via the
+            // LeadConverted / OpportunityWon consumers, so any Opportunity created
+            // directly (not through lead conversion) never appears there. Deriving
+            // top-line KPIs from a partial, eventually-consistent read model produced
+            // silently-wrong zeros. See known issue #47 in the master handoff.
+            var opportunities = await TryLoadAsync("Opportunities",
+                () => Api.ListOpportunitiesAsync(tenantId, buId),
+                new List<IESEnterprise.Web.Services.OpportunitySummaryDto>());
 
-        var singleSend = await TryLoadAsync("Campaigns",
-            () => Api.ListSingleSendCampaignsAsync(tenantId, buId),
-            new List<IESEnterprise.Web.Services.SingleSendCampaignDto>());
+            var openOpps = opportunities.Where(o => !ClosedStatuses.Contains(o.Status)).ToList();
 
-        var workflows = await TryLoadAsync("Workflow campaigns",
-            () => Api.ListWorkflowCampaignsAsync(tenantId, buId),
-            new List<IESEnterprise.Web.Services.WorkflowCampaignDto>());
+            _openDealCount     = openOpps.Count;
+            _openPipelineValue = openOpps.Sum(o => o.EstimatedValue ?? 0m);
+            _wonValue          = opportunities
+                .Where(o => string.Equals(o.Status, WonStatus, StringComparison.OrdinalIgnoreCase))
+                .Sum(o => o.EstimatedValue ?? 0m);
 
-        var openOpps = opportunities.Where(o => !ClosedStatuses.Contains(o.Status)).ToList();
+            _stageBreakdown = openOpps
+                .GroupBy(o => o.Status)
+                .Select(g => new StageRow(g.Key, g.Count(), g.Sum(o => o.EstimatedValue ?? 0m)))
+                // Ordered left-to-right by actual pipeline sequence, not group-by's
+                // arbitrary insertion order — matters for a bar chart's axis in a
+                // way it didn't for the donut. Unrecognised statuses sort last.
+                .OrderBy(s => StageOrder.TryGetValue(s.Stage, out var i) ? i : int.MaxValue)
+                .ToList();
+            // Built from the same ordered enumeration as _stageBreakdown above — index i
+            // here MUST correspond to _stageBreakdown[i], since RadzenColumnSeries.Fills
+            // is a positional list, not keyed by category name.
+            _stageFills = _stageBreakdown.Select(s => StageColor(s.Stage)).ToList();
 
-        _openDealCount     = openOpps.Count;
-        _openPipelineValue = openOpps.Sum(o => o.EstimatedValue ?? 0m);
-        _wonValue          = opportunities
-            .Where(o => string.Equals(o.Status, WonStatus, StringComparison.OrdinalIgnoreCase))
-            .Sum(o => o.EstimatedValue ?? 0m);
+            var staleLeads = leads
+                .Where(l => l.Status == "New" && l.CreatedAt < DateTimeOffset.UtcNow.AddDays(-14))
+                .Select(l => new AttentionRow(
+                    // FirstName/LastName over Description — Description is a free-text
+                    // fallback, not the lead's name (rule from CRM Enhancement plan Track A).
+                    string.IsNullOrWhiteSpace(l.FirstName) && string.IsNullOrWhiteSpace(l.LastName)
+                        ? l.Description
+                        : $"{l.FirstName} {l.LastName}".Trim(),
+                    $"Unqualified since {l.CreatedAt:d MMM} ({(DateTimeOffset.UtcNow - l.CreatedAt).Days}d)"));
 
-        _stageBreakdown = openOpps
-            .GroupBy(o => o.Status)
-            .Select(g => new StageRow(g.Key, g.Count(), g.Sum(o => o.EstimatedValue ?? 0m)))
-            .ToList();
-        // Built from the same ordered enumeration as _stageBreakdown above — index i
-        // here MUST correspond to _stageBreakdown[i], since RadzenDonutSeries.Fills
-        // is a positional list, not keyed by category name.
-        _stageFills = _stageBreakdown.Select(s => StageColor(s.Stage)).ToList();
+            // BUG FIXED: previous filter compared o.Status == "Open", a literal that
+            // does not exist anywhere in the OpportunityStatus enum (real values are
+            // Prospecting/Qualification/Proposal/Negotiation/ClosedWon/ClosedLost) —
+            // so this list was unconditionally empty. Also compared CreatedAt against
+            // "now", which is true for every row ever created; the correct signal for
+            // "overdue" is ExpectedCloseDate, not CreatedAt.
+            var overdueOpps = openOpps
+                .Where(o => o.ExpectedCloseDate.HasValue
+                         && o.ExpectedCloseDate.Value < DateTimeOffset.UtcNow)
+                .Select(o => new AttentionRow(
+                    o.Title,
+                    $"Expected close was {o.ExpectedCloseDate:d MMM yyyy} — now overdue"));
 
-        _activeCampaignCount =
-            singleSend.Count(c => c.Status is "Scheduled" or "Sent") +
-            workflows.Count(c => c.Status == "Active");
+            _attentionItems = staleLeads.Concat(overdueOpps).ToList();
 
-        var staleLeads = leads
-            .Where(l => l.Status == "New" && l.CreatedAt < DateTimeOffset.UtcNow.AddDays(-14))
-            .Select(l => new AttentionRow(
-                // FirstName/LastName over Description — Description is a free-text
-                // fallback, not the lead's name (rule from CRM Enhancement plan Track A).
-                string.IsNullOrWhiteSpace(l.FirstName) && string.IsNullOrWhiteSpace(l.LastName)
-                    ? l.Description
-                    : $"{l.FirstName} {l.LastName}".Trim(),
-                $"Unqualified since {l.CreatedAt:d MMM} ({(DateTimeOffset.UtcNow - l.CreatedAt).Days}d)"));
+            // ── Win Rate — ClosedWon ÷ (ClosedWon + ClosedLost). Both are
+            // confirmed real OpportunityStatus values (same enum already used
+            // in ClosedStatuses/WonStatus above). Guards divide-by-zero when
+            // nothing has closed yet rather than showing NaN or throwing. ──
+            var closedWonCount  = opportunities.Count(o => string.Equals(o.Status, WonStatus, StringComparison.OrdinalIgnoreCase));
+            var closedLostCount = opportunities.Count(o => string.Equals(o.Status, "ClosedLost", StringComparison.OrdinalIgnoreCase));
+            var closedTotal = closedWonCount + closedLostCount;
+            _winRatePercent = closedTotal == 0 ? (decimal?)null : Math.Round(100m * closedWonCount / closedTotal, 1);
 
-        // BUG FIXED: previous filter compared o.Status == "Open", a literal that
-        // does not exist anywhere in the OpportunityStatus enum (real values are
-        // Prospecting/Qualification/Proposal/Negotiation/ClosedWon/ClosedLost) —
-        // so this list was unconditionally empty. Also compared CreatedAt against
-        // "now", which is true for every row ever created; the correct signal for
-        // "overdue" is ExpectedCloseDate, not CreatedAt.
-        var overdueOpps = openOpps
-            .Where(o => o.ExpectedCloseDate.HasValue
-                     && o.ExpectedCloseDate.Value < DateTimeOffset.UtcNow)
-            .Select(o => new AttentionRow(
-                o.Title,
-                $"Expected close was {o.ExpectedCloseDate:d MMM yyyy} — now overdue"));
+            // ── At-Risk Pipeline — value of open opportunities already past
+            // their expected close date. Same overdue definition already used
+            // for the Needs Attention strip above, recomputed here as a value
+            // sum rather than a display row (openOpps.ExpectedCloseDate is the
+            // real, confirmed field this was already validated against). ──
+            _atRiskPipelineValue = openOpps
+                .Where(o => o.ExpectedCloseDate.HasValue && o.ExpectedCloseDate.Value < DateTimeOffset.UtcNow)
+                .Sum(o => o.EstimatedValue ?? 0m);
+            _atRiskDealCount = openOpps
+                .Count(o => o.ExpectedCloseDate.HasValue && o.ExpectedCloseDate.Value < DateTimeOffset.UtcNow);
 
-        _attentionItems = staleLeads.Concat(overdueOpps).ToList();
+            // ── Lead Conversion — Converted ÷ total leads. "Converted" is the
+            // confirmed real Lead.Status value set by ConvertLeadCommand. ──
+            _leadConversionPercent = leads.Count == 0
+                ? (decimal?)null
+                : Math.Round(100m * leads.Count(l => l.Status == "Converted") / leads.Count, 1);
+
+            // ── Unconverted Lead Value — sum of EstimatedBudget (confirmed real,
+            // Sprint 13 Track A) for leads still active (not yet Converted or
+            // Disqualified) — i.e. budget still genuinely in play. ──
+            _unconvertedLeadValue = leads
+                .Where(l => l.Status != "Converted" && l.Status != "Disqualified")
+                .Sum(l => l.EstimatedBudget ?? 0m);
+
+            // ── Lead Funnel — count per Lead.Status (New/Qualified/Disqualified/
+            // Converted — confirmed real values, same ones the leads pipeline
+            // Kanban itself groups by). ──
+            _leadFunnel = leads
+                .GroupBy(l => l.Status)
+                .Select(g => new FunnelRow(g.Key, g.Count()))
+                .OrderByDescending(f => f.Count)
+                .ToList();
+            _leadFunnelFills = Enumerable.Repeat("#0ea5e9", _leadFunnel.Count).ToList();
+
+            // ── Purchase Likelihood — Lead.PurchaseLikelihood is a nullable
+            // free-form string (confirmed Session 6 field), not a typed enum on
+            // this DTO. Domain values are documented as Low/Medium/High; anything
+            // else (including null/empty) is bucketed as "Not set" rather than
+            // silently dropped or guessed into one of the three real buckets. ──
+            _purchaseLikelihood = leads
+                .GroupBy(l => string.IsNullOrWhiteSpace(l.PurchaseLikelihood) ? "Not set" : l.PurchaseLikelihood)
+                .Select(g => new FunnelRow(g.Key, g.Count()))
+                .OrderBy(f => PurchaseLikelihoodOrder.TryGetValue(f.Stage, out var i) ? i : int.MaxValue)
+                .ToList();
+            _purchaseLikelihoodFills = _purchaseLikelihood.Select(f => f.Stage switch
+            {
+                "High" => "#059669",
+                "Medium" => "#f59e0b",
+                "Low" => "#dc2626",
+                _ => "#94a3b8"
+            }).ToList();
+
+            // ── Opportunities Created by Month — last 6 months, real CreatedAt
+            // data only. CreatedAt is confirmed nullable on OpportunitySummaryDto;
+            // rows without it are excluded rather than guessed into a bucket. ──
+            var sixMonthsAgo = new DateTimeOffset(DateTime.UtcNow.Year, DateTime.UtcNow.Month, 1, 0, 0, 0, TimeSpan.Zero)
+                .AddMonths(-5);
+            _monthlyOpportunities = Enumerable.Range(0, 6)
+                .Select(i => sixMonthsAgo.AddMonths(i))
+                .Select(monthStart => new MonthlyOpportunityRow(
+                    monthStart.ToString("MMM yyyy"),
+                    opportunities.Count(o => o.CreatedAt.HasValue
+                        && o.CreatedAt.Value.Year == monthStart.Year
+                        && o.CreatedAt.Value.Month == monthStart.Month)))
+                .ToList();
+
+            // One consistent color for every bar — unlike the stage chart,
+            // months don't have a natural per-category color meaning, so a
+            // repeated brand color (index-matched, same Fills mechanism as
+            // the stage chart) reads cleaner than an arbitrary rainbow.
+            _monthlyFills = Enumerable.Repeat("#6366f1", _monthlyOpportunities.Count).ToList();
+        }
+
+        // ── Campaigns activity count — shown on the Sales KPI row AND the
+        // Campaigns section, so load if either is visible ──────────────────────
+        if (_showSales || _showCampaigns)
+        {
+            var singleSend = await TryLoadAsync("Campaigns",
+                () => Api.ListSingleSendCampaignsAsync(tenantId, buId),
+                new List<IESEnterprise.Web.Services.SingleSendCampaignDto>());
+
+            var workflows = await TryLoadAsync("Workflow campaigns",
+                () => Api.ListWorkflowCampaignsAsync(tenantId, buId),
+                new List<IESEnterprise.Web.Services.WorkflowCampaignDto>());
+
+            _activeCampaignCount =
+                singleSend.Count(c => c.Status is "Scheduled" or "Sent") +
+                workflows.Count(c => c.Status == "Active");
+        }
+
+        // ── Campaigns section — segment count ───────────────────────────────
+        if (_showCampaigns)
+        {
+            var segments = await TryLoadAsync("Segments",
+                () => Api.ListCampaignSegmentsAsync(tenantId, buId),
+                new List<IESEnterprise.Web.Services.CampaignSegmentDto>());
+
+            _segmentCount = segments.Count(s => !s.IsArchived);
+        }
+
+        // ── Finance section — ledger status. GetLedgerOverviewAsync returns a
+        // single nullable object, not a list, so it doesn't fit TryLoadAsync's
+        // shape — handled with its own try/catch following the same
+        // graceful-degradation pattern (add to _failedWidgets, keep going). ──
+        if (_showFinance)
+        {
+            try
+            {
+                var ledger = await Api.GetLedgerOverviewAsync(tenantId, buId);
+                _ledgerStatus   = ledger?.Status;
+                _ledgerCurrency = ledger?.BaseCurrency;
+            }
+            catch
+            {
+                _failedWidgets.Add("Ledger");
+                _ledgerStatus   = null;
+                _ledgerCurrency = null;
+            }
+        }
+
+        // ── Administration section — Users/Roles/Policies counts ───────────
+        if (_showAdmin)
+        {
+            try
+            {
+                // pageSize:1 — only TotalCount is needed, no reason to pull a
+                // full page of user rows just to display a number on a card.
+                var usersPage = await Api.ListUsersAsync(tenantId, pageSize: 1);
+                _userCount = usersPage?.TotalCount ?? 0;
+            }
+            catch
+            {
+                _failedWidgets.Add("Users");
+                _userCount = 0;
+            }
+
+            var roles = await TryLoadAsync("Application Roles",
+                () => Api.ListApplicationRolesAsync(tenantId),
+                new List<IESEnterprise.Web.Services.ApplicationRoleDto>());
+            _roleCount = roles.Count;
+
+            var policies = await TryLoadAsync("Data Access Policies",
+                () => Api.ListDataAccessPoliciesAsync(tenantId),
+                new List<IESEnterprise.Web.Services.DataAccessPolicyDto>());
+            _policyCount = policies.Count;
+        }
     }
 
     private async Task<List<T>> TryLoadAsync<T>(
@@ -423,10 +960,35 @@ else
         return StagePalette[sum % StagePalette.Length];
     }
 
-    // RadzenDonutSeries.Fills is an index-matched list — Fills[i] colors Data[i].
+    // RadzenColumnSeries.Fills is an index-matched list — Fills[i] colors Data[i].
     // Recomputed alongside _stageBreakdown so index order always matches.
     private List<string> _stageFills = new();
+    private List<string> _monthlyFills = new();
+
+    // ── New metrics (all confirmed-real fields — see chat notes) ───────────
+    private decimal?     _winRatePercent;
+    private decimal      _atRiskPipelineValue;
+    private int           _atRiskDealCount;
+    private decimal?     _leadConversionPercent;
+    private decimal      _unconvertedLeadValue;
+    private List<FunnelRow> _leadFunnel = new();
+    private List<string>    _leadFunnelFills = new();
+    private List<FunnelRow> _purchaseLikelihood = new();
+    private List<string>    _purchaseLikelihoodFills = new();
+
+    private static readonly Dictionary<string, int> PurchaseLikelihoodOrder = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["High"] = 0, ["Medium"] = 1, ["Low"] = 2, ["Not set"] = 3
+    };
+
+    // RZ9986: RadzenCard's class attribute can't mix literal text and an
+    // inline @() ternary in one value — same rule already established
+    // elsewhere in this codebase (compute in @code, bind a single variable).
+    private string AttentionStripClass =>
+        _attentionItems.Count > 0 ? "panel-card attention-strip has-items" : "panel-card attention-strip";
 
     private sealed record StageRow(string Stage, int Count, decimal Value);
     private sealed record AttentionRow(string Title, string Detail);
+    private sealed record MonthlyOpportunityRow(string MonthLabel, int Count);
+    private sealed record FunnelRow(string Stage, int Count);
 }

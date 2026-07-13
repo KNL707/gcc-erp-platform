@@ -8,6 +8,7 @@ using IESEnterprise.Platform.Multitenancy;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace IESEnterprise.CustomerRelationship.Infrastructure.DependencyInjection;
 
@@ -25,13 +26,28 @@ public static class CustomerRelationshipExtensions
 
             // Guard: MassTransit consumers run on background threads with no HTTP
             // context — ITenantContext.IsResolved is false in that scope.
-            // Fall back to the platform connection string so CrmDbContext can be
-            // instantiated. The consumer supplies TenantId on commands/queries
-            // directly from the message payload, so the query filter still works.
+            //
+            // FIXED (was silent fallback to ConnectionStrings:Platform): a silent
+            // fallback here meant EVERY consumer-triggered write, for EVERY tenant,
+            // landed in IES_Enterprise_Model regardless of which tenant the message
+            // actually belonged to — a real cross-tenant data-integrity risk, not a
+            // safe default. This was only "safe" back when every tenant shared one
+            // database; it stopped being safe the moment per-tenant Silo databases
+            // became real (RLS_Standard_Pool_Plan_Tenancy_v2.md, Session 1).
+            //
+            // Now fails loudly and immediately instead. Do not re-add a fallback
+            // here — the real fix is TenantContextConsumeFilter (Session 1.5),
+            // which populates ITenantContext from the message's TenantId BEFORE
+            // this DbContext is ever constructed.
             var connString = tenantCtx.IsResolved
                 ? resolver.Resolve(tenantCtx.CurrentTenantSlug, "crm")
-                : configuration.GetConnectionString("Platform")
-                  ?? "Server=THUNDER-BIRD\\SQLML;Database=IES_Enterprise_Model;User Id=sa;Password=sa@2026;TrustServerCertificate=True;";
+                : throw new InvalidOperationException(
+                    "CrmDbContext was constructed with no resolved ITenantContext. This is " +
+                    "expected inside a MassTransit consumer scope until Session 1.5 " +
+                    "(TenantContextConsumeFilter) is wired up — see " +
+                    "RLS_Session_1_5_Tenant_Context_For_Consumers.md. Failing loudly here " +
+                    "instead of silently connecting to ConnectionStrings:Platform, which " +
+                    "would risk writing this tenant's data into the wrong database.");
 
             opts.UseSqlServer(connString, sql =>
             {
@@ -39,9 +55,12 @@ public static class CustomerRelationshipExtensions
                 sql.EnableRetryOnFailure(maxRetryCount: 3);
                 sql.CommandTimeout(30);
             });
-            opts.AddInterceptors(new TenantReadOnlySaveChangesInterceptor(
-                                tenantCtx,
-                                sp.GetRequiredService<ITenantStore>()));
+            opts.AddInterceptors(
+                            new TenantReadOnlySaveChangesInterceptor(tenantCtx,
+                                            sp.GetRequiredService<ITenantStore>()),
+                            new PoolTenantConnectionInterceptor(tenantCtx,
+                            sp.GetRequiredService<ILoggerFactory>().CreateLogger<PoolTenantConnectionInterceptor>()));
+
         });
 
         // ── Repositories ───────────────────────────────────────────────────────
@@ -52,6 +71,7 @@ public static class CustomerRelationshipExtensions
         services.AddScoped<IOpportunityRepository, SqlServerOpportunityRepository>();
         services.AddScoped<IOpportunityStageAttachmentRepository, SqlServerOpportunityStageAttachmentRepository>();
         services.AddScoped<IOpportunityStageHistoryRepository, SqlServerOpportunityStageHistoryRepository>();
+        services.AddScoped<PoolTenantConnectionInterceptor>();
 
         // ── MediatR ────────────────────────────────────────────────────────────
         services.AddMediatR(cfg =>

@@ -132,7 +132,7 @@ public sealed record CampaignResponseRecorded(
     Guid ContactId,
     Guid CampaignId,
     string ResponseType,   // primitive string — not enum ref
-    DateTimeOffset OccurredAt) : IDomainEvent;
+    DateTimeOffset OccurredAt) : IDomainEvent, ITenantScopedMessage;
 
 // ADR-004 compliance: CampaignManagement never touches CrmDbContext or the
 // Contact aggregate directly. This event is the only bridge.

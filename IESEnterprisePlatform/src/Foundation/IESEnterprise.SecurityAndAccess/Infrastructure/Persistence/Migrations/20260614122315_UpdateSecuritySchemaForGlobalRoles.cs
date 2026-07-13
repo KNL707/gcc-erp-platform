@@ -85,6 +85,32 @@ public partial class UpdateSecuritySchemaForGlobalRoles : Migration
             END");
 
         // ========================================================================
+        // STEP 4.5 (ADDED — was missing from the original migration):
+        // RevokedAt/RevokedBy soft-delete audit columns. STEP 5 below creates a
+        // filtered unique index on RevokedAt, but nothing before this point ever
+        // added the column. On IES_Enterprise_Model this went unnoticed because
+        // the column already existed there (added manually pre-scaffold) — on any
+        // genuinely fresh database (e.g. a new Isolated-tier tenant) this failed
+        // with "Invalid column name 'RevokedAt'". Guarded the same way as every
+        // other step in this file, so this is a safe no-op wherever the columns
+        // already exist. RevokedBy added alongside it per the same documented
+        // pairing referenced elsewhere in the project handoff (Issue #45) — if
+        // this type ever turns out to be wrong, it's isolated to these two lines.
+        // ========================================================================
+
+        migrationBuilder.Sql(@"
+            IF COL_LENGTH('[security].[UserRoleAssignments]', 'RevokedAt') IS NULL
+            BEGIN
+                ALTER TABLE [security].[UserRoleAssignments] ADD [RevokedAt] datetimeoffset NULL;
+            END");
+
+        migrationBuilder.Sql(@"
+            IF COL_LENGTH('[security].[UserRoleAssignments]', 'RevokedBy') IS NULL
+            BEGIN
+                ALTER TABLE [security].[UserRoleAssignments] ADD [RevokedBy] uniqueidentifier NULL;
+            END");
+
+        // ========================================================================
         // STEP 5: Create new indexes
         // ========================================================================
 
@@ -116,6 +142,19 @@ public partial class UpdateSecuritySchemaForGlobalRoles : Migration
             name: "IX_UserDataAccessPolicies_UserId_DataAccessPolicyId",
             schema: "security",
             table: "UserDataAccessPolicies");
+
+        // Drop the audit columns added in STEP 4.5 of Up()
+        migrationBuilder.Sql(@"
+            IF COL_LENGTH('[security].[UserRoleAssignments]', 'RevokedAt') IS NOT NULL
+            BEGIN
+                ALTER TABLE [security].[UserRoleAssignments] DROP COLUMN [RevokedAt];
+            END");
+
+        migrationBuilder.Sql(@"
+            IF COL_LENGTH('[security].[UserRoleAssignments]', 'RevokedBy') IS NOT NULL
+            BEGIN
+                ALTER TABLE [security].[UserRoleAssignments] DROP COLUMN [RevokedBy];
+            END");
 
         // Rename columns back
         migrationBuilder.Sql(@"

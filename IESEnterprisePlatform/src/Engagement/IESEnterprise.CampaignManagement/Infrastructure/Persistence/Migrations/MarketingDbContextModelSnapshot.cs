@@ -34,9 +34,6 @@ namespace IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset?>("CompletedAt")
                         .HasColumnType("datetimeoffset");
 
-                    b.Property<string>("ContactEmail")
-                        .HasColumnType("nvarchar(max)");
-
                     b.Property<Guid>("ContactId")
                         .HasColumnType("uniqueidentifier");
 
@@ -346,7 +343,8 @@ namespace IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations
                                 .HasColumnName("VariantALabel");
 
                             b1.Property<decimal>("SplitRatio")
-                                .HasColumnType("decimal(18,2)")
+                                .HasPrecision(18, 4)
+                                .HasColumnType("decimal(18,4)")
                                 .HasColumnName("VariantASplitRatio");
 
                             b1.Property<string>("TemplateId")
@@ -375,7 +373,8 @@ namespace IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations
                                 .HasColumnName("VariantBLabel");
 
                             b1.Property<decimal>("SplitRatio")
-                                .HasColumnType("decimal(18,2)")
+                                .HasPrecision(18, 4)
+                                .HasColumnType("decimal(18,4)")
                                 .HasColumnName("VariantBSplitRatio");
 
                             b1.Property<string>("TemplateId")
@@ -469,6 +468,7 @@ namespace IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations
                                 .HasColumnType("uniqueidentifier");
 
                             b1.Property<decimal>("Amount")
+                                .HasPrecision(18, 2)
                                 .HasColumnType("decimal(18,2)")
                                 .HasColumnName("BudgetAmount");
 

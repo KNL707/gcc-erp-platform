@@ -1,5 +1,7 @@
 ﻿using IESEnterprise.Platform.Multitenancy;
+using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace IESEnterprise.AuditLog.Infrastructure.Persistence;
 
@@ -16,19 +18,32 @@ namespace IESEnterprise.AuditLog.Infrastructure.Persistence;
 /// </summary>
 public interface IAuditLogDbContextResolver
 {
-    AuditLogDbContext CreateFor(string tenantSlug);
+    Task<AuditLogDbContext> CreateFor(string tenantSlug, CancellationToken ct = default);
 }
 
-public sealed class AuditLogDbContextResolver(ITenantConnectionResolver connectionResolver)
+public sealed class AuditLogDbContextResolver(
+    ITenantConnectionResolver connectionResolver,
+    ITenantStore tenantStore,
+    ILoggerFactory loggerFactory)
     : IAuditLogDbContextResolver
 {
-    public AuditLogDbContext CreateFor(string tenantSlug)
+    public async Task<AuditLogDbContext> CreateFor(string tenantSlug, CancellationToken ct = default)
     {
         var connString = connectionResolver.Resolve(tenantSlug, "audit");
+
+        var tenant = await tenantStore.FindBySlugAsync(tenantSlug, ct)
+            ?? throw new InvalidOperationException(
+                $"AuditLogDbContextResolver.CreateFor: tenant slug '{tenantSlug}' does not " +
+                "resolve to any Active/Readonly tenant via ITenantStore. Cannot construct " +
+                "AuditLogDbContext without a real TenantId for SESSION_CONTEXT.");
 
         var opts = new DbContextOptionsBuilder<AuditLogDbContext>();
         opts.UseSqlServer(connString, sql =>
             sql.MigrationsHistoryTable("__EFMigrationsHistory", "audit"));
+
+        opts.AddInterceptors(new PoolTenantConnectionInterceptor(
+            new FixedResolvedTenantContext(tenant.TenantId, tenantSlug),
+            loggerFactory.CreateLogger<PoolTenantConnectionInterceptor>()));
 
         return new AuditLogDbContext(opts.Options, new FixedSchemaResolver());
     }
@@ -36,5 +51,15 @@ public sealed class AuditLogDbContextResolver(ITenantConnectionResolver connecti
     private sealed class FixedSchemaResolver : ITenantSchemaResolver
     {
         public string Resolve(string contextShortName) => "audit";
+    }
+
+    // Replaces the previous slug-only fixed context — now carries a real
+    // TenantId, resolved via ITenantStore above, so PoolTenantConnectionInterceptor
+    // has something real to set SESSION_CONTEXT to.
+    private sealed class FixedResolvedTenantContext(TenantId tenantId, string tenantSlug) : ITenantContext
+    {
+        public TenantId CurrentTenantId => tenantId;
+        public string CurrentTenantSlug => tenantSlug;
+        public bool IsResolved => true;
     }
 }

@@ -16,6 +16,7 @@ public sealed class WorkflowStepExecutor(
     IEmailDispatcher emailDispatcher,
     ISdrNotificationService sdrNotificationService,
     IContactTagService contactTagService,
+    ILoggerFactory loggerFactory,
     ILogger<WorkflowStepExecutor> logger)
     : IConsumer<EnrollmentStepAdvanced>
 {
@@ -41,6 +42,16 @@ public sealed class WorkflowStepExecutor(
 
         var optionsBuilder = new DbContextOptionsBuilder<MarketingDbContext>();
         optionsBuilder.UseSqlServer(connString);
+
+        // FIXED — this context was previously built with zero interceptors, meaning
+        // workflow-triggered writes (send email, tag contact, alert SDR, advance
+        // enrollment) never set SESSION_CONTEXT. Once RLS is live on the marketing
+        // schema (Sessions 3-4), every one of these writes would have silently
+        // affected zero rows for Standard-tier tenants. FixedTenantContext already
+        // has IsResolved => true, so the interceptor fires correctly immediately.
+        optionsBuilder.AddInterceptors(new PoolTenantConnectionInterceptor(
+            new FixedTenantContext(evt.TenantId),
+            loggerFactory.CreateLogger<PoolTenantConnectionInterceptor>()));
 
         // Fixed resolvers — same pattern as the design-time factory (rule 5.3)
         // and CampaignOutboxPublisher.cs. IsResolved = true so the global

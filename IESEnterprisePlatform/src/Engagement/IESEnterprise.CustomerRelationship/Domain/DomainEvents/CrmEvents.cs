@@ -77,7 +77,7 @@ public sealed record LeadConverted(
     Guid? ContactId,
     string Title,
     Guid BusinessUnitId,
-    DateTimeOffset OccurredAt) : IDomainEvent;
+    DateTimeOffset OccurredAt) : IDomainEvent, ITenantScopedMessage;
 
 // Session 2 — expanded with optional value fields at end
 public sealed record OpportunityCreated(
@@ -110,7 +110,7 @@ public sealed record OpportunityWon(
     string CloseReason,
     string? CloseNotes,
     Guid? ClosedByUserId,
-    DateTimeOffset OccurredAt) : IDomainEvent;
+    DateTimeOffset OccurredAt) : IDomainEvent, ITenantScopedMessage;
 
 public sealed record OpportunityLost(
     Guid OpportunityId,

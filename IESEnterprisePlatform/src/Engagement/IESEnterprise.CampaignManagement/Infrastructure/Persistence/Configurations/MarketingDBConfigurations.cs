@@ -96,14 +96,14 @@ internal sealed class SingleSendCampaignConfiguration : IEntityTypeConfiguration
         builder.OwnsOne(x => x.VariantA, va =>
         {
             va.Property(v => v.TemplateId).HasMaxLength(200).HasColumnName("VariantATemplateId");
-            va.Property(v => v.SplitRatio).HasColumnName("VariantASplitRatio");
+            va.Property(v => v.SplitRatio).HasPrecision(18, 4).HasColumnName("VariantASplitRatio");
             va.Property(v => v.Label).HasMaxLength(100).HasColumnName("VariantALabel");
         });
 
         builder.OwnsOne(x => x.VariantB, vb =>
         {
             vb.Property(v => v.TemplateId).HasMaxLength(200).HasColumnName("VariantBTemplateId");
-            vb.Property(v => v.SplitRatio).HasColumnName("VariantBSplitRatio");
+            vb.Property(v => v.SplitRatio).HasPrecision(18, 4).HasColumnName("VariantBSplitRatio");
             vb.Property(v => v.Label).HasMaxLength(100).HasColumnName("VariantBLabel");
         });
     }
@@ -149,7 +149,7 @@ internal sealed class WorkflowCampaignConfiguration : IEntityTypeConfiguration<W
         // CampaignBudget — informational VO, nullable
         builder.OwnsOne(x => x.Budget, b =>
         {
-            b.Property(v => v.Amount).HasColumnName("BudgetAmount");
+            b.Property(v => v.Amount).HasPrecision(18, 2).HasColumnName("BudgetAmount");
             b.Property(v => v.Currency).HasMaxLength(10).HasColumnName("BudgetCurrency");
         });
 

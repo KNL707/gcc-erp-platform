@@ -17,7 +17,10 @@
                      AlignItems="AlignItems.Center"
                      JustifyContent="JustifyContent.SpaceBetween"
                      Style="width:100%; padding: 0 1rem;">
-            <RadzenText TextStyle="TextStyle.H6" Style="color:white; margin:0;">IES Enterprise</RadzenText>
+            <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap=".25rem">
+                <RadzenSidebarToggle Click="@(() => _sidebarExpanded = !_sidebarExpanded)" />
+                <RadzenText TextStyle="TextStyle.H6" Style="color:white; margin:0;">IES Enterprise</RadzenText>
+            </RadzenStack>
             <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="1rem">
                 @if (_businessUnits.Count > 1)
                 {
@@ -33,14 +36,32 @@
                     <RadzenText TextStyle="TextStyle.Body2" Style="color:white;">@_businessUnits[0].Name</RadzenText>
                 }
                 <ThemeSwitcher />
-                <RadzenText TextStyle="TextStyle.Body2" Style="color:white;">@CurrentUser.DisplayName</RadzenText>
-                <RadzenButton Text="Sign out" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
-                              Click="@(() => Nav.NavigateTo("/account/logout", forceLoad: true))" />
+
+                @* ── Grouped user menu — avatar + name trigger, one dropdown for
+                     everything account/admin-related instead of scattered header
+                     controls. Pattern confirmed against Radzen's own official CRM
+                     demo (radzen-examples/CRMDemoBlazor), the exact app the
+                     crm.radzen.com reference is built from. Path items navigate
+                     within the Blazor SPA normally; Sign out needs forceLoad since
+                     /account/logout is a real server endpoint outside the circuit —
+                     handled generically in OnProfileMenuItemClick below. *@
+                <RadzenProfileMenu Click="@OnProfileMenuItemClick">
+                    <Template>
+                        <div class="user-avatar">@_userInitials</div>
+                        <RadzenText TextStyle="TextStyle.Body2" Style="color:white; margin:0 0 0 .5rem;">@CurrentUser.DisplayName</RadzenText>
+                    </Template>
+                    <ChildContent>
+                        <RadzenProfileMenuItem Path="/security/users" Icon="group" Text="Users" Visible="@IsAdmin" />
+                        <RadzenProfileMenuItem Path="/security/roles" Icon="security" Text="Application Roles" Visible="@IsAdmin" />
+                        <RadzenProfileMenuItem Path="/security/policies" Icon="policy" Text="Data Access Policies" Visible="@IsAdmin" />
+                        <RadzenProfileMenuItem Path="/account/logout" Icon="logout" Text="Sign out" />
+                    </ChildContent>
+                </RadzenProfileMenu>
             </RadzenStack>
         </RadzenStack>
     </RadzenHeader>
 
-    <RadzenSidebar>
+    <RadzenSidebar @bind-Expanded="@_sidebarExpanded">
 
         @* ── Brand ─────────────────────────────────────────────────────────── *@
         <div class="sb-brand">
@@ -150,14 +171,6 @@
 
         </RadzenPanelMenu>
 
-        @* ── Sign out ─────────────────────────────────────────────────────── *@
-        <div class="sb-footer">
-            <button class="sb-signout" @onclick="@(() => Nav.NavigateTo("/account/logout", forceLoad: true))">
-                <span class="material-icons">logout</span>
-                <span>Log Out</span>
-            </button>
-        </div>
-
     </RadzenSidebar>
 
     <RadzenBody>
@@ -233,38 +246,40 @@
     .sb-toggle:hover { color: #e2e8f0; background: rgba(255,255,255,.08); }
     .sb-toggle .material-icons { font-size: 1.1rem; }
 
-    .sb-footer {
-        padding: .75rem;
-        border-top: 1px solid rgba(255,255,255,.08);
-        margin-top: auto;
-    }
-
-    .sb-signout {
+    /* Grouped profile menu trigger — initials avatar, matches the
+       avatar+name+chevron pattern from the reference CRM demo. */
+    .user-avatar {
+        width: 32px;
+        height: 32px;
+        border-radius: 50%;
+        background: linear-gradient(135deg, #6366f1, #4f46e5);
+        color: #fff;
+        font-size: .75rem;
+        font-weight: 700;
         display: flex;
         align-items: center;
         justify-content: center;
-        gap: .5rem;
-        width: 100%;
-        padding: .6rem;
-        background: rgba(99,102,241,.15);
-        border: 1px solid rgba(99,102,241,.3);
-        border-radius: 8px;
-        color: #a5b4fc;
-        font-size: .875rem;
-        font-weight: 600;
-        cursor: pointer;
-        transition: background .15s;
+        flex-shrink: 0;
     }
-    .sb-signout:hover { background: rgba(99,102,241,.25); }
-    .sb-signout .material-icons { font-size: 1rem; }
 </style>
 
 @code {
     private bool[] _expanded = [false, false, false, false, false, false];
     private bool _allExpanded = false;
+    private bool _sidebarExpanded = true;
 
     private List<BuItem> _businessUnits = [];
     private Guid _activeBuId;
+
+    // Computed once per DisplayName change — up to 2 initials from the first
+    // two whitespace-separated words ("IES Administrator" -> "IA").
+    private string _userInitials =>
+        string.IsNullOrWhiteSpace(CurrentUser.DisplayName)
+            ? "?"
+            : string.Concat(CurrentUser.DisplayName
+                .Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                .Take(2)
+                .Select(w => char.ToUpperInvariant(w[0])));
 
     // ── Role checks ───────────────────────────────────────────────────────────
     // Role names MUST exactly match the strings stored in security.ApplicationRoles.Name
@@ -381,6 +396,17 @@
 
     private void OnBusinessUnitChanged(object _)
         => Nav.NavigateTo(Nav.Uri, forceLoad: false);
+
+    // RadzenProfileMenuItem.Path drives navigation for every item, including
+    // Sign out — but /account/logout is a real server endpoint outside the
+    // Blazor circuit (same reason every other sign-out control in this app
+    // uses forceLoad:true), so any /account/ path forces a full page load;
+    // everything else (Users/Roles/Policies) navigates normally within the SPA.
+    private void OnProfileMenuItemClick(RadzenProfileMenuItem item)
+    {
+        if (string.IsNullOrEmpty(item.Path)) return;
+        Nav.NavigateTo(item.Path, forceLoad: item.Path.StartsWith("/account/"));
+    }
 
     private sealed record BuItem(Guid Id, string Name);
 }
