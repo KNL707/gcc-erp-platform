@@ -209,7 +209,7 @@ else
 
         var reason = await DialogService.OpenAsync<RejectionReasonDialog>(
        "Rejection Reason",
-       new Dictionary<string, object> { },
+       new Dictionary<string, object?> { },
        new DialogOptions { Width = "500px", CloseDialogOnOverlayClick = false });
 
 

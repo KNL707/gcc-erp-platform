@@ -798,8 +798,8 @@
 
     private void OnGroupRowRender(GroupRowRenderEventArgs args)
     {
-        var status = args.Group.Data.Key?.ToString() ?? string.Empty;
-        var count  = args.Group.Data.Count;
+        var status = args.Group?.Data?.Key?.ToString() ?? string.Empty;
+        var count  = args.Group?.Data?.Count ?? 0;
         var (dot, label) = status switch
         {
             "New"          => ("#3b82f6", "New"),
