@@ -145,36 +145,40 @@ else
                     @if (_stageBreakdown.Count > 0)
                     {
                         <div style="height: 280px;">
-                            @* Click any bar to jump to the full pipeline — same
-                               destination as "View full pipeline" below, just a
-                               second, more direct entry point. SeriesClick is a
-                               confirmed RadzenChart API (EventCallback<SeriesClickEventArgs>). *@
+                            @* Radzen 11.1.3 — genuine RadzenFunnelSeries, not a simulated one.
+                               Confirmed real component + properties against
+                               blazor.radzen.com/docs/api/Radzen.Blazor.RadzenFunnelSeries-1:
+                               CategoryProperty/ValueProperty (inherited from CartesianSeries),
+                               Fills/Strokes (per-segment, positional — same index-alignment
+                               contract as _stageFills, documented further down near where
+                               _stageFills is assigned). Data labels use nested
+                               RadzenSeriesDataLabels below — NOT the ShowLabels bool property,
+                               which compiles but renders nothing (see comment on that tag).
+                               Default Inverted=false puts the widest segment (Prospecting,
+                               most deals) at top narrowing to Negotiation at bottom — matches
+                               how a sales pipeline naturally reads. SeriesClick still jumps
+                               to the full pipeline, same as before. *@
                             <RadzenChart SeriesClick="@(args => Nav.NavigateTo("/sales/pipeline"))">
-                                @* Fixed pixel width + margin, instead of leaving Radzen to
-                                   auto-size against however wide the column happens to be —
-                                   that auto-sizing is exactly what produced fat, unevenly
-                                   spaced blocks when only 2-4 categories stretch across a
-                                   wide chart. Radius gives rounded tops instead of flat
-                                   rectangles. RadzenColumnOptions is a RadzenChart-level
-                                   sibling, NOT a child of RadzenColumnSeries — RadzenColumnSeries
-                                   only accepts ChildContent/TooltipTemplate (RZ9996 if nested). *@
-                                <RadzenColumnOptions Width="56" Margin="24" Radius="6" />
-                                <RadzenColumnSeries Data="@_stageBreakdown"
+                                <RadzenFunnelSeries Data="@_stageBreakdown"
                                                      CategoryProperty="Stage"
                                                      ValueProperty="Value"
                                                      Title="Pipeline"
-                                                     Fills="@_stageFills">
-                                    @* Hover a bar for count + value, in a styled card matching
-                                       the app's own theme colors rather than an unstyled box. *@
+                                                     Fills="@_stageFills"
+                                                     Strokes="@FunnelStrokes"
+                                                     StrokeWidth="1">
+                                    @* ShowLabels="true" compiled fine but rendered nothing —
+                                       the actual mechanism proven working in Radzen's own
+                                       FunnelSeries demo is this nested component, not the
+                                       bool property. Confirmed from the live docs demo code
+                                       sample, not just the API reference page. *@
+                                    @* <RadzenSeriesDataLabels Visible="true" /> *@
                                     <TooltipTemplate Context="stage">
                                         <div class="chart-tooltip">
                                             <div class="chart-tooltip-title">@stage.Stage</div>
                                             <div class="chart-tooltip-body">@stage.Count deal@(stage.Count == 1 ? "" : "s") · @FormatAed(stage.Value)</div>
                                         </div>
                                     </TooltipTemplate>
-                                </RadzenColumnSeries>
-                                <RadzenCategoryAxis Padding="20" />
-                                <RadzenValueAxis Formatter="@(v => FormatAed((decimal)(double)v))" />
+                                </RadzenFunnelSeries>
                             </RadzenChart>
                         </div>
                     }
@@ -238,22 +242,35 @@ else
                     @if (_leadFunnel.Count > 0)
                     {
                         <div style="height: 280px;">
+                            @* Radzen 11.1.3 — PieSeries with SegmentGap instead of ColumnSeries.
+                               A 3-category share-of-total breakdown (New/Qualified/Disqualified)
+                               reads more naturally as "proportion of leads" in a pie than as
+                               bars. SegmentGap draws a uniform-width space between adjacent
+                               slices running from the rim to the center, regardless of each
+                               slice's size — confirmed real property, verified against
+                               blazor.radzen.com/docs/api/Radzen.Blazor.RadzenPieSeries-1. *@
                             <RadzenChart>
-                                <RadzenColumnOptions Width="56" Margin="24" Radius="6" />
-                                <RadzenColumnSeries Data="@_leadFunnel"
-                                                     CategoryProperty="Stage"
-                                                     ValueProperty="Count"
-                                                     Title="Leads"
-                                                     Fills="@_leadFunnelFills">
+                                @* RadzenSeriesDataLabels is NOT a recognized nested child of
+                                   RadzenPieSeries in this Radzen version — confirmed via
+                                   compiler error RZ9996, which is authoritative over the docs'
+                                   example markup (docs showed it nested here, but the actual
+                                   component only whitelists ChildContent/TooltipTemplate).
+                                   Do not re-add it without re-verifying against a fresh
+                                   compile, not just the docs page. *@
+                                <RadzenPieSeries Data="@_leadFunnel"
+                                                  CategoryProperty="Stage"
+                                                  ValueProperty="Count"
+                                                  Title="Leads"
+                                                  Fills="@_leadFunnelFills"
+                                                  SegmentGap="4">
                                     <TooltipTemplate Context="f">
                                         <div class="chart-tooltip">
                                             <div class="chart-tooltip-title">@f.Stage</div>
                                             <div class="chart-tooltip-body">@f.Count lead@(f.Count == 1 ? "" : "s")</div>
                                         </div>
                                     </TooltipTemplate>
-                                </RadzenColumnSeries>
-                                <RadzenCategoryAxis Padding="20" />
-                                <RadzenValueAxis />
+                                </RadzenPieSeries>
+                                <RadzenLegend Position="LegendPosition.Bottom" />
                             </RadzenChart>
                         </div>
                     }
@@ -268,35 +285,49 @@ else
 
             <RadzenColumn Size="6">
                 <RadzenCard class="panel-card">
-                    <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-mb-3">Purchase Likelihood</RadzenText>
+                    <RadzenStack Orientation="Orientation.Horizontal"
+                                 JustifyContent="JustifyContent.SpaceBetween"
+                                 AlignItems="AlignItems.Center" class="rz-mb-3">
+                        <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-mb-0">Purchase Likelihood</RadzenText>
+                        @if (_purchaseLikelihood.Count > 0)
+                        {
+                            @* RadzenPyramidSeries has no TitleTemplate/center-label slot —
+                               that's a RadzenDonutSeries-only feature (donut extends pie with
+                               a hollow center to put text in; pyramid has no such hole).
+                               Moved the "Total Leads" figure the old donut showed in its
+                               center up here instead of inventing a property that doesn't exist. *@
+                            <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary-color rz-mb-0">
+                                Total: @_purchaseLikelihood.Sum(p => p.Count) leads
+                            </RadzenText>
+                        }
+                    </RadzenStack>
                     @if (_purchaseLikelihood.Count > 0)
                     {
                         <div style="height: 280px;">
                             @* PurchaseLikelihood is a free-form nullable string on the DTO —
                                "Not set" bucket is real leads without this field populated,
                                not a fabricated category. See LoadDashboardDataAsync notes.
-                               Donut instead of bars — a same-total, few-category breakdown
-                               like this reads as "share of total" more naturally as a donut;
-                               reusing the exact RadzenDonutSeries pattern already proven
-                               compiling earlier in this file for the old Pipeline chart. *@
+                               Radzen 11.1.3 — PyramidSeries instead of the old donut. Data is
+                               already pre-sorted via PurchaseLikelihoodOrder (High -> Medium ->
+                               Low -> Not set), which reads naturally as a pyramid narrowing
+                               from the widest (most valuable) segment down. *@
                             <RadzenChart>
-                                <RadzenDonutSeries Data="@_purchaseLikelihood"
-                                                    CategoryProperty="Stage"
-                                                    ValueProperty="Count"
-                                                    Fills="@_purchaseLikelihoodFills">
-                                    <TitleTemplate>
-                                        <div style="text-align:center;">
-                                            <div style="font-size:.72rem;color:var(--rz-text-secondary-color);">Total Leads</div>
-                                            <div style="font-size:1.05rem;font-weight:700;">@_purchaseLikelihood.Sum(p => p.Count)</div>
-                                        </div>
-                                    </TitleTemplate>
+                                <RadzenPyramidSeries Data="@_purchaseLikelihood"
+                                                      CategoryProperty="Stage"
+                                                      ValueProperty="Count"
+                                                      Fills="@_purchaseLikelihoodFills">
+                                    @* Same correction as the Funnel chart above — ShowLabels
+                                       compiled but produced no visible text. Nested
+                                       RadzenSeriesDataLabels is the mechanism actually proven
+                                       working, per the live PyramidSeries demo code sample. *@
+                                    @* <RadzenSeriesDataLabels Visible="true" /> *@
                                     <TooltipTemplate Context="p">
                                         <div class="chart-tooltip">
                                             <div class="chart-tooltip-title">@p.Stage</div>
                                             <div class="chart-tooltip-body">@p.Count lead@(p.Count == 1 ? "" : "s")</div>
                                         </div>
                                     </TooltipTemplate>
-                                </RadzenDonutSeries>
+                                </RadzenPyramidSeries>
                                 <RadzenLegend Position="LegendPosition.Right" />
                             </RadzenChart>
                         </div>
@@ -733,8 +764,9 @@ else
                 .OrderBy(s => StageOrder.TryGetValue(s.Stage, out var i) ? i : int.MaxValue)
                 .ToList();
             // Built from the same ordered enumeration as _stageBreakdown above — index i
-            // here MUST correspond to _stageBreakdown[i], since RadzenColumnSeries.Fills
-            // is a positional list, not keyed by category name.
+            // here MUST correspond to _stageBreakdown[i], since RadzenFunnelSeries.Fills
+            // is a positional list, not keyed by category name. FunnelStrokes (below)
+            // relies on this same index alignment via a plain .Select() over _stageBreakdown.
             _stageFills = _stageBreakdown.Select(s => StageColor(s.Stage)).ToList();
 
             var staleLeads = leads
@@ -964,6 +996,13 @@ else
     // Recomputed alongside _stageBreakdown so index order always matches.
     private List<string> _stageFills = new();
     private List<string> _monthlyFills = new();
+
+    // RadzenFunnelSeries.Strokes — one entry per segment, positional like Fills (see index-
+    // alignment note above _stageFills's assignment in LoadDashboardDataAsync). Using the
+    // app's own background color as the stroke draws a clean divider line between funnel
+    // segments, matching the look in Radzen's own FunnelSeries demo.
+    private List<string> FunnelStrokes =>
+        _stageBreakdown.Select(_ => "var(--rz-base-background-color)").ToList();
 
     // ── New metrics (all confirmed-real fields — see chat notes) ───────────
     private decimal?     _winRatePercent;

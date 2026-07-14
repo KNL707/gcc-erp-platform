@@ -82,8 +82,9 @@ public sealed class MarketingDbContext : DbContext
 
             var config = new ConfigurationBuilder()
                 .SetBasePath(Path.GetFullPath(apiPath))
+                .AddJsonFile("appsettings.json", optional: true)
                 .AddJsonFile("appsettings.Development.json", optional: true)
-                .Build();
+                .AddEnvironmentVariables().Build();
 
             var connString = config.GetConnectionString("Platform")
                 ?? "Server=THUNDER-BIRD\\SQLML;Database=IES_Enterprise_Model;User Id=sa;Password=sa@2026;TrustServerCertificate=True;";
