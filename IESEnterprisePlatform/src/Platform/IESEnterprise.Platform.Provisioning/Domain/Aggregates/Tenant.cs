@@ -239,13 +239,17 @@ public sealed class Tenant : AggregateRoot<TenantId>
     /// evidence surfaced on the Approvals screen for a human decision.
     /// </summary>
     public void RecordComplianceCheck(
-        ComplianceCheckType checkType, ComplianceCheckStatus status, string? details = null)
+    ComplianceCheckType checkType, ComplianceCheckStatus status, string? details = null)
     {
         if (ProvisioningStatus != ProvisioningStatus.PendingApproval)
             throw new InvalidTenantOperationException(
                 Id, $"Cannot record a compliance check for a Tenant in '{ProvisioningStatus}' status. " +
                     "Compliance checks only apply while PendingApproval.");
 
+        // Idempotent per CheckType — a redelivered message or a re-triggered submit
+        // flow must overwrite the prior result for this check type, not append a
+        // duplicate row. The Approvals screen shows the latest evidence only.
+        _complianceChecks.RemoveAll(c => c.CheckType == checkType);
         _complianceChecks.Add(ComplianceCheckResult.Create(checkType, status, details));
         LastModifiedAt = DateTimeOffset.UtcNow;
     }

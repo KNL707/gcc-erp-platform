@@ -109,12 +109,12 @@ public sealed class HybridTenantConnectionResolver : ITenantConnectionResolver
     /// </summary>
     private string ResolveStandardTierConnection(string tenantSlug, string contextName)
     {
-        var poolConnectionString = _configuration.GetConnectionString("Platform");
+        var poolConnectionString = _configuration.GetConnectionString("Pool");
 
         if (string.IsNullOrWhiteSpace(poolConnectionString))
             throw new TenantConnectionNotFoundException(tenantSlug, contextName,
                 $"Standard-tier tenant '{tenantSlug}' requires a shared pool connection string, " +
-                $"but ConnectionStrings:Platform is not configured. " +
+                $"but ConnectionStrings:Pool is not configured. " +
                 $"Check appsettings.json or Azure Key Vault.");
 
         _logger.LogDebug(

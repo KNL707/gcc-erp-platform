@@ -1,4 +1,5 @@
-﻿using IESEnterprise.CampaignManagement.Infrastructure.Persistence;
+﻿using IESEnterprise.AuditLog.Infrastructure.Persistence;
+using IESEnterprise.CampaignManagement.Infrastructure.Persistence;
 using IESEnterprise.CustomerRelationship.Infrastructure.Persistence;
 using IESEnterprise.EnterpriseStructure.Infrastructure.Persistence;
 using IESEnterprise.FinancialLedger.Infrastructure.Persistence;
@@ -103,6 +104,13 @@ internal sealed class SqlMigrationRunner(
 
             "marketing" => new MarketingDbContext(
                 BuildOptions<MarketingDbContext>(connectionString, schema), schemaResolver, tenantContext),
+
+            // FIXED — "audit" was registered in ContextRegistry.Phase1 (just added) but
+            // had no case here, meaning it would throw the guard below for every tenant.
+            // AuditLogDbContext's constructor takes just (options, schemaResolver) — same
+            // shape as ledger/crm/sales, no tenantContext needed.
+            "audit" => new AuditLogDbContext(
+                BuildOptions<AuditLogDbContext>(connectionString, schema), schemaResolver),
 
             _ => throw new ArgumentException(
                 $"Context '{contextName}' is registered in ContextRegistry but not wired for " +

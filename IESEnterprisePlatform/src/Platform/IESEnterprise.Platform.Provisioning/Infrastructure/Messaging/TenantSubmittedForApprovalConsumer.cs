@@ -3,21 +3,11 @@ using IESEnterprise.Platform.Provisioning.Domain.Aggregates;
 using IESEnterprise.Platform.Provisioning.Domain.DomainEvents;
 using IESEnterprise.Platform.Provisioning.Domain.Ports.Repositories;
 using MassTransit;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace IESEnterprise.Platform.Provisioning.Infrastructure.Messaging;
 
-/// <summary>
-/// Handles TenantSubmittedForApproval — records compliance check evidence for the
-/// approver to review on the Approvals screen. Does not itself approve/reject;
-/// that remains a human decision taken via TenantApprovedConsumer's trigger or
-/// Tenant.Reject() directly from the OpsPortal.
-///
-/// DNS check is real (System.Net.Dns) and only runs when a CustomDomain has been
-/// captured (Session 4+ wizard step) — otherwise it's marked Stubbed/not-applicable.
-/// External registry checks (UAE Corporate Tax Registry, Trade License Registry)
-/// are explicitly stubbed pending Phase 2 integration — not fabricated as if real.
-/// </summary>
 public sealed class TenantSubmittedForApprovalConsumer(
     ITenantRepository tenantRepository,
     ILogger<TenantSubmittedForApprovalConsumer> logger) : IConsumer<TenantSubmittedForApproval>
@@ -65,19 +55,29 @@ public sealed class TenantSubmittedForApprovalConsumer(
                 "No custom domain configured for this tenant — check not applicable.");
         }
 
-        // TODO: Phase 2 external integration — UAE Corporate Tax Registry lookup.
         tenant.RecordComplianceCheck(
             ComplianceCheckType.CorporateTaxRegistry,
             ComplianceCheckStatus.Stubbed,
             "External registry integration not yet available — treated as non-blocking.");
 
-        // TODO: Phase 2 external integration — Trade License Registry lookup.
         tenant.RecordComplianceCheck(
             ComplianceCheckType.TradeLicenseRegistry,
             ComplianceCheckStatus.Stubbed,
             "External registry integration not yet available — treated as non-blocking.");
 
-        await tenantRepository.UpdateAsync(tenant, ct);
+        try
+        {
+            await tenantRepository.UpdateAsync(tenant, ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // Confirmed root cause (see incident notes): the Tenant row was deleted
+            logger.LogWarning(
+                "TenantSubmittedForApprovalConsumer: tenant {TenantId} was deleted " +
+                "between load and save — treating as already-gone, skipping.",
+                message.TenantId.Value);
+            return;
+        }
 
         logger.LogInformation(
             "TenantSubmittedForApprovalConsumer: recorded {Count} compliance checks for tenant {Slug}.",
@@ -93,8 +93,6 @@ public sealed class TenantSubmittedForApprovalConsumer(
         }
         catch (Exception)
         {
-            // Genuine resolution failure (NXDOMAIN, timeout, etc.) — a real negative result,
-            // not an error we swallow silently. Caller records it as a Failed check.
             return false;
         }
     }

@@ -70,13 +70,29 @@
                     </RadzenText>
                 </RadzenStack>
 
-                <!-- Tier (Phase 1: Silo only) -->
+                <!-- Tier (Session 7, RLS_Standard_Pool_Plan_Tenancy_v2.md — Standard tier is
+                     now safe: real Pool database (Session 1), SESSION_CONTEXT interceptor
+                     (Session 2), RLS policies proven and rolled out across all 7 schemas
+                     (Sessions 3-4), least-privileged app runtime login separated from
+                     migration/admin tooling (Session 5), automated coverage test (Session 6).
+                     Previously a disabled field always showing "Silo — Dedicated Database"
+                     while the model's real default silently sent STANDARD regardless — the
+                     mismatch that caused the original ies-strategy migration failure this
+                     whole investigation started from. -->
                 <RadzenStack Gap="0.25rem">
-                    <RadzenLabel Text="Tenancy Tier" />
-                    <RadzenTextBox Value="Silo — Dedicated Database" Disabled="true" Style="width:100%;" />
+                    <RadzenLabel Text="Tenancy Tier *" />
+                    <RadzenRadioButtonList @bind-Value="_model.TierCode" TValue="string" Name="TierCode">
+                        <Items>
+                            <RadzenRadioButtonListItem Text="Isolated — Dedicated Database (Silo)" Value="@("ISOLATED")" />
+                            <RadzenRadioButtonListItem Text="Standard — Shared Database (Pool, Row-Level Security enforced)" Value="@("STANDARD")" />
+                        </Items>
+                    </RadzenRadioButtonList>
                     <RadzenText TextStyle="TextStyle.Caption"
                                 Style="color:var(--rz-text-secondary-color);">
-                        Phase 1: All tenants use dedicated databases (ADR-001).
+                        Isolated: dedicated database per tenant — highest isolation, more
+                        infrastructure overhead. Standard: shared pooled database — tenant
+                        isolation enforced at the database level via Row-Level Security.
+                        Cannot be changed after provisioning without a data migration (ADR-001).
                     </RadzenText>
                 </RadzenStack>
 
@@ -178,7 +194,13 @@
         public string CompanyName   { get; set; } = string.Empty;
         public string Slug          { get; set; } = string.Empty;
         public string OwnerEmail    { get; set; } = string.Empty;
-        public string TierCode { get; set; } = "STANDARD"; 
+        // FIXED (Session 7) — was "STANDARD", silently mismatched against the old disabled
+        // field's hardcoded "Silo — Dedicated Database" text. This exact mismatch is what
+        // caused the original ies-strategy migration failure this whole RLS investigation
+        // started from. Standard tier is now genuinely safe (Sessions 1-6 complete), but
+        // defaulting to Isolated remains the more conservative choice — the tier picker
+        // above lets the ops admin explicitly opt into Standard when they want it.
+        public string TierCode { get; set; } = "ISOLATED";
         public string TemplateCode  { get; set; } = "UAE-Single";
         public IEnumerable<string> EnabledModules { get; set; } =
             new List<string> { "EnterpriseStructure"};

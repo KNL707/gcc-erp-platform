@@ -18,7 +18,7 @@
 		<ProjectReference Include="..\IESEnterprise.Platform.SharedKernel\IESEnterprise.Platform.SharedKernel.csproj" />
 		<ProjectReference Include="..\IESEnterprise.Platform.Multitenancy\IESEnterprise.Platform.Multitenancy.csproj" />
 		<ProjectReference Include="..\IESEnterprise.Platform.Provisioning\IESEnterprise.Platform.Provisioning.csproj" />
-
+		<ProjectReference Include="..\..\AuditLog\IESEnterprise.AuditLog\IESEnterprise.AuditLog.csproj" />
 		<!-- Session 3: needed to construct each context's DbContext directly for
          real per-tenant migration (SqlMigrationRunner). Phase 1 = ContextRegistry.Phase1. -->
 		<ProjectReference Include="..\..\Foundation\IESEnterprise.EnterpriseStructure\IESEnterprise.EnterpriseStructure.csproj" />
