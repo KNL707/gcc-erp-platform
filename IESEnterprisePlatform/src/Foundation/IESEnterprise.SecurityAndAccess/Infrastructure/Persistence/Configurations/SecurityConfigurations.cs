@@ -8,16 +8,6 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace IESEnterprise.SecurityAndAccess.Infrastructure.Persistence.Configurations;
 
 // ─── SHARED CONVERTERS ────────────────────────────────────────────────────────
-// Single static instances used by EVERY configuration in this file.
-// Using `new ValueConverter<TenantId, Guid>(...)` separately inside each
-// Configure() method creates structurally-identical-but-distinct converter
-// instances. In some EF Core 10 model-building orderings (confirmed here with
-// DataAccessPolicyConfiguration, applied after User/ApplicationRole), this leads
-// to inconsistent Sanitize behavior on one entity's TenantId property even
-// though the mapping looks identical to the others — symptom: IConvertible
-// crash on EVERY query against that one entity, never the others.
-// Sharing one converter instance across all configurations removes the
-// ambiguity entirely.
 internal static class SecurityValueConverters
 {
     public static readonly ValueConverter<TenantId, Guid> TenantIdConverter =
@@ -32,17 +22,14 @@ internal static class SecurityValueConverters
     public static readonly ValueConverter<DataAccessPolicyId, Guid> DataAccessPolicyIdConverter =
         new(id => id.Value, v => new DataAccessPolicyId(v));
 
+    // FIX: Added missing converter for UserDataAccessPolicyId
+    public static readonly ValueConverter<UserDataAccessPolicyId, Guid> UserDataAccessPolicyIdConverter =
+        new(id => id.Value, v => new UserDataAccessPolicyId(v));
+
     public static readonly ValueConverter<UserId?, Guid?> NullableUserIdConverter =
         new(v => v != null ? v.Value : (Guid?)null,
             v => v.HasValue ? new UserId(v.Value) : null);
 
-    // ── List VO converters ────────────────────────────────────────────────────
-    // MUST be named ValueConverter<TSource, string> instances, NOT inline lambdas.
-    // Inline lambdas cause EF's generic Sanitize<T> to call Convert.ChangeType on
-    // the VO class instance, which fails with InvalidCastException (IConvertible)
-    // because AllowedBusinessUnitList / AllowedLegalEntityList are sealed classes.
-    // Named instances give EF the concrete TSource→TTarget types at model-build
-    // time and bypass the Sanitize path entirely.
     public static readonly ValueConverter<AllowedBusinessUnitList, string> AllowedBusinessUnitListConverter =
         new(list => list.ToRaw(),
             raw => AllowedBusinessUnitList.FromRaw(raw));
@@ -83,9 +70,11 @@ internal sealed class UserConfiguration : IEntityTypeConfiguration<User>
 
         builder.Property(x => x.IsActive).IsRequired();
         builder.Property(x => x.CreatedAt).IsRequired();
+        builder.Property(x => x.MustChangePassword).IsRequired().HasDefaultValue(false);
 
         builder.Ignore(x => x.PasswordHash);
         builder.Ignore(x => x.PasswordHashAlgorithm);
+
         builder.Property(x => x.LastLoginAt);
         builder.Property(x => x.LastModifiedAt);
         builder.Property(x => x.DeactivatedAt);
@@ -97,6 +86,7 @@ internal sealed class UserConfiguration : IEntityTypeConfiguration<User>
                 .HasColumnName("PasswordHash")
                 .IsRequired()
                 .HasMaxLength(512);
+
             pw.Property(p => p.Algorithm)
                 .HasColumnName("PasswordHashAlgorithm")
                 .IsRequired()
@@ -126,42 +116,33 @@ internal sealed class UserRoleAssignmentConfiguration : IEntityTypeConfiguration
         builder.ToTable("UserRoleAssignments", "security");
 
         builder.Ignore(x => x.Id);
-
         builder.Property<int>("__EFId")
-               .HasColumnName("Id")
-               .ValueGeneratedOnAdd()
-               .IsRequired();
-
+            .HasColumnName("Id")
+            .ValueGeneratedOnAdd()
+            .IsRequired();
         builder.HasKey("__EFId");
 
         builder.Property(x => x.UserId)
-               .HasColumnName("UserId")
-               .IsRequired()
-               .HasConversion(SecurityValueConverters.UserIdConverter);
+            .HasColumnName("UserId")
+            .IsRequired()
+            .HasConversion(SecurityValueConverters.UserIdConverter);
 
         builder.Property(x => x.RoleId)
-               .HasColumnName("ApplicationRoleId")
-               .IsRequired()
-               .HasConversion(SecurityValueConverters.ApplicationRoleIdConverter);
+            .HasColumnName("ApplicationRoleId")
+            .IsRequired()
+            .HasConversion(SecurityValueConverters.ApplicationRoleIdConverter);
 
         builder.Property(x => x.TenantId)
-               .HasColumnName("TenantId")
-               .IsRequired()
-               .HasConversion(SecurityValueConverters.TenantIdConverter);
+            .HasColumnName("TenantId")
+            .IsRequired()
+            .HasConversion(SecurityValueConverters.TenantIdConverter);
 
-        builder.Property(x => x.AssignedAt)
-               .HasColumnName("AssignedAt")
-               .IsRequired();
-
-        builder.Property(x => x.RevokedAt)
-               .HasColumnName("RevokedAt");
-
+        builder.Property(x => x.AssignedAt).HasColumnName("AssignedAt").IsRequired();
+        builder.Property(x => x.RevokedAt).HasColumnName("RevokedAt");
         builder.Property(x => x.RevokedBy)
-               .HasColumnName("RevokedBy")
-               .HasConversion(SecurityValueConverters.NullableUserIdConverter);
+            .HasColumnName("RevokedBy")
+            .HasConversion(SecurityValueConverters.NullableUserIdConverter);
 
-        // No HasOne<ApplicationRole> — relationship declared from User side.
-        // Index uses CLR property lambda — not shadow string names.
         builder.HasIndex(x => x.UserId);
     }
 }
@@ -173,6 +154,7 @@ internal sealed class ApplicationRoleConfiguration : IEntityTypeConfiguration<Ap
         builder.ToTable("ApplicationRoles", "security");
 
         builder.HasKey(x => x.Id);
+
         builder.Property(x => x.Id)
             .HasColumnName("RoleId")
             .IsRequired()
@@ -183,19 +165,12 @@ internal sealed class ApplicationRoleConfiguration : IEntityTypeConfiguration<Ap
             .HasColumnName("TenantId")
             .HasConversion(SecurityValueConverters.TenantIdConverter);
 
-        builder.Property(x => x.Name)
-            .IsRequired()
-            .HasMaxLength(100);
-
-        builder.Property(x => x.Description)
-            .HasMaxLength(500);
-
-        builder.Property(x => x.ContextName)
-            .IsRequired()
-            .HasMaxLength(100);
-
+        builder.Property(x => x.Name).IsRequired().HasMaxLength(100);
+        builder.Property(x => x.Description).HasMaxLength(500);
+        builder.Property(x => x.ContextName).IsRequired().HasMaxLength(100);
         builder.Property(x => x.IsSystemRole).IsRequired();
 
+        // FIX: Single HasConversion using named static converter
         builder.Property(x => x.Permissions)
             .IsRequired()
             .HasColumnName("Permissions")
@@ -220,24 +195,13 @@ internal sealed class DataAccessPolicyConfiguration : IEntityTypeConfiguration<D
             .IsRequired()
             .HasConversion(SecurityValueConverters.DataAccessPolicyIdConverter);
 
-        // Uses the SAME shared converter instance as every other entity in this
-        // file — this was the fix. Previously this called `new ValueConverter<...>(...)`
-        // independently, which caused inconsistent Sanitize behavior specific to
-        // this entity (root cause of the persistent IConvertible crash).
         builder.Property(x => x.TenantId)
             .IsRequired()
             .HasColumnName("TenantId")
             .HasConversion(SecurityValueConverters.TenantIdConverter);
 
-        builder.Property(x => x.Name)
-            .IsRequired()
-            .HasMaxLength(150);
-
-        builder.Property(x => x.Description)
-            .HasMaxLength(500);
-
-        builder.Property(x => x.ContextName)
-            .HasMaxLength(100);
+        builder.Property(x => x.Name).IsRequired().HasMaxLength(100);
+        builder.Property(x => x.Description).HasMaxLength(500);
 
         builder.Property(x => x.AllowedBusinessUnitIds)
             .IsRequired()
@@ -261,16 +225,19 @@ internal sealed class UserDataAccessPolicyConfiguration : IEntityTypeConfigurati
     {
         builder.ToTable("UserDataAccessPolicies", "security");
 
-        builder.Ignore(x => x.Id);
-        builder.Property<int>("__EFId")
+        builder.HasKey(x => x.Id);
+
+        // FIX: Use the correct converter for UserDataAccessPolicyId
+        builder.Property(x => x.Id)
             .HasColumnName("Id")
-            .UseIdentityColumn();
-        builder.HasKey("__EFId");
+            .IsRequired()
+            .HasConversion(SecurityValueConverters.UserDataAccessPolicyIdConverter);
 
         builder.Property(x => x.UserId)
             .IsRequired()
             .HasConversion(SecurityValueConverters.UserIdConverter);
 
+        // FIX: Use DataAccessPolicyIdConverter for the foreign key to DataAccessPolicy
         builder.Property(x => x.DataAccessPolicyId)
             .IsRequired()
             .HasColumnName("DataAccessPolicyId")
@@ -282,19 +249,11 @@ internal sealed class UserDataAccessPolicyConfiguration : IEntityTypeConfigurati
 
         builder.Property(x => x.AssignedAt).IsRequired();
 
-        // No HasOne<DataAccessPolicy> — relationship declared from User side.
-
         builder.HasIndex(x => new { x.UserId, x.DataAccessPolicyId }).IsUnique();
         builder.HasIndex(x => x.TenantId);
     }
 }
 
-// ─── USER PREFERENCES ─────────────────────────────────────────────────────────
-// Deliberately separate from UserConfiguration above — this table backs
-// IUserPreferencesStore, not the User aggregate. No FK to Users declared here
-// on purpose: enforcing referential integrity for a nullable cosmetic setting
-// via a hard FK would just mean a delete-order dependency for zero real
-// protection (an orphaned preferences row for a deleted user harms nothing).
 internal sealed class UserPreferencesRowConfiguration
     : IEntityTypeConfiguration<IESEnterprise.SecurityAndAccess.Infrastructure.Persistence.Entities.UserPreferencesRow>
 {
@@ -304,6 +263,7 @@ internal sealed class UserPreferencesRowConfiguration
         builder.ToTable("UserPreferences", "security");
 
         builder.HasKey(x => x.UserId);
+
         builder.Property(x => x.UserId).IsRequired();
         builder.Property(x => x.TenantId).IsRequired();
         builder.Property(x => x.Theme).HasMaxLength(50);

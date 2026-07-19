@@ -1,4 +1,6 @@
+using IESEnterprise.Platform.Multitenancy;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
+using IESEnterprise.SecurityAndAccess.Domain.ValueObjects;
 using IESEnterprise.SecurityAndAccess.Infrastructure.Persistence;
 using Microsoft.AspNetCore;
 using Microsoft.AspNetCore.Authentication;
@@ -45,6 +47,11 @@ namespace IESEnterprise.Api.Endpoints;
 /// </summary>
 public static class OpenIddictEndpoints
 {
+    /// <summary>Raw SQL projection row for the password-grant credential check —
+    /// deliberately NOT the User entity, to avoid EF materialization entirely
+    /// (see the crash this replaced, at the query call site below).</summary>
+    private sealed record UserAuthRow(Guid UserId, string Email, string FullName, bool IsActive, string PasswordHash);
+
     public static void MapOpenIddictEndpoints(this WebApplication app)
     {
         //app.MapGet("/.well-known/openid-configuration", HandleDiscovery)
@@ -89,29 +96,66 @@ public static class OpenIddictEndpoints
                 return;
             }
 
-            // ── Load user via SeededSecurityDbContextFactory ──────────────────
-            // Do NOT use IUserRepository — see class-level doc comment #1.
+            // ── Resolve the ACTUAL tenant from the request — NOT hardcoded ────
+            // FIXED: this endpoint previously hardcoded the 'demo' tenant's GUID
+            // unconditionally, meaning EVERY login attempt from EVERY subdomain
+            // only ever checked demo's Users table. Any other tenant's users
+            // could never log in — not a password/hash bug, the row was never
+            // even being looked for in the right database. Same subdomain-parsing
+            // logic as TenantResolutionMiddleware.ResolveSlug, duplicated here
+            // deliberately since this endpoint is excluded from that middleware
+            // (see class doc #1) and needs its own lightweight resolution.
             var factory = context.RequestServices.GetRequiredService<SeededSecurityDbContextFactory>();
-            var tenantGuid = Guid.Parse("43310732-92cd-4953-afb7-17c34e30838e");
-            var tenantIdVo = new TenantId(tenantGuid);
+            var tenantStore = context.RequestServices.GetRequiredService<ITenantStore>();
 
-            using var db = factory.CreateForTenant("demo", tenantIdVo);
+            var host = context.Request.Host.Host;
+            var hostParts = host.Split('.');
+            // Bare localhost/no-subdomain access keeps defaulting to demo —
+            // preserves existing local-dev convenience (hitting the API directly
+            // on localhost:7262 with no subdomain in front of it).
+            var slug = hostParts.Length >= 3 ? hostParts[0].ToLowerInvariant() : "demo";
+
+            var tenantSummary = await tenantStore.FindBySlugAsync(slug, ct);
+
+            if (tenantSummary is null)
+            {
+                context.Response.StatusCode = StatusCodes.Status400BadRequest;
+                await context.Response.WriteAsJsonAsync(new
+                {
+                    error = "invalid_grant",
+                    error_description = $"Tenant '{slug}' could not be resolved."
+                }, cancellationToken: ct);
+                return;
+            }
+
+            var tenantIdVo = tenantSummary.TenantId;
+            var tenantGuid = tenantIdVo.Value;
+            var resolvedSlug = tenantSummary.Slug;
+
+            using var db = factory.CreateForTenant(resolvedSlug, tenantIdVo);
 
             var email = request.Username?.Trim().ToLowerInvariant() ?? string.Empty;
 
-            // Three Include() calls — see class-level doc comment #5.
-            // IgnoreQueryFilters() + AsNoTracking() are safe here; token endpoint
-            // is read-only and bypasses the global tenant filter deliberately.
-            var user = await db.Users
-                .AsNoTracking()
-                .IgnoreQueryFilters()
-                .Include(u => u.RoleAssignments)
-                    .ThenInclude(ra => ra.Role)        // ← needed for ra.Role.Name
-                .Include(u => u.DataAccessPolicies)
-                    .ThenInclude(udap => udap.Policy)  // ← needed for AllowedBusinessUnitIds
-                .FirstOrDefaultAsync(u => u.Email == email, ct);
+            // Raw SQL only — NOT .Include()/.ThenInclude(). Confirmed by direct
+            // evidence: this exact Include/ThenInclude combination crashed with
+            // "Unable to cast object of type 'System.Int32' to type 'System.Guid'"
+            // inside EF's PopulateIncludeCollection — the same underlying model
+            // instability documented elsewhere in this DbContext (see
+            // SecurityValueConverters' comment on model-build-order corruption),
+            // just manifesting as a column-type mismatch instead of an
+            // IConvertible crash this time. This endpoint is read-only — no
+            // domain-method mutation needed — so it's the cleanest case to
+            // eliminate EF navigation loading from entirely rather than patch
+            // around it again.
+            var userRow = await db.Database
+                .SqlQuery<UserAuthRow>($"""
+                    SELECT [UserId], [Email], [FullName], [IsActive], [PasswordHash]
+                    FROM [security].[Users]
+                    WHERE [TenantId] = {tenantGuid} AND [Email] = {email}
+                    """)
+                .SingleOrDefaultAsync(ct);
 
-            if (user is null || !VerifyPassword(request.Password ?? string.Empty, user.PasswordCredential.Hash))
+            if (userRow is null || !VerifyPassword(request.Password ?? string.Empty, userRow.PasswordHash))
             {
                 context.Response.StatusCode = StatusCodes.Status400BadRequest;
                 await context.Response.WriteAsJsonAsync(new
@@ -122,7 +166,7 @@ public static class OpenIddictEndpoints
                 return;
             }
 
-            if (!user.IsActive)
+            if (!userRow.IsActive)
             {
                 context.Response.StatusCode = StatusCodes.Status400BadRequest;
                 await context.Response.WriteAsJsonAsync(new
@@ -132,6 +176,28 @@ public static class OpenIddictEndpoints
                 }, cancellationToken: ct);
                 return;
             }
+
+            // Active role names — raw SQL join, no navigation loading.
+            var activeRoleNames = await db.Database
+                .SqlQuery<string>($"""
+                    SELECT ar.[Name] AS [Value]
+                    FROM [security].[UserRoleAssignments] ura
+                    JOIN [security].[ApplicationRoles] ar ON ura.[ApplicationRoleId] = ar.[RoleId]
+                    WHERE ura.[UserId] = {userRow.UserId} AND ura.[RevokedAt] IS NULL
+                    """)
+                .ToListAsync(ct);
+
+            // Allowed BU ids — raw SQL join for the raw comma-separated strings,
+            // then parse with the domain VO's own FromRaw() (no EF involved at
+            // all in the parsing step — just reusing the existing VO logic).
+            var allowedBuRawStrings = await db.Database
+                .SqlQuery<string>($"""
+                    SELECT dap.[AllowedBusinessUnitIds] AS [Value]
+                    FROM [security].[UserDataAccessPolicies] udap
+                    JOIN [security].[DataAccessPolicies] dap ON udap.[DataAccessPolicyId] = dap.[PolicyId]
+                    WHERE udap.[UserId] = {userRow.UserId}
+                    """)
+                .ToListAsync(ct);
 
             // ── Build claims identity ─────────────────────────────────────────
             var identity = new ClaimsIdentity(
@@ -149,17 +215,17 @@ public static class OpenIddictEndpoints
             }
 
             // ── Standard OIDC claims ──────────────────────────────────────────
-            identity.AddClaim(AC(Claims.Subject, user.Id.Value.ToString(),
+            identity.AddClaim(AC(Claims.Subject, userRow.UserId.ToString(),
                 Destinations.AccessToken, Destinations.IdentityToken));
-            identity.AddClaim(AC(Claims.Email, user.Email,
+            identity.AddClaim(AC(Claims.Email, userRow.Email,
                 Destinations.AccessToken, Destinations.IdentityToken));
-            identity.AddClaim(AC(Claims.Name, user.FullName,
+            identity.AddClaim(AC(Claims.Name, userRow.FullName,
                 Destinations.AccessToken, Destinations.IdentityToken));
 
             // ── Tenant claims ─────────────────────────────────────────────────
             identity.AddClaim(AC("tenant_id", tenantGuid.ToString(),
                 Destinations.AccessToken, Destinations.IdentityToken));
-            identity.AddClaim(AC("tenant_slug", "demo",
+            identity.AddClaim(AC("tenant_slug", resolvedSlug,
                 Destinations.AccessToken, Destinations.IdentityToken));
 
             // ── Business Unit claims (issue #44 fix) ──────────────────────────
@@ -176,12 +242,9 @@ public static class OpenIddictEndpoints
             //               AllowedBusinessUnitIds for the BU selector (issue #44)
 
 
-            var allAllowedBuIds = user.DataAccessPolicies
-                .Where(udap => udap.Policy != null && udap.Policy.AllowedBusinessUnitIds != null)
-                .SelectMany(udap => udap.Policy!.AllowedBusinessUnitIds.Ids) // FIX: was .ToRaw() — a string,
-                                                                             // which SelectMany iterated as
-                                                                             // IEnumerable<char>, shredding
-                                                                             // each GUID into single characters.
+            var allAllowedBuIds = allowedBuRawStrings
+                .Where(raw => !string.IsNullOrWhiteSpace(raw))
+                .SelectMany(raw => AllowedBusinessUnitList.FromRaw(raw).Ids)
                 .Select(id => id.ToString())
                 .Distinct()
                 .ToList(); // Evaluated immediately to prevent multiple execution paths
@@ -209,13 +272,9 @@ public static class OpenIddictEndpoints
             // ClaimsPrincipal.IsInRole(string) matches against the claim VALUE,
             // so the value MUST be the human-readable role name
             // (e.g. "EnterpriseAdministrator"), not the ApplicationRoleId Guid.
-            var activeRoleNames = user.RoleAssignments
-                .Where(ra => ra.RevokedAt == null && ra.Role is not null)
-                .Select(ra => ra.Role!.Name)
-                .Distinct()
-                .ToList();
-
-            foreach (var roleName in activeRoleNames)
+            // (activeRoleNames already fetched via raw SQL earlier — see the
+            // JOIN query right after the credential check.)
+            foreach (var roleName in activeRoleNames.Distinct())
             {
                 identity.AddClaim(AC(Claims.Role, roleName,
                     Destinations.AccessToken, Destinations.IdentityToken));

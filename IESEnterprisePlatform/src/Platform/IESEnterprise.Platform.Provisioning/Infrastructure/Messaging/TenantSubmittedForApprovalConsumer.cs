@@ -71,12 +71,43 @@ public sealed class TenantSubmittedForApprovalConsumer(
         }
         catch (DbUpdateConcurrencyException)
         {
-            // Confirmed root cause (see incident notes): the Tenant row was deleted
+            // Rule R.3 fix: a concurrency exception here does NOT necessarily mean
+            // the row was deleted — it just as commonly means a duplicate/stale
+            // redelivery of this same event raced against another update (e.g. the
+            // tenant was approved) between our load and our save. Reload and branch
+            // on the actual current state rather than assuming deletion.
+            var reloaded = await tenantRepository.FindByIdAsync(message.TenantId, ct);
+
+            if (reloaded is null)
+            {
+                logger.LogWarning(
+                    "TenantSubmittedForApprovalConsumer: tenant {TenantId} confirmed " +
+                    "deleted between load and save — skipping.",
+                    message.TenantId.Value);
+                return;
+            }
+
+            if (reloaded.ProvisioningStatus != ProvisioningStatus.PendingApproval)
+            {
+                logger.LogInformation(
+                    "TenantSubmittedForApprovalConsumer: tenant {Slug} advanced to {Status} " +
+                    "concurrently with this delivery — the other update already recorded " +
+                    "what was needed. Treating this as a harmless stale duplicate.",
+                    reloaded.Slug.Value, reloaded.ProvisioningStatus);
+                return;
+            }
+
+            // Still PendingApproval after a concurrency conflict is NOT expected —
+            // this means our compliance checks were lost to a conflicting write that
+            // did NOT move the tenant past PendingApproval (e.g. a genuine duplicate
+            // of this exact message racing itself). Log loudly; do not silently drop.
             logger.LogWarning(
-                "TenantSubmittedForApprovalConsumer: tenant {TenantId} was deleted " +
-                "between load and save — treating as already-gone, skipping.",
-                message.TenantId.Value);
-            return;
+                "TenantSubmittedForApprovalConsumer: tenant {Slug} is still PendingApproval " +
+                "after a concurrency conflict — compliance checks from this delivery were " +
+                "lost to a race that did not advance status. This message will be retried " +
+                "by MassTransit's redelivery policy.",
+                reloaded.Slug.Value);
+            throw;
         }
 
         logger.LogInformation(

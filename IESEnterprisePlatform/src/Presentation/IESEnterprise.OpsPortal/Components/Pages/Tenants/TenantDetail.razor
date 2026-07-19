@@ -120,6 +120,15 @@ else
                     <RadzenButton Text="Suspend Tenant" Icon="pause_circle"
                                   ButtonStyle="ButtonStyle.Warning" IsBusy="_busy"
                                   Click="@ConfirmSuspendAsync" />
+
+                    @* v13 R-1/R-5 follow-up: newly provisioned tenants have no
+                       admin user — TenantMigrationOrchestrator creates schemas,
+                       not data. This button is the on-demand, ops-triggered fix
+                       (Decision 2), consistent with ADR-002's "no self-service"
+                       philosophy — nothing seeds this automatically. *@
+                    <RadzenButton Text="Create Initial Admin User" Icon="admin_panel_settings"
+                                  ButtonStyle="ButtonStyle.Secondary" IsBusy="_busy"
+                                  Click="@OpenCreateAdminDialogAsync" />
                 }
                 else if (_tenant.Status == "Suspended")
                 {
@@ -273,6 +282,24 @@ else
         }
         catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Failed", ex.Message); }
         finally { _busy = false; }
+    }
+
+    private async Task OpenCreateAdminDialogAsync()
+    {
+        // Dialog handles its own two-phase flow (seed roles -> form -> success
+        // showing the generated password once) and its own error handling
+        // internally — nothing further to do here beyond opening it. Return
+        // value is unused today (TenantDetailResponse has no "has admin user"
+        // flag to refresh against yet) but the dialog closes with true/false
+        // for whichever future caller wants it.
+        await DialogService.OpenAsync<CreateAdminUserDialog>(
+            "Create Initial Admin User",
+            new Dictionary<string, object?>
+            {
+                { "TenantId", TenantId },
+                { "TenantName", _tenant!.CompanyName }
+            },
+            new DialogOptions { Width = "520px", CloseDialogOnOverlayClick = false });
     }
 
     private static BadgeStyle Badge(string s) => s switch

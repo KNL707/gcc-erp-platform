@@ -3,22 +3,23 @@ using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using IESEnterprise.SecurityAndAccess.Domain.DomainEvents;
 using IESEnterprise.SecurityAndAccess.Domain.Exceptions;
 using IESEnterprise.SecurityAndAccess.Domain.ValueObjects;
+using System.ComponentModel.DataAnnotations.Schema;
 
 namespace IESEnterprise.SecurityAndAccess.Domain.Aggregates;
 
-// ─── User ─────────────────────────────────────────────────────────────────────
+// --- User -----------------------------------------------------------------
 
 /// <summary>
 /// Represents a platform user within a tenant.
-/// Tied to the OpenIddict subject — UserId.Value is the OpenIddict subject claim.
+/// Tied to the OpenIddict subject - UserId.Value is the OpenIddict subject claim.
 /// Role assignments are tenant-global; Business Unit scope is controlled via DataAccessPolicies.
 /// </summary>
 public sealed class User : AggregateRoot<UserId>
 {
-    // ── EF private constructor ────────────────────────────────────────────────
+    // -- EF private constructor --
     private User() : base(new UserId(Guid.NewGuid())) { }
 
-    // ── Properties ────────────────────────────────────────────────────────────
+    // -- Properties --
     public TenantId TenantId { get; private set; } = null!;
     public string Email { get; private set; } = null!;
     public string FullName { get; private set; } = null!;
@@ -32,7 +33,44 @@ public sealed class User : AggregateRoot<UserId>
     public DateTimeOffset? DeactivatedAt { get; private set; }
     public Guid? DeactivatedBy { get; private set; }
 
-    // ── Navigation ────────────────────────────────────────────────────────────
+    /// <summary>
+    /// True when the user must change their password before continuing past
+    /// login. Set true for admin users created via the OpsPortal
+    /// "Create Initial Admin User" flow (TenantAdminSeeder.CreateAdminAsync
+    /// with mustChangePassword: true) — those users receive a system-generated
+    /// temporary password shown once and must not be able to keep using it
+    /// indefinitely. Defaults to false for every other creation path
+    /// (CreateUserHandler, AdminUserSeeder's demo tenant) — unchanged behavior.
+    ///
+    /// NOTE: this flag is stored correctly by this change but is NOT YET
+    /// enforced at login. Enforcement requires touching GetLoginContextQuery /
+    /// LoginContextDto / the POST /account/login/password handler in
+    /// Api/Program.cs, none of which were available when this flag was added.
+    /// See the follow-up task list for what's needed to close that loop.
+    ///
+    /// EF migration note (rule 5.24 — backward-compatible field expansion):
+    /// this is a new REQUIRED bool, not nullable, because three-state logic
+    /// isn't needed here. The migration must add it as
+    /// `NOT NULL DEFAULT 0` (i.e. defaults every existing row to
+    /// false, exactly the same as if the column had always existed) — not the
+    /// nullable-with-null-meaning-unset pattern rule 5.24 uses for optional
+    /// domain fields. Do not make this nullable.
+    ///
+    /// STOPGAP (remove this attribute once the real migration is applied):
+    /// [NotMapped] until AddMustChangePasswordColumn migration exists and is
+    /// applied — without it, EF Core's convention-based model builder auto-
+    /// includes this property in every generated SELECT/INSERT against
+    /// [security].[Users], which threw "Invalid column name 'MustChangePassword'"
+    /// on EVERY login (OpenIddictEndpoints.cs), not just the new admin-setup
+    /// flow, because the physical column didn't exist yet. [NotMapped] makes
+    /// this a transient in-memory-only property (always false on load, any
+    /// assignment doesn't persist) until the migration lands — safe, but the
+    /// whole point of this flag does nothing until it's removed.
+    /// </summary>
+    [NotMapped]
+    public bool MustChangePassword { get; private set; }
+
+    // -- Navigation --
     // Read-only exposure; EF hydrates the backing list.
     private readonly List<UserRoleAssignment> _roleAssignments = [];
     public IReadOnlyList<UserRoleAssignment> RoleAssignments => _roleAssignments.AsReadOnly();
@@ -40,7 +78,7 @@ public sealed class User : AggregateRoot<UserId>
     private readonly List<UserDataAccessPolicy> _dataAccessPolicies = [];
     public IReadOnlyList<UserDataAccessPolicy> DataAccessPolicies => _dataAccessPolicies.AsReadOnly();
 
-    // ── Factory ───────────────────────────────────────────────────────────────
+    // -- Factory --
 
     /// <summary>
     /// Creates a new user. The password is already hashed by the application layer.
@@ -49,7 +87,11 @@ public sealed class User : AggregateRoot<UserId>
         TenantId tenantId,
         string email,
         string fullName,
-        HashedCredential passwordCredential)
+        HashedCredential passwordCredential,
+        // NEW - optional trailing param, rule 5.24 pattern. Every existing
+        // call site (CreateUserHandler, AdminUserSeeder) compiles unchanged
+        // and continues to default to false.
+        bool mustChangePassword = false)
     {
         if (tenantId is null) throw new ArgumentNullException(nameof(tenantId));
         if (string.IsNullOrWhiteSpace(email)) throw new ArgumentException("Email is required.", nameof(email));
@@ -63,14 +105,15 @@ public sealed class User : AggregateRoot<UserId>
             FullName = fullName.Trim(),
             IsActive = true,
             PasswordCredential = passwordCredential,
-            CreatedAt = DateTimeOffset.UtcNow
+            CreatedAt = DateTimeOffset.UtcNow,
+            MustChangePassword = mustChangePassword
         };
 
         user.RaiseDomainEvent(new UserCreated(user.Id, tenantId, user.Email, user.FullName, user.CreatedAt));
         return user;
     }
 
-    // ── Behaviour ─────────────────────────────────────────────────────────────
+    // -- Behaviour --
 
     public void Deactivate()
     {
@@ -106,15 +149,26 @@ public sealed class User : AggregateRoot<UserId>
     /// <summary>
     /// Replaces the stored credential with a new hash. Current password verification
     /// is handled by the application layer before calling this method.
+    /// Also clears MustChangePassword — a user who changes their own password
+    /// (whether or not they were required to) has satisfied that requirement.
     /// </summary>
     public void ChangePassword(HashedCredential newCredential)
     {
         PasswordCredential = newCredential;
+        MustChangePassword = false;
         RaiseDomainEvent(new UserPasswordChanged(Id, TenantId, DateTimeOffset.UtcNow));
     }
 
     /// <summary>
     /// Administrative password reset — no current password required.
+    /// Deliberately does NOT clear MustChangePassword — an admin resetting
+    /// someone else's password doesn't mean that person has confirmed they
+    /// know it; the reset flow itself decides whether to also flip the flag
+    /// (e.g. TenantAdminSeeder always sets it true regardless of this method,
+    /// since a temporary generated password always requires a follow-up
+    /// change). If a future admin "reset and let them keep it" flow needs the
+    /// opposite behavior, add an explicit overload rather than changing this
+    /// one's default.
     /// </summary>
     public void ResetPassword(HashedCredential newCredential)
     {
@@ -122,7 +176,7 @@ public sealed class User : AggregateRoot<UserId>
         RaiseDomainEvent(new UserPasswordReset(Id, TenantId, DateTimeOffset.UtcNow));
     }
 
-    // ── Role Assignment ───────────────────────────────────────────────────────
+    // -- Role Assignment --
 
     /// <summary>
     /// Assigns a global role to the user. BU scope is controlled separately via DataAccessPolicies.
@@ -160,7 +214,7 @@ public sealed class User : AggregateRoot<UserId>
             assignment.Id, Id, roleId, TenantId, DateTimeOffset.UtcNow));
     }
 
-    // ── Data Access Policy ────────────────────────────────────────────────────
+    // -- Data Access Policy --
 
     public UserDataAccessPolicy AssignDataAccessPolicy(DataAccessPolicyId policyId)
     {

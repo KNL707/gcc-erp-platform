@@ -386,6 +386,7 @@ app.UseRateLimiter();
 app.UseAuthorization();
 
 app.MapTenantEndpoints();
+app.MapTenantAdminSetupEndpoints();
 app.MapEnterpriseEndpoints();
 app.MapProvisioningEndpoints();
 app.MapCampaignEndpoints();

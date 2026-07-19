@@ -2,6 +2,9 @@
 @inject IESEnterprise.Web.Auth.ICurrentUserContext UserContext
 @inject IESEnterprise.Web.Services.ApiClient Api
 @inject NavigationManager Nav
+@using Microsoft.JSInterop;
+@using Radzen.Blazor
+@using Radzen.Blazor.Rendering;
 
 <PageTitle>Dashboard</PageTitle>
 
@@ -144,57 +147,34 @@ else
 
                     @if (_stageBreakdown.Count > 0)
                     {
-                        @* Radzen 11.1.3 — genuine RadzenFunnelSeries, not a simulated one.
-                           Confirmed real component + properties against
-                           blazor.radzen.com/docs/api/Radzen.Blazor.RadzenFunnelSeries-1:
-                           CategoryProperty/ValueProperty (inherited from CartesianSeries),
-                           Fills/Strokes (per-segment, positional — same index-alignment
-                           contract as _stageFills, documented further down near where
-                           _stageFills is assigned).
-
-                           DATA LABELS vs TOOLTIP — confirmed via 3 rounds of isolated
-                           diagnostic testing: RadzenSeriesDataLabels and TooltipTemplate
-                           CANNOT coexist on the same RadzenFunnelSeries in this Radzen
-                           build — RZ9996 either way, regardless of Context attribute or
-                           tag order. Real limitation in this package build, not a mistake
-                           in how this chart is written — reproduced identically in a
-                           byte-for-byte copy of Radzen's own official demo markup with
-                           zero Dashboard.razor-specific code involved.
-
-                           Chose TooltipTemplate (hover) over RadzenSeriesDataLabels
-                           (permanent) deliberately — permanent on-shape numbers render
-                           unformatted raw values (e.g. "25000") with no way to apply
-                           FormatAed, whereas the tooltip can show the same AED formatting
-                           used everywhere else in this file. Do not re-add
-                           RadzenSeriesDataLabels to this series without removing this
-                           TooltipTemplate first — the two cannot both be present. *@
+                       
                         <RadzenStack Orientation="Orientation.Horizontal" Gap="1rem" style="width: 100%;">
-                            <div style="height: 280px; flex: 1 1 auto; min-width: 0;">
-                                @* Default Inverted=false puts the widest segment (Prospecting,
-                                   most deals) at top narrowing to Negotiation at bottom —
-                                   matches how a sales pipeline naturally reads. SeriesClick
-                                   still jumps to the full pipeline, same as before. *@
+                            <div style="height: 300px; flex: 1 1 auto; min-width: 0;">
+                                
                                 <RadzenChart SeriesClick="@(args => Nav.NavigateTo("/sales/pipeline"))">
+                                    @* FillMode="Gradient" + RadzenSeriesDataLabels for the
+                                       "reference demo" look (permanent AED-formatted numbers
+                                       on gradient bands). TooltipTemplate removed again —
+                                       confirmed via 3 rounds of isolated testing that it and
+                                       RadzenSeriesDataLabels cannot coexist on this series in
+                                       this build (RZ9996). Whoever restored TooltipTemplate
+                                       here since then likely didn't have that history in
+                                       front of them — re-adding both together will throw
+                                       again, don't. *@
                                     <RadzenFunnelSeries Data="@_stageBreakdown"
                                                          CategoryProperty="Stage"
                                                          ValueProperty="Value"
                                                          Title="Pipeline"
                                                          Fills="@_stageFills"
+                                                         FillMode="FillMode.Gradient"
                                                          Strokes="@FunnelStrokes"
                                                          StrokeWidth="1">
-                                        <TooltipTemplate Context="stage">
-                                            <div class="chart-tooltip">
-                                                <div class="chart-tooltip-title">@stage.Stage</div>
-                                                <div class="chart-tooltip-body">@stage.Count deal@(stage.Count == 1 ? "" : "s") · @FormatAed(stage.Value)</div>
-                                            </div>
-                                        </TooltipTemplate>
+                                        <RadzenSeriesDataLabels Visible="true" Formatter="@(v => FormatAed(Convert.ToDecimal(v)))" />
                                     </RadzenFunnelSeries>
                                     <RadzenLegend Visible="false" />
                                 </RadzenChart>
                             </div>
-                            @* Legend simplified to name + swatch only — the value is now
-                               reachable via hover tooltip instead, so repeating it here
-                               would just be redundant clutter. *@
+                           
                             <RadzenStack Gap="0.75rem" style="min-width: 140px; flex-shrink: 0; justify-content: center;">
                                 @for (var i = 0; i < _stageBreakdown.Count; i++)
                                 {
@@ -226,12 +206,8 @@ else
                     <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-mb-3">Opportunities Created — Last 6 Months</RadzenText>
                     @if (_monthlyOpportunities.Count > 0)
                     {
-                        <div style="height: 280px;">
-                            @* Real CreatedAt-based trend — confirmed present on
-                               OpportunitySummaryDto. Deliberately NOT a "revenue by
-                               employee" chart: AssignedToUserName isn't exposed by
-                               the current API DTO, so that breakdown isn't built
-                               here rather than faking it — see chat notes. *@
+                        <div style="height: 300px;">
+                           
                             <RadzenChart>
                                 <RadzenColumnOptions Width="40" Margin="16" Radius="6" />
                                 <RadzenColumnSeries Data="@_monthlyOpportunities"
@@ -264,44 +240,61 @@ else
         <RadzenRow Gap="1rem">
             <RadzenColumn Size="6">
                 <RadzenCard class="panel-card">
-                    <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-mb-3">Lead Funnel</RadzenText>
+                    <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-mb-3">Leads by Status</RadzenText>
                     @if (_leadFunnel.Count > 0)
                     {
-                        <div style="height: 280px;">
-                            @* Radzen 11.1.3 — PieSeries with SegmentGap instead of ColumnSeries.
-                               A 3-category share-of-total breakdown (New/Qualified/Disqualified)
-                               reads more naturally as "proportion of leads" in a pie than as
-                               bars. SegmentGap draws a uniform-width space between adjacent
-                               slices running from the rim to the center, regardless of each
-                               slice's size — confirmed real property, verified against
-                               blazor.radzen.com/docs/api/Radzen.Blazor.RadzenPieSeries-1. *@
-                            <RadzenChart>
-                                @* RadzenSeriesDataLabels was originally removed here after a
-                                   RZ9996 error — at the time this looked like a genuine
-                                   PieSeries incompatibility. Later, isolated diagnostic testing
-                                   on the Funnel/Pyramid charts (see their comments) proved the
-                                   real cause: RadzenSeriesDataLabels cannot coexist with a
-                                   TooltipTemplate on the SAME series in this Radzen build —
-                                   confirmed across all three series types, same error. This
-                                   chart keeps TooltipTemplate (hover) deliberately, matching
-                                   the same choice made on Funnel/Pyramid, not because Pie is
-                                   somehow different — it isn't. Adding RadzenSeriesDataLabels
-                                   back here would require removing this TooltipTemplate first. *@
-                                <RadzenPieSeries Data="@_leadFunnel"
-                                                  CategoryProperty="Stage"
-                                                  ValueProperty="Count"
-                                                  Title="Leads"
-                                                  Fills="@_leadFunnelFills"
-                                                  SegmentGap="4">
-                                    <TooltipTemplate Context="f">
-                                        <div class="chart-tooltip">
-                                            <div class="chart-tooltip-title">@f.Stage</div>
-                                            <div class="chart-tooltip-body">@f.Count lead@(f.Count == 1 ? "" : "s")</div>
-                                        </div>
-                                    </TooltipTemplate>
-                                </RadzenPieSeries>
-                                <RadzenLegend Position="LegendPosition.Bottom" />
-                            </RadzenChart>
+                        <div style="height: 300px;">
+                            
+                                <RadzenChart Animate="true" TooltipVisible="true">
+                                    @* FillMode="Gradient" kept (docs confirm it just applies
+                                       radial opacity easing to the same Fills array, it does
+                                       not require a different color format — this was NOT the
+                                       cause of the near-black render).
+
+                                       StartAngle/TotalAngle dead-code cleaned up: they were
+                                       `@(false ? X : Y)` — always the same branch, leftover
+                                       toggle scaffolding from an experiment that was never
+                                       wired to anything. Removed rather than left ticking.
+
+                                       TooltipTemplate re-enabled — safe here specifically
+                                       because this series has no RadzenSeriesDataLabels
+                                       sibling (that's what actually triggers RZ9996 on
+                                       Funnel/Pyramid above, not TooltipTemplate on its own).
+
+                                       IF slices still render blank/near-black after this:
+                                       that is very likely NOT fixable from this markup. See
+                                       chat notes — a matching Radzen forum report describes
+                                       RadzenPieSeries/RadzenDonutSeries failing to draw any
+                                       slices under severe value imbalance (their repro:
+                                       4200/2/2), which is the same shape as Qualified≈20 vs
+                                       Disqualified/New/Converted near-zero. If confirmed, the
+                                       fix is swapping this panel off Pie/Donut entirely
+                                       (e.g. back to a bar-style breakdown), not another
+                                       markup tweak — flag it back to me rather than guessing
+                                       at more parameters. *@
+                                    <RadzenDonutSeries Data="@_leadFunnel"
+                                                        CategoryProperty="Stage"
+                                                        ValueProperty="Count"
+                                                        Title="Leads"
+                                                        Fills="@_leadFunnelFills"
+                                                        FillMode="FillMode.Gradient"
+                                                        SegmentGap="4"
+                                                        CornerRadius="4">
+                                        <TooltipTemplate Context="f">
+                                            <div class="chart-tooltip">
+                                                <div class="chart-tooltip-title">@f.Stage</div>
+                                                <div class="chart-tooltip-body">@f.Count lead@(f.Count == 1 ? "" : "s")</div>
+                                            </div>
+                                        </TooltipTemplate>
+                                        <TitleTemplate>
+                                            <div class="rz-donut-content">
+                                                <div>Total Leads</div>
+                                                <div>@_leadFunnel.Sum(l => l.Count)</div>
+                                            </div>
+                                        </TitleTemplate>
+                                    </RadzenDonutSeries>
+                                    <RadzenLegend Position="LegendPosition.Right" />
+                                </RadzenChart>
                         </div>
                     }
                     else
@@ -333,36 +326,25 @@ else
                     </RadzenStack>
                     @if (_purchaseLikelihood.Count > 0)
                     {
-                        @* PurchaseLikelihood is a free-form nullable string on the DTO —
-                           "Not set" bucket is real leads without this field populated,
-                           not a fabricated category. See LoadDashboardDataAsync notes.
-                           Radzen 11.1.3 — PyramidSeries instead of the old donut. Data is
-                           already pre-sorted via PurchaseLikelihoodOrder (High -> Medium ->
-                           Low -> Not set), which reads naturally as a pyramid narrowing
-                           from the widest (most valuable) segment down.
-
-                           DATA LABELS vs TOOLTIP — same confirmed constraint as the Funnel
-                           chart above (see that comment for the full 3-round diagnostic
-                           history): RadzenSeriesDataLabels and TooltipTemplate cannot
-                           coexist on this series in this Radzen build. Chose TooltipTemplate
-                           (hover) — same reasoning as Funnel, plus it lets the tooltip show
-                           the properly worded "N leads" text instead of a bare number. *@
+                        
                         <RadzenStack Orientation="Orientation.Horizontal" Gap="1rem" style="width: 100%;">
                             @* Padding on all sides — the pyramid's base/apex previously spanned
                                the full container with zero margin, causing the triangle to
                                visually touch the card edges left/right/top. *@
-                            <div style="height: 280px; flex: 1 1 auto; min-width: 0; padding: 16px 24px 8px 24px; box-sizing: border-box;">
+                            <div style="height: 300px; flex: 1 1 auto; min-width: 0; padding: 16px 24px 8px 24px; box-sizing: border-box;">
                                 <RadzenChart>
+                                    @* Same RZ9996 constraint as the Funnel above — data labels
+                                       and TooltipTemplate can't coexist on this series in this
+                                       build. Restoring the labels since that's what actually
+                                       matches the reference image's "permanent numbers on
+                                       gradient bands" look; the side legend still gives the
+                                       "N leads" wording the raw on-shape number doesn't. *@
                                     <RadzenPyramidSeries Data="@_purchaseLikelihood"
                                                           CategoryProperty="Stage"
                                                           ValueProperty="Count"
-                                                          Fills="@_purchaseLikelihoodFills">
-                                        <TooltipTemplate Context="p">
-                                            <div class="chart-tooltip">
-                                                <div class="chart-tooltip-title">@p.Stage</div>
-                                                <div class="chart-tooltip-body">@p.Count lead@(p.Count == 1 ? "" : "s")</div>
-                                            </div>
-                                        </TooltipTemplate>
+                                                          Fills="@_purchaseLikelihoodFills"
+                                                          FillMode="FillMode.Gradient">
+                                        <RadzenSeriesDataLabels Visible="true" />
                                     </RadzenPyramidSeries>
                                     <RadzenLegend Visible="false" />
                                 </RadzenChart>
@@ -371,7 +353,7 @@ else
                                 @for (var i = 0; i < _purchaseLikelihood.Count; i++)
                                 {
                                     var p = _purchaseLikelihood[i];
-                                    var swatch = i < _purchaseLikelihoodFills.Count ? _purchaseLikelihoodFills[i] : "var(--rz-primary)";
+                                        var swatch = i < _purchaseLikelihoodFills.Count ? _purchaseLikelihoodFills[i] : "var(--rz-base-background-color)";
                                     <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
                                         <div style="width:10px;height:10px;border-radius:2px;flex-shrink:0;background:@swatch;"></div>
                                         <RadzenStack Gap="0">
@@ -894,11 +876,11 @@ else
             // that's why Qualified/Disqualified rendered visually identical.
             _leadFunnelFills = _leadFunnel.Select(f => f.Stage switch
             {
-                "New" => "#3b82f6",
-                "Qualified" => "#10b981",
-                "Disqualified" => "#ef4444",
-                "Converted" => "#6366f1",
-                _ => "#9ca3af"
+                "New" => "--rz-base-background-color",
+                "Qualified" => "--rz-base-background-color",
+                "Disqualified" => "--rz-base-background-color",
+                "Converted" => "--rz-base-background-color",
+                _ => "--rz-base-background-color"
             }).ToList();
 
             // ── Purchase Likelihood — Lead.PurchaseLikelihood is a nullable
@@ -913,10 +895,10 @@ else
                 .ToList();
             _purchaseLikelihoodFills = _purchaseLikelihood.Select(f => f.Stage switch
             {
-                "High" => "#059669",
-                "Medium" => "#f59e0b",
-                "Low" => "#dc2626",
-                _ => "#94a3b8"
+                "High" => "--rz-base-background-color",
+                "Medium" => "--rz-base-background-color",
+                "Low" => "--rz-base-background-color",
+                _ => "--rz-base-background-color"
             }).ToList();
 
             // ── Opportunities Created by Month — last 6 months, real CreatedAt

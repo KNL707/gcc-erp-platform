@@ -135,7 +135,39 @@ public sealed class OpsApiClient
     public Task RejectTenantAsync(Guid id, string reason, CancellationToken ct = default) =>
         PostAsync($"/api/tenants/{id}/reject", new RejectTenantRequest(reason), ct);
 
+    // ── "Create Initial Admin User" flow ─────────────────────────────────────
+    // Two calls deliberately, not one — see TenantAdminSetupEndpoints.cs.
+    // Step 1 returns the real seeded role names so the UI never guesses them.
 
+    /// <summary>
+    /// Seeds this tenant's system roles if missing (idempotent) and returns
+    /// the real resulting role list for the "Create Initial Admin User"
+    /// role-selection checkboxes.
+    /// </summary>
+    public Task<IReadOnlyList<SeededRoleResponse>?> SeedTenantRolesAsync(
+        Guid tenantId, CancellationToken ct = default) =>
+        PostForResultAsync<IReadOnlyList<SeededRoleResponse>>(
+            $"/api/tenants/{tenantId}/admin-setup/seed-roles", ct);
+
+    /// <summary>
+    /// Creates the tenant's first admin user with a system-generated temporary
+    /// password. GeneratedPassword on the response is only non-null when a
+    /// new user was actually created — show it to the operator exactly once,
+    /// do not persist it client-side beyond the confirmation dialog.
+    /// </summary>
+    public Task<CreateAdminResponse?> CreateTenantAdminAsync(
+        Guid tenantId, CreateAdminRequest request, CancellationToken ct = default) =>
+        PostAsync<CreateAdminRequest, CreateAdminResponse>(
+            $"/api/tenants/{tenantId}/admin-setup/create-admin", request, ct);
+
+    /// <summary>POST with no request body, expects a JSON response body.</summary>
+    private async Task<T?> PostForResultAsync<T>(string url, CancellationToken ct = default)
+        where T : class
+    {
+        var response = await _http.PostAsync(url, content: null, ct);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<T>(_json, ct);
+    }
 }
 
 // ── DTOs — OpsPortal namespace, parallel to API contracts, never shared ───────
@@ -205,3 +237,29 @@ public sealed record CreateTenantResult(
     Guid TenantId,
     string Slug,
     string Status);
+
+// ── "Create Initial Admin User" flow — matches TenantAdminSetupEndpoints.cs ──
+
+/// <summary>A system role, as it actually exists for this tenant (never hardcoded/guessed client-side).</summary>
+public sealed record SeededRoleResponse(Guid RoleId, string Name);
+
+/// <summary>
+/// Matches CreateAdminRequest server-side. No password field — the server
+/// generates a temporary one (Decision b).
+/// </summary>
+public sealed record CreateAdminRequest(
+    string AdminEmail,
+    string AdminFullName,
+    IReadOnlyList<string> RoleNames);
+
+/// <summary>
+/// Matches CreateAdminResponse. GeneratedPassword is only populated when
+/// UserAlreadyExisted is false — show it once, then discard.
+/// </summary>
+public sealed record CreateAdminResponse(
+    bool UserAlreadyExisted,
+    Guid AdminUserId,
+    string? GeneratedPassword,
+    IReadOnlyList<string> RolesAssigned,
+    IReadOnlyList<string> RolesNotFound,
+    bool PolicyAssigned);

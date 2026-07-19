@@ -1,0 +1,229 @@
+@* ============================================================
+   FILE: src\Presentation\IESEnterprise.OpsPortal\Components\Dialogs\CreateAdminUserDialog.razor
+   Matches the location/convention of RejectionReasonDialog.razor.
+   Opened via: DialogService.OpenAsync<CreateAdminUserDialog>(
+                   "Create Initial Admin User",
+                   new Dictionary<string, object?> { { "TenantId", TenantId }, { "TenantName", _tenant!.CompanyName } },
+                   new DialogOptions { Width = "480px", CloseDialogOnOverlayClick = false });
+   ============================================================ *@
+
+@using IESEnterprise.OpsPortal.Services
+@inject IESEnterprise.OpsPortal.Services.OpsApiClient Api
+@inject Radzen.DialogService DialogService
+@inject Radzen.NotificationService Notifications
+@inject IJSRuntime JS
+
+<RadzenStack Gap="1rem">
+
+    @if (_phase == Phase.Loading)
+    {
+        <RadzenStack AlignItems="AlignItems.Center" Style="padding:2rem;">
+            <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate" />
+        </RadzenStack>
+    }
+    else if (_phase == Phase.Form)
+    {
+        <RadzenText TextStyle="TextStyle.Body2" Style="color:var(--rz-text-secondary-color);">
+            Creates the first admin user for <strong>@TenantName</strong>. A temporary
+            password will be generated and shown once — the admin must change it on
+            first login.
+        </RadzenText>
+
+        <RadzenStack>
+            <RadzenLabel Text="Full Name *" Component="FullName" />
+            <RadzenTextBox @bind-Value="_fullName" Name="FullName" Placeholder="e.g. Jane Admin" Style="width:100%" />
+            @if (_submitted && string.IsNullOrWhiteSpace(_fullName))
+            {
+                <RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-danger)">Full name is required.</RadzenText>
+            }
+        </RadzenStack>
+
+        <RadzenStack>
+            <RadzenLabel Text="Email Address *" Component="Email" />
+            <RadzenTextBox @bind-Value="_email" Name="Email" Placeholder="admin@company.com" Style="width:100%" />
+            @if (_submitted && !IsValidEmail(_email))
+            {
+                <RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-danger)">A valid email address is required.</RadzenText>
+            }
+        </RadzenStack>
+
+        <RadzenStack>
+            <RadzenLabel Text="Roles *" />
+            @if (_availableRoles.Count == 0)
+            {
+                <RadzenText TextStyle="TextStyle.Body2" Style="color:var(--rz-text-secondary-color);">
+                    No system roles found for this tenant.
+                </RadzenText>
+            }
+            else
+            {
+                @foreach (var role in _availableRoles)
+                {
+                    <RadzenCheckBox TValue="bool"
+                                    Value="@_selectedRoleNames.Contains(role.Name)"
+                                    Change="@(v => ToggleRole(role.Name, v))" />
+                    <RadzenLabel Text="@role.Name" Style="margin-left:0.5rem;margin-right:1rem;" />
+                }
+            }
+            @if (_submitted && _selectedRoleNames.Count == 0)
+            {
+                <RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-danger)">Select at least one role.</RadzenText>
+            }
+        </RadzenStack>
+
+        <hr />
+
+        <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
+            <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Click="@(() => DialogService.Close(false))" />
+            <RadzenButton Text="Create Admin User" Icon="person_add" ButtonStyle="ButtonStyle.Primary"
+                          IsBusy="_saving" Click="@SubmitAsync" />
+        </RadzenStack>
+    }
+    else if (_phase == Phase.Success)
+    {
+        @if (_result!.UserAlreadyExisted)
+        {
+            <RadzenAlert AlertStyle="AlertStyle.Info" ShowIcon="true" Title="Already exists">
+                A user with this email already exists for this tenant. No password was
+                generated or changed. Roles assigned: @(_result.RolesAssigned.Count == 0 ? "none" : string.Join(", ", _result.RolesAssigned)).
+            </RadzenAlert>
+        }
+        else
+        {
+            <RadzenAlert AlertStyle="AlertStyle.Success" ShowIcon="true" Title="Admin user created">
+                Give this password to the admin now — it will not be shown again.
+                They must change it on first login.
+            </RadzenAlert>
+
+            <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem"
+                         Style="background:var(--rz-base-100);border:1px solid var(--rz-border-color);border-radius:8px;padding:0.75rem 1rem;">
+                <RadzenText TextStyle="TextStyle.Body1" Style="font-family:monospace;font-size:1.1rem;flex:1;">
+                    @_result.GeneratedPassword
+                </RadzenText>
+                <RadzenButton Icon="content_copy" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                              Click="@CopyPasswordAsync" title="Copy to clipboard" />
+            </RadzenStack>
+
+            @if (_result.RolesNotFound.Count > 0)
+            {
+                <RadzenAlert AlertStyle="AlertStyle.Warning" ShowIcon="true" Title="Some roles were not found">
+                    @string.Join(", ", _result.RolesNotFound)
+                </RadzenAlert>
+            }
+        }
+
+        <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End">
+            <RadzenButton Text="Done" ButtonStyle="ButtonStyle.Primary" Click="@(() => DialogService.Close(true))" />
+        </RadzenStack>
+    }
+    else if (_phase == Phase.LoadError)
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Danger" ShowIcon="true" Title="Could not load roles">
+            @_loadError
+        </RadzenAlert>
+        <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End">
+            <RadzenButton Text="Close" ButtonStyle="ButtonStyle.Light" Click="@(() => DialogService.Close(false))" />
+        </RadzenStack>
+    }
+
+</RadzenStack>
+
+@code {
+    [Parameter] public Guid TenantId { get; set; }
+    [Parameter] public string TenantName { get; set; } = string.Empty;
+
+    private enum Phase { Loading, Form, Success, LoadError }
+
+    private Phase _phase = Phase.Loading;
+    private string _fullName = string.Empty;
+    private string _email = string.Empty;
+    private bool _submitted;
+    private bool _saving;
+    private string? _loadError;
+
+    private IReadOnlyList<SeededRoleResponse> _availableRoles = [];
+    private readonly HashSet<string> _selectedRoleNames = [];
+    private CreateAdminResponse? _result;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _availableRoles = await Api.SeedTenantRolesAsync(TenantId) ?? [];
+            _phase = Phase.Form;
+        }
+        catch (Exception ex)
+        {
+            _loadError = ex.Message;
+            _phase = Phase.LoadError;
+        }
+    }
+
+    private void ToggleRole(string roleName, bool selected)
+    {
+        if (selected) _selectedRoleNames.Add(roleName);
+        else _selectedRoleNames.Remove(roleName);
+    }
+
+    private static bool IsValidEmail(string? value) =>
+        !string.IsNullOrWhiteSpace(value) && value.Contains('@') && value.Contains('.');
+
+    private bool IsFormValid() =>
+        !string.IsNullOrWhiteSpace(_fullName)
+        && IsValidEmail(_email)
+        && _selectedRoleNames.Count > 0;
+
+    private async Task SubmitAsync()
+    {
+        _submitted = true;
+        if (!IsFormValid()) return;
+
+        _saving = true;
+        try
+        {
+            var request = new CreateAdminRequest(
+                _email.Trim().ToLowerInvariant(),
+                _fullName.Trim(),
+                _selectedRoleNames.ToList());
+
+            var result = await Api.CreateTenantAdminAsync(TenantId, request);
+
+            if (result is null)
+            {
+                Notifications.Notify(Radzen.NotificationSeverity.Error, "Failed",
+                    "Admin user could not be created.");
+                return;
+            }
+
+            _result = result;
+            _phase = Phase.Success;
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(Radzen.NotificationSeverity.Error, "Failed", ex.Message);
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task CopyPasswordAsync()
+    {
+        if (_result?.GeneratedPassword is null) return;
+
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", _result.GeneratedPassword);
+            Notifications.Notify(Radzen.NotificationSeverity.Success, "Copied", "Password copied to clipboard.");
+        }
+        catch
+        {
+            // Clipboard API can be unavailable (non-HTTPS context, browser
+            // permissions, etc.) — the password is already visible as
+            // selectable text above, so this is a convenience feature only.
+            // Fail silently rather than surface a confusing error for
+            // something the operator can just select-and-copy manually.
+        }
+    }
+}
