@@ -225,19 +225,29 @@ internal sealed class UserDataAccessPolicyConfiguration : IEntityTypeConfigurati
     {
         builder.ToTable("UserDataAccessPolicies", "security");
 
-        builder.HasKey(x => x.Id);
-
-        // FIX: Use the correct converter for UserDataAccessPolicyId
-        builder.Property(x => x.Id)
+        // REVERTED — this table's physical [Id] column is an int IDENTITY, the
+        // same shadow-key pattern as its sibling table UserRoleAssignments (see
+        // UserRoleAssignmentConfiguration above, and this project's own v9
+        // handoff doc: "HasKey(\"__EFId\") (single int PK, not composite with
+        // UserId)" — a fix already applied and confirmed working in Session 11).
+        // A later edit replaced this with a direct Guid-converted mapping of
+        // x.Id, which told EF the column was uniqueidentifier when it is
+        // actually int — confirmed by two live exceptions this exact mismatch
+        // produces: "Unable to cast Int32 to Guid" reading it, and "Operand
+        // type clash: uniqueidentifier is incompatible with int" writing it.
+        // Do not map x.Id directly again without first confirming via
+        // sys.columns that the physical column type actually changed.
+        builder.Ignore(x => x.Id);
+        builder.Property<int>("__EFId")
             .HasColumnName("Id")
-            .IsRequired()
-            .HasConversion(SecurityValueConverters.UserDataAccessPolicyIdConverter);
+            .ValueGeneratedOnAdd()
+            .IsRequired();
+        builder.HasKey("__EFId");
 
         builder.Property(x => x.UserId)
             .IsRequired()
             .HasConversion(SecurityValueConverters.UserIdConverter);
 
-        // FIX: Use DataAccessPolicyIdConverter for the foreign key to DataAccessPolicy
         builder.Property(x => x.DataAccessPolicyId)
             .IsRequired()
             .HasColumnName("DataAccessPolicyId")
