@@ -24,16 +24,6 @@ public static class SalesManagementExtensions
             var resolver = sp.GetRequiredService<ITenantConnectionResolver>();
             var tenantCtx = sp.GetRequiredService<ITenantContext>();
 
-            // Guard: MassTransit consumers run on background threads with no HTTP
-            // context — ITenantContext.IsResolved is false in that scope.
-            // This is the same guard applied in CustomerRelationshipExtensions.cs.
-            // Fall back to the platform connection string so SalesDbContext can be
-            // instantiated for the consumer scope. The consumer supplies TenantId
-            // directly from the message payload, so queries remain tenant-scoped.
-            //var connString = tenantCtx.IsResolved
-            //    ? resolver.Resolve(tenantCtx.CurrentTenantSlug, "sales")
-            //    : configuration.GetConnectionString("Platform")
-            //      ?? "Server=THUNDER-BIRD\\SQLML;Database=IES_Enterprise_Model;User Id=sa;Password=sa@2026;TrustServerCertificate=True;";
             var connString = tenantCtx.IsResolved
                 ? resolver.Resolve(tenantCtx.CurrentTenantSlug, "sales")
                 : throw new InvalidOperationException(
@@ -42,18 +32,21 @@ public static class SalesManagementExtensions
                     "registered — if you see this, either the message is missing " +
                     "': ITenantScopedMessage', the filter isn't wired, or this context is being " +
                     "built outside any request/consumer scope entirely.");
+
             opts.UseSqlServer(connString, sql =>
             {
                 sql.MigrationsHistoryTable("__EFMigrationsHistory", "sales");
                 sql.EnableRetryOnFailure(maxRetryCount: 3);
                 sql.CommandTimeout(30);
             });
-            opts.AddInterceptors(
-                            new TenantReadOnlySaveChangesInterceptor(tenantCtx,
-                                            sp.GetRequiredService<ITenantStore>()),
-                            new PoolTenantConnectionInterceptor(tenantCtx,
-                            sp.GetRequiredService<ILoggerFactory>().CreateLogger<PoolTenantConnectionInterceptor>()));
 
+            opts.AddInterceptors(
+                new TenantReadOnlySaveChangesInterceptor(
+                    tenantCtx,
+                    sp.GetRequiredService<ITenantStore>()),
+                new PoolTenantConnectionInterceptor(
+                    tenantCtx,
+                    sp.GetRequiredService<ILoggerFactory>().CreateLogger<PoolTenantConnectionInterceptor>()));
         });
 
         // ── Repositories ───────────────────────────────────────────────────────
@@ -62,6 +55,11 @@ public static class SalesManagementExtensions
         services.AddScoped<IQuoteRepository, SqlServerQuoteRepository>();
         services.AddScoped<IPriceListRepository, SqlServerPriceListRepository>();
         services.AddScoped<ISalesPipelineRepository, SqlServerSalesPipelineRepository>();
+
+        // CPQ (Session 1) — no IOutboxDispatcher, no cross-context events yet.
+        services.AddScoped<IProductRepository, SqlServerProductRepository>();
+        services.AddScoped<IProductFamilyRepository, SqlServerProductFamilyRepository>();
+        services.AddScoped<IProductBundleRepository, SqlServerProductBundleRepository>();
 
         return services;
     }

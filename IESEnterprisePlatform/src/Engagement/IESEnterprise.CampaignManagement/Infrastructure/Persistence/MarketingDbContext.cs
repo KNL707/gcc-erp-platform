@@ -32,6 +32,7 @@ public sealed class MarketingDbContext : DbContext
     public DbSet<CampaignResponse> CampaignResponses { get; set; } = null!;
     public DbSet<CampaignOutboxMessage> CampaignOutboxMessages { get; set; } = null!;
     public DbSet<SdrNotification> SdrNotifications { get; set; } = null!;
+    public DbSet<EmailTemplate> EmailTemplates { get; set; } = null!;
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         var schema = _schemaResolver.Resolve("marketing");
@@ -46,6 +47,7 @@ public sealed class MarketingDbContext : DbContext
         modelBuilder.ApplyConfiguration(new CampaignResponseConfiguration());
         modelBuilder.ApplyConfiguration(new CampaignOutboxMessageConfiguration());
         modelBuilder.ApplyConfiguration(new SdrNotificationConfiguration());
+        modelBuilder.ApplyConfiguration(new EmailTemplateConfiguration());
 
         // NOTE: MassTransit's AddOutboxMessageEntity()/AddOutboxStateEntity()/
         // AddInboxStateEntity() were REMOVED here. They are confirmed non-functional
@@ -68,6 +70,8 @@ public sealed class MarketingDbContext : DbContext
         modelBuilder.Entity<CampaignEnrollment>()
             .HasQueryFilter(x => x.TenantId == _tenantContext.CurrentTenantId);
         modelBuilder.Entity<CampaignResponse>()
+            .HasQueryFilter(x => x.TenantId == _tenantContext.CurrentTenantId);
+        modelBuilder.Entity<EmailTemplate>()
             .HasQueryFilter(x => x.TenantId == _tenantContext.CurrentTenantId);
     }
 

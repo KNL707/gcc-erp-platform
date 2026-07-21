@@ -52,6 +52,26 @@ internal sealed class CampaignSegmentConfiguration : IEntityTypeConfiguration<Ca
                 .HasMaxLength(500)
                 .HasColumnName("ExternalReferenceId");
         });
+
+        builder.OwnsMany(x => x.Members, member =>
+        {
+            member.ToTable("CampaignSegmentMembers");
+            member.WithOwner().HasForeignKey("CampaignSegmentId");
+
+            member.HasKey(m => m.Id);
+            member.Property(m => m.Id)
+                .HasConversion(
+                    new ValueConverter<SegmentMemberId, Guid>(
+                        id => id.Value,
+                        v => new SegmentMemberId(v)));
+
+            member.Property(m => m.ContactId).IsRequired();
+            member.Property(m => m.AddedAt).IsRequired();
+            member.HasIndex(m => m.ContactId);
+        });
+
+        builder.Navigation(x => x.Members)
+            .UsePropertyAccessMode(PropertyAccessMode.Field);
     }
 }
 
@@ -343,5 +363,41 @@ internal sealed class SdrNotificationConfiguration : IEntityTypeConfiguration<Sd
         builder.Property(x => x.ReadAt);
 
         builder.HasIndex(x => new { x.TenantId, x.BusinessUnitId, x.IsRead });
+    }
+}
+
+internal sealed class EmailTemplateConfiguration : IEntityTypeConfiguration<EmailTemplate>
+{
+    public void Configure(EntityTypeBuilder<EmailTemplate> builder)
+    {
+        builder.ToTable("EmailTemplates");
+
+        builder.HasKey(x => x.Id);
+        // Explicit ValueConverter — shorthand HasConversion infers (object,object)
+        // and triggers Convert.ChangeType on non-IConvertible VO → InvalidCastException (rule 5.14)
+        builder.Property(x => x.Id)
+            .HasConversion(
+                new ValueConverter<EmailTemplateId, Guid>(
+                    id => id.Value,
+                    v => new EmailTemplateId(v)));
+
+        builder.Property(x => x.TenantId)
+            .IsRequired()
+            .HasConversion(
+                new ValueConverter<TenantId, Guid>(
+                    id => id.Value,
+                    v => new TenantId(v)));
+        builder.HasIndex(x => x.TenantId);
+
+        builder.Property(x => x.BusinessUnitId).IsRequired();
+        builder.HasIndex(x => new { x.TenantId, x.BusinessUnitId });
+
+        builder.Property(x => x.Name).IsRequired().HasMaxLength(200);
+        builder.Property(x => x.Subject).IsRequired().HasMaxLength(500);
+        builder.Property(x => x.HtmlBody).IsRequired().HasColumnType("nvarchar(max)");
+        builder.Property(x => x.PlainTextFallback).HasColumnType("nvarchar(max)");
+        builder.Property(x => x.IsArchived).IsRequired();
+        builder.Property(x => x.CreatedAt).IsRequired();
+        builder.Property(x => x.UpdatedAt);
     }
 }

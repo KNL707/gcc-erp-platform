@@ -465,3 +465,96 @@ internal sealed class UnarchiveCampaignSegmentHandler(ICampaignSegmentRepository
 //   GetSingleSendCampaignHandler : IRequestHandler<GetSingleSendCampaignQuery, SingleSendCampaignDetailDto?>
 //   — loads SingleSendCampaign by Id, maps to SingleSendCampaignDetailDto
 //   — SegmentName requires a join to CampaignSegments or a second query
+
+// ── EmailTemplate ─────────────────────────────────────────────────────────────
+
+internal sealed class CreateEmailTemplateHandler(IEmailTemplateRepository repo)
+    : IRequestHandler<CreateEmailTemplateCommand, Guid>
+{
+    public async Task<Guid> Handle(CreateEmailTemplateCommand cmd, CancellationToken ct)
+    {
+        var tenantId = new TenantId(cmd.TenantId);
+        var template = EmailTemplate.Create(
+            tenantId, cmd.BusinessUnitId, cmd.Name, cmd.Subject, cmd.HtmlBody, cmd.PlainTextFallback);
+
+        await repo.AddAsync(template, ct);
+        return template.Id.Value;
+    }
+}
+
+internal sealed class UpdateEmailTemplateHandler(IEmailTemplateRepository repo)
+    : IRequestHandler<UpdateEmailTemplateCommand, Unit>
+{
+    public async Task<Unit> Handle(UpdateEmailTemplateCommand cmd, CancellationToken ct)
+    {
+        var tenantId = new TenantId(cmd.TenantId);
+        var template = await repo.FindByIdAsync(new EmailTemplateId(cmd.TemplateId), tenantId, ct)
+                       ?? throw new CampaignDomainException($"EmailTemplate '{cmd.TemplateId}' not found.");
+
+        template.Update(cmd.Name, cmd.Subject, cmd.HtmlBody, cmd.PlainTextFallback);
+        await repo.UpdateAsync(template, ct);
+        return Unit.Value;
+    }
+}
+
+internal sealed class ArchiveEmailTemplateHandler(IEmailTemplateRepository repo)
+    : IRequestHandler<ArchiveEmailTemplateCommand, Unit>
+{
+    public async Task<Unit> Handle(ArchiveEmailTemplateCommand cmd, CancellationToken ct)
+    {
+        var tenantId = new TenantId(cmd.TenantId);
+        var template = await repo.FindByIdAsync(new EmailTemplateId(cmd.TemplateId), tenantId, ct)
+                       ?? throw new CampaignDomainException($"EmailTemplate '{cmd.TemplateId}' not found.");
+
+        template.Archive();
+        await repo.UpdateAsync(template, ct);
+        return Unit.Value;
+    }
+}
+
+internal sealed class UnarchiveEmailTemplateHandler(IEmailTemplateRepository repo)
+    : IRequestHandler<UnarchiveEmailTemplateCommand, Unit>
+{
+    public async Task<Unit> Handle(UnarchiveEmailTemplateCommand cmd, CancellationToken ct)
+    {
+        var tenantId = new TenantId(cmd.TenantId);
+        var template = await repo.FindByIdAsync(new EmailTemplateId(cmd.TemplateId), tenantId, ct)
+                       ?? throw new CampaignDomainException($"EmailTemplate '{cmd.TemplateId}' not found.");
+
+        template.Unarchive();
+        await repo.UpdateAsync(template, ct);
+        return Unit.Value;
+    }
+}
+
+// ── Segment Members ────────────────────────────────────────────────────────────
+
+internal sealed class AddSegmentMembersHandler(ICampaignSegmentRepository repo)
+    : IRequestHandler<AddSegmentMembersCommand, Unit>
+{
+    public async Task<Unit> Handle(AddSegmentMembersCommand cmd, CancellationToken ct)
+    {
+        var tenantId = new TenantId(cmd.TenantId);
+        var segment = await repo.FindByIdAsync(new CampaignSegmentId(cmd.CampaignSegmentId), tenantId, ct)
+                     ?? throw new CampaignDomainException($"CampaignSegment '{cmd.CampaignSegmentId}' not found.");
+
+        segment.AddMembers(cmd.ContactIds);
+        await repo.UpdateAsync(segment, ct);
+        return Unit.Value;
+    }
+}
+
+internal sealed class RemoveSegmentMemberHandler(ICampaignSegmentRepository repo)
+    : IRequestHandler<RemoveSegmentMemberCommand, Unit>
+{
+    public async Task<Unit> Handle(RemoveSegmentMemberCommand cmd, CancellationToken ct)
+    {
+        var tenantId = new TenantId(cmd.TenantId);
+        var segment = await repo.FindByIdAsync(new CampaignSegmentId(cmd.CampaignSegmentId), tenantId, ct)
+                     ?? throw new CampaignDomainException($"CampaignSegment '{cmd.CampaignSegmentId}' not found.");
+
+        segment.RemoveMember(cmd.ContactId);
+        await repo.UpdateAsync(segment, ct);
+        return Unit.Value;
+    }
+}

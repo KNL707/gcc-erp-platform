@@ -18,7 +18,7 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("sales")
-                .HasAnnotation("ProductVersion", "10.0.7")
+                .HasAnnotation("ProductVersion", "10.0.10")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -58,6 +58,394 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
                     b.HasIndex("TenantId", "BusinessUnitId", "IsActive");
 
                     b.ToTable("PriceLists", "sales");
+                });
+
+            modelBuilder.Entity("IESEnterprise.SalesManagement.Domain.Aggregates.Product", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("AssetAmendmentBehavior")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("AssetConversionBehavior")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<decimal?>("BatchQuantity")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)");
+
+                    b.Property<string>("BillingType")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("BlockPricingDimension")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<Guid>("BusinessUnitId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ChargeType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<decimal?>("CompoundDiscountRate")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("decimal(18,6)");
+
+                    b.Property<Guid?>("CostScheduleId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("CpuSpecificationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("CurrencyCode")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("nvarchar(3)");
+
+                    b.Property<Guid?>("DefaultPricingTableId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("DefaultQuantity")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)");
+
+                    b.Property<string>("DiscountCategory")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<Guid?>("DiscountScheduleId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ExcludedFromPercentOfTotalCategory")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<bool>("GeneratesContractedPrice")
+                        .HasColumnType("bit");
+
+                    b.Property<Guid?>("HardwareTypeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsCostEditable")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsExcludedFromOpportunity")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsIncludedInPercentOfTotal")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsNonDiscountable")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsNonPartnerDiscountable")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsOptional")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsPriceEditable")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsPriceHiddenInSearch")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsPricingMethodEditable")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsQuantityEditable")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsTaxable")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<string>("PercentOfTotalBase")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("PercentOfTotalCategory")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("PercentOfTotalConstraint")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<decimal?>("PercentOfTotalRate")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("decimal(18,6)");
+
+                    b.Property<Guid?>("PercentOfTotalTargetId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("PictureAssetId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("PricingMethod")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("ProductCode")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<Guid?>("ProductFamilyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("QuantityScale")
+                        .HasColumnType("int");
+
+                    b.Property<Guid?>("RegionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("SubscriptionPricingType")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<int?>("SubscriptionTermMonths")
+                        .HasColumnType("int");
+
+                    b.Property<string>("SubscriptionType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("TaxCode")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("TermDiscountLevel")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<Guid?>("TermDiscountScheduleId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "BusinessUnitId");
+
+                    b.HasIndex("TenantId", "BusinessUnitId", "ProductCode")
+                        .IsUnique()
+                        .HasFilter("[ProductCode] IS NOT NULL");
+
+                    b.ToTable("Products", "sales");
+                });
+
+            modelBuilder.Entity("IESEnterprise.SalesManagement.Domain.Aggregates.ProductAttribute", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("AllowedValues")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("AttributeName")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<string>("AttributeType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("AttributeValue")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("DefaultValue")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<bool>("IsPricingDimension")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsRequired")
+                        .HasColumnType("bit");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProductId");
+
+                    b.ToTable("ProductAttributes", "sales");
+                });
+
+            modelBuilder.Entity("IESEnterprise.SalesManagement.Domain.Aggregates.ProductBundle", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("BusinessUnitId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<Guid>("ParentProductId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("RollUpPricingBehavior")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ParentProductId");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "BusinessUnitId");
+
+                    b.ToTable("ProductBundles", "sales");
+                });
+
+            modelBuilder.Entity("IESEnterprise.SalesManagement.Domain.Aggregates.ProductBundleComponent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ComponentProductId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("DefaultQuantity")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)");
+
+                    b.Property<bool>("IsPriceRolledUp")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsRequired")
+                        .HasColumnType("bit");
+
+                    b.Property<decimal?>("MaxQuantity")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)");
+
+                    b.Property<decimal?>("MinQuantity")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)");
+
+                    b.Property<Guid>("ProductBundleId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ComponentProductId");
+
+                    b.HasIndex("ProductBundleId");
+
+                    b.ToTable("ProductBundleComponents", "sales");
+                });
+
+            modelBuilder.Entity("IESEnterprise.SalesManagement.Domain.Aggregates.ProductCost", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("EffectiveFrom")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("EffectiveTo")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<decimal?>("MaxQuantity")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)");
+
+                    b.Property<decimal>("MinQuantity")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("UnitCost")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProductId");
+
+                    b.ToTable("ProductCosts", "sales");
+                });
+
+            modelBuilder.Entity("IESEnterprise.SalesManagement.Domain.Aggregates.ProductFamily", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "Name")
+                        .IsUnique();
+
+                    b.ToTable("ProductFamilies", "sales");
                 });
 
             modelBuilder.Entity("IESEnterprise.SalesManagement.Domain.Aggregates.Quote", b =>
@@ -275,6 +663,33 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
                     b.Navigation("Items");
                 });
 
+            modelBuilder.Entity("IESEnterprise.SalesManagement.Domain.Aggregates.ProductAttribute", b =>
+                {
+                    b.HasOne("IESEnterprise.SalesManagement.Domain.Aggregates.Product", null)
+                        .WithMany("Attributes")
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("IESEnterprise.SalesManagement.Domain.Aggregates.ProductBundleComponent", b =>
+                {
+                    b.HasOne("IESEnterprise.SalesManagement.Domain.Aggregates.ProductBundle", null)
+                        .WithMany("Components")
+                        .HasForeignKey("ProductBundleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("IESEnterprise.SalesManagement.Domain.Aggregates.ProductCost", b =>
+                {
+                    b.HasOne("IESEnterprise.SalesManagement.Domain.Aggregates.Product", null)
+                        .WithMany("CostTiers")
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("IESEnterprise.SalesManagement.Domain.Aggregates.Quote", b =>
                 {
                     b.OwnsOne("IESEnterprise.SalesManagement.Domain.Aggregates.QuoteApprovalAudit", "ApprovalAudit", b1 =>
@@ -421,6 +836,18 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
                         });
 
                     b.Navigation("Representatives");
+                });
+
+            modelBuilder.Entity("IESEnterprise.SalesManagement.Domain.Aggregates.Product", b =>
+                {
+                    b.Navigation("Attributes");
+
+                    b.Navigation("CostTiers");
+                });
+
+            modelBuilder.Entity("IESEnterprise.SalesManagement.Domain.Aggregates.ProductBundle", b =>
+                {
+                    b.Navigation("Components");
                 });
 #pragma warning restore 612, 618
         }

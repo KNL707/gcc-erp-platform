@@ -122,14 +122,28 @@
                 </RadzenRow>
 
                 @* ActionData — input changes meaning based on selected ActionType *@
-                <RadzenFormField Text="@ActionDataLabel(_newStepActionType)"
-                                 Variant="Variant.Outlined" Style="width:100%;">
-                    <RadzenTextBox @bind-Value="_newStepActionData"
-                                   Placeholder="@ActionDataPlaceholder(_newStepActionType)"
-                                   Style="width:100%;" />
-                </RadzenFormField>
-                <RadzenText TextStyle="TextStyle.Caption"
-                            style="color:var(--rz-text-secondary-color); margin-top:-0.5rem;">
+                @if (_newStepActionType == 1)  @* SendEmail *@
+                {
+                    <RadzenFormField Text="Email Template" Variant="Variant.Outlined" Style="width:100%;">
+                        <RadzenDropDown @bind-Value="_newStepActionData"
+                                        Data="_templates"
+                                        TextProperty="Name"
+                                        ValueProperty="Id"
+                                        Placeholder="Select a template..."
+                                        Style="width:100%;"
+                                        Disabled="@(_templates.Count == 0)" />
+                    </RadzenFormField>
+                }
+                else
+                {
+                    <RadzenFormField Text="@ActionDataLabel(_newStepActionType)"
+                                     Variant="Variant.Outlined" Style="width:100%;">
+                        <RadzenTextBox @bind-Value="_newStepActionData"
+                                       Placeholder="@ActionDataPlaceholder(_newStepActionType)"
+                                       Style="width:100%;" />
+                    </RadzenFormField>
+                }
+                <RadzenText TextStyle="TextStyle.Caption" style="color:var(--rz-text-secondary-color); margin-top:-0.5rem;">
                     @ActionDataHint(_newStepActionType)
                 </RadzenText>
 
@@ -404,6 +418,7 @@
 
     private List<BuiltStep>       _builtSteps       = [];
     private List<BuiltTransition> _builtTransitions = [];
+    private List<IESEnterprise.Web.Services.EmailTemplateDto> _templates = [];
 
     // ── Lifecycle ────────────────────────────────────────────────────────────
     protected override async Task OnInitializedAsync()
@@ -411,6 +426,13 @@
         await ((IESEnterprise.Web.Auth.BlazorCurrentUserContext)UserContext)
             .InitialiseAsync();                                   // rule 5.20
         await LoadSegmentsAsync();
+        await LoadTemplatesAsync();
+    }
+
+    private async Task LoadTemplatesAsync()
+    {
+        var result = await Api.ListEmailTemplatesAsync(UserContext.TenantId.Value, ActiveBusinessUnitId);
+        _templates = result?.Where(t => !t.IsArchived).ToList() ?? [];
     }
 
     private async Task LoadSegmentsAsync()

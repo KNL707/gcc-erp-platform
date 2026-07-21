@@ -260,3 +260,63 @@ public sealed record SingleSendCampaignDetailDto(
     string? VariantBTemplateId, string? VariantBLabel, decimal? VariantBSplitRatio);
 //
 // Then update ApiClient.cs to use DateTimeOffset? (not DateTime?) to match.
+
+// ── EmailTemplate Commands ────────────────────────────────────────────────────
+
+[Permission("Campaign:ManageTemplates")]
+public sealed record CreateEmailTemplateCommand(
+    Guid TenantId, Guid BusinessUnitId, string Name, string Subject,
+    string HtmlBody, string? PlainTextFallback = null)
+    : ICommand<Guid>, IBusinessUnitScoped;
+
+[Permission("Campaign:ManageTemplates")]
+public sealed record UpdateEmailTemplateCommand(
+    Guid TenantId, Guid BusinessUnitId, Guid TemplateId, string Name,
+    string Subject, string HtmlBody, string? PlainTextFallback)
+    : ICommand, IBusinessUnitScoped;
+
+[Permission("Campaign:ManageTemplates")]
+public sealed record ArchiveEmailTemplateCommand(
+    Guid TenantId, Guid BusinessUnitId, Guid TemplateId)
+    : ICommand, IBusinessUnitScoped;
+
+[Permission("Campaign:ManageTemplates")]
+public sealed record UnarchiveEmailTemplateCommand(
+    Guid TenantId, Guid BusinessUnitId, Guid TemplateId)
+    : ICommand, IBusinessUnitScoped;
+
+// ── EmailTemplate Queries ─────────────────────────────────────────────────────
+
+[Permission("Campaign:Read")]
+public sealed record ListEmailTemplatesQuery(
+    Guid TenantId, Guid BusinessUnitId, bool IncludeArchived = false)
+    : IQuery<IReadOnlyList<EmailTemplateDto>>, IBusinessUnitScoped;
+
+[Permission("Campaign:Read")]
+public sealed record GetEmailTemplateQuery(Guid TenantId, Guid TemplateId)
+    : IQuery<EmailTemplateDetailDto?>;
+
+// ── EmailTemplate DTOs ────────────────────────────────────────────────────────
+
+public sealed record EmailTemplateDto(
+    Guid Id, string Name, string Subject, bool IsArchived, DateTimeOffset CreatedAt);
+
+public sealed record EmailTemplateDetailDto(
+    Guid Id, string Name, string Subject, string HtmlBody,
+    string? PlainTextFallback, bool IsArchived, DateTimeOffset CreatedAt);
+
+[Permission("Segment:Manage")]
+public sealed record AddSegmentMembersCommand(
+    Guid TenantId, Guid BusinessUnitId, Guid CampaignSegmentId, IReadOnlyList<Guid> ContactIds)
+    : ICommand, IBusinessUnitScoped;
+
+[Permission("Segment:Manage")]
+public sealed record RemoveSegmentMemberCommand(
+    Guid TenantId, Guid BusinessUnitId, Guid CampaignSegmentId, Guid ContactId)
+    : ICommand, IBusinessUnitScoped;
+
+[Permission("Campaign:Read")]
+public sealed record GetSegmentMembersQuery(Guid TenantId, Guid CampaignSegmentId)
+    : IQuery<IReadOnlyList<SegmentMemberDto>>;
+
+public sealed record SegmentMemberDto(Guid ContactId, DateTimeOffset AddedAt);

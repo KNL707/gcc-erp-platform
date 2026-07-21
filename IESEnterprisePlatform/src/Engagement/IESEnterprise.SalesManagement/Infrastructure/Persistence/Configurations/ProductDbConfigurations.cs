@@ -1,0 +1,212 @@
+﻿using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
+using IESEnterprise.SalesManagement.Domain.Aggregates;
+using IESEnterprise.SalesManagement.Domain.ValueObjects;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+
+namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Configurations;
+
+// NO HasQueryFilter() anywhere in this file — SalesDbContext has zero global
+// query filters by design (documented crash history). TenantId/BusinessUnitId
+// are filtered explicitly per-query in the repository layer.
+
+public sealed class ProductConfiguration : IEntityTypeConfiguration<Product>
+{
+    public void Configure(EntityTypeBuilder<Product> builder)
+    {
+        builder.ToTable("Products");
+        builder.HasKey(x => x.Id);
+
+        builder.Property(x => x.Id)
+            .HasConversion(SalesCpqValueConverters.ProductIdConverter)
+            .ValueGeneratedNever();
+
+        builder.Property(x => x.TenantId)
+            .IsRequired()
+            .HasConversion(SalesCpqValueConverters.TenantIdConverter);
+        builder.HasIndex(x => x.TenantId);
+
+        builder.Property(x => x.BusinessUnitId).IsRequired();
+        builder.HasIndex(x => new { x.TenantId, x.BusinessUnitId });
+
+        builder.Property(x => x.Name).IsRequired().HasMaxLength(255);
+        builder.Property(x => x.IsActive).IsRequired();
+        builder.Property(x => x.ProductCode).HasMaxLength(100);
+
+        // Decision: Products are BU-linked — product code is unique PER BU,
+        // not tenant-wide. Two BUs in the same tenant may reuse a code.
+        builder.HasIndex(x => new { x.TenantId, x.BusinessUnitId, x.ProductCode })
+            .IsUnique()
+            .HasFilter("[ProductCode] IS NOT NULL");
+
+        builder.Property(x => x.PictureAssetId);
+
+        builder.Property(x => x.ProductFamilyId)
+            .HasConversion(SalesCpqValueConverters.NullableProductFamilyIdConverter);
+        builder.Property(x => x.HardwareTypeId)
+            .HasConversion(SalesCpqValueConverters.NullableHardwareTypeIdConverter);
+        builder.Property(x => x.CpuSpecificationId)
+            .HasConversion(SalesCpqValueConverters.NullableCpuSpecificationIdConverter);
+        builder.Property(x => x.RegionId)
+            .HasConversion(SalesCpqValueConverters.NullableRegionIdConverter);
+
+        builder.Property(x => x.CurrencyCode)
+            .IsRequired()
+            .HasConversion(SalesCpqValueConverters.CurrencyCodeConverter)
+            .HasMaxLength(3);
+
+        // ── Quantity Controls ──────────────────────────────────────────
+        builder.Property(x => x.IsQuantityEditable).IsRequired();
+        builder.Property(x => x.QuantityScale).IsRequired();
+        builder.Property(x => x.DefaultQuantity).IsRequired().HasPrecision(18, 4);
+        builder.Property(x => x.BatchQuantity).HasPrecision(18, 4);
+
+        // ── Pricing Configuration ──────────────────────────────────────
+        builder.Property(x => x.PricingMethod).IsRequired().HasConversion<string>().HasMaxLength(30);
+        builder.Property(x => x.IsPricingMethodEditable).IsRequired();
+        builder.Property(x => x.IsPriceEditable).IsRequired();
+        builder.Property(x => x.SubscriptionPricingType).HasConversion<string>().HasMaxLength(20);
+        builder.Property(x => x.SubscriptionTermMonths);
+        builder.Property(x => x.DefaultPricingTableId)
+            .HasConversion(SalesCpqValueConverters.NullablePricingTableIdConverter);
+        builder.Property(x => x.BlockPricingDimension).IsRequired().HasConversion<string>().HasMaxLength(30);
+        builder.Property(x => x.IsCostEditable).IsRequired();
+        builder.Property(x => x.CostScheduleId)
+            .HasConversion(SalesCpqValueConverters.NullableCostScheduleIdConverter);
+        builder.Property(x => x.IsOptional).IsRequired();
+        builder.Property(x => x.IsPriceHiddenInSearch).IsRequired();
+        builder.Property(x => x.PercentOfTotalRate).HasPrecision(18, 6);
+        builder.Property(x => x.PercentOfTotalBase).HasConversion<string>().HasMaxLength(20);
+        builder.Property(x => x.PercentOfTotalCategory).HasMaxLength(100);
+        builder.Property(x => x.PercentOfTotalConstraint).HasMaxLength(500);
+        builder.Property(x => x.PercentOfTotalTargetId)
+            .HasConversion(SalesCpqValueConverters.NullableProductIdConverter);
+        builder.Property(x => x.IsIncludedInPercentOfTotal).IsRequired();
+        builder.Property(x => x.ExcludedFromPercentOfTotalCategory).HasMaxLength(100);
+
+        // ── Discounting Configuration ──────────────────────────────────
+        builder.Property(x => x.IsNonDiscountable).IsRequired();
+        builder.Property(x => x.IsNonPartnerDiscountable).IsRequired();
+        builder.Property(x => x.DiscountScheduleId)
+            .HasConversion(SalesCpqValueConverters.NullableDiscountScheduleIdConverter);
+        builder.Property(x => x.DiscountCategory).HasMaxLength(100);
+        builder.Property(x => x.TermDiscountScheduleId)
+            .HasConversion(SalesCpqValueConverters.NullableDiscountScheduleIdConverter);
+        builder.Property(x => x.CompoundDiscountRate).HasPrecision(18, 6);
+        builder.Property(x => x.TermDiscountLevel).HasConversion<string>().HasMaxLength(20);
+
+        // ── Workflow & Billing Configuration ────────────────────────────
+        builder.Property(x => x.IsExcludedFromOpportunity).IsRequired();
+        builder.Property(x => x.IsHidden).IsRequired();
+        builder.Property(x => x.GeneratesContractedPrice).IsRequired();
+        builder.Property(x => x.AssetConversionBehavior).IsRequired().HasConversion<string>().HasMaxLength(30);
+        builder.Property(x => x.AssetAmendmentBehavior).HasConversion<string>().HasMaxLength(20);
+        builder.Property(x => x.SubscriptionType).IsRequired().HasConversion<string>().HasMaxLength(20);
+        builder.Property(x => x.ChargeType).IsRequired().HasConversion<string>().HasMaxLength(20);
+        builder.Property(x => x.IsTaxable).IsRequired();
+        builder.Property(x => x.BillingType).HasConversion<string>().HasMaxLength(20);
+        builder.Property(x => x.TaxCode).HasMaxLength(50);
+
+        // ── Relationships: each declared ONCE, from the owner (Product) side.
+        // No HasOne<Product>() in the child configs — that duplicate pattern
+        // caused phantom FK columns in Sprint 12 (rule 5.19).
+        builder.HasMany(x => x.Attributes)
+            .WithOne()
+            .HasForeignKey("ProductId")
+            .OnDelete(DeleteBehavior.Cascade);
+        builder.Navigation(x => x.Attributes).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        builder.HasMany(x => x.CostTiers)
+            .WithOne()
+            .HasForeignKey("ProductId")
+            .OnDelete(DeleteBehavior.Cascade);
+        builder.Navigation(x => x.CostTiers).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        builder.Ignore(x => x.DomainEvents);
+    }
+}
+
+public sealed class ProductAttributeConfiguration : IEntityTypeConfiguration<ProductAttribute>
+{
+    public void Configure(EntityTypeBuilder<ProductAttribute> builder)
+    {
+        builder.ToTable("ProductAttributes");
+        builder.HasKey(x => x.Id);
+
+        builder.Property(x => x.Id)
+            .HasConversion(SalesCpqValueConverters.ProductAttributeIdConverter)
+            .ValueGeneratedNever();
+
+        builder.Property(x => x.ProductId)
+            .IsRequired()
+            .HasConversion(SalesCpqValueConverters.ProductIdConverter);
+        builder.HasIndex(x => x.ProductId);
+
+        builder.Property(x => x.AttributeName).IsRequired().HasMaxLength(150);
+        builder.Property(x => x.AttributeType).IsRequired().HasConversion<string>().HasMaxLength(20);
+        builder.Property(x => x.AttributeValue).HasMaxLength(500);
+        builder.Property(x => x.IsPricingDimension).IsRequired();
+        builder.Property(x => x.SortOrder).IsRequired();
+        builder.Property(x => x.IsRequired).IsRequired();
+        builder.Property(x => x.DefaultValue).HasMaxLength(500);
+        builder.Property(x => x.AllowedValues).HasColumnType("nvarchar(max)");
+
+        // NO HasOne<Product>().WithMany() here — declared once, from
+        // ProductConfiguration.
+    }
+}
+
+public sealed class ProductCostConfiguration : IEntityTypeConfiguration<ProductCost>
+{
+    public void Configure(EntityTypeBuilder<ProductCost> builder)
+    {
+        builder.ToTable("ProductCosts");
+        builder.HasKey(x => x.Id);
+
+        builder.Property(x => x.Id)
+            .HasConversion(SalesCpqValueConverters.ProductCostIdConverter)
+            .ValueGeneratedNever();
+
+        builder.Property(x => x.ProductId)
+            .IsRequired()
+            .HasConversion(SalesCpqValueConverters.ProductIdConverter);
+        builder.HasIndex(x => x.ProductId);
+
+        builder.Property(x => x.MinQuantity).IsRequired().HasPrecision(18, 4);
+        builder.Property(x => x.MaxQuantity).HasPrecision(18, 4);
+        builder.Property(x => x.UnitCost).IsRequired().HasPrecision(18, 4);
+        builder.Property(x => x.EffectiveFrom);
+        builder.Property(x => x.EffectiveTo);
+        builder.Property(x => x.SortOrder).IsRequired();
+
+        // NO HasOne<Product>().WithMany() here — declared once, from
+        // ProductConfiguration.
+    }
+}
+
+public sealed class ProductFamilyConfiguration : IEntityTypeConfiguration<ProductFamily>
+{
+    public void Configure(EntityTypeBuilder<ProductFamily> builder)
+    {
+        builder.ToTable("ProductFamilies");
+        builder.HasKey(x => x.Id);
+
+        builder.Property(x => x.Id)
+            .HasConversion(SalesCpqValueConverters.ProductFamilyIdConverter)
+            .ValueGeneratedNever();
+
+        builder.Property(x => x.TenantId)
+            .IsRequired()
+            .HasConversion(SalesCpqValueConverters.TenantIdConverter);
+
+        // No BusinessUnitId — confirmed tenant-global.
+        builder.HasIndex(x => new { x.TenantId, x.Name }).IsUnique();
+
+        builder.Property(x => x.Name).IsRequired().HasMaxLength(150);
+        builder.Property(x => x.Description).HasMaxLength(500);
+        builder.Property(x => x.IsActive).IsRequired();
+        builder.Property(x => x.SortOrder).IsRequired();
+
+        builder.Ignore(x => x.DomainEvents);
+    }
+}

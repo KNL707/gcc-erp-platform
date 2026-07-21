@@ -20,6 +20,9 @@ public sealed class SalesDbContext : DbContext
     public DbSet<Quote> Quotes => Set<Quote>();
     public DbSet<PriceList> PriceLists => Set<PriceList>();
     public DbSet<SalesPipelineEntry> PipelineEntries => Set<SalesPipelineEntry>();
+    public DbSet<Product> Products => Set<Product>();
+    public DbSet<ProductFamily> ProductFamilies => Set<ProductFamily>();
+    public DbSet<ProductBundle> ProductBundles => Set<ProductBundle>();
 
     public SalesDbContext(
         DbContextOptions<SalesDbContext> options,
@@ -40,6 +43,13 @@ public sealed class SalesDbContext : DbContext
         modelBuilder.ApplyConfiguration(new QuoteConfiguration());
         modelBuilder.ApplyConfiguration(new PriceListConfiguration());
         modelBuilder.ApplyConfiguration(new SalesPipelineEntryConfiguration());
+
+        modelBuilder.ApplyConfiguration(new ProductConfiguration());
+        modelBuilder.ApplyConfiguration(new ProductAttributeConfiguration());
+        modelBuilder.ApplyConfiguration(new ProductCostConfiguration());
+        modelBuilder.ApplyConfiguration(new ProductFamilyConfiguration());
+        modelBuilder.ApplyConfiguration(new ProductBundleConfiguration());
+        modelBuilder.ApplyConfiguration(new ProductBundleComponentConfiguration());
 
         // No global query filters — removed to prevent IConvertible / Sanitize
         // crash in EF Core 10 when TenantId VO passes through ValueConverter.

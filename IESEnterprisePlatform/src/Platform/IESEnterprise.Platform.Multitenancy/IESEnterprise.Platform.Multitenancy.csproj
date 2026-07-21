@@ -13,10 +13,11 @@
 	</PropertyGroup>
 
 	<ItemGroup>
-	  <PackageReference Include="OpenIddict.AspNetCore" Version="7.5.0" />
-	  <PackageReference Include="OpenIddict.EntityFrameworkCore" Version="7.5.0" />
-	  <PackageReference Include="OpenIddict.EntityFrameworkCore.Models" Version="7.5.0" />
-	  <PackageReference Include="MassTransit" Version="8.4.1" />
+	  <PackageReference Include="Microsoft.Build.Tasks.Core" Version="18.8.2" />
+	  <PackageReference Include="OpenIddict.AspNetCore" Version="7.6.0" />
+	  <PackageReference Include="OpenIddict.EntityFrameworkCore" Version="7.6.0" />
+	  <PackageReference Include="OpenIddict.EntityFrameworkCore.Models" Version="7.6.0" />
+	  <PackageReference Include="MassTransit" Version="9.1.2" />
 	</ItemGroup>
 
 	<ItemGroup>

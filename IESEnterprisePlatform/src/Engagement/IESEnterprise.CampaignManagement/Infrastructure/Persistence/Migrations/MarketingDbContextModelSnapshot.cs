@@ -137,6 +137,52 @@ namespace IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations
                     b.ToTable("CampaignSegments", "marketing");
                 });
 
+            modelBuilder.Entity("IESEnterprise.CampaignManagement.Domain.Aggregates.EmailTemplate", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("BusinessUnitId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("HtmlBody")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<bool>("IsArchived")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("PlainTextFallback")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Subject")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "BusinessUnitId");
+
+                    b.ToTable("EmailTemplates", "marketing");
+                });
+
             modelBuilder.Entity("IESEnterprise.CampaignManagement.Domain.Aggregates.SingleSendCampaign", b =>
                 {
                     b.Property<Guid>("Id")
@@ -300,6 +346,32 @@ namespace IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("IESEnterprise.CampaignManagement.Domain.Aggregates.CampaignSegment", b =>
                 {
+                    b.OwnsMany("IESEnterprise.CampaignManagement.Domain.Entities.SegmentMember", "Members", b1 =>
+                        {
+                            b1.Property<Guid>("Id")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<DateTimeOffset>("AddedAt")
+                                .HasColumnType("datetimeoffset");
+
+                            b1.Property<Guid>("CampaignSegmentId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<Guid>("ContactId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("CampaignSegmentId");
+
+                            b1.HasIndex("ContactId");
+
+                            b1.ToTable("CampaignSegmentMembers", "marketing");
+
+                            b1.WithOwner()
+                                .HasForeignKey("CampaignSegmentId");
+                        });
+
                     b.OwnsOne("IESEnterprise.CampaignManagement.Domain.ValueObjects.SegmentSource", "Source", b1 =>
                         {
                             b1.Property<Guid>("CampaignSegmentId")
@@ -324,6 +396,8 @@ namespace IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations
                             b1.WithOwner()
                                 .HasForeignKey("CampaignSegmentId");
                         });
+
+                    b.Navigation("Members");
 
                     b.Navigation("Source")
                         .IsRequired();

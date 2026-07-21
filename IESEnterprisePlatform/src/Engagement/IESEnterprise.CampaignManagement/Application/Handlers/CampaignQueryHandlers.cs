@@ -216,3 +216,19 @@ internal sealed class GetSingleSendCampaignHandler(
             campaign.VariantB?.SplitRatio);
     }
 }
+
+internal sealed class GetSegmentMembersHandler(ICampaignSegmentRepository repo)
+    : IRequestHandler<GetSegmentMembersQuery, IReadOnlyList<SegmentMemberDto>>
+{
+    public async Task<IReadOnlyList<SegmentMemberDto>> Handle(
+        GetSegmentMembersQuery query, CancellationToken ct)
+    {
+        var tenantId = new TenantId(query.TenantId);
+        var segment = await repo.FindByIdAsync(new CampaignSegmentId(query.CampaignSegmentId), tenantId, ct);
+        if (segment is null) return [];
+
+        return segment.Members
+            .Select(m => new SegmentMemberDto(m.ContactId, m.AddedAt))
+            .ToList();
+    }
+}

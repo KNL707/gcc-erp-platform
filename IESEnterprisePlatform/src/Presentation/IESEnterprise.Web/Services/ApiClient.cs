@@ -1,4 +1,5 @@
 ﻿using IESEnterprise.Api.Endpoints;
+using IESEnterprise.CampaignManagement.Application.Commands;
 using IESEnterprise.Web.Auth;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -956,7 +957,44 @@ public sealed class ApiClient
             $"/api/campaigns/segments/{req.SegmentId}/rename",
             new { req.TenantId, req.BusinessUnitId, req.Name },
             ct);
+    // =========================================================================
+    // CAMPAIGN — Email Templates (Session 0)
+    // =========================================================================
 
+    public Task<IReadOnlyList<EmailTemplateDto>?> ListEmailTemplatesAsync(
+        Guid tenantId, Guid businessUnitId, CancellationToken ct = default)
+    {
+        var qs = BuildQueryString(
+            ("tenantId", tenantId.ToString()), ("businessUnitId", businessUnitId.ToString()));
+        return GetAsync<IReadOnlyList<EmailTemplateDto>>($"/api/campaigns/templates{qs}", ct);
+    }
+
+    public Task<EmailTemplateDetailDto?> GetEmailTemplateAsync(
+        Guid tenantId, Guid templateId, CancellationToken ct = default)
+        => GetAsync<EmailTemplateDetailDto>($"/api/campaigns/templates/{templateId}?tenantId={tenantId}", ct);
+
+    public Task<Guid> CreateEmailTemplateAsync(CreateEmailTemplateRequest request, CancellationToken ct = default) =>
+        PostStructAsync<CreateEmailTemplateRequest, Guid>("/api/campaigns/templates", request, ct);
+
+    public Task UpdateEmailTemplateAsync(Guid id, UpdateEmailTemplateRequest request, CancellationToken ct = default) =>
+        PutAsync($"/api/campaigns/templates/{id}", request, ct);
+
+    public Task ArchiveEmailTemplateAsync(Guid id, SimpleCampaignRequest request, CancellationToken ct = default) =>
+        PutAsync($"/api/campaigns/templates/{id}/archive", request, ct);
+
+    public Task UnarchiveEmailTemplateAsync(Guid id, SimpleCampaignRequest request, CancellationToken ct = default) =>
+        PutAsync($"/api/campaigns/templates/{id}/unarchive", request, ct);
+
+    public Task<IReadOnlyList<SegmentMemberDto>?> GetSegmentMembersAsync(
+        Guid tenantId, Guid segmentId, CancellationToken ct = default)
+        => GetAsync<IReadOnlyList<SegmentMemberDto>>($"/api/campaigns/segments/{segmentId}/members?tenantId={tenantId}", ct);
+
+    public Task AddSegmentMembersAsync(Guid segmentId, AddSegmentMembersRequest request, CancellationToken ct = default) =>
+        PostAsync($"/api/campaigns/segments/{segmentId}/members", request, ct);
+
+    public Task RemoveSegmentMemberAsync(
+        Guid segmentId, Guid contactId, Guid tenantId, Guid businessUnitId, CancellationToken ct = default)
+        => DeleteAsync($"/api/campaigns/segments/{segmentId}/members/{contactId}?tenantId={tenantId}&businessUnitId={businessUnitId}", ct);
     // =========================================================================
     // SECURITY — Users
     // =========================================================================
@@ -1691,3 +1729,22 @@ public sealed record UnarchiveCampaignSegmentRequest(
     Guid TenantId,
     Guid BusinessUnitId,
     Guid SegmentId);
+
+public sealed record EmailTemplateDto(Guid Id, string Name, string Subject, bool IsArchived, DateTimeOffset CreatedAt);
+
+public sealed record EmailTemplateDetailDto(
+    Guid Id, string Name, string Subject, string HtmlBody,
+    string? PlainTextFallback, bool IsArchived, DateTimeOffset CreatedAt);
+
+public sealed record CreateEmailTemplateRequest(
+    Guid TenantId, Guid BusinessUnitId, string Name, string Subject,
+    string HtmlBody, string? PlainTextFallback = null);
+
+public sealed record UpdateEmailTemplateRequest(
+    Guid TenantId, Guid BusinessUnitId, string Name, string Subject,
+    string HtmlBody, string? PlainTextFallback);
+
+public sealed record SimpleCampaignRequest(Guid TenantId, Guid BusinessUnitId);
+
+public sealed record SegmentMemberDto(Guid ContactId, DateTimeOffset AddedAt);
+public sealed record AddSegmentMembersRequest(Guid TenantId, Guid BusinessUnitId, IReadOnlyList<Guid> ContactIds);

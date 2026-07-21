@@ -31,6 +31,13 @@
                     <RadzenDropDown @bind-Value="_newSourceType" Data="_sourceTypes"
                                     TextProperty="Label" ValueProperty="Value" Style="width:100%;" />
                 </RadzenFormField>
+                @if (_newSourceType == 1)
+                {
+                    <RadzenText TextStyle="TextStyle.Caption" style="color:var(--rz-warning);">
+                        Dynamic CRM (criteria-based membership) is coming soon. Use Static List
+                        for now and manage members manually via the "Members" action after creating.
+                    </RadzenText>
+                }
                 <RadzenFormField Text="External Reference ID" Variant="Variant.Outlined">
                     <RadzenTextBox @bind-Value="_newExternalRef" Style="width:100%;" />
                 </RadzenFormField>
@@ -63,12 +70,97 @@
         </RadzenCard>
     }
 
+    @* ── Manage Members panel ─────────────────────────────────────────────────── *@
+    @if (_managingSegment is not null)
+    {
+        <RadzenCard Style="max-width:720px;">
+            <RadzenStack Gap="1rem">
+                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center">
+                    <RadzenText TextStyle="TextStyle.Subtitle1">Members — @_managingSegment.Name</RadzenText>
+                    <RadzenButton Icon="close" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.ExtraSmall"
+                                  Click="@CloseMembers" />
+                </RadzenStack>
+
+                @if (_managingSegment.SourceType == "Dynamic CRM" || _managingSegment.SourceType == "1")
+                {
+                    <RadzenAlert AlertStyle="AlertStyle.Info" ShowIcon="true" Variant="Variant.Flat">
+                        This segment is Dynamic CRM — membership will be criteria-driven once that
+                        feature ships. Members added here are stored but not used until then.
+                    </RadzenAlert>
+                }
+
+                <RadzenFormField Text="Add Contacts" Variant="Variant.Outlined">
+                    <RadzenDropDownDataGrid @bind-Value="_selectedContactIds"
+                                            Data="_availableContacts"
+                                            TextProperty="FullName"
+                                            ValueProperty="ContactId"
+                                            Multiple="true"
+                                            AllowFiltering="true"
+                                            Placeholder="Search contacts..."
+                                            Style="width:100%;"
+                                            Disabled="@(_availableContacts.Count == 0)">
+                        <Columns>
+                            <RadzenDropDownDataGridColumn Property="FullName" Title="Name" />
+                            <RadzenDropDownDataGridColumn Property="AccountName" Title="Account" />
+                            <RadzenDropDownDataGridColumn Property="Email" Title="Email" />
+                        </Columns>
+                    </RadzenDropDownDataGrid>
+                </RadzenFormField>
+                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End">
+                    <RadzenButton Text="Add Selected" Icon="person_add" ButtonStyle="ButtonStyle.Primary"
+                                  Size="ButtonSize.Small"
+                                  IsBusy="_addingMembers"
+                                  Disabled="@(_selectedContactIds.Count() == 0)"
+                                  Click="@AddMembersAsync" />
+                </RadzenStack>
+
+                <RadzenText TextStyle="TextStyle.Subtitle2">Current Members (@_members.Count)</RadzenText>
+
+                @if (_loadingMembers)
+                {
+                    <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate"
+                                               Size="ProgressBarCircularSize.Small" />
+                }
+                else if (_members.Count == 0)
+                {
+                    <RadzenText TextStyle="TextStyle.Caption">No members yet.</RadzenText>
+                }
+                else
+                {
+                    <RadzenDataGrid Data="_members" TItem="IESEnterprise.Web.Services.SegmentMemberDto"
+                                    AllowPaging="true" PageSize="10">
+                        <Columns>
+                            <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.SegmentMemberDto"
+                                                  Title="Name">
+                                <Template Context="m">
+                                    @ResolveContactName(m.ContactId)
+                                </Template>
+                            </RadzenDataGridColumn>
+                            <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.SegmentMemberDto"
+                                                  Property="AddedAt" Title="Added" Width="130px"
+                                                  FormatString="{0:dd MMM yyyy}" />
+                            <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.SegmentMemberDto"
+                                                  Title="" Width="90px" Sortable="false">
+                                <Template Context="m">
+                                    <RadzenButton Icon="person_remove" Size="ButtonSize.ExtraSmall"
+                                                  ButtonStyle="ButtonStyle.Danger"
+                                                  IsBusy="@(_removingContactId == m.ContactId)"
+                                                  Click="@(() => RemoveMemberAsync(m.ContactId))" />
+                                </Template>
+                            </RadzenDataGridColumn>
+                        </Columns>
+                    </RadzenDataGrid>
+                }
+            </RadzenStack>
+        </RadzenCard>
+    }
+
     <RadzenCard>
         @if (_loading)
         {
             <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" AlignItems="AlignItems.Center">
                 <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate"
-                                          Size="ProgressBarCircularSize.Small" />
+                                           Size="ProgressBarCircularSize.Small" />
                 <RadzenText>Loading segments...</RadzenText>
             </RadzenStack>
         }
@@ -102,9 +194,15 @@
 
                     @* ── Actions column ──────────────────────────────────────── *@
                     <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.CampaignSegmentDto"
-                                          Title="" Width="175px" Sortable="false">
+                                          Title="" Width="245px" Sortable="false">
                         <Template Context="row">
                             <RadzenStack Orientation="Orientation.Horizontal" Gap="0.35rem" AlignItems="AlignItems.Center">
+
+                                @* Members — always available *@
+                                <RadzenButton Icon="group" Text="Members"
+                                              Size="ButtonSize.ExtraSmall"
+                                              ButtonStyle="ButtonStyle.Info"
+                                              Click="@(() => OpenMembers(row))" />
 
                                 @* Rename — always available *@
                                 <RadzenButton Icon="edit" Text="Rename"
@@ -150,19 +248,29 @@
     private bool _saving;
 
     // Create form state
-    private bool   _showCreate;
-    private string _newName        = string.Empty;
+    private bool _showCreate;
+    private string _newName = string.Empty;
     private string _newDescription = string.Empty;
-    private int    _newSourceType  = 1;
+    private int _newSourceType = 1;
     private string _newExternalRef = string.Empty;
 
     // Inline rename state
-    private Guid   _editingSegmentId = Guid.Empty;
-    private string _editName         = string.Empty;
-    private bool   _savingEdit;
+    private Guid _editingSegmentId = Guid.Empty;
+    private string _editName = string.Empty;
+    private bool _savingEdit;
 
     // Archive action tracker
     private Guid _archivingId = Guid.Empty;
+
+    // ── Manage Members state ─────────────────────────────────────────────────
+    private IESEnterprise.Web.Services.CampaignSegmentDto? _managingSegment;
+    private List<IESEnterprise.Web.Services.SegmentMemberDto> _members = [];
+    private bool _loadingMembers;
+    private bool _addingMembers;
+    private Guid _removingContactId = Guid.Empty;
+    private IEnumerable<Guid> _selectedContactIds = [];
+    private List<IESEnterprise.Web.Services.ContactPickerDto> _availableContacts = [];
+    private bool _contactsLoaded;
 
     private readonly List<object> _sourceTypes =
     [
@@ -231,13 +339,13 @@
     private void OpenEdit(IESEnterprise.Web.Services.CampaignSegmentDto segment)
     {
         _editingSegmentId = segment.Id;
-        _editName         = segment.Name;
+        _editName = segment.Name;
     }
 
     private void CancelEdit()
     {
         _editingSegmentId = Guid.Empty;
-        _editName         = string.Empty;
+        _editName = string.Empty;
     }
 
     private async Task SaveEditAsync()
@@ -294,4 +402,85 @@
         catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message); }
         finally { _archivingId = Guid.Empty; }
     }
+
+    // ── Manage Members ────────────────────────────────────────────────────────
+
+    private async Task OpenMembers(IESEnterprise.Web.Services.CampaignSegmentDto segment)
+    {
+        _managingSegment = segment;
+        _selectedContactIds = [];
+
+        if (!_contactsLoaded)
+        {
+            try
+            {
+                var contacts = await Api.ListContactsForPickerAsync(
+                    UserContext.TenantId.Value, ActiveBusinessUnitId);
+                _availableContacts = contacts?.ToList() ?? [];
+                _contactsLoaded = true;
+            }
+            catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message); }
+        }
+
+        await LoadMembersAsync();
+    }
+
+    private void CloseMembers()
+    {
+        _managingSegment = null;
+        _members = [];
+        _selectedContactIds = [];
+    }
+
+    private async Task LoadMembersAsync()
+    {
+        if (_managingSegment is null) return;
+        _loadingMembers = true;
+        try
+        {
+            var result = await Api.GetSegmentMembersAsync(UserContext.TenantId.Value, _managingSegment.Id);
+            _members = result?.ToList() ?? [];
+        }
+        catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message); }
+        finally { _loadingMembers = false; }
+    }
+
+    private async Task AddMembersAsync()
+    {
+        if (_managingSegment is null || _selectedContactIds is null || !_selectedContactIds.Any()) return;
+
+        _addingMembers = true;
+        try
+        {
+            await Api.AddSegmentMembersAsync(_managingSegment.Id,
+                new IESEnterprise.Web.Services.AddSegmentMembersRequest(
+                    UserContext.TenantId.Value, ActiveBusinessUnitId, _selectedContactIds.ToList()));
+
+            Notifications.Notify(NotificationSeverity.Success, "Added", "Contacts added to segment.");
+            _selectedContactIds = [];
+            await LoadMembersAsync();
+        }
+        catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message); }
+        finally { _addingMembers = false; }
+    }
+
+    private async Task RemoveMemberAsync(Guid contactId)
+    {
+        if (_managingSegment is null) return;
+
+        _removingContactId = contactId;
+        try
+        {
+            await Api.RemoveSegmentMemberAsync(
+                _managingSegment.Id, contactId, UserContext.TenantId.Value, ActiveBusinessUnitId);
+            Notifications.Notify(NotificationSeverity.Info, "Removed", "Contact removed from segment.");
+            await LoadMembersAsync();
+        }
+        catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message); }
+        finally { _removingContactId = Guid.Empty; }
+    }
+
+    private string ResolveContactName(Guid contactId) =>
+        _availableContacts.FirstOrDefault(c => c.ContactId == contactId)?.FullName
+        ?? contactId.ToString()[..8];
 }

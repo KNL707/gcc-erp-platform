@@ -174,3 +174,15 @@ public sealed record WorkflowCampaignResumed(
     Guid CampaignId,
     Guid TenantId,
     DateTimeOffset OccurredAt) : IDomainEvent;
+
+public sealed record EmailTemplateCreated(
+    Guid TemplateId, Guid TenantId, Guid BusinessUnitId, string Name, DateTimeOffset OccurredAt) : IDomainEvent;
+
+public sealed record EmailTemplateArchived(
+    Guid TemplateId, Guid TenantId, DateTimeOffset OccurredAt) : IDomainEvent;
+
+public sealed record SegmentMembersAdded(
+    Guid SegmentId, Guid TenantId, int Count, DateTimeOffset OccurredAt) : IDomainEvent;
+
+public sealed record SegmentMemberRemoved(
+    Guid SegmentId, Guid TenantId, Guid ContactId, DateTimeOffset OccurredAt) : IDomainEvent;

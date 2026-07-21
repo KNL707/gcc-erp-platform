@@ -223,7 +223,6 @@ public static class CampaignEndpoints
             return Results.Ok(result);
         }).WithName("ListWorkflowCampaigns");
 
-
         // POST /api/campaigns/workflows
         // Creates a new workflow campaign.
         group.MapPost("/workflows", async (
@@ -329,17 +328,17 @@ public static class CampaignEndpoints
             [FromQuery] Guid tenantId,
             IMediator mediator,
             CancellationToken ct) =>
-            {
-                    if (tenantId == Guid.Empty)
-                        return Results.BadRequest("tenantId is required.");
+        {
+            if (tenantId == Guid.Empty)
+                return Results.BadRequest("tenantId is required.");
 
-                    var result = await mediator.Send(
-                        new GetWorkflowCampaignQuery(tenantId, campaignId), ct);
-                    //var result = await mediator.Send(
-                    //    new GetWorkflowCampaignQuery(tenantId, Guid.Empty, campaignId), ct);
+            var result = await mediator.Send(
+                new GetWorkflowCampaignQuery(tenantId, campaignId), ct);
+            //var result = await mediator.Send(
+            //    new GetWorkflowCampaignQuery(tenantId, Guid.Empty, campaignId), ct);
 
-                return result is null ? Results.NotFound() : Results.Ok(result);
-             })
+            return result is null ? Results.NotFound() : Results.Ok(result);
+        })
         .WithName("GetWorkflowCampaign");
 
 
@@ -448,7 +447,7 @@ public static class CampaignEndpoints
         // =========================================================================
         // ENROLLMENTS
         // =========================================================================
-        
+
         group.MapGet("/enrollments", async (
             Guid tenantId,
             Guid businessUnitId,
@@ -677,6 +676,113 @@ public static class CampaignEndpoints
             return Results.NoContent();
         }).WithName("UnarchiveCampaignSegment");
 
+        // =========================================================================
+        // SEGMENT MEMBERS — Session 1
+        // =========================================================================
+
+        group.MapGet("/segments/{id:guid}/members", async (
+            Guid id,
+            [FromQuery] Guid tenantId,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            var result = await mediator.Send(new GetSegmentMembersQuery(tenantId, id), ct);
+            return Results.Ok(result);
+        }).WithName("GetSegmentMembers");
+
+        group.MapPost("/segments/{id:guid}/members", async (
+            Guid id,
+            [FromBody] AddSegmentMembersApiRequest request,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            await mediator.Send(new AddSegmentMembersCommand(
+                request.TenantId, request.BusinessUnitId, id, request.ContactIds), ct);
+            return Results.NoContent();
+        }).WithName("AddSegmentMembers");
+
+        group.MapDelete("/segments/{id:guid}/members/{contactId:guid}", async (
+            Guid id,
+            Guid contactId,
+            [FromQuery] Guid tenantId,
+            [FromQuery] Guid businessUnitId,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            await mediator.Send(new RemoveSegmentMemberCommand(
+                tenantId, businessUnitId, id, contactId), ct);
+            return Results.NoContent();
+        }).WithName("RemoveSegmentMember");
+
+        // =========================================================================
+        // EMAIL TEMPLATES — Session 0
+        // =========================================================================
+
+        group.MapGet("/templates", async (
+            Guid tenantId,
+            Guid businessUnitId,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            var result = await mediator.Send(new ListEmailTemplatesQuery(tenantId, businessUnitId), ct);
+            return Results.Ok(result);
+        }).WithName("ListEmailTemplates");
+
+        group.MapGet("/templates/{id:guid}", async (
+            Guid id,
+            [FromQuery] Guid tenantId,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            var result = await mediator.Send(new GetEmailTemplateQuery(tenantId, id), ct);
+            return result is null ? Results.NotFound() : Results.Ok(result);
+        }).WithName("GetEmailTemplate");
+
+        group.MapPost("/templates", async (
+            [FromBody] CreateEmailTemplateApiRequest request,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            var id = await mediator.Send(new CreateEmailTemplateCommand(
+                request.TenantId, request.BusinessUnitId, request.Name,
+                request.Subject, request.HtmlBody, request.PlainTextFallback), ct);
+            return Results.Ok(id);
+        }).WithName("CreateEmailTemplate");
+
+        group.MapPut("/templates/{id:guid}", async (
+            Guid id,
+            [FromBody] UpdateEmailTemplateApiRequest request,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            await mediator.Send(new UpdateEmailTemplateCommand(
+                request.TenantId, request.BusinessUnitId, id, request.Name,
+                request.Subject, request.HtmlBody, request.PlainTextFallback), ct);
+            return Results.NoContent();
+        }).WithName("UpdateEmailTemplate");
+
+        group.MapPut("/templates/{id:guid}/archive", async (
+            Guid id,
+            [FromBody] SimpleApiRequest request,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            await mediator.Send(new ArchiveEmailTemplateCommand(
+                request.TenantId, request.BusinessUnitId, id), ct);
+            return Results.NoContent();
+        }).WithName("ArchiveEmailTemplate");
+
+        group.MapPut("/templates/{id:guid}/unarchive", async (
+            Guid id,
+            [FromBody] SimpleApiRequest request,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            await mediator.Send(new UnarchiveEmailTemplateCommand(
+                request.TenantId, request.BusinessUnitId, id), ct);
+            return Results.NoContent();
+        }).WithName("UnarchiveEmailTemplate");
+
         return app;
     }
 }
@@ -781,7 +887,7 @@ public sealed record EnrollContactApiRequest(
     Guid BusinessUnitId,
     Guid WorkflowCampaignId,
     Guid ContactId,
-    string ContactEmail );
+    string ContactEmail);
 
 public sealed record AdvanceEnrollmentApiRequest(
     Guid TenantId,
@@ -851,3 +957,15 @@ public sealed record RenameSegmentApiRequest(
     Guid TenantId,
     Guid BusinessUnitId,
     string Name);
+
+// Email Templates — Session 0
+public sealed record CreateEmailTemplateApiRequest(
+    Guid TenantId, Guid BusinessUnitId, string Name, string Subject,
+    string HtmlBody, string? PlainTextFallback);
+
+public sealed record UpdateEmailTemplateApiRequest(
+    Guid TenantId, Guid BusinessUnitId, string Name, string Subject,
+    string HtmlBody, string? PlainTextFallback);
+
+public sealed record AddSegmentMembersApiRequest(
+    Guid TenantId, Guid BusinessUnitId, IReadOnlyList<Guid> ContactIds);

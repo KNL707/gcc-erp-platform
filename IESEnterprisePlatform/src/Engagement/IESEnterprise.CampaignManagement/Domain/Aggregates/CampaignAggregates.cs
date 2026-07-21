@@ -25,6 +25,9 @@ public sealed class CampaignSegment : AggregateRoot<CampaignSegmentId>
     public bool IsArchived { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
 
+    private readonly List<SegmentMember> _members = new();
+    public IReadOnlyList<SegmentMember> Members => _members.AsReadOnly();
+
     public static CampaignSegment Create(
         TenantId tenantId,
         Guid businessUnitId,
@@ -50,6 +53,29 @@ public sealed class CampaignSegment : AggregateRoot<CampaignSegmentId>
             segment.Id.Value, tenantId.Value, businessUnitId, name, DateTimeOffset.UtcNow));
 
         return segment;
+    }
+    public void AddMembers(IEnumerable<Guid> contactIds)
+    {
+        var toAdd = contactIds
+            .Where(id => !_members.Any(m => m.ContactId == id))
+            .ToList();
+        if (toAdd.Count == 0) return;
+
+        foreach (var id in toAdd)
+            _members.Add(SegmentMember.Create(id));
+
+        RaiseDomainEvent(new SegmentMembersAdded(
+            Id.Value, TenantId.Value, toAdd.Count, DateTimeOffset.UtcNow));
+    }
+
+    public void RemoveMember(Guid contactId)
+    {
+        var member = _members.FirstOrDefault(m => m.ContactId == contactId)
+            ?? throw new CampaignDomainException(
+                $"Contact '{contactId}' is not a member of segment '{Id}'.");
+        _members.Remove(member);
+        RaiseDomainEvent(new SegmentMemberRemoved(
+            Id.Value, TenantId.Value, contactId, DateTimeOffset.UtcNow));
     }
 
     public void Archive()

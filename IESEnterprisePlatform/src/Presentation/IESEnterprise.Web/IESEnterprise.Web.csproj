@@ -13,9 +13,9 @@
 	</ItemGroup>
 
 	<ItemGroup>
-		<PackageReference Include="FluentValidation.AspNetCore" Version="11.3.0" />
+		<PackageReference Include="FluentValidation.AspNetCore" Version="11.3.1" />
 		<PackageReference Include="MediatR" Version="14.2.0" />
-		<PackageReference Include="Microsoft.Extensions.ServiceDiscovery" Version="10.5.0" />
+		<PackageReference Include="Microsoft.Extensions.ServiceDiscovery" Version="10.8.0" />
 
 		<!--
       OpenIddict version MUST match the server (Api project) version exactly.
@@ -23,12 +23,10 @@
       Web was incorrectly on 7.5.0 — downgraded to 5.4.0 to match.
       Mismatched versions cause OIDC discovery and token validation failures at runtime.
     -->
-		
-		<PackageReference Include="OpenIddict.AspNetCore" Version="7.5.0" />
-		<PackageReference Include="OpenIddict.Client.SystemNetHttp" Version="7.5.0" />
-		<PackageReference Include="OpenIddict.EntityFrameworkCore" Version="7.5.0" />
-		<PackageReference Include="OpenIddict.EntityFrameworkCore.Models" Version="7.5.0" />
-		<PackageReference Include="Radzen.Blazor" Version="11.1.4" />
+		<PackageReference Include="OpenIddict.Client.SystemNetHttp" Version="7.6.0" />
+		<PackageReference Include="OpenIddict.EntityFrameworkCore" Version="7.6.0" />
+		<PackageReference Include="OpenIddict.EntityFrameworkCore.Models" Version="7.6.0" />
+		<PackageReference Include="Radzen.Blazor" Version="11.1.6" />
 	</ItemGroup>
 
 	<ItemGroup>

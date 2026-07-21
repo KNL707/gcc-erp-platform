@@ -6,6 +6,7 @@ public sealed class SalesDomainException : Exception
 {
     public SalesDomainException(string message) : base(message) { }
     public SalesDomainException(string message, Exception inner) : base(message, inner) { }
+
 }
 
 public sealed class QuoteNotFoundException : Exception
@@ -31,3 +32,4 @@ public sealed class PriceListNotFoundException : Exception
     public PriceListNotFoundException(PriceListId id)
         : base($"PriceList '{id.Value}' was not found.") { }
 }
+

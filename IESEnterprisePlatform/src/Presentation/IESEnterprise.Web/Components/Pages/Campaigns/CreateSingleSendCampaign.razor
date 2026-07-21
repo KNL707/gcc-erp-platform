@@ -67,9 +67,21 @@
 
             <RadzenFieldset Text="Variant A">
                 <RadzenStack Gap="1rem">
-                    <RadzenFormField Text="Template ID" Variant="Variant.Outlined">
-                        <RadzenTextBox @bind-Value="_variantATemplateId" Style="width:100%;" />
+                    <RadzenFormField Text="Email Template" Variant="Variant.Outlined">
+                        <RadzenDropDown @bind-Value="_variantATemplateId"
+                                        Data="_templates"
+                                        TextProperty="Name"
+                                        ValueProperty="Id"
+                                        Placeholder="Select a template..."
+                                        Style="width:100%;"
+                                        Disabled="@(_templates.Count == 0)" />
                     </RadzenFormField>
+                    @if (_templates.Count == 0 && !_loadingTemplates)
+                    {
+                        <RadzenText TextStyle="TextStyle.Caption" style="color:var(--rz-warning);">
+                            No active templates found. Create a template first.
+                        </RadzenText>
+                    }
                     <RadzenFormField Text="Label" Variant="Variant.Outlined">
                         <RadzenTextBox @bind-Value="_variantALabel" Placeholder="e.g. Variant A" Style="width:100%;" />
                     </RadzenFormField>
@@ -88,8 +100,14 @@
             {
                 <RadzenFieldset Text="Variant B">
                     <RadzenStack Gap="1rem">
-                        <RadzenFormField Text="Template ID" Variant="Variant.Outlined">
-                            <RadzenTextBox @bind-Value="_variantBTemplateId" Style="width:100%;" />
+                        <RadzenFormField Text="Email Template" Variant="Variant.Outlined">
+                            <RadzenDropDown @bind-Value="_variantBTemplateId"
+                                            Data="_templates"
+                                            TextProperty="Name"
+                                            ValueProperty="Id"
+                                            Placeholder="Select a template..."
+                                            Style="width:100%;"
+                                            Disabled="@(_templates.Count == 0)" />
                         </RadzenFormField>
                         <RadzenFormField Text="Label" Variant="Variant.Outlined">
                             <RadzenTextBox @bind-Value="_variantBLabel" Placeholder="e.g. Variant B" Style="width:100%;" />
@@ -131,28 +149,31 @@
     private Guid ActiveBusinessUnitId { get; set; }
 
     private string _name = string.Empty;
-    private Guid   _segmentId = Guid.Empty;
+    private Guid _segmentId = Guid.Empty;
     private DateTime? _scheduledAt;
-    private bool   _isAbTest;
-    private bool   _showRatioWarning;
+    private bool _isAbTest;
+    private bool _showRatioWarning;
 
-    private string  _variantATemplateId = string.Empty;
-    private string  _variantALabel      = "Variant A";
+    private Guid _variantATemplateId = Guid.Empty;
+    private string _variantALabel = "Variant A";
     private decimal _variantASplitRatio = 0.5m;
 
-    private string  _variantBTemplateId = string.Empty;
-    private string  _variantBLabel      = "Variant B";
+    private Guid _variantBTemplateId = Guid.Empty;
+    private string _variantBLabel = "Variant B";
     private decimal _variantBSplitRatio = 0.5m;
 
     private bool _saving;
     private bool _loadingSegments;
+    private bool _loadingTemplates;
 
     private List<IESEnterprise.Web.Services.CampaignSegmentDto> _segments = [];
+    private List<IESEnterprise.Web.Services.EmailTemplateDto> _templates = [];
 
     protected override async Task OnInitializedAsync()
     {
         await ((IESEnterprise.Web.Auth.BlazorCurrentUserContext)UserContext).InitialiseAsync();
         await LoadSegmentsAsync();
+        await LoadTemplatesAsync();
     }
 
     private void OnAbTestToggled(bool value)
@@ -184,6 +205,20 @@
         finally { _loadingSegments = false; }
     }
 
+    private async Task LoadTemplatesAsync()
+    {
+        _loadingTemplates = true;
+        try
+        {
+            var result = await Api.ListEmailTemplatesAsync(
+                UserContext.TenantId.Value,
+                ActiveBusinessUnitId);
+            _templates = result?.Where(t => !t.IsArchived).ToList() ?? [];
+        }
+        catch (HttpRequestException) { }
+        finally { _loadingTemplates = false; }
+    }
+
     private async Task SaveAsync(bool schedule = false, bool sendNow = false)
     {
         // ── Validation ────────────────────────────────────────────────────────
@@ -199,18 +234,18 @@
             return;
         }
 
-        if (string.IsNullOrWhiteSpace(_variantATemplateId))
+        if (_variantATemplateId == Guid.Empty)
         {
-            Notifications.Notify(NotificationSeverity.Warning, "Validation", "Variant A Template ID is required.");
+            Notifications.Notify(NotificationSeverity.Warning, "Validation", "Please select an email template for Variant A.");
             return;
         }
 
         // A/B ratio validation — ratios must sum to exactly 1.0
         if (_isAbTest)
         {
-            if (string.IsNullOrWhiteSpace(_variantBTemplateId))
+            if (_variantBTemplateId == Guid.Empty)
             {
-                Notifications.Notify(NotificationSeverity.Warning, "Validation", "Variant B Template ID is required for A/B tests.");
+                Notifications.Notify(NotificationSeverity.Warning, "Validation", "Please select an email template for Variant B.");
                 return;
             }
 
@@ -229,14 +264,14 @@
             {
                 await Api.CreateAbTestCampaignAsync(new IESEnterprise.Web.Services.CreateAbTestCampaignRequest(
                     UserContext.TenantId.Value, ActiveBusinessUnitId, _name, _segmentId,
-                    _variantATemplateId, _variantASplitRatio, _variantALabel,
-                    _variantBTemplateId, _variantBSplitRatio, _variantBLabel));
+                    _variantATemplateId.ToString(), _variantASplitRatio, _variantALabel,
+                    _variantBTemplateId.ToString(), _variantBSplitRatio, _variantBLabel));
             }
             else
             {
                 await Api.CreateSingleSendCampaignAsync(new IESEnterprise.Web.Services.CreateSingleSendCampaignRequest(
                     UserContext.TenantId.Value, ActiveBusinessUnitId, _name, _segmentId,
-                    _variantATemplateId, _variantASplitRatio, _variantALabel));
+                    _variantATemplateId.ToString(), _variantASplitRatio, _variantALabel));
             }
 
             Notifications.Notify(NotificationSeverity.Success, "Created", "Campaign created successfully.");

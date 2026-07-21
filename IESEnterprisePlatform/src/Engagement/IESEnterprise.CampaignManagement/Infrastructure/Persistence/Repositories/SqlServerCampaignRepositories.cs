@@ -199,3 +199,37 @@ internal sealed class SqlServerCampaignResponseRepository(
         response.ClearDomainEvents();
     }
 }
+
+internal sealed class SqlServerEmailTemplateRepository(
+    MarketingDbContext db,
+    CampaignOutboxDispatcher dispatcher)
+    : IEmailTemplateRepository
+{
+    public async Task<EmailTemplate?> FindByIdAsync(
+        EmailTemplateId id, TenantId tenantId, CancellationToken ct) =>
+        await db.EmailTemplates
+            .FirstOrDefaultAsync(x => x.Id == id && x.TenantId == tenantId, ct);
+
+    public async Task<IReadOnlyList<EmailTemplate>> ListByBusinessUnitAsync(
+        Guid businessUnitId, TenantId tenantId, CancellationToken ct) =>
+        await db.EmailTemplates
+            .Where(x => x.TenantId == tenantId && x.BusinessUnitId == businessUnitId)
+            .OrderBy(x => x.Name)
+            .ToListAsync(ct);
+
+    public async Task AddAsync(EmailTemplate template, CancellationToken ct)
+    {
+        await db.EmailTemplates.AddAsync(template, ct);
+        dispatcher.Stage(template.DomainEvents);
+        await db.SaveChangesAsync(ct);
+        template.ClearDomainEvents();
+    }
+
+    public async Task UpdateAsync(EmailTemplate template, CancellationToken ct)
+    {
+        db.EmailTemplates.Update(template);
+        dispatcher.Stage(template.DomainEvents);
+        await db.SaveChangesAsync(ct);
+        template.ClearDomainEvents();
+    }
+}
