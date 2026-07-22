@@ -18,11 +18,13 @@ public sealed class SalesDbContext : DbContext
     public DbSet<SalesMethod> SalesMethods => Set<SalesMethod>();
     public DbSet<SalesTerritory> SalesTerritories => Set<SalesTerritory>();
     public DbSet<Quote> Quotes => Set<Quote>();
-    public DbSet<PriceList> PriceLists => Set<PriceList>();
     public DbSet<SalesPipelineEntry> PipelineEntries => Set<SalesPipelineEntry>();
     public DbSet<Product> Products => Set<Product>();
     public DbSet<ProductFamily> ProductFamilies => Set<ProductFamily>();
     public DbSet<ProductBundle> ProductBundles => Set<ProductBundle>();
+    public DbSet<PriceBook> PriceBooks => Set<PriceBook>();
+    public DbSet<PriceRule> PriceRules => Set<PriceRule>();
+    public DbSet<DiscountSchedule> DiscountSchedules => Set<DiscountSchedule>();
 
     public SalesDbContext(
         DbContextOptions<SalesDbContext> options,
@@ -41,7 +43,7 @@ public sealed class SalesDbContext : DbContext
         modelBuilder.ApplyConfiguration(new SalesMethodConfiguration());
         modelBuilder.ApplyConfiguration(new SalesTerritoryConfiguration());
         modelBuilder.ApplyConfiguration(new QuoteConfiguration());
-        modelBuilder.ApplyConfiguration(new PriceListConfiguration());
+        modelBuilder.ApplyConfiguration(new PriceBookConfiguration());
         modelBuilder.ApplyConfiguration(new SalesPipelineEntryConfiguration());
 
         modelBuilder.ApplyConfiguration(new ProductConfiguration());
@@ -50,6 +52,8 @@ public sealed class SalesDbContext : DbContext
         modelBuilder.ApplyConfiguration(new ProductFamilyConfiguration());
         modelBuilder.ApplyConfiguration(new ProductBundleConfiguration());
         modelBuilder.ApplyConfiguration(new ProductBundleComponentConfiguration());
+        modelBuilder.ApplyConfiguration(new PriceRuleConfiguration());
+        modelBuilder.ApplyConfiguration(new DiscountScheduleConfiguration());
 
         // No global query filters — removed to prevent IConvertible / Sanitize
         // crash in EF Core 10 when TenantId VO passes through ValueConverter.

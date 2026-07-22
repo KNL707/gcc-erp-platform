@@ -33,6 +33,8 @@ public sealed class MarketingDbContext : DbContext
     public DbSet<CampaignOutboxMessage> CampaignOutboxMessages { get; set; } = null!;
     public DbSet<SdrNotification> SdrNotifications { get; set; } = null!;
     public DbSet<EmailTemplate> EmailTemplates { get; set; } = null!;
+    public DbSet<CampaignSendAttempt> CampaignSendAttempts => Set<CampaignSendAttempt>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         var schema = _schemaResolver.Resolve("marketing");
@@ -48,6 +50,7 @@ public sealed class MarketingDbContext : DbContext
         modelBuilder.ApplyConfiguration(new CampaignOutboxMessageConfiguration());
         modelBuilder.ApplyConfiguration(new SdrNotificationConfiguration());
         modelBuilder.ApplyConfiguration(new EmailTemplateConfiguration());
+        modelBuilder.ApplyConfiguration(new CampaignSendAttemptConfiguration());
 
         // NOTE: MassTransit's AddOutboxMessageEntity()/AddOutboxStateEntity()/
         // AddInboxStateEntity() were REMOVED here. They are confirmed non-functional

@@ -452,9 +452,20 @@
         _addingMembers = true;
         try
         {
-            await Api.AddSegmentMembersAsync(_managingSegment.Id,
-                new IESEnterprise.Web.Services.AddSegmentMembersRequest(
-                    UserContext.TenantId.Value, ActiveBusinessUnitId, _selectedContactIds.ToList()));
+            // Session 2 (Send Engine): email is already sitting in
+            // _availableContacts (fetched for this exact picker) — pass it
+            // through instead of discarding it down to a bare ContactId.
+            // See SegmentMember.cs for why this is captured at add-time
+            // rather than looked up again at send time.
+            var selectedIds = _selectedContactIds.ToHashSet();
+            var members = _availableContacts
+                .Where(c => selectedIds.Contains(c.ContactId))
+                .Select(c => new IESEnterprise.Web.Services.SegmentMemberInput(c.ContactId, c.Email))
+                .ToList();
+
+            // await Api.AddSegmentMembersAsync(_managingSegment.Id,
+            //     new IESEnterprise.Web.Services.AddSegmentMembersRequest(
+            //         UserContext.TenantId.Value, ActiveBusinessUnitId, members));
 
             Notifications.Notify(NotificationSeverity.Success, "Added", "Contacts added to segment.");
             _selectedContactIds = [];

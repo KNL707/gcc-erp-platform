@@ -23,12 +23,46 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
-            modelBuilder.Entity("IESEnterprise.SalesManagement.Domain.Aggregates.PriceList", b =>
+            modelBuilder.Entity("IESEnterprise.SalesManagement.Domain.Aggregates.DiscountSchedule", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uniqueidentifier");
 
-                    b.Property<Guid>("BusinessUnitId")
+                    b.Property<Guid?>("BusinessUnitId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("EffectiveFrom")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("EffectiveTo")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "BusinessUnitId", "IsActive");
+
+                    b.ToTable("DiscountSchedules", "sales");
+                });
+
+            modelBuilder.Entity("IESEnterprise.SalesManagement.Domain.Aggregates.PriceBook", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("BusinessUnitId")
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<DateOnly>("EffectiveFrom")
@@ -57,7 +91,42 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("TenantId", "BusinessUnitId", "IsActive");
 
-                    b.ToTable("PriceLists", "sales");
+                    b.ToTable("PriceBooks", "sales");
+                });
+
+            modelBuilder.Entity("IESEnterprise.SalesManagement.Domain.Aggregates.PriceRule", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("BusinessUnitId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("DiscountPercent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("decimal(5,2)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<int>("Priority")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "BusinessUnitId", "IsActive");
+
+                    b.ToTable("PriceRules", "sales");
                 });
 
             modelBuilder.Entity("IESEnterprise.SalesManagement.Domain.Aggregates.Product", b =>
@@ -621,9 +690,47 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
                     b.ToTable("SalesTerritories", "sales");
                 });
 
-            modelBuilder.Entity("IESEnterprise.SalesManagement.Domain.Aggregates.PriceList", b =>
+            modelBuilder.Entity("IESEnterprise.SalesManagement.Domain.Aggregates.DiscountSchedule", b =>
                 {
-                    b.OwnsMany("IESEnterprise.SalesManagement.Domain.Aggregates.PriceListItem", "Items", b1 =>
+                    b.OwnsMany("IESEnterprise.SalesManagement.Domain.Aggregates.DiscountScheduleTier", "Tiers", b1 =>
+                        {
+                            b1.Property<Guid>("Id")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<decimal>("DiscountPercent")
+                                .HasPrecision(5, 2)
+                                .HasColumnType("decimal(5,2)");
+
+                            b1.Property<Guid>("DiscountScheduleId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<decimal?>("MaxQuantity")
+                                .HasPrecision(18, 4)
+                                .HasColumnType("decimal(18,4)");
+
+                            b1.Property<decimal>("MinQuantity")
+                                .HasPrecision(18, 4)
+                                .HasColumnType("decimal(18,4)");
+
+                            b1.Property<int>("SortOrder")
+                                .HasColumnType("int");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("DiscountScheduleId");
+
+                            b1.ToTable("DiscountScheduleTiers", "sales");
+
+                            b1.WithOwner()
+                                .HasForeignKey("DiscountScheduleId");
+                        });
+
+                    b.Navigation("Tiers");
+                });
+
+            modelBuilder.Entity("IESEnterprise.SalesManagement.Domain.Aggregates.PriceBook", b =>
+                {
+                    b.OwnsMany("IESEnterprise.SalesManagement.Domain.Aggregates.PriceBookEntry", "Entries", b1 =>
                         {
                             b1.Property<Guid>("Id")
                                 .HasColumnType("uniqueidentifier");
@@ -633,18 +740,11 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
                                 .HasMaxLength(3)
                                 .HasColumnType("nvarchar(3)");
 
-                            b1.Property<string>("Description")
-                                .IsRequired()
-                                .HasMaxLength(500)
-                                .HasColumnType("nvarchar(500)");
-
-                            b1.Property<Guid>("PriceListId")
+                            b1.Property<Guid>("PriceBookId")
                                 .HasColumnType("uniqueidentifier");
 
-                            b1.Property<string>("ProductCode")
-                                .IsRequired()
-                                .HasMaxLength(100)
-                                .HasColumnType("nvarchar(100)");
+                            b1.Property<Guid>("ProductId")
+                                .HasColumnType("uniqueidentifier");
 
                             b1.Property<decimal>("UnitPrice")
                                 .HasPrecision(18, 4)
@@ -652,15 +752,55 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
 
                             b1.HasKey("Id");
 
-                            b1.HasIndex("PriceListId");
+                            b1.HasIndex("PriceBookId");
 
-                            b1.ToTable("PriceListItems", "sales");
+                            b1.HasIndex("ProductId");
+
+                            b1.ToTable("PriceBookEntries", "sales");
 
                             b1.WithOwner()
-                                .HasForeignKey("PriceListId");
+                                .HasForeignKey("PriceBookId");
                         });
 
-                    b.Navigation("Items");
+                    b.Navigation("Entries");
+                });
+
+            modelBuilder.Entity("IESEnterprise.SalesManagement.Domain.Aggregates.PriceRule", b =>
+                {
+                    b.OwnsMany("IESEnterprise.SalesManagement.Domain.Aggregates.PriceRuleCondition", "Conditions", b1 =>
+                        {
+                            b1.Property<Guid>("Id")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<string>("FieldName")
+                                .IsRequired()
+                                .HasMaxLength(200)
+                                .HasColumnType("nvarchar(200)");
+
+                            b1.Property<string>("Operator")
+                                .IsRequired()
+                                .HasMaxLength(20)
+                                .HasColumnType("nvarchar(20)");
+
+                            b1.Property<Guid>("PriceRuleId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<string>("Value")
+                                .IsRequired()
+                                .HasMaxLength(500)
+                                .HasColumnType("nvarchar(500)");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("PriceRuleId");
+
+                            b1.ToTable("PriceRuleConditions", "sales");
+
+                            b1.WithOwner()
+                                .HasForeignKey("PriceRuleId");
+                        });
+
+                    b.Navigation("Conditions");
                 });
 
             modelBuilder.Entity("IESEnterprise.SalesManagement.Domain.Aggregates.ProductAttribute", b =>
@@ -722,6 +862,15 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
                                 .HasColumnType("decimal(5,2)")
                                 .HasColumnName("MaxDiscountPercent");
 
+                            b1.Property<string>("RequiredApproverRole")
+                                .HasMaxLength(200)
+                                .HasColumnType("nvarchar(200)")
+                                .HasColumnName("RequiredApproverRole");
+
+                            b1.Property<bool?>("TriggeredByDiscountThreshold")
+                                .HasColumnType("bit")
+                                .HasColumnName("TriggeredByDiscountThreshold");
+
                             b1.HasKey("QuoteId");
 
                             b1.ToTable("QuoteApprovals", "sales");
@@ -735,10 +884,24 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
                             b1.Property<Guid>("Id")
                                 .HasColumnType("uniqueidentifier");
 
+                            b1.Property<string>("AppliedPricingMethod")
+                                .HasMaxLength(50)
+                                .HasColumnType("nvarchar(50)");
+
                             b1.Property<string>("Description")
                                 .IsRequired()
                                 .HasMaxLength(500)
                                 .HasColumnType("nvarchar(500)");
+
+                            b1.Property<decimal?>("ListUnitPrice")
+                                .HasPrecision(18, 4)
+                                .HasColumnType("decimal(18,4)");
+
+                            b1.Property<Guid?>("PriceBookEntryId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<Guid?>("ProductId")
+                                .HasColumnType("uniqueidentifier");
 
                             b1.Property<int>("Quantity")
                                 .HasColumnType("int");

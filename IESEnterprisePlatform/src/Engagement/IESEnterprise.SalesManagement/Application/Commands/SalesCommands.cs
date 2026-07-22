@@ -3,6 +3,7 @@ using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using IESEnterprise.SalesManagement.Domain.Aggregates;
 using IESEnterprise.SalesManagement.Domain.Exceptions;
 using IESEnterprise.SalesManagement.Domain.Ports.Repositories;
+using IESEnterprise.SalesManagement.Domain.Services;
 using IESEnterprise.SalesManagement.Domain.ValueObjects;
 using MediatR;
 
@@ -163,6 +164,8 @@ internal sealed class CreateQuoteHandler(
 // Domain AddLine takes (description, quantity, unitPrice) — no discount at domain level.
 // Discount is an application-layer concern enforced on approval (see ApproveQuoteCommand).
 
+// ── AddQuoteLineCommand ───────────────────────────────────────────────────────
+
 [Permission("Quote:Create")]
 public sealed record AddQuoteLineCommand(
     Guid TenantId,
@@ -170,13 +173,19 @@ public sealed record AddQuoteLineCommand(
     Guid QuoteId,
     string Description,
     int Quantity,
-    decimal UnitPrice) : ICommand, IBusinessUnitScoped
+    decimal UnitPrice,
+    Guid? ProductId = null,
+    Guid? PriceBookId = null) : ICommand, IBusinessUnitScoped
 {
     Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
 }
 
 internal sealed class AddQuoteLineHandler(
-    IQuoteRepository quoteRepository) : IRequestHandler<AddQuoteLineCommand, Unit>
+    IQuoteRepository quoteRepository,
+    IProductRepository productRepository,
+    IPriceBookRepository priceBookRepository,
+    IPriceRuleRepository priceRuleRepository,
+    PricingEngine pricingEngine) : IRequestHandler<AddQuoteLineCommand, Unit>
 {
     public async Task<Unit> Handle(AddQuoteLineCommand command, CancellationToken ct)
     {
@@ -186,13 +195,56 @@ internal sealed class AddQuoteLineHandler(
         var quote = await quoteRepository.FindByIdAsync(quoteId, tenantId, ct)
             ?? throw new QuoteNotFoundException(quoteId);
 
-        // 3-arg signature matches the domain exactly
-        quote.AddLine(command.Description, command.Quantity, command.UnitPrice);
-        await quoteRepository.UpdateAsync(quote, ct);
+        // Manual-price fallback path — no ProductId/PriceBookId supplied.
+        if (command.ProductId is null || command.PriceBookId is null)
+        {
+            quote.AddLine(command.Description, command.Quantity, command.UnitPrice);
+            await quoteRepository.UpdateAsync(quote, ct);
+            return Unit.Value;
+        }
 
+        var productId = new ProductId(command.ProductId.Value);
+        var product = await productRepository.FindByIdAsync(productId, tenantId, ct)
+            ?? throw new SalesDomainException($"Product '{command.ProductId}' was not found.");
+
+        var priceBookId = new PriceBookId(command.PriceBookId.Value);
+        var priceBook = await priceBookRepository.FindByIdAsync(priceBookId, tenantId, ct)
+            ?? throw new SalesDomainException($"PriceBook '{command.PriceBookId}' was not found.");
+
+        var entry = priceBook.FindEntryFor(productId)
+            ?? throw new SalesDomainException(
+                $"Product '{command.ProductId}' has no entry in PriceBook '{command.PriceBookId}'.");
+
+        var context = new PricingLineContext(
+            quote.Lines.ToDictionary(l => l.ProductId ?? Guid.Empty, l => l.LineTotal));
+
+        var applicableRules = await priceRuleRepository.FindActiveByBusinessUnitAsync(
+            command.BusinessUnitId, tenantId, ct);
+
+        var ruleFields = new Dictionary<string, string>
+        {
+            ["Product.Id"] = product.Id.Value.ToString(),
+            ["Product.FamilyId"] = product.ProductFamilyId?.Value.ToString() ?? string.Empty,
+            ["Product.PricingMethod"] = product.PricingMethod.ToString(),
+            ["Quote.OpportunityId"] = quote.OpportunityId.ToString(),
+            ["Quote.BusinessUnitId"] = quote.BusinessUnitId.ToString()
+        };
+
+        var result = pricingEngine.Calculate(
+            product, entry, command.Quantity, context, applicableRules, ruleFields);
+
+        // NEW (Session 4) — pass result.ListUnitPrice through, so
+        // Quote.TotalDiscountPercent has a real basis to compute against.
+        quote.AddPricedLine(
+            command.Description, command.Quantity, result.UnitPrice,
+            command.ProductId.Value, result.AppliedMethod.ToString(), entry.Id.Value,
+            result.ListUnitPrice);
+
+        await quoteRepository.UpdateAsync(quote, ct);
         return Unit.Value;
     }
 }
+
 
 // ── IssueQuoteCommand ─────────────────────────────────────────────────────────
 
@@ -234,8 +286,7 @@ public sealed record ApproveQuoteCommand(
     Guid QuoteId,
     Guid ApproverId,
     string ApproverName,
-    string ApproverRole,
-    decimal MaxDiscountPercent = 0m) : ICommand, IBusinessUnitScoped
+    string ApproverRole) : ICommand, IBusinessUnitScoped
 {
     Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
 }
@@ -245,27 +296,33 @@ internal sealed class ApproveQuoteHandler(
 {
     public async Task<Unit> Handle(ApproveQuoteCommand command, CancellationToken ct)
     {
-        // Discount authority check (Image 3 — Discount Authority Matrix)
-        var requiredRole = DiscountAuthority.RequiredRoleForDiscount(command.MaxDiscountPercent);
-        var approverIndex = Array.IndexOf(DiscountAuthority.RoleHierarchy, command.ApproverRole);
-        var requiredIndex = Array.IndexOf(DiscountAuthority.RoleHierarchy, requiredRole);
-
-        if (approverIndex >= 0 && approverIndex < requiredIndex)
-            throw new SalesDomainException(
-                $"A discount of {command.MaxDiscountPercent:0.##}% requires approval by " +
-                $"'{requiredRole}' or above. Approver role is '{command.ApproverRole}'.");
-
         var tenantId = new TenantId(command.TenantId);
         var quoteId = new QuoteId(command.QuoteId);
 
         var quote = await quoteRepository.FindByIdAsync(quoteId, tenantId, ct)
             ?? throw new QuoteNotFoundException(quoteId);
 
+        // Discount authority check — computed from the QUOTE'S OWN DATA now,
+        // not a caller-supplied number (the real fix this session delivers).
+        var actualDiscountPercent = quote.TotalDiscountPercent;
+        var requiredRole = DiscountAuthority.RequiredRoleForDiscount(actualDiscountPercent);
+        var approverIndex = Array.IndexOf(DiscountAuthority.RoleHierarchy, command.ApproverRole);
+        var requiredIndex = Array.IndexOf(DiscountAuthority.RoleHierarchy, requiredRole);
+
+        if (approverIndex >= 0 && approverIndex < requiredIndex)
+            throw new SalesDomainException(
+                $"A discount of {actualDiscountPercent:0.##}% requires approval by " +
+                $"'{requiredRole}' or above. Approver role is '{command.ApproverRole}'.");
+
+        var triggeredByThreshold = actualDiscountPercent > 10m; // SalesRep auto-approve ceiling
+
         quote.Approve(
             command.ApproverId,
             command.ApproverName,
             command.ApproverRole,
-            command.MaxDiscountPercent);
+            actualDiscountPercent,
+            triggeredByThreshold,
+            requiredRole);
 
         await quoteRepository.UpdateAsync(quote, ct);
         return Unit.Value;
@@ -306,28 +363,186 @@ internal sealed class UpdatePipelineStageHandler(
 }
 
 // ── CreatePriceListCommand ────────────────────────────────────────────────────
+// REPLACE the "── CreatePriceListCommand ──" section at the bottom of
+// SalesCommands.cs with this.
+//
+// CHANGE FROM ORIGINAL: BusinessUnitId is now Guid? (optional/nullable) —
+// null means tenant-wide PriceBook, per the Session 0 scoping decision.
+// This means CreatePriceBookCommand can no longer cleanly implement
+// IBusinessUnitScoped the way CreatePriceListCommand did (that interface's
+// contract assumes a real, always-present BU). Two options, your call:
+//
+//   (a) Drop IBusinessUnitScoped from this command entirely — a book-creation
+//       action legitimately may not have a single BU to scope to.
+//   (b) Keep IBusinessUnitScoped but have it return Guid.Empty when
+//       BusinessUnitId is null, if some pipeline behaviour depends on every
+//       ICommand implementing it.
+//
+// Went with (a) below since I don't have IBusinessUnitScoped's definition
+// or whatever consumes it (e.g. a permission-check behaviour) to know if
+// Guid.Empty would silently break something downstream. Flag if (b) is
+// actually required.
 
-[Permission("PriceList:Manage")]
-public sealed record CreatePriceListCommand(
+[Permission("PriceBook:Manage")]
+public sealed record CreatePriceBookCommand(
     Guid TenantId,
-    Guid BusinessUnitId,
     string Name,
     DateOnly EffectiveFrom,
-    DateOnly? EffectiveTo = null) : ICommand<Guid>, IBusinessUnitScoped
-{
-    Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
-}
+    Guid? BusinessUnitId = null,
+    DateOnly? EffectiveTo = null) : ICommand<Guid>;
 
-internal sealed class CreatePriceListHandler(
-    IPriceListRepository priceListRepository) : IRequestHandler<CreatePriceListCommand, Guid>
+internal sealed class CreatePriceBookHandler(
+    IPriceBookRepository priceBookRepository) : IRequestHandler<CreatePriceBookCommand, Guid>
 {
-    public async Task<Guid> Handle(CreatePriceListCommand command, CancellationToken ct)
+    public async Task<Guid> Handle(CreatePriceBookCommand command, CancellationToken ct)
     {
         var tenantId = new TenantId(command.TenantId);
-        var priceList = PriceList.Create(
-            tenantId, command.BusinessUnitId, command.Name,
+        var priceBook = PriceBook.Create(
+            tenantId, command.Name, command.EffectiveFrom,
+            command.BusinessUnitId, command.EffectiveTo);
+        await priceBookRepository.AddAsync(priceBook, ct);
+        return priceBook.Id.Value;
+    }
+}
+
+// ── AddPriceBookEntryCommand (NEW — CreatePriceListCommand had no equivalent,
+//    since PriceListItem was added via a different, unseen path or was never
+//    wired end-to-end. Adding this now since PriceBookEntry needs one.) ──────
+
+[Permission("PriceBook:Manage")]
+public sealed record AddPriceBookEntryCommand(
+    Guid TenantId,
+    Guid PriceBookId,
+    Guid ProductId,
+    decimal UnitPrice,
+    string CurrencyCode) : ICommand<Guid>;
+
+internal sealed class AddPriceBookEntryHandler(
+    IPriceBookRepository priceBookRepository) : IRequestHandler<AddPriceBookEntryCommand, Guid>
+{
+    public async Task<Guid> Handle(AddPriceBookEntryCommand command, CancellationToken ct)
+    {
+        var tenantId = new TenantId(command.TenantId);
+        var priceBookId = new PriceBookId(command.PriceBookId);
+
+        var priceBook = await priceBookRepository.FindByIdAsync(priceBookId, tenantId, ct)
+            ?? throw new SalesDomainException($"PriceBook '{command.PriceBookId}' was not found.");
+
+        var entry = priceBook.AddEntry(
+            new ProductId(command.ProductId),
+            command.UnitPrice,
+            CurrencyCode.Create(command.CurrencyCode));
+
+        await priceBookRepository.UpdateAsync(priceBook, ct);
+        return entry.Id.Value;
+    }
+}
+
+
+// ── CreatePriceRuleCommand ────────────────────────────────────────────────────
+
+[Permission("PriceRule:Manage")]
+public sealed record CreatePriceRuleCommand(
+    Guid TenantId,
+    string Name,
+    decimal DiscountPercent,
+    Guid? BusinessUnitId = null,
+    int Priority = 0) : ICommand<Guid>;
+
+internal sealed class CreatePriceRuleHandler(
+    IPriceRuleRepository priceRuleRepository) : IRequestHandler<CreatePriceRuleCommand, Guid>
+{
+    public async Task<Guid> Handle(CreatePriceRuleCommand command, CancellationToken ct)
+    {
+        var tenantId = new TenantId(command.TenantId);
+        var rule = PriceRule.Create(
+            tenantId, command.Name, command.DiscountPercent,
+            command.BusinessUnitId, command.Priority);
+        await priceRuleRepository.AddAsync(rule, ct);
+        return rule.Id.Value;
+    }
+}
+
+// ── AddPriceRuleConditionCommand ──────────────────────────────────────────────
+
+[Permission("PriceRule:Manage")]
+public sealed record AddPriceRuleConditionCommand(
+    Guid TenantId,
+    Guid PriceRuleId,
+    string FieldName,
+    string Operator,
+    string Value) : ICommand<Guid>;
+
+internal sealed class AddPriceRuleConditionHandler(
+    IPriceRuleRepository priceRuleRepository) : IRequestHandler<AddPriceRuleConditionCommand, Guid>
+{
+    public async Task<Guid> Handle(AddPriceRuleConditionCommand command, CancellationToken ct)
+    {
+        var tenantId = new TenantId(command.TenantId);
+        var ruleId = new PriceRuleId(command.PriceRuleId);
+
+        var rule = await priceRuleRepository.FindByIdAsync(ruleId, tenantId, ct)
+            ?? throw new SalesDomainException($"PriceRule '{command.PriceRuleId}' was not found.");
+
+        if (!Enum.TryParse<PriceRuleOperator>(command.Operator, ignoreCase: true, out var op))
+            throw new SalesDomainException($"Unknown PriceRuleOperator '{command.Operator}'.");
+
+        var condition = rule.AddCondition(command.FieldName, op, command.Value);
+        await priceRuleRepository.UpdateAsync(rule, ct);
+        return condition.Id.Value;
+    }
+}
+
+// ── CreateDiscountScheduleCommand ─────────────────────────────────────────────
+
+[Permission("DiscountSchedule:Manage")]
+public sealed record CreateDiscountScheduleCommand(
+    Guid TenantId,
+    string Name,
+    Guid? BusinessUnitId = null,
+    DateTimeOffset? EffectiveFrom = null,
+    DateTimeOffset? EffectiveTo = null) : ICommand<Guid>;
+
+internal sealed class CreateDiscountScheduleHandler(
+    IDiscountScheduleRepository discountScheduleRepository)
+    : IRequestHandler<CreateDiscountScheduleCommand, Guid>
+{
+    public async Task<Guid> Handle(CreateDiscountScheduleCommand command, CancellationToken ct)
+    {
+        var tenantId = new TenantId(command.TenantId);
+        var schedule = DiscountSchedule.Create(
+            tenantId, command.Name, command.BusinessUnitId,
             command.EffectiveFrom, command.EffectiveTo);
-        await priceListRepository.AddAsync(priceList, ct);
-        return priceList.Id.Value;
+        await discountScheduleRepository.AddAsync(schedule, ct);
+        return schedule.Id.Value;
+    }
+}
+
+// ── AddDiscountScheduleTierCommand ────────────────────────────────────────────
+
+[Permission("DiscountSchedule:Manage")]
+public sealed record AddDiscountScheduleTierCommand(
+    Guid TenantId,
+    Guid DiscountScheduleId,
+    decimal MinQuantity,
+    decimal? MaxQuantity,
+    decimal DiscountPercent) : ICommand<Guid>;
+
+internal sealed class AddDiscountScheduleTierHandler(
+    IDiscountScheduleRepository discountScheduleRepository)
+    : IRequestHandler<AddDiscountScheduleTierCommand, Guid>
+{
+    public async Task<Guid> Handle(AddDiscountScheduleTierCommand command, CancellationToken ct)
+    {
+        var tenantId = new TenantId(command.TenantId);
+        var scheduleId = new DiscountScheduleId(command.DiscountScheduleId);
+
+        var schedule = await discountScheduleRepository.FindByIdAsync(scheduleId, tenantId, ct)
+            ?? throw new SalesDomainException(
+                $"DiscountSchedule '{command.DiscountScheduleId}' was not found.");
+
+        var tier = schedule.AddTier(command.MinQuantity, command.MaxQuantity, command.DiscountPercent);
+        await discountScheduleRepository.UpdateAsync(schedule, ct);
+        return tier.Id.Value;
     }
 }

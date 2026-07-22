@@ -1,6 +1,8 @@
 using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
+using IESEnterprise.SalesManagement.Application.Commands;
 using IESEnterprise.SalesManagement.Domain.Ports.Repositories;
+using IESEnterprise.SalesManagement.Domain.ValueObjects;
 using IESEnterprise.SalesManagement.Infrastructure.Persistence;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -44,11 +46,51 @@ public sealed record SalesTerritoryDto(
     bool IsActive,
     int RepCount);
 
-public sealed record PriceListSummaryDto(
-    Guid PriceListId,
+
+public sealed record PriceBookSummaryDto(
+    Guid PriceBookId,
     string Name,
+    Guid? BusinessUnitId,
     bool IsActive,
-    int ItemCount);
+    int EntryCount);
+
+
+
+public sealed record PriceRuleConditionDto(
+    Guid ConditionId, string FieldName, string Operator, string Value);
+
+public sealed record PriceRuleSummaryDto(
+    Guid PriceRuleId,
+    string Name,
+    Guid? BusinessUnitId,
+    bool IsActive,
+    int Priority,
+    decimal DiscountPercent,
+    IReadOnlyList<PriceRuleConditionDto> Conditions);
+
+public sealed record DiscountScheduleTierDto(
+    Guid TierId, decimal MinQuantity, decimal? MaxQuantity, decimal DiscountPercent);
+
+public sealed record DiscountScheduleSummaryDto(
+    Guid DiscountScheduleId,
+    string Name,
+    Guid? BusinessUnitId,
+    bool IsActive,
+    DateTimeOffset? EffectiveFrom,
+    DateTimeOffset? EffectiveTo,
+    IReadOnlyList<DiscountScheduleTierDto> Tiers);
+
+
+public sealed record PendingApprovalQuoteDto(
+    Guid QuoteId,
+    string QuoteNumber,
+    Guid OpportunityId,
+    decimal TotalAmount,
+    decimal DiscountPercent,
+    string RequiredApproverRole,
+    bool RequiresApprovalBeyondAutoApprove,
+    DateOnly ValidUntil);
+
 
 // ── Pipeline queries ──────────────────────────────────────────────────────────
 
@@ -88,6 +130,18 @@ public sealed record ListQuotesByBusinessUnitQuery(
     Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
 }
 
+
+[Permission("Quote:Approve")]
+public sealed record GetQuotesPendingApprovalQuery(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    string? RequiredApproverRole = null) // optional filter — e.g. "show me
+                                         // only what I (Sales Manager) can act on"
+    : IQuery<IReadOnlyList<PendingApprovalQuoteDto>>, IBusinessUnitScoped
+{
+    Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
+}
+
 // ── Sales Method queries ──────────────────────────────────────────────────────
 
 [Permission("SalesMethod:Manage")]
@@ -110,10 +164,10 @@ public sealed record ListTerritoriesQuery(
 
 // ── Price List queries ────────────────────────────────────────────────────────
 
-[Permission("PriceList:Manage")]
-public sealed record ListPriceListsQuery(
+[Permission("PriceBook:Manage")]
+public sealed record ListPriceBooksQuery(
     Guid TenantId,
-    Guid BusinessUnitId) : IQuery<IReadOnlyList<PriceListSummaryDto>>, IBusinessUnitScoped
+    Guid BusinessUnitId) : IQuery<IReadOnlyList<PriceBookSummaryDto>>, IBusinessUnitScoped
 {
     Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
 }
@@ -290,19 +344,128 @@ internal sealed class ListTerritoriesQueryHandler(ISalesTerritoryRepository sale
     }
 }
 
-internal sealed class ListPriceListsQueryHandler(IPriceListRepository priceListRepository)
-    : IRequestHandler<ListPriceListsQuery, IReadOnlyList<PriceListSummaryDto>>
+internal sealed class ListPriceBooksQueryHandler(IPriceBookRepository priceBookRepository)
+    : IRequestHandler<ListPriceBooksQuery, IReadOnlyList<PriceBookSummaryDto>>
 {
-    public async Task<IReadOnlyList<PriceListSummaryDto>> Handle(
-        ListPriceListsQuery query, CancellationToken ct)
+    public async Task<IReadOnlyList<PriceBookSummaryDto>> Handle(
+        ListPriceBooksQuery query, CancellationToken ct)
     {
         var tenantId = new TenantId(query.TenantId);
-        var lists = await priceListRepository.FindActiveByBusinessUnitAsync(
+
+        // FindActiveByBusinessUnitAsync (per PriceBookRepository.cs delivered
+        // earlier) already returns tenant-wide books (BusinessUnitId == null)
+        // PLUS books restricted to this specific BU — no extra filtering
+        // needed here.
+        var books = await priceBookRepository.FindActiveByBusinessUnitAsync(
             query.BusinessUnitId, tenantId, ct);
 
-        return lists
-            .Select(p => new PriceListSummaryDto(
-                p.Id.Value, p.Name, p.IsActive, p.Items.Count()))
+        return books
+            .Select(p => new PriceBookSummaryDto(
+                p.Id.Value, p.Name, p.BusinessUnitId, p.IsActive, p.Entries.Count()))
+            .ToList()
+            .AsReadOnly();
+    }
+}
+
+
+// ── Queries ───────────────────────────────────────────────────────────────────
+
+[Permission("PriceRule:Manage")]
+public sealed record ListPriceRulesQuery(
+    Guid TenantId,
+    Guid BusinessUnitId) : IQuery<IReadOnlyList<PriceRuleSummaryDto>>, IBusinessUnitScoped
+{
+    Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
+}
+
+[Permission("DiscountSchedule:Manage")]
+public sealed record ListDiscountSchedulesQuery(
+    Guid TenantId,
+    Guid BusinessUnitId) : IQuery<IReadOnlyList<DiscountScheduleSummaryDto>>, IBusinessUnitScoped
+{
+    Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
+}
+
+// ── Handlers ──────────────────────────────────────────────────────────────────
+
+internal sealed class ListPriceRulesQueryHandler(IPriceRuleRepository priceRuleRepository)
+    : IRequestHandler<ListPriceRulesQuery, IReadOnlyList<PriceRuleSummaryDto>>
+{
+    public async Task<IReadOnlyList<PriceRuleSummaryDto>> Handle(
+        ListPriceRulesQuery query, CancellationToken ct)
+    {
+        var tenantId = new TenantId(query.TenantId);
+        var rules = await priceRuleRepository.FindActiveByBusinessUnitAsync(
+            query.BusinessUnitId, tenantId, ct);
+
+        return rules
+            .Select(r => new PriceRuleSummaryDto(
+                r.Id.Value, r.Name, r.BusinessUnitId, r.IsActive, r.Priority, r.DiscountPercent,
+                r.Conditions
+                    .Select(c => new PriceRuleConditionDto(
+                        c.Id.Value, c.FieldName, c.Operator.ToString(), c.Value))
+                    .ToList()
+                    .AsReadOnly()))
+            .ToList()
+            .AsReadOnly();
+    }
+}
+
+internal sealed class ListDiscountSchedulesQueryHandler(
+    IDiscountScheduleRepository discountScheduleRepository)
+    : IRequestHandler<ListDiscountSchedulesQuery, IReadOnlyList<DiscountScheduleSummaryDto>>
+{
+    public async Task<IReadOnlyList<DiscountScheduleSummaryDto>> Handle(
+        ListDiscountSchedulesQuery query, CancellationToken ct)
+    {
+        var tenantId = new TenantId(query.TenantId);
+        var schedules = await discountScheduleRepository.FindActiveByBusinessUnitAsync(
+            query.BusinessUnitId, tenantId, ct);
+
+        return schedules
+            .Select(s => new DiscountScheduleSummaryDto(
+                s.Id.Value, s.Name, s.BusinessUnitId, s.IsActive, s.EffectiveFrom, s.EffectiveTo,
+                s.Tiers
+                    .Select(t => new DiscountScheduleTierDto(
+                        t.Id.Value, t.MinQuantity, t.MaxQuantity, t.DiscountPercent))
+                    .ToList()
+                    .AsReadOnly()))
+            .ToList()
+            .AsReadOnly();
+    }
+}
+
+
+internal sealed class GetQuotesPendingApprovalHandler(IQuoteRepository quoteRepository)
+    : IRequestHandler<GetQuotesPendingApprovalQuery, IReadOnlyList<PendingApprovalQuoteDto>>
+{
+    public async Task<IReadOnlyList<PendingApprovalQuoteDto>> Handle(
+        GetQuotesPendingApprovalQuery query, CancellationToken ct)
+    {
+        var tenantId = new TenantId(query.TenantId);
+
+        // FindByBusinessUnitAsync returns all quotes for the BU — filtered to
+        // Issued (awaiting approval) in-memory below. No existing repository
+        // method returns "Issued only" — reusing what's there rather than
+        // adding a new repository method for a single query's convenience.
+        var quotes = await quoteRepository.FindByBusinessUnitAsync(query.BusinessUnitId, tenantId, ct);
+
+        var pending = quotes
+            .Where(q => q.Status == QuoteStatus.Issued)
+            .Select(q =>
+            {
+                var discountPercent = q.TotalDiscountPercent;
+                var requiredRole = DiscountAuthority.RequiredRoleForDiscount(discountPercent);
+                return new PendingApprovalQuoteDto(
+                    q.Id.Value, q.QuoteNumber, q.OpportunityId, q.TotalAmount,
+                    discountPercent, requiredRole, discountPercent > 10m, q.ValidUntil);
+            });
+
+        if (!string.IsNullOrWhiteSpace(query.RequiredApproverRole))
+            pending = pending.Where(p => p.RequiredApproverRole == query.RequiredApproverRole);
+
+        return pending
+            .OrderByDescending(p => p.DiscountPercent)
             .ToList()
             .AsReadOnly();
     }

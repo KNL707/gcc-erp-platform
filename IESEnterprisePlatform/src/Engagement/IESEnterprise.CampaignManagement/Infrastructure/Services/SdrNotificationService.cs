@@ -1,5 +1,5 @@
 ﻿using IESEnterprise.CampaignManagement.Application.Services;
-using IESEnterprise.CampaignManagement.Domain.Entities;          
+using IESEnterprise.CampaignManagement.Domain.Entities;
 using IESEnterprise.CampaignManagement.Infrastructure.Persistence;
 using IESEnterprise.Platform.Multitenancy;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
@@ -11,6 +11,7 @@ namespace IESEnterprise.CampaignManagement.Infrastructure.Services;
 internal sealed class SdrNotificationService(
     ITenantStore tenantStore,
     ITenantConnectionResolver connResolver,
+    ILoggerFactory loggerFactory,
     ILogger<SdrNotificationService> logger) : ISdrNotificationService
 {
     public async Task AlertAsync(
@@ -30,10 +31,27 @@ internal sealed class SdrNotificationService(
         var optionsBuilder = new DbContextOptionsBuilder<MarketingDbContext>();
         optionsBuilder.UseSqlServer(connString);
 
+        // FIXED — Session 2 finding: this manually-constructed DbContext had
+        // no interceptors attached at all — same class of bug as
+        // CampaignOutboxPublisher's hardcoded Guid.Empty tenant context and
+        // MarketingDbContext's missing PoolTenantConnectionInterceptor
+        // registration (see CampaignManagementExtensions.cs). Without
+        // PoolTenantConnectionInterceptor, SESSION_CONTEXT('TenantId') was
+        // never set on this connection — any RLS-protected write here would
+        // see it as unresolved. Without TenantReadOnlySaveChangesInterceptor,
+        // a suspended/read-only tenant's writes would not be blocked. This
+        // was the one call site in this file that already had the real
+        // TenantId in hand and still didn't attach either interceptor.
+        var fixedTenantContext = new FixedTenantContext(tenantId);
+        optionsBuilder.AddInterceptors(
+            new TenantReadOnlySaveChangesInterceptor(fixedTenantContext, tenantStore),
+            new PoolTenantConnectionInterceptor(
+                fixedTenantContext, loggerFactory.CreateLogger<PoolTenantConnectionInterceptor>()));
+
         await using var db = new MarketingDbContext(
             optionsBuilder.Options,
             new FixedSchemaResolver("marketing"),
-            new FixedTenantContext(tenantId));
+            fixedTenantContext);
 
         var notification = SdrNotification.Create(
             tenantId, Guid.Empty, contactId, actionData ?? "(no message)");

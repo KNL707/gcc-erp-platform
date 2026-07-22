@@ -32,6 +32,23 @@ internal sealed class StubEmailDispatcher : IEmailDispatcher
 
         return Task.CompletedTask;
     }
+
+    // NEW — Session 2. Kept as a log-only stub for interface completeness;
+    // SmtpEmailDispatcher is the registered implementation actually used by
+    // CampaignSendWorker (see CampaignManagementExtensions.cs).
+    public Task SendDirectAsync(
+        string toEmail,
+        string subject,
+        string htmlBody,
+        Guid tenantId,
+        CancellationToken ct = default)
+    {
+        _logger.LogInformation(
+            "[STUB] SendDirectEmail → to {ToEmail}, tenant {TenantId}, subject: '{Subject}'",
+            toEmail, tenantId, subject);
+
+        return Task.CompletedTask;
+    }
 }
 
 /// <summary>

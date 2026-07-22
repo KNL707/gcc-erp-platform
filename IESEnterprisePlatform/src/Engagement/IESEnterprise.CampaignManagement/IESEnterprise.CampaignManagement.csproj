@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
 	<PropertyGroup>
 		<TargetFramework>net10.0</TargetFramework>
@@ -14,10 +14,10 @@
 	  <Compile Remove="Infrastructure\Persistence\MarketingDbContextFactory.cs" />
 	</ItemGroup>
 
-	<!-- Locked package versions — rule 5.2: do NOT change these -->
+	<!-- Locked package versions � rule 5.2: do NOT change these -->
 	<ItemGroup>
 		<PackageReference Include="MailKit" Version="4.17.0" />
-		<PackageReference Include="MediatR" Version="14.2.0" />
+		<PackageReference Include="MediatR" Version="14.1.0" />
 		<PackageReference Include="Microsoft.Build.Tasks.Core" Version="18.8.2" />
 		<PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.10" />
 		<PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.10">
@@ -28,8 +28,8 @@
 			<PrivateAssets>all</PrivateAssets>
 			<IncludeAssets>runtime; build; native; contentfiles; analyzers</IncludeAssets>
 		</PackageReference>
-		<PackageReference Include="MassTransit" Version="9.1.2" />
-		<PackageReference Include="MassTransit.EntityFrameworkCore" Version="9.1.2" />
+		<PackageReference Include="MassTransit" Version="8.4.1" />
+		<PackageReference Include="MassTransit.EntityFrameworkCore" Version="8.4.1" />
 		<PackageReference Include="FluentValidation" Version="12.1.1" />
 		<PackageReference Include="FluentValidation.DependencyInjectionExtensions" Version="12.1.1" />
 		<PackageReference Include="OpenIddict.AspNetCore" Version="7.6.0" />

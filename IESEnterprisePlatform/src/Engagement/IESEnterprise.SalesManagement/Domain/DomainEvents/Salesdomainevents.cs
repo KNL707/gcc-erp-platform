@@ -68,6 +68,39 @@ public sealed record QuoteRejected(
     string Reason,
     DateTimeOffset OccurredAt) : IDomainEvent;
 
+
+public sealed record PriceBookCreated(
+    Guid PriceBookId,
+    Guid TenantId,
+    Guid? BusinessUnitId,
+    string Name,
+    DateTimeOffset OccurredAt) : IDomainEvent;
+
+public sealed record PriceRuleCreated(
+    Guid PriceRuleId,
+    Guid TenantId,
+    Guid? BusinessUnitId,
+    string Name,
+    decimal DiscountPercent,
+    DateTimeOffset OccurredAt) : IDomainEvent;
+
+public sealed record PriceRuleDeactivated(
+    Guid PriceRuleId,
+    Guid TenantId,
+    DateTimeOffset OccurredAt) : IDomainEvent;
+
+public sealed record DiscountScheduleCreated(
+    Guid DiscountScheduleId,
+    Guid TenantId,
+    Guid? BusinessUnitId,
+    string Name,
+    DateTimeOffset OccurredAt) : IDomainEvent;
+
+public sealed record DiscountScheduleDeactivated(
+    Guid DiscountScheduleId,
+    Guid TenantId,
+    DateTimeOffset OccurredAt) : IDomainEvent;
+
 public sealed record PriceListCreated(
     Guid PriceListId,
     Guid TenantId,

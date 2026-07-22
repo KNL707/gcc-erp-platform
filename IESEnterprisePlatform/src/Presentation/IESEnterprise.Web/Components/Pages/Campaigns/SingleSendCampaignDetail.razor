@@ -143,6 +143,53 @@ else
             </RadzenStack>
         </RadzenCard>
 
+        @* ── Send progress card (Session 2 — Send Engine) ────────────────────── *@
+        @if (_campaign.Status is "Scheduled" or "Sent" or "Completed")
+        {
+            <RadzenCard>
+                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center" style="margin-bottom:1rem;">
+                    <RadzenText TextStyle="TextStyle.Subtitle2" style="color:var(--rz-text-secondary-color);">
+                        Send Progress
+                    </RadzenText>
+                    <RadzenButton Icon="refresh" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                                  Click="@LoadSendStatusAsync" IsBusy="@_loadingSendStatus" />
+                </RadzenStack>
+
+                @if (_sendStatus is null)
+                {
+                    <RadzenText TextStyle="TextStyle.Body2">
+                        @(_campaign.Status == "Scheduled" ? "Not started yet — waiting for the scheduled time." : "No send data available.")
+                    </RadzenText>
+                }
+                else if (_sendStatus.Total == 0)
+                {
+                    <RadzenText TextStyle="TextStyle.Body2">No recipients were in the segment when this campaign sent.</RadzenText>
+                }
+                else
+                {
+                    var percentComplete = (_sendStatus.Sent + _sendStatus.Failed) * 100 / _sendStatus.Total;
+                    <RadzenProgressBar Value="@percentComplete" Max="100" ShowValue="true" style="margin-bottom:0.75rem;" />
+                    <RadzenStack Orientation="Orientation.Horizontal" Gap="1.5rem">
+                        <RadzenText TextStyle="TextStyle.Body2">
+                            <strong>@_sendStatus.Sent</strong> of <strong>@_sendStatus.Total</strong> sent
+                        </RadzenText>
+                        @if (_sendStatus.Failed > 0)
+                        {
+                            <RadzenText TextStyle="TextStyle.Body2" style="color:var(--rz-danger);">
+                                <strong>@_sendStatus.Failed</strong> failed
+                            </RadzenText>
+                        }
+                        @if (_sendStatus.Queued > 0)
+                        {
+                            <RadzenText TextStyle="TextStyle.Body2" style="color:var(--rz-text-secondary-color);">
+                                <strong>@_sendStatus.Queued</strong> queued
+                            </RadzenText>
+                        }
+                    </RadzenStack>
+                }
+            </RadzenCard>
+        }
+
         @* ── Variant A card ───────────────────────────────────────────────────── *@
         <RadzenCard>
             <RadzenText TextStyle="TextStyle.Subtitle2" style="color:var(--rz-text-secondary-color); margin-bottom:1rem;">
@@ -191,6 +238,8 @@ else
     private Guid _loadedBuId;
 
     private IESEnterprise.Web.Services.SingleSendCampaignDetailDto? _campaign;
+    private IESEnterprise.Web.Services.CampaignSendStatusDto? _sendStatus;
+    private bool   _loadingSendStatus;
     private bool   _loading;
     private bool   _actioning;
     private bool   _saving;
@@ -228,12 +277,36 @@ else
                 UserContext.TenantId.Value,
                 ActiveBusinessUnitId,
                 CampaignId);
+
+            // Session 2 (Send Engine): fire-and-forget-adjacent — awaited here
+            // so the progress card has data on first render, but a failure
+            // fetching status must never block the rest of the detail page
+            // from showing (LoadSendStatusAsync swallows its own errors).
+            if (_campaign is not null && _campaign.Status is "Scheduled" or "Sent" or "Completed")
+                await LoadSendStatusAsync();
         }
         catch (Exception ex)
         {
             _errorMessage = ex.Message;
         }
         finally { _loading = false; }
+    }
+
+    private async Task LoadSendStatusAsync()
+    {
+        if (_campaign is null) return;
+        _loadingSendStatus = true;
+        try
+        {
+            _sendStatus = await Api.GetSendStatusAsync(UserContext.TenantId.Value, CampaignId);
+        }
+        catch
+        {
+            // Deliberately swallowed — a failed status fetch should degrade
+            // to "no send data available" (see markup), not break the page.
+            _sendStatus = null;
+        }
+        finally { _loadingSendStatus = false; }
     }
 
     // ── Edit ──────────────────────────────────────────────────────────────────

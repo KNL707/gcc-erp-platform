@@ -233,3 +233,30 @@ internal sealed class SqlServerEmailTemplateRepository(
         template.ClearDomainEvents();
     }
 }
+
+// ---- CampaignSendAttempt (Session 2) ----
+// No domain events on this aggregate (see CampaignAggregates.cs), so no
+// dispatcher.Stage() call here -- that's deliberate, not an omission. This
+// repository is plain persistence, nothing more.
+
+internal sealed class SqlServerCampaignSendAttemptRepository(MarketingDbContext db)
+    : ICampaignSendAttemptRepository
+{
+    public async Task<IReadOnlyList<CampaignSendAttempt>> GetByCampaignIdAsync(
+        Guid campaignId, TenantId tenantId, CancellationToken ct) =>
+        await db.CampaignSendAttempts
+            .Where(x => x.TenantId == tenantId && x.CampaignId == campaignId)
+            .ToListAsync(ct);
+
+    public async Task AddRangeAsync(IEnumerable<CampaignSendAttempt> attempts, CancellationToken ct)
+    {
+        await db.CampaignSendAttempts.AddRangeAsync(attempts, ct);
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task UpdateAsync(CampaignSendAttempt attempt, CancellationToken ct)
+    {
+        db.CampaignSendAttempts.Update(attempt);
+        await db.SaveChangesAsync(ct);
+    }
+}

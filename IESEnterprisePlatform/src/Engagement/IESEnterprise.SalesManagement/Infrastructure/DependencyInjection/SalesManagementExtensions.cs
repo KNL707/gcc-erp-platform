@@ -1,6 +1,7 @@
 using IESEnterprise.CustomerRelationship.Domain.DomainEvents;
 using IESEnterprise.Platform.Multitenancy;
 using IESEnterprise.SalesManagement.Domain.Ports.Repositories;
+using IESEnterprise.SalesManagement.Domain.Services;
 using IESEnterprise.SalesManagement.Infrastructure.Messaging;
 using IESEnterprise.SalesManagement.Infrastructure.Persistence;
 using IESEnterprise.SalesManagement.Infrastructure.Persistence.Repositories;
@@ -53,16 +54,26 @@ public static class SalesManagementExtensions
         services.AddScoped<ISalesMethodRepository, SqlServerSalesMethodRepository>();
         services.AddScoped<ISalesTerritoryRepository, SqlServerSalesTerritoryRepository>();
         services.AddScoped<IQuoteRepository, SqlServerQuoteRepository>();
-        services.AddScoped<IPriceListRepository, SqlServerPriceListRepository>();
         services.AddScoped<ISalesPipelineRepository, SqlServerSalesPipelineRepository>();
+
 
         // CPQ (Session 1) — no IOutboxDispatcher, no cross-context events yet.
         services.AddScoped<IProductRepository, SqlServerProductRepository>();
         services.AddScoped<IProductFamilyRepository, SqlServerProductFamilyRepository>();
         services.AddScoped<IProductBundleRepository, SqlServerProductBundleRepository>();
+        services.AddScoped<IPriceBookRepository, SqlServerPriceBookRepository>();
+        services.AddScoped<IPriceRuleRepository, SqlServerPriceRuleRepository>();
+        services.AddScoped<IDiscountScheduleRepository, SqlServerDiscountScheduleRepository>();
 
+        services.AddScoped<IPricingStrategy, ListPriceStrategy>();
+        services.AddScoped<IPricingStrategy, PercentOfTotalStrategy>();
+        services.AddScoped<IPricingStrategy, BlockPriceStrategy>();
+        services.AddScoped<IPricingStrategy, CostPlusStrategy>();
+        services.AddScoped<IPricingStrategy, AttributeBasedStrategy>();
+        services.AddScoped<PricingEngine>();
         return services;
     }
+
 
     /// <summary>
     /// Registers the Sales MassTransit consumers into the bus configurator.

@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
 	<PropertyGroup>
 		<OutputType>Exe</OutputType>
@@ -29,10 +29,10 @@
 		<ProjectReference Include="..\..\Engagement\IESEnterprise.CampaignManagement\IESEnterprise.CampaignManagement.csproj" />
 	</ItemGroup>
 	<ItemGroup>
-		<PackageReference Include="MediatR" Version="14.2.0" />
-		<PackageReference Include="MassTransit" Version="9.1.2" />
-		<PackageReference Include="MassTransit.RabbitMQ" Version="9.1.2" />
-		<PackageReference Include="MassTransit.EntityFrameworkCore" Version="9.1.2" />
+		<PackageReference Include="MediatR" Version="14.1.0" />
+		<PackageReference Include="MassTransit" Version="8.4.1" />
+		<PackageReference Include="MassTransit.RabbitMQ" Version="8.4.1" />
+		<PackageReference Include="MassTransit.EntityFrameworkCore" Version="8.4.1" />
 		<PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.10" />
 		<PackageReference Include="Microsoft.EntityFrameworkCore.Tools" Version="10.0.10">
 			<PrivateAssets>all</PrivateAssets>

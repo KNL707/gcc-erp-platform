@@ -39,6 +39,11 @@ public sealed record TransitionId(Guid Value)
     public static TransitionId New() => new(Guid.NewGuid());
 }
 
+public sealed record CampaignSendAttemptId(Guid Value)
+{
+    public static CampaignSendAttemptId New() => new(Guid.NewGuid());
+}
+
 // ── Value Objects ─────────────────────────────────────────────────────────────
 
 public sealed class SegmentSource : ValueObject

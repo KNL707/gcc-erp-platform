@@ -675,19 +675,25 @@ public sealed class ApiClient
         PutAsync($"/api/sales/quotes/{id}/approve", request, ct);
 
     // =========================================================================
-    // SALES — Price Lists
+    // SALES — Price Books
     // =========================================================================
 
-    public Task<IReadOnlyList<PriceListSummaryDto>?> ListPriceListsAsync(
+    public Task<IReadOnlyList<PriceBookSummaryDto>?> ListPriceBooksAsync(
         Guid tenantId, Guid businessUnitId, CancellationToken ct = default)
     {
         var qs = BuildQueryString(
             ("tenantId", tenantId.ToString()), ("businessUnitId", businessUnitId.ToString()));
-        return GetAsync<IReadOnlyList<PriceListSummaryDto>>($"/api/sales/price-lists{qs}", ct);
+        return GetAsync<IReadOnlyList<PriceBookSummaryDto>>($"/api/sales/price-books{qs}", ct);
     }
 
-    public Task<Guid> CreatePriceListAsync(CreatePriceListRequest request, CancellationToken ct = default) =>
-        PostStructAsync<CreatePriceListRequest, Guid>("/api/sales/price-lists", request, ct);
+    public Task<Guid> CreatePriceBookAsync(CreatePriceBookRequest request, CancellationToken ct = default) =>
+        PostStructAsync<CreatePriceBookRequest, Guid>("/api/sales/price-books", request, ct);
+
+    public Task<Guid> AddPriceBookEntryAsync(
+        Guid priceBookId, AddPriceBookEntryRequest request, CancellationToken ct = default) =>
+        PostStructAsync<AddPriceBookEntryRequest, Guid>(
+            $"/api/sales/price-books/{priceBookId}/entries", request, ct);
+
 
     // =========================================================================
     // SALES — Methods & Territories
@@ -869,6 +875,13 @@ public sealed class ApiClient
         => GetAsync<SingleSendCampaignDetailDto>(
             $"/api/campaigns/single-send/{campaignId}?tenantId={tenantId}&businessUnitId={businessUnitId}", ct);
 
+    // GET /api/campaigns/single-send/{id}/send-status?tenantId=
+    public Task<CampaignSendStatusDto?> GetSendStatusAsync(
+        Guid tenantId, Guid campaignId, CancellationToken ct = default)
+        => GetAsync<CampaignSendStatusDto>(
+            $"/api/campaigns/single-send/{campaignId}/send-status?tenantId={tenantId}", ct);
+
+
     // PUT /api/campaigns/single-send/{id}/schedule
     // ScheduledAt sent as DateTimeOffset to match ScheduleCampaignApiRequest on the server.
     public Task ScheduleSingleSendCampaignAsync(
@@ -989,8 +1002,10 @@ public sealed class ApiClient
         Guid tenantId, Guid segmentId, CancellationToken ct = default)
         => GetAsync<IReadOnlyList<SegmentMemberDto>>($"/api/campaigns/segments/{segmentId}/members?tenantId={tenantId}", ct);
 
-    public Task AddSegmentMembersAsync(Guid segmentId, AddSegmentMembersRequest request, CancellationToken ct = default) =>
-        PostAsync($"/api/campaigns/segments/{segmentId}/members", request, ct);
+    public sealed record SegmentMemberInput(Guid ContactId, string? Email);
+
+    public sealed record AddSegmentMembersRequest(
+        Guid TenantId, Guid BusinessUnitId, IReadOnlyList<SegmentMemberInput> Members);
 
     public Task RemoveSegmentMemberAsync(
         Guid segmentId, Guid contactId, Guid tenantId, Guid businessUnitId, CancellationToken ct = default)
@@ -1516,8 +1531,9 @@ public sealed record CreateQuoteRequest(Guid TenantId, Guid BusinessUnitId, Guid
 public sealed record AddQuoteLineRequest(Guid TenantId, Guid BusinessUnitId, string Description, int Quantity, decimal UnitPrice);
 public sealed record IssueQuoteRequest(Guid TenantId, Guid BusinessUnitId);
 public sealed record ApproveQuoteRequest(Guid TenantId, Guid BusinessUnitId);
-public sealed record PriceListSummaryDto(Guid Id, string Name, bool IsActive, int ItemCount);
-public sealed record CreatePriceListRequest(Guid TenantId, Guid BusinessUnitId, string Name, string Currency);
+public sealed record PriceBookSummaryDto(Guid Id, string Name, bool IsActive, int ItemCount);
+public sealed record CreatePriceBookRequest(Guid TenantId, string Name, DateOnly EffectiveFrom, Guid? BusinessUnitId = null, DateOnly? EffectiveTo = null);
+public sealed record AddPriceBookEntryRequest(Guid TenantId, Guid ProductId, decimal UnitPrice, string CurrencyCode);
 public sealed record SalesMethodDto(Guid Id, string Name, bool IsActive, int StageCount);
 public sealed record CreateSalesMethodRequest(Guid TenantId, Guid BusinessUnitId, string Name);
 public sealed record SalesTerritoryDto(Guid Id, string Name, string TerritoryType, bool IsActive, int RepCount);
@@ -1654,6 +1670,7 @@ public sealed record WorkflowCampaignDetailDto(Guid Id, string Name, string? Des
                                             IReadOnlyList<StepTransitionDto> Transitions);
 public sealed record AdvanceEnrollmentStepRequest(Guid TenantId, Guid BusinessUnitId, Guid EnrollmentId, Guid NextStepId);
 
+public sealed record CampaignSendStatusDto(int Total, int Queued, int Sent, int Failed);
 
 /// <summary>Full detail DTO for a single send campaign (used by detail screen).</summary>
 public sealed record SingleSendCampaignDetailDto(
@@ -1747,4 +1764,6 @@ public sealed record UpdateEmailTemplateRequest(
 public sealed record SimpleCampaignRequest(Guid TenantId, Guid BusinessUnitId);
 
 public sealed record SegmentMemberDto(Guid ContactId, DateTimeOffset AddedAt);
-public sealed record AddSegmentMembersRequest(Guid TenantId, Guid BusinessUnitId, IReadOnlyList<Guid> ContactIds);
+public sealed record AddSegmentMembersRequest(
+    Guid TenantId, Guid BusinessUnitId, IReadOnlyList<SegmentMemberInput> Members);
+public sealed record SegmentMemberInput(Guid ContactId, string? Email);

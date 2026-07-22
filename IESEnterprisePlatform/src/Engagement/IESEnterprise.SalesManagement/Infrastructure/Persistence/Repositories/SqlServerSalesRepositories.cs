@@ -147,45 +147,128 @@ internal sealed class SqlServerQuoteRepository(SalesDbContext db) : IQuoteReposi
     }
 }
 
-// ── PriceList ─────────────────────────────────────────────────────────────────
+// ── PriceBook ─────────────────────────────────────────────────────────────────
 
-internal sealed class SqlServerPriceListRepository(SalesDbContext db) : IPriceListRepository
+internal sealed class SqlServerPriceBookRepository(SalesDbContext db) : IPriceBookRepository
 {
-    public async Task<PriceList?> FindByIdAsync(
-        PriceListId id, TenantId tenantId, CancellationToken ct = default)
+    public async Task<PriceBook?> FindByIdAsync(
+        PriceBookId id, TenantId tenantId, CancellationToken ct = default)
     {
-        return await db.PriceLists
-            .Include(p => p.Items)
+        return await db.PriceBooks
+            .Include(p => p.Entries)
             .FirstOrDefaultAsync(
                 p => EF.Property<Guid>(p, "Id") == id.Value
                   && EF.Property<Guid>(p, "TenantId") == tenantId.Value, ct);
     }
 
-    public async Task<IReadOnlyList<PriceList>> FindActiveByBusinessUnitAsync(
+    public async Task<IReadOnlyList<PriceBook>> FindActiveByBusinessUnitAsync(
         Guid businessUnitId, TenantId tenantId, CancellationToken ct = default)
     {
-        var results = await db.PriceLists
-            .Include(p => p.Items)
-            .Where(p => p.BusinessUnitId == businessUnitId
-                     && EF.Property<Guid>(p, "TenantId") == tenantId.Value
-                     && p.IsActive)
+        var results = await db.PriceBooks
+            .Include(p => p.Entries)
+            .Where(p => EF.Property<Guid>(p, "TenantId") == tenantId.Value
+                     && p.IsActive
+                     && (p.BusinessUnitId == null || p.BusinessUnitId == businessUnitId))
             .OrderByDescending(p => p.EffectiveFrom)
             .ToListAsync(ct);
         return results.AsReadOnly();
     }
 
-    public async Task AddAsync(PriceList priceList, CancellationToken ct = default)
+    public async Task AddAsync(PriceBook priceBook, CancellationToken ct = default)
     {
-        await db.PriceLists.AddAsync(priceList, ct);
+        await db.PriceBooks.AddAsync(priceBook, ct);
         await db.SaveChangesAsync(ct);
     }
 
-    public async Task UpdateAsync(PriceList priceList, CancellationToken ct = default)
+    public async Task UpdateAsync(PriceBook priceBook, CancellationToken ct = default)
     {
-        db.PriceLists.Update(priceList);
+        db.PriceBooks.Update(priceBook);
         await db.SaveChangesAsync(ct);
     }
 }
+
+// ── PriceRule ─────────────────────────────────────────────────────────────────
+
+internal sealed class SqlServerPriceRuleRepository(SalesDbContext db) : IPriceRuleRepository
+{
+    public async Task<PriceRule?> FindByIdAsync(
+        PriceRuleId id, TenantId tenantId, CancellationToken ct = default)
+    {
+        return await db.PriceRules
+            .Include(r => r.Conditions)
+            .FirstOrDefaultAsync(
+                r => EF.Property<Guid>(r, "Id") == id.Value
+                  && EF.Property<Guid>(r, "TenantId") == tenantId.Value, ct);
+    }
+
+    public async Task<IReadOnlyList<PriceRule>> FindActiveByBusinessUnitAsync(
+        Guid businessUnitId, TenantId tenantId, CancellationToken ct = default)
+    {
+        var results = await db.PriceRules
+            .Include(r => r.Conditions)
+            .Where(r => EF.Property<Guid>(r, "TenantId") == tenantId.Value
+                     && r.IsActive
+                     && (r.BusinessUnitId == null || r.BusinessUnitId == businessUnitId))
+            .OrderByDescending(r => r.Priority)
+            .ToListAsync(ct);
+        return results.AsReadOnly();
+    }
+
+    public async Task AddAsync(PriceRule rule, CancellationToken ct = default)
+    {
+        await db.PriceRules.AddAsync(rule, ct);
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task UpdateAsync(PriceRule rule, CancellationToken ct = default)
+    {
+        db.PriceRules.Update(rule);
+        await db.SaveChangesAsync(ct);
+    }
+}
+
+
+// ── DiscountSchedule ──────────────────────────────────────────────────────────
+
+internal sealed class SqlServerDiscountScheduleRepository(SalesDbContext db) : IDiscountScheduleRepository
+{
+    public async Task<DiscountSchedule?> FindByIdAsync(
+        DiscountScheduleId id, TenantId tenantId, CancellationToken ct = default)
+    {
+        return await db.DiscountSchedules
+            .Include(s => s.Tiers)
+            .FirstOrDefaultAsync(
+                s => EF.Property<Guid>(s, "Id") == id.Value
+                  && EF.Property<Guid>(s, "TenantId") == tenantId.Value, ct);
+    }
+
+    public async Task<IReadOnlyList<DiscountSchedule>> FindActiveByBusinessUnitAsync(
+        Guid businessUnitId, TenantId tenantId, CancellationToken ct = default)
+    {
+        var results = await db.DiscountSchedules
+            .Include(s => s.Tiers)
+            .Where(s => EF.Property<Guid>(s, "TenantId") == tenantId.Value
+                     && s.IsActive
+                     && (s.BusinessUnitId == null || s.BusinessUnitId == businessUnitId))
+            .OrderBy(s => s.Name)
+            .ToListAsync(ct);
+        return results.AsReadOnly();
+    }
+
+    public async Task AddAsync(DiscountSchedule schedule, CancellationToken ct = default)
+    {
+        await db.DiscountSchedules.AddAsync(schedule, ct);
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task UpdateAsync(DiscountSchedule schedule, CancellationToken ct = default)
+    {
+        db.DiscountSchedules.Update(schedule);
+        await db.SaveChangesAsync(ct);
+    }
+}
+
+
 
 // ── SalesPipeline ─────────────────────────────────────────────────────────────
 

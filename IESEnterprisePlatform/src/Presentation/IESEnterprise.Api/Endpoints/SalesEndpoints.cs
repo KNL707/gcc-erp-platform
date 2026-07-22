@@ -143,9 +143,9 @@ public static class SalesEndpoints
             return Results.Ok();
         });
 
-        // ── Price Lists ───────────────────────────────────────────────────────
+        // ── Price Books ───────────────────────────────────────────────────────
 
-        group.MapGet("/price-lists", async (
+        group.MapGet("/price-books", async (
             [FromQuery] Guid tenantId,
             [FromQuery] Guid businessUnitId,
             IMediator mediator,
@@ -154,18 +154,30 @@ public static class SalesEndpoints
             if (tenantId == Guid.Empty || businessUnitId == Guid.Empty)
                 return Results.BadRequest("tenantId and businessUnitId are required.");
 
-            var result = await mediator.Send(new ListPriceListsQuery(tenantId, businessUnitId), ct);
+            var result = await mediator.Send(new ListPriceBooksQuery(tenantId, businessUnitId), ct);
             return Results.Ok(result);
         });
 
-        group.MapPost("/price-lists", async (
-            CreatePriceListApiRequest req,
+        group.MapPost("/price-books", async (
+            CreatePriceBookApiRequest req,
             IMediator mediator,
             CancellationToken ct) =>
         {
-            var id = await mediator.Send(new CreatePriceListCommand(
-                req.TenantId, req.BusinessUnitId, req.Name,
-                req.EffectiveFrom, req.EffectiveTo), ct);
+            var id = await mediator.Send(new CreatePriceBookCommand(
+                req.TenantId, req.Name, req.EffectiveFrom,
+                req.BusinessUnitId, req.EffectiveTo), ct);
+            return Results.Ok(id);
+        });
+
+        group.MapPost("/price-books/{priceBookId:guid}/entries", async (
+            Guid priceBookId,
+            AddPriceBookEntryApiRequest req,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            var id = await mediator.Send(new AddPriceBookEntryCommand(
+                req.TenantId, priceBookId, req.ProductId,
+                req.UnitPrice, req.CurrencyCode), ct);
             return Results.Ok(id);
         });
 
@@ -265,12 +277,18 @@ public sealed record UpdatePipelineStageApiRequest(
     decimal ProbabilityPercent,
     decimal EstimatedValue);
 
-public sealed record CreatePriceListApiRequest(
+public sealed record CreatePriceBookApiRequest(
     Guid TenantId,
-    Guid BusinessUnitId,
     string Name,
     DateOnly EffectiveFrom,
+    Guid? BusinessUnitId = null,
     DateOnly? EffectiveTo = null);
+
+public sealed record AddPriceBookEntryApiRequest(
+    Guid TenantId,
+    Guid ProductId,
+    decimal UnitPrice,
+    string CurrencyCode);
 
 public sealed record CreateSalesMethodApiRequest(
     Guid TenantId,

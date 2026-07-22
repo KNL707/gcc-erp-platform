@@ -4,6 +4,7 @@ using IESEnterprise.SalesManagement.Domain.ValueObjects;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+using static Microsoft.EntityFrameworkCore.DbLoggerCategory;
 
 namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Configurations;
 
@@ -23,6 +24,11 @@ internal static class SalesValueConverters
         new ValueConverter<TerritoryType, string>(
             v => v.ToString(),
             v => Enum.Parse<TerritoryType>(v));
+
+    public static readonly ValueConverter<PriceRuleOperator, string> PriceRuleOperatorConverter =
+             new ValueConverter<PriceRuleOperator, string>(
+                 v => v.ToString(),
+                 v => Enum.Parse<PriceRuleOperator>(v));
 }
 
 // ── SalesMethod ───────────────────────────────────────────────────────────────
@@ -173,6 +179,12 @@ internal sealed class QuoteConfiguration : IEntityTypeConfiguration<Quote>
             line.Property(l => l.Quantity).IsRequired();
             line.Property(l => l.UnitPrice).IsRequired().HasPrecision(18, 4);
             line.Ignore(l => l.LineTotal);
+
+            // NEW — CPQ pricing metadata (nullable, additive, rule 5.24)
+            line.Property(l => l.ProductId);
+            line.Property(l => l.AppliedPricingMethod).HasMaxLength(50);
+            line.Property(l => l.PriceBookEntryId);
+            line.Property(l => l.ListUnitPrice).HasPrecision(18, 4);
         });
 
         builder.Ignore(x => x.TotalAmount);
@@ -207,28 +219,48 @@ internal sealed class QuoteConfiguration : IEntityTypeConfiguration<Quote>
             audit.Property(a => a.ApprovedAt)
                 .IsRequired()
                 .HasColumnName("ApprovedAt");
+            audit.Property(a => a.TriggeredByDiscountThreshold)
+                .HasColumnName("TriggeredByDiscountThreshold");
+
+            audit.Property(a => a.RequiredApproverRole)
+                .HasMaxLength(200)
+                .HasColumnName("RequiredApproverRole");
         });
     }
 }
 
+
 // ── PriceList ─────────────────────────────────────────────────────────────────
 
-internal sealed class PriceListConfiguration : IEntityTypeConfiguration<PriceList>
+// REPLACE the "── PriceList ──" section in SalesConfigurations.cs with this.
+
+// ── PriceBook ─────────────────────────────────────────────────────────────────
+// Renamed/evolved from PriceListConfiguration (Session 1.5).
+// BusinessUnitId is now NULLABLE (tenant-wide when null) — see PriceBook.cs.
+// PriceBookEntry keys off ProductId (FK to Product) instead of a flat string
+// ProductCode. Rule 5.19: single named converter for ProductId, relationship
+// declared once from the PriceBook (owner) side only.
+
+internal sealed class PriceBookConfiguration : IEntityTypeConfiguration<PriceBook>
 {
-    public void Configure(EntityTypeBuilder<PriceList> builder)
+    public void Configure(EntityTypeBuilder<PriceBook> builder)
     {
-        builder.ToTable("PriceLists");
+        builder.ToTable("PriceBooks");
 
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Id)
-            .HasConversion(id => id.Value, v => new PriceListId(v));
+            .HasConversion(id => id.Value, v => new PriceBookId(v));
 
         builder.Property(x => x.TenantId)
             .IsRequired()
             .HasConversion(id => id.Value, v => new TenantId(v));
         builder.HasIndex(x => x.TenantId);
 
-        builder.Property(x => x.BusinessUnitId).IsRequired();
+        // NULLABLE — null = tenant-wide PriceBook. Non-null = BU-restricted.
+        // Rule 5.6 nullable-VO/Guid pattern: stored as a plain nullable column,
+        // no HasConversion needed since BusinessUnitId is a raw Guid? here
+        // (not a VO), matching how Quote/Product/SalesMethod already store it.
+        builder.Property(x => x.BusinessUnitId);
         builder.HasIndex(x => new { x.TenantId, x.BusinessUnitId, x.IsActive });
 
         builder.Property(x => x.Name).IsRequired().HasMaxLength(200);
@@ -237,21 +269,40 @@ internal sealed class PriceListConfiguration : IEntityTypeConfiguration<PriceLis
         builder.Property(x => x.EffectiveTo);
         builder.Property(x => x.IsActive).IsRequired();
 
-        builder.OwnsMany(x => x.Items, item =>
+        builder.OwnsMany(x => x.Entries, entry =>
         {
-            item.ToTable("PriceListItems");
-            item.WithOwner().HasForeignKey("PriceListId");
+            entry.ToTable("PriceBookEntries");
+            entry.WithOwner().HasForeignKey("PriceBookId");
 
-            item.HasKey(i => i.Id);
-            item.Property(i => i.Id).ValueGeneratedNever();
+            entry.HasKey(e => e.Id);
+            entry.Property(e => e.Id)
+                .HasConversion(id => id.Value, v => new PriceBookEntryId(v));
 
-            item.Property(i => i.ProductCode).IsRequired().HasMaxLength(100);
-            item.Property(i => i.Description).IsRequired().HasMaxLength(500);
-            item.Property(i => i.UnitPrice).IsRequired().HasPrecision(18, 4);
-            item.Property(i => i.CurrencyCode).IsRequired().HasMaxLength(3);
+            // ProductId FK — single named converter (rule 5.19), reuse
+            // SalesValueConverters if you add a ProductIdConverter there;
+            // shown inline here since the converter wasn't in the file I
+            // was given — move to SalesValueConverters if one already exists
+            // for ProductId elsewhere (e.g. in Product's own configuration).
+            entry.Property(e => e.ProductId)
+                .IsRequired()
+                .HasConversion(id => id.Value, v => new ProductId(v));
+            entry.HasIndex("ProductId");
+
+            entry.Property(e => e.UnitPrice).IsRequired().HasPrecision(18, 4);
+
+            // CurrencyCode is a record VO wrapping a validated 3-char string —
+            // explicit named converter per rule 5.19 (NOT HasConversion<string>()
+            // shorthand, which crashes with IConvertible on this EF Core version).
+            entry.Property(e => e.CurrencyCode)
+                .IsRequired()
+                .HasConversion(
+                    new ValueConverter<CurrencyCode, string>(
+                        c => c.Code,
+                        v => CurrencyCode.Create(v)))
+                .HasMaxLength(3);
         });
 
-        builder.Metadata.FindNavigation(nameof(PriceList.Items))!
+        builder.Metadata.FindNavigation(nameof(PriceBook.Entries))!
             .SetPropertyAccessMode(PropertyAccessMode.Field);
     }
 }
@@ -291,5 +342,102 @@ internal sealed class SalesPipelineEntryConfiguration : IEntityTypeConfiguration
 
         builder.Ignore(x => x.WeightedValue);
         builder.Ignore(x => x.IsOpen);
+    }
+}
+
+
+// ── PriceRule ─────────────────────────────────────────────────────────────────
+
+internal sealed class PriceRuleConfiguration : IEntityTypeConfiguration<PriceRule>
+{
+    public void Configure(EntityTypeBuilder<PriceRule> builder)
+    {
+        builder.ToTable("PriceRules");
+
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id)
+            .HasConversion(id => id.Value, v => new PriceRuleId(v));
+
+        builder.Property(x => x.TenantId)
+            .IsRequired()
+            .HasConversion(id => id.Value, v => new TenantId(v));
+        builder.HasIndex(x => x.TenantId);
+
+        // Nullable — null = tenant-wide (Session 0 pattern, same as PriceBook).
+        builder.Property(x => x.BusinessUnitId);
+        builder.HasIndex(x => new { x.TenantId, x.BusinessUnitId, x.IsActive });
+
+        builder.Property(x => x.Name).IsRequired().HasMaxLength(200);
+        builder.Property(x => x.IsActive).IsRequired();
+        builder.Property(x => x.Priority).IsRequired();
+        builder.Property(x => x.DiscountPercent).IsRequired().HasPrecision(5, 2);
+
+        builder.OwnsMany(x => x.Conditions, condition =>
+        {
+            condition.ToTable("PriceRuleConditions");
+            condition.WithOwner().HasForeignKey("PriceRuleId");
+
+            condition.HasKey(c => c.Id);
+            condition.Property(c => c.Id)
+                .HasConversion(id => id.Value, v => new PriceRuleConditionId(v));
+
+            condition.Property(c => c.FieldName).IsRequired().HasMaxLength(200);
+
+            // Rule 5.19: single named converter, not HasConversion<string>() shorthand.
+            condition.Property(c => c.Operator)
+                .IsRequired()
+                .HasConversion(SalesValueConverters.PriceRuleOperatorConverter)
+                .HasMaxLength(20);
+
+            condition.Property(c => c.Value).IsRequired().HasMaxLength(500);
+        });
+
+        builder.Metadata.FindNavigation(nameof(PriceRule.Conditions))!
+            .SetPropertyAccessMode(PropertyAccessMode.Field);
+    }
+}
+
+// ── DiscountSchedule ──────────────────────────────────────────────────────────
+
+internal sealed class DiscountScheduleConfiguration : IEntityTypeConfiguration<DiscountSchedule>
+{
+    public void Configure(EntityTypeBuilder<DiscountSchedule> builder)
+    {
+        builder.ToTable("DiscountSchedules");
+
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id)
+            .HasConversion(id => id.Value, v => new DiscountScheduleId(v));
+
+        builder.Property(x => x.TenantId)
+            .IsRequired()
+            .HasConversion(id => id.Value, v => new TenantId(v));
+        builder.HasIndex(x => x.TenantId);
+
+        builder.Property(x => x.BusinessUnitId);
+        builder.HasIndex(x => new { x.TenantId, x.BusinessUnitId, x.IsActive });
+
+        builder.Property(x => x.Name).IsRequired().HasMaxLength(200);
+        builder.Property(x => x.IsActive).IsRequired();
+        builder.Property(x => x.EffectiveFrom);
+        builder.Property(x => x.EffectiveTo);
+
+        builder.OwnsMany(x => x.Tiers, tier =>
+        {
+            tier.ToTable("DiscountScheduleTiers");
+            tier.WithOwner().HasForeignKey("DiscountScheduleId");
+
+            tier.HasKey(t => t.Id);
+            tier.Property(t => t.Id)
+                .HasConversion(id => id.Value, v => new DiscountScheduleTierId(v));
+
+            tier.Property(t => t.MinQuantity).IsRequired().HasPrecision(18, 4);
+            tier.Property(t => t.MaxQuantity).HasPrecision(18, 4);
+            tier.Property(t => t.DiscountPercent).IsRequired().HasPrecision(5, 2);
+            tier.Property(t => t.SortOrder).IsRequired();
+        });
+
+        builder.Metadata.FindNavigation(nameof(DiscountSchedule.Tiers))!
+            .SetPropertyAccessMode(PropertyAccessMode.Field);
     }
 }

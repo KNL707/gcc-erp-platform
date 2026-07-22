@@ -305,9 +305,15 @@ public sealed record EmailTemplateDetailDto(
     Guid Id, string Name, string Subject, string HtmlBody,
     string? PlainTextFallback, bool IsArchived, DateTimeOffset CreatedAt);
 
+/// <summary>Session 2: carries the recipient's email address alongside the
+/// ContactId, captured at add-time from whatever the caller already has in
+/// hand (e.g. a CRM contact picker) — see SegmentMember.cs for why this is
+/// denormalized rather than looked up at send time.</summary>
+public sealed record SegmentMemberInput(Guid ContactId, string? Email);
+
 [Permission("Segment:Manage")]
 public sealed record AddSegmentMembersCommand(
-    Guid TenantId, Guid BusinessUnitId, Guid CampaignSegmentId, IReadOnlyList<Guid> ContactIds)
+    Guid TenantId, Guid BusinessUnitId, Guid CampaignSegmentId, IReadOnlyList<SegmentMemberInput> Members)
     : ICommand, IBusinessUnitScoped;
 
 [Permission("Segment:Manage")]
@@ -319,4 +325,13 @@ public sealed record RemoveSegmentMemberCommand(
 public sealed record GetSegmentMembersQuery(Guid TenantId, Guid CampaignSegmentId)
     : IQuery<IReadOnlyList<SegmentMemberDto>>;
 
-public sealed record SegmentMemberDto(Guid ContactId, DateTimeOffset AddedAt);
+public sealed record SegmentMemberDto(Guid ContactId, string? Email, DateTimeOffset AddedAt);
+
+// ── Send status — Session 2 (Send Engine) ─────────────────────────────────────
+
+[Permission("Campaign:Read")]
+public sealed record GetCampaignSendStatusQuery(Guid TenantId, Guid SingleSendCampaignId)
+    : IQuery<CampaignSendStatusDto>;
+
+public sealed record CampaignSendStatusDto(
+    int Total, int Queued, int Sent, int Failed);

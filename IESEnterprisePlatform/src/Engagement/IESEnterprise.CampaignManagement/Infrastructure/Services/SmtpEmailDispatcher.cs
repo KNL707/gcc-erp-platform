@@ -77,46 +77,63 @@ internal sealed class SmtpEmailDispatcher(
             "email resolution is added.",
             contactId);
         return;
+    }
+    public async Task SendDirectAsync(
+        string toEmail, string subject, string htmlBody, Guid tenantId, CancellationToken ct = default)
+    {
+        var host = configuration["Smtp:Host"];
+        var portStr = configuration["Smtp:Port"];
+        var useStartTlsStr = configuration["Smtp:UseStartTls"];
+        var username = configuration["Smtp:Username"];
+        var password = configuration["Smtp:Password"];
+        var fromAddress = configuration["Smtp:FromAddress"];
+        var fromDisplayName = configuration["Smtp:FromDisplayName"] ?? "IES Enterprise Platform";
 
-        // ── Real send path (active once recipient resolution above is wired) ──
-        // Left in place, unreachable until the `return` above is removed, so
-        // the SMTP mechanics are ready to go the moment recipient resolution
-        // is added — no need to rebuild this part later.
-#pragma warning disable CS0162 // Unreachable code — intentional, see comment above
+        if (string.IsNullOrWhiteSpace(host) || string.IsNullOrWhiteSpace(fromAddress))
+        {
+            logger.LogWarning(
+                "SmtpEmailDispatcher: Smtp:Host or Smtp:FromAddress not configured — skipping send to {To}.",
+                toEmail);
+            return;
+        }
+
         var port = int.TryParse(portStr, out var p) ? p : 587;
         var useStartTls = !bool.TryParse(useStartTlsStr, out var tls) || tls;
 
         var message = new MimeMessage();
         message.From.Add(new MailboxAddress(fromDisplayName, fromAddress));
-        // message.To.Add(new MailboxAddress("", resolvedRecipientEmail)); // ← TODO
-        message.Subject = actionData ?? "Notification from IES Enterprise Platform";
-        message.Body = new TextPart("plain") { Text = actionData ?? string.Empty };
+        message.To.Add(new MailboxAddress("", toEmail));
+        message.Subject = subject;
+        message.Body = new TextPart("html") { Text = htmlBody };
 
         using var client = new MailKitClient();
         try
         {
             await client.ConnectAsync(
-                host, port,
-                useStartTls ? SecureSocketOptions.StartTls : SecureSocketOptions.Auto,
-                ct);
+                host, port, useStartTls ? SecureSocketOptions.StartTls : SecureSocketOptions.Auto, ct);
 
             if (!string.IsNullOrWhiteSpace(username))
+            {
+                if (string.IsNullOrWhiteSpace(password))
+                {
+                    logger.LogWarning(
+                        "SmtpEmailDispatcher: Smtp:Username is set but Smtp:Password is missing — skipping send to {To}.",
+                        toEmail);
+                    return;
+                }
                 await client.AuthenticateAsync(username, password, ct);
+            }
 
             await client.SendAsync(message, ct);
             await client.DisconnectAsync(true, ct);
 
-            logger.LogInformation(
-                "SmtpEmailDispatcher: sent email to contact {ContactId}, subject '{Subject}'",
-                contactId, message.Subject);
+            logger.LogInformation("SmtpEmailDispatcher: sent email to {To}, subject '{Subject}'", toEmail, subject);
         }
         catch (Exception ex)
         {
-            logger.LogError(ex,
-                "SmtpEmailDispatcher: failed to send email for contact {ContactId}", contactId);
+            logger.LogError(ex, "SmtpEmailDispatcher: failed to send email to {To}", toEmail);
             throw;
         }
-#pragma warning restore CS0162
     }
 }
 

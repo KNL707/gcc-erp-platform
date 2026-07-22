@@ -13,6 +13,7 @@ using MassTransit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 
 namespace IESEnterprise.CampaignManagement.Infrastructure.DependencyInjection;
@@ -55,9 +56,21 @@ public static class CampaignManagementExtensions
 
             options.UseSqlServer(connString, sql =>
                 sql.MigrationsHistoryTable("__EFMigrationsHistory", "marketing"));
-            options.AddInterceptors(new TenantReadOnlySaveChangesInterceptor(
-                                                                            tenantContext,
-                                                                            sp.GetRequiredService<ITenantStore>()));
+
+            // FIXED — Session 2 finding: PoolTenantConnectionInterceptor was
+            // never attached here at all, meaning every Campaign Management
+            // request against a Pool-tenant connection opened with
+            // SESSION_CONTEXT('TenantId') unset. Matches
+            // CustomerRelationshipExtensions.cs's registration exactly — both
+            // interceptors always attached (harmless no-op for Isolated-tier
+            // connections per PoolTenantConnectionInterceptor's own doc
+            // comment; not conditional on tier).
+            options.AddInterceptors(
+                new TenantReadOnlySaveChangesInterceptor(
+                    tenantContext, sp.GetRequiredService<ITenantStore>()),
+                new PoolTenantConnectionInterceptor(
+                    tenantContext,
+                    sp.GetRequiredService<ILoggerFactory>().CreateLogger<PoolTenantConnectionInterceptor>()));
         });
 
         services.Configure<SmtpSettings>(configuration.GetSection(SmtpSettings.SectionName));
@@ -66,6 +79,13 @@ public static class CampaignManagementExtensions
         services.AddScoped<CampaignOutboxDispatcher>();
         services.AddScoped<CampaignResponseRecordedPublisher>();
         services.AddHostedService<CampaignOutboxPublisher>();
+        // NEW — Session 2 (Send Engine): separate worker from
+        // CampaignOutboxPublisher on purpose. Outbox delivery has its own
+        // MaxAttempts/retry semantics that don't apply to campaign sends, and
+        // keeping them as two hosted services means a stuck/slow batch of
+        // sends can't block outbox event delivery for unrelated tenants (or
+        // vice versa).
+        services.AddHostedService<CampaignSendWorker>();
         services.AddScoped<ISdrNotificationService, SdrNotificationService>();
         //(replaces StubSdrNotificationService registration)
 
@@ -84,6 +104,8 @@ public static class CampaignManagementExtensions
         services.AddScoped<IWorkflowCampaignRepository, SqlServerWorkflowCampaignRepository>();
         services.AddScoped<ICampaignEnrollmentRepository, SqlServerCampaignEnrollmentRepository>();
         services.AddScoped<ICampaignResponseRepository, SqlServerCampaignResponseRepository>();
+        services.AddScoped<IEmailTemplateRepository, SqlServerEmailTemplateRepository>();
+        services.AddScoped<ICampaignSendAttemptRepository, SqlServerCampaignSendAttemptRepository>();
 
         // FluentValidation — register all validators from this assembly
         services.AddValidatorsFromAssemblyContaining<CreateCampaignSegmentValidator>();

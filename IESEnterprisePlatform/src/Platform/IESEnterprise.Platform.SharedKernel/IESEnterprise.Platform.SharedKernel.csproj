@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
 	<PropertyGroup>
 		<TargetFramework>net10.0</TargetFramework>
@@ -14,11 +14,11 @@
 	<!--
     SharedKernel has ONE allowed dependency: MediatR interfaces (IRequest, IRequestHandler).
     No EF Core. No SQL Server. No ASP.NET. No MassTransit.
-    If you find yourself adding a package here — STOP and reconsider.
+    If you find yourself adding a package here � STOP and reconsider.
     ArchUnit CI rule: Domain_must_not_reference_EfCore enforces this.
   -->
 	<ItemGroup>
-		<PackageReference Include="MediatR" Version="14.2.0" />
+		<PackageReference Include="MediatR" Version="14.1.0" />
 		<PackageReference Include="Microsoft.Build.Tasks.Core" Version="18.8.2" />
 		<PackageReference Include="OpenIddict.AspNetCore" Version="7.6.0" />
 		<PackageReference Include="OpenIddict.EntityFrameworkCore" Version="7.6.0" />

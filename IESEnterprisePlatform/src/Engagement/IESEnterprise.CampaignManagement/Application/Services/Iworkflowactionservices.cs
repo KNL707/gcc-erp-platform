@@ -1,45 +1,49 @@
 ﻿namespace IESEnterprise.CampaignManagement.Application.Services;
 
-// ── Workflow action service interfaces ────────────────────────────────────────
+// ── Workflow action service contracts ────────────────────────────────────────
 //
-// These interfaces live in the Application layer (no EF / Infrastructure refs).
-// Stub implementations live in Infrastructure and are swapped for real
-// integrations in Phase 2.
+// Implemented by Infrastructure/Services (WorkflowActionStubs.cs for the
+// Phase 1 stubs, SmtpEmailDispatcher.cs / SdrNotificationService.cs for the
+// real implementations swapped in via CampaignManagementExtensions.cs).
 //
-// Architecture Tests 5 + 6 compliance:
-//   Application layer must have zero EF Core and zero SQL Server dependencies.
-//   These interfaces contain no infrastructure types — just primitives.
+// IMPORTANT — this file is the definitive replacement for wherever these
+// three interfaces previously lived. If a differently-named file in this
+// project already declares IEmailDispatcher / ISdrNotificationService /
+// IContactTagService, DELETE that file (or its interface declarations) once
+// this one is added — leaving both in place causes CS0101 duplicate-type
+// errors.
 
 /// <summary>
-/// Dispatches an email to a contact for a SendEmail workflow step.
-/// Phase 1 — logs only.
-/// Phase 2 — wires SendGrid / Mailchimp via their HTTP APIs.
+/// Used by WorkflowStepExecutor (Session 3 — workflow campaigns). Recipient
+/// email resolution for this path is not yet wired (ADR-004 boundary — see
+/// SmtpEmailDispatcher.cs) and remains out of scope for Session 2.
 /// </summary>
 public interface IEmailDispatcher
 {
-    /// <param name="contactId">CRM Contact Guid — recipient identity.</param>
-    /// <param name="tenantId">Tenant scope — required for multi-tenant send queues.</param>
-    /// <param name="actionData">
-    ///   Template ID or email subject set by the operator when building the step.
-    ///   Null when the step was saved without an ActionData value.
-    /// </param>
     Task SendAsync(
         Guid contactId,
         Guid tenantId,
         string? actionData,
         CancellationToken ct = default);
+
+    /// <summary>
+    /// NEW — Session 2 (Send Engine). Used by CampaignSendWorker for
+    /// SingleSendCampaign sends, where the recipient email and full template
+    /// content are already resolved by the caller (segment membership carries
+    /// a denormalized email per rule — see SegmentMember.cs; template content
+    /// comes from EmailTemplate). No contact/tenant lookup happens inside this
+    /// method — it is a pure "send this exact email" operation.
+    /// </summary>
+    Task SendDirectAsync(
+        string toEmail,
+        string subject,
+        string htmlBody,
+        Guid tenantId,
+        CancellationToken ct = default);
 }
 
-/// <summary>
-/// Creates an in-app alert for the assigned SDR when an AlertSDR workflow step executes.
-/// Phase 1 — logs only.
-/// Phase 2 — persists an SDR notification record + optional SignalR push.
-/// </summary>
 public interface ISdrNotificationService
 {
-    /// <param name="contactId">Contact the alert relates to.</param>
-    /// <param name="tenantId">Tenant scope.</param>
-    /// <param name="actionData">Alert message text set by the operator on the step.</param>
     Task AlertAsync(
         Guid contactId,
         Guid tenantId,
@@ -47,17 +51,8 @@ public interface ISdrNotificationService
         CancellationToken ct = default);
 }
 
-/// <summary>
-/// Applies a tag to a CRM Contact for a TagContact workflow step.
-/// Phase 1 — logs only (cross-context write requires CRM outbox event in Phase 2).
-/// Phase 2 — publishes TagContactRequested domain event which a CRM consumer handles,
-///            keeping the ADR-004 context boundary intact.
-/// </summary>
 public interface IContactTagService
 {
-    /// <param name="contactId">Contact to tag.</param>
-    /// <param name="tenantId">Tenant scope.</param>
-    /// <param name="actionData">Tag name set by the operator on the step.</param>
     Task ApplyTagAsync(
         Guid contactId,
         Guid tenantId,

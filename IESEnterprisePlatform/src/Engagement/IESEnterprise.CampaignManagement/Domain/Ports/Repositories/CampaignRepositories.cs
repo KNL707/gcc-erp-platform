@@ -56,3 +56,18 @@ public interface IEmailTemplateRepository
     Task AddAsync(EmailTemplate template, CancellationToken ct);
     Task UpdateAsync(EmailTemplate template, CancellationToken ct);
 }
+
+// ── NEW — Session 2 (Send Engine) ────────────────────────────────────────────
+
+public interface ICampaignSendAttemptRepository
+{
+    /// <summary>All attempts recorded so far for a campaign — used both for
+    /// idempotency (skip contacts already attempted) and for the send-status
+    /// endpoint (count by status).</summary>
+    Task<IReadOnlyList<CampaignSendAttempt>> GetByCampaignIdAsync(
+        Guid campaignId, TenantId tenantId, CancellationToken ct);
+
+    Task AddRangeAsync(IEnumerable<CampaignSendAttempt> attempts, CancellationToken ct);
+
+    Task UpdateAsync(CampaignSendAttempt attempt, CancellationToken ct);
+}

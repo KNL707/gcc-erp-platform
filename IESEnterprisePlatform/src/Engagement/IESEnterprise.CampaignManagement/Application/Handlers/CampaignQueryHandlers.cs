@@ -1,5 +1,6 @@
 ﻿using IESEnterprise.CampaignManagement.Application.Commands;
 using IESEnterprise.CampaignManagement.Domain;
+using IESEnterprise.CampaignManagement.Domain.Aggregates;
 using IESEnterprise.CampaignManagement.Domain.Ports.Repositories;
 using IESEnterprise.CampaignManagement.Domain.ValueObjects;
 using IESEnterprise.CampaignManagement.Infrastructure.Persistence;
@@ -228,7 +229,28 @@ internal sealed class GetSegmentMembersHandler(ICampaignSegmentRepository repo)
         if (segment is null) return [];
 
         return segment.Members
-            .Select(m => new SegmentMemberDto(m.ContactId, m.AddedAt))
+            .Select(m => new SegmentMemberDto(m.ContactId, m.Email, m.AddedAt))
             .ToList();
+    }
+}
+
+// ── Send status — Session 2 (Send Engine) ─────────────────────────────────────
+// Reads directly via ICampaignSendAttemptRepository — no separate CQRS read
+// model needed for a simple status-counts projection.
+
+internal sealed class GetCampaignSendStatusHandler(ICampaignSendAttemptRepository repo)
+    : IRequestHandler<GetCampaignSendStatusQuery, CampaignSendStatusDto>
+{
+    public async Task<CampaignSendStatusDto> Handle(
+        GetCampaignSendStatusQuery query, CancellationToken ct)
+    {
+        var tenantId = new TenantId(query.TenantId);
+        var attempts = await repo.GetByCampaignIdAsync(query.SingleSendCampaignId, tenantId, ct);
+
+        return new CampaignSendStatusDto(
+            Total: attempts.Count,
+            Queued: attempts.Count(a => a.Status == SendAttemptStatus.Queued),
+            Sent: attempts.Count(a => a.Status == SendAttemptStatus.Sent),
+            Failed: attempts.Count(a => a.Status == SendAttemptStatus.Failed));
     }
 }

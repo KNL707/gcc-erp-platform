@@ -538,7 +538,7 @@ internal sealed class AddSegmentMembersHandler(ICampaignSegmentRepository repo)
         var segment = await repo.FindByIdAsync(new CampaignSegmentId(cmd.CampaignSegmentId), tenantId, ct)
                      ?? throw new CampaignDomainException($"CampaignSegment '{cmd.CampaignSegmentId}' not found.");
 
-        segment.AddMembers(cmd.ContactIds);
+        segment.AddMembers(cmd.Members.Select(m => (m.ContactId, m.Email)));
         await repo.UpdateAsync(segment, ct);
         return Unit.Value;
     }

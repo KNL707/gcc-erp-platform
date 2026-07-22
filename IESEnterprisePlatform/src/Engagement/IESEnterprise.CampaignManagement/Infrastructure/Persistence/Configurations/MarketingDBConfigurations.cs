@@ -66,6 +66,7 @@ internal sealed class CampaignSegmentConfiguration : IEntityTypeConfiguration<Ca
                         v => new SegmentMemberId(v)));
 
             member.Property(m => m.ContactId).IsRequired();
+            member.Property(m => m.Email).HasMaxLength(320);
             member.Property(m => m.AddedAt).IsRequired();
             member.HasIndex(m => m.ContactId);
         });
@@ -399,5 +400,50 @@ internal sealed class EmailTemplateConfiguration : IEntityTypeConfiguration<Emai
         builder.Property(x => x.IsArchived).IsRequired();
         builder.Property(x => x.CreatedAt).IsRequired();
         builder.Property(x => x.UpdatedAt);
+    }
+}
+
+// ---- CampaignSendAttempt -- Session 2 (Send Engine) ----
+// Direct TenantId column (not join-based) -- unlike CampaignSteps/
+// StepTransitions, this table is not owned by a parent aggregate, so its RLS
+// predicate (see the accompanying migration) uses the standard direct-equality
+// form, same as CampaignSegments/SingleSendCampaigns/etc.
+
+internal sealed class CampaignSendAttemptConfiguration : IEntityTypeConfiguration<CampaignSendAttempt>
+{
+    public void Configure(EntityTypeBuilder<CampaignSendAttempt> builder)
+    {
+        builder.ToTable("CampaignSendAttempts");
+
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id)
+            .HasConversion(
+                new ValueConverter<CampaignSendAttemptId, Guid>(
+                    id => id.Value,
+                    v => new CampaignSendAttemptId(v)));
+
+        builder.Property(x => x.TenantId)
+            .IsRequired()
+            .HasConversion(
+                new ValueConverter<TenantId, Guid>(
+                    id => id.Value,
+                    v => new TenantId(v)));
+        builder.HasIndex(x => x.TenantId);
+
+        builder.Property(x => x.BusinessUnitId).IsRequired();
+        builder.Property(x => x.CampaignId).IsRequired();
+        builder.Property(x => x.ContactId).IsRequired();
+
+        // Idempotency at the DB level, not just app-level check-before-insert
+        // in CampaignSendWorker -- belt and suspenders (see Session 2 notes).
+        builder.HasIndex(x => new { x.CampaignId, x.ContactId }).IsUnique();
+
+        builder.Property(x => x.Status)
+            .IsRequired()
+            .HasConversion<string>()
+            .HasMaxLength(20);
+        builder.Property(x => x.SentAt);
+        builder.Property(x => x.ErrorMessage).HasMaxLength(2000);
+        builder.Property(x => x.CreatedAt).IsRequired();
     }
 }

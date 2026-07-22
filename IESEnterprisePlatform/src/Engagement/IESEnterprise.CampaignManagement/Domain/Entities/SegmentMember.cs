@@ -13,12 +13,14 @@ public sealed class SegmentMember
 
     public SegmentMemberId Id { get; private set; } = null!;
     public Guid ContactId { get; private set; }
+    public string? Email { get; private set; }
     public DateTimeOffset AddedAt { get; private set; }
 
-    internal static SegmentMember Create(Guid contactId) => new()
+    internal static SegmentMember Create(Guid contactId, string? email) => new()
     {
         Id = SegmentMemberId.New(),
         ContactId = contactId,
+        Email = email,
         AddedAt = DateTimeOffset.UtcNow
     };
 }

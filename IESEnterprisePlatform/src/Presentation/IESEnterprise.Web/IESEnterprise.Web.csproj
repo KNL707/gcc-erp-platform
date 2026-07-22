@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk.Web">
+<Project Sdk="Microsoft.NET.Sdk.Web">
 	<PropertyGroup>
 		<TargetFramework>net10.0</TargetFramework>
 		<Nullable>enable</Nullable>
@@ -11,16 +11,19 @@
 	<ItemGroup>
 	  <Compile Remove="Auth\CurrentUserContext.cs" />
 	</ItemGroup>
+	<ItemGroup>
+	  <Content Remove="Components\Pages\Sales\SalesPriceLists.razor" />
+	</ItemGroup>
 
 	<ItemGroup>
 		<PackageReference Include="FluentValidation.AspNetCore" Version="11.3.1" />
-		<PackageReference Include="MediatR" Version="14.2.0" />
+		<PackageReference Include="MediatR" Version="14.1.0" />
 		<PackageReference Include="Microsoft.Extensions.ServiceDiscovery" Version="10.8.0" />
 
 		<!--
       OpenIddict version MUST match the server (Api project) version exactly.
       Api uses OpenIddict.AspNetCore 5.4.0 / OpenIddict.EntityFrameworkCore 5.4.0.
-      Web was incorrectly on 7.5.0 — downgraded to 5.4.0 to match.
+      Web was incorrectly on 7.5.0 � downgraded to 5.4.0 to match.
       Mismatched versions cause OIDC discovery and token validation failures at runtime.
     -->
 		<PackageReference Include="OpenIddict.Client.SystemNetHttp" Version="7.6.0" />

@@ -48,10 +48,6 @@ public sealed record CostScheduleId(Guid Value)
     public static CostScheduleId New() => new(Guid.NewGuid());
 }
 
-public sealed record DiscountScheduleId(Guid Value)
-{
-    public static DiscountScheduleId New() => new(Guid.NewGuid());
-}
 
 /// <summary>
 /// ISO 4217 currency code value object. Validates against the same GCC

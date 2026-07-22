@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
 	<PropertyGroup>
 		<TargetFramework>net10.0</TargetFramework>
@@ -9,7 +9,7 @@
 		<AssemblyName>IESEnterprise.Platform.Provisioning</AssemblyName>
 		<GenerateDocumentationFile>true</GenerateDocumentationFile>
 		<!-- NU1903: transitive vulnerability in Microsoft.Build.Tasks.Core
-         pulled by EF Core Tools — build-time only, not shipped to production -->
+         pulled by EF Core Tools � build-time only, not shipped to production -->
 		<NoWarn>NU1903</NoWarn>
 		<GenerateDocumentationFile>false</GenerateDocumentationFile>
 	</PropertyGroup>
@@ -29,9 +29,9 @@
 	</ItemGroup>
 
 	<ItemGroup>
-		<PackageReference Include="MediatR" Version="14.2.0" />
-		<PackageReference Include="MassTransit" Version="9.1.2" />
-		<PackageReference Include="MassTransit.EntityFrameworkCore" Version="9.1.2" />
+		<PackageReference Include="MediatR" Version="14.1.0" />
+		<PackageReference Include="MassTransit" Version="8.4.1" />
+		<PackageReference Include="MassTransit.EntityFrameworkCore" Version="8.4.1" />
 		<PackageReference Include="Microsoft.Build.Tasks.Core" Version="18.8.2" />
 		<PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.10">
 		  <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>

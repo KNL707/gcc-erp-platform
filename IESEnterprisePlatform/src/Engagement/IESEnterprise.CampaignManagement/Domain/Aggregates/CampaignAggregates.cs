@@ -54,18 +54,23 @@ public sealed class CampaignSegment : AggregateRoot<CampaignSegmentId>
 
         return segment;
     }
-    public void AddMembers(IEnumerable<Guid> contactIds)
+    /// <summary>
+    /// Adds members with their email address captured at add-time (Session 2 —
+    /// Send Engine, ADR-004: no cross-context lookup at send time). Existing
+    /// members are skipped by ContactId; their Email is NOT updated on a
+    /// repeat add — re-add after removal if a refreshed email is needed.
+    /// </summary>
+    public void AddMembers(IEnumerable<(Guid ContactId, string? Email)> contacts)
     {
-        var toAdd = contactIds
-            .Where(id => !_members.Any(m => m.ContactId == id))
+        var toAdd = contacts
+            .Where(c => !_members.Any(m => m.ContactId == c.ContactId))
             .ToList();
         if (toAdd.Count == 0) return;
 
-        foreach (var id in toAdd)
-            _members.Add(SegmentMember.Create(id));
+        foreach (var c in toAdd)
+            _members.Add(SegmentMember.Create(c.ContactId, c.Email));
 
-        RaiseDomainEvent(new SegmentMembersAdded(
-            Id.Value, TenantId.Value, toAdd.Count, DateTimeOffset.UtcNow));
+        RaiseDomainEvent(new SegmentMembersAdded(Id.Value, TenantId.Value, toAdd.Count, DateTimeOffset.UtcNow));
     }
 
     public void RemoveMember(Guid contactId)
@@ -539,9 +544,78 @@ public sealed class CampaignResponse : AggregateRoot<CampaignResponseId>
             businessUnitId,
             contactId,
             campaignId,
-            responseType.ToString(),  
+            responseType.ToString(),
             DateTimeOffset.UtcNow));
 
         return response;
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// CampaignSendAttempt — Session 2 (Send Engine)
+// One row per (SingleSendCampaign, recipient). Queued → Sent | Failed.
+//
+// Deliberately raises NO domain events. This is purely operational tracking
+// data with no cross-context consumer — it exists so CampaignSendWorker can
+// resume a batch idempotently after a restart (query existing attempts, skip
+// contacts already present) and so the UI can show real send progress. It is
+// NOT part of the CampaignOutboxDispatcher whitelist and never will be.
+//
+// Failure is uniform regardless of cause: a malformed EmailVariant.TemplateId,
+// a missing/archived EmailTemplate, or a real SMTP error all land here the
+// same way — Failed + ErrorMessage. One bad campaign's misconfiguration never
+// throws and kills the rest of a poll cycle's batch.
+// ─────────────────────────────────────────────────────────────────────────────
+
+public enum SendAttemptStatus
+{
+    Queued = 1,
+    Sent = 2,
+    Failed = 3
+}
+
+public sealed class CampaignSendAttempt : AggregateRoot<CampaignSendAttemptId>
+{
+    private CampaignSendAttempt() : base(new CampaignSendAttemptId(Guid.NewGuid())) { }
+
+    public TenantId TenantId { get; private set; } = null!;
+    public Guid BusinessUnitId { get; private set; }
+    public Guid CampaignId { get; private set; }
+    public Guid ContactId { get; private set; }
+    public SendAttemptStatus Status { get; private set; }
+    public DateTimeOffset? SentAt { get; private set; }
+    public string? ErrorMessage { get; private set; }
+    public DateTimeOffset CreatedAt { get; private set; }
+
+    public static CampaignSendAttempt Create(
+        TenantId tenantId, Guid businessUnitId, Guid campaignId, Guid contactId) => new()
+        {
+            TenantId = tenantId,
+            BusinessUnitId = businessUnitId,
+            CampaignId = campaignId,
+            ContactId = contactId,
+            Status = SendAttemptStatus.Queued,
+            CreatedAt = DateTimeOffset.UtcNow
+        };
+
+    public void MarkSent()
+    {
+        if (Status != SendAttemptStatus.Queued)
+            throw new CampaignDomainException(
+                $"Send attempt '{Id}' is not Queued (current: {Status}) — cannot mark Sent.");
+
+        Status = SendAttemptStatus.Sent;
+        SentAt = DateTimeOffset.UtcNow;
+    }
+
+    public void MarkFailed(string errorMessage)
+    {
+        if (Status != SendAttemptStatus.Queued)
+            throw new CampaignDomainException(
+                $"Send attempt '{Id}' is not Queued (current: {Status}) — cannot mark Failed.");
+
+        Status = SendAttemptStatus.Failed;
+        ErrorMessage = errorMessage;
+        SentAt = DateTimeOffset.UtcNow;
     }
 }

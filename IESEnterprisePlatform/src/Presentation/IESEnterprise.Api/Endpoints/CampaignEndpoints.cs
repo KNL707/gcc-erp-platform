@@ -568,6 +568,22 @@ public static class CampaignEndpoints
             return result is null ? Results.NotFound() : Results.Ok(result);
         }).WithName("GetSingleSendCampaign");
 
+        // ── Single Send — Send status (Session 2, Send Engine) ────────────────
+        // GET /api/campaigns/single-send/{id}/send-status?tenantId=
+        // Powers the send-progress display on SingleSendCampaignDetail.razor.
+        group.MapGet("/single-send/{id:guid}/send-status", async (
+            Guid id,
+            [FromQuery] Guid tenantId,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            if (tenantId == Guid.Empty)
+                return Results.BadRequest("tenantId is required.");
+
+            var result = await mediator.Send(new GetCampaignSendStatusQuery(tenantId, id), ct);
+            return Results.Ok(result);
+        }).WithName("GetCampaignSendStatus");
+
         // ── Single Send — Cancel (Scheduled → Draft) ──────────────────────────
         // POST /api/campaigns/single-send/{id}/cancel
         group.MapPost("/single-send/{id:guid}/cancel", async (
@@ -697,7 +713,10 @@ public static class CampaignEndpoints
             CancellationToken ct) =>
         {
             await mediator.Send(new AddSegmentMembersCommand(
-                request.TenantId, request.BusinessUnitId, id, request.ContactIds), ct);
+                request.TenantId, request.BusinessUnitId, id,
+                request.Members
+                    .Select(m => new SegmentMemberInput(m.ContactId, m.Email))
+                    .ToList()), ct);
             return Results.NoContent();
         }).WithName("AddSegmentMembers");
 
@@ -967,5 +986,9 @@ public sealed record UpdateEmailTemplateApiRequest(
     Guid TenantId, Guid BusinessUnitId, string Name, string Subject,
     string HtmlBody, string? PlainTextFallback);
 
+// Session 2 — carries Email alongside ContactId so the send worker never
+// needs a runtime CRM lookup (see SegmentMember.cs / rule notes).
+public sealed record SegmentMemberApiInput(Guid ContactId, string? Email);
+
 public sealed record AddSegmentMembersApiRequest(
-    Guid TenantId, Guid BusinessUnitId, IReadOnlyList<Guid> ContactIds);
+    Guid TenantId, Guid BusinessUnitId, IReadOnlyList<SegmentMemberApiInput> Members);
