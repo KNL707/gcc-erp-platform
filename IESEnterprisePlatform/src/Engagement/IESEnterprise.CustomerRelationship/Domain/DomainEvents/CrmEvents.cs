@@ -69,15 +69,12 @@ public sealed record LeadDisqualified(
 /// Consumed by SalesManagement context to establish SalesRepresentative assignment.
 /// Cross-context boundary — published via MassTransit Outbox.
 /// </summary>
-public sealed record LeadConverted(
-    Guid LeadId,
-    Guid OpportunityId,
-    Guid TenantId,
-    Guid AccountId,
-    Guid? ContactId,
-    string Title,
-    Guid BusinessUnitId,
-    DateTimeOffset OccurredAt) : IDomainEvent, ITenantScopedMessage;
+public sealed record LeadConverted(Guid LeadId, Guid OpportunityId, Guid TenantId, Guid AccountId,
+    Guid? ContactId,string Title, Guid BusinessUnitId, DateTimeOffset OccurredAt,
+    decimal? EstimatedValue = null, int? ReadinessScore = null,
+    string? PurchaseLikelihood = null) : IDomainEvent, ITenantScopedMessage;
+
+
 
 // Session 2 — expanded with optional value fields at end
 public sealed record OpportunityCreated(
@@ -99,7 +96,7 @@ public sealed record OpportunityStageAdvanced(
     Guid AccountId,
     string PreviousStatus,
     string NewStatus,
-    DateTimeOffset OccurredAt) : IDomainEvent;
+    DateTimeOffset OccurredAt) : IDomainEvent, ITenantScopedMessage;
 
 public sealed record OpportunityWon(
     Guid OpportunityId,

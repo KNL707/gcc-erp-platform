@@ -75,12 +75,17 @@ public sealed record CompleteWorkflowCampaignCommand(
 
 // ── Enrollment Commands ───────────────────────────────────────────────────────
 
+// Session 3: ContactEmail added — captured once at enroll-time from
+// whatever the enrollment screen already has in hand (e.g. a contact
+// picker), same pattern as AddSegmentMembersCommand (Session 2). See
+// CampaignEnrollment.Email for why.
 [Permission("Campaign:Manage")]
 public sealed record EnrollContactCommand(
     Guid TenantId,
     Guid BusinessUnitId,
     Guid WorkflowCampaignId,
-    Guid ContactId)
+    Guid ContactId,
+    string? ContactEmail = null)
     : ICommand<Guid>, IBusinessUnitScoped;
 
 [Permission("Campaign:Manage")]

@@ -353,7 +353,7 @@ else
                                 @for (var i = 0; i < _purchaseLikelihood.Count; i++)
                                 {
                                     var p = _purchaseLikelihood[i];
-                                        var swatch = i < _purchaseLikelihoodFills.Count ? _purchaseLikelihoodFills[i] : "var(--rz-base-background-color)";
+                                        var swatch = i < _purchaseLikelihoodFills.Count ? _purchaseLikelihoodFills[i] : "var(--rz-primary)";
                                     <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
                                         <div style="width:10px;height:10px;border-radius:2px;flex-shrink:0;background:@swatch;"></div>
                                         <RadzenStack Gap="0">
@@ -876,11 +876,11 @@ else
             // that's why Qualified/Disqualified rendered visually identical.
             _leadFunnelFills = _leadFunnel.Select(f => f.Stage switch
             {
-                "New" => "--rz-base-background-color",
-                "Qualified" => "--rz-base-background-color",
-                "Disqualified" => "--rz-base-background-color",
-                "Converted" => "--rz-base-background-color",
-                _ => "--rz-base-background-color"
+                "New" => "--rz-primary-lighter",
+                "Qualified" => "--rz-primary-light",
+                "Disqualified" => "--rz-primary-dark",
+                "Converted" => "--rz-primary-darker",
+                _ => "--rz-primary"
             }).ToList();
 
             // ── Purchase Likelihood — Lead.PurchaseLikelihood is a nullable

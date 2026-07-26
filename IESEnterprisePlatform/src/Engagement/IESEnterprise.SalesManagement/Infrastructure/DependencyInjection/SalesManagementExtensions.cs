@@ -71,6 +71,7 @@ public static class SalesManagementExtensions
         services.AddScoped<IPricingStrategy, CostPlusStrategy>();
         services.AddScoped<IPricingStrategy, AttributeBasedStrategy>();
         services.AddScoped<PricingEngine>();
+
         return services;
     }
 
@@ -84,6 +85,7 @@ public static class SalesManagementExtensions
     {
         configurator.AddConsumer<LeadConvertedConsumer>();
         configurator.AddConsumer<OpportunityWonConsumer>();
+        configurator.AddConsumer<OpportunityStageAdvancedConsumer>();
         return configurator;
     }
 }

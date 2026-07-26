@@ -18,12 +18,12 @@ public sealed class ProductConfiguration : IEntityTypeConfiguration<Product>
         builder.HasKey(x => x.Id);
 
         builder.Property(x => x.Id)
-            .HasConversion(SalesCpqValueConverters.ProductIdConverter)
+            .HasConversion(SalesValueConverters.ProductIdConverter)
             .ValueGeneratedNever();
 
         builder.Property(x => x.TenantId)
             .IsRequired()
-            .HasConversion(SalesCpqValueConverters.TenantIdConverter);
+            .HasConversion(SalesValueConverters.TenantIdConverter);
         builder.HasIndex(x => x.TenantId);
 
         builder.Property(x => x.BusinessUnitId).IsRequired();
@@ -42,17 +42,17 @@ public sealed class ProductConfiguration : IEntityTypeConfiguration<Product>
         builder.Property(x => x.PictureAssetId);
 
         builder.Property(x => x.ProductFamilyId)
-            .HasConversion(SalesCpqValueConverters.NullableProductFamilyIdConverter);
+            .HasConversion(SalesValueConverters.NullableProductFamilyIdConverter);
         builder.Property(x => x.HardwareTypeId)
-            .HasConversion(SalesCpqValueConverters.NullableHardwareTypeIdConverter);
+            .HasConversion(SalesValueConverters.NullableHardwareTypeIdConverter);
         builder.Property(x => x.CpuSpecificationId)
-            .HasConversion(SalesCpqValueConverters.NullableCpuSpecificationIdConverter);
+            .HasConversion(SalesValueConverters.NullableCpuSpecificationIdConverter);
         builder.Property(x => x.RegionId)
-            .HasConversion(SalesCpqValueConverters.NullableRegionIdConverter);
+            .HasConversion(SalesValueConverters.NullableRegionIdConverter);
 
         builder.Property(x => x.CurrencyCode)
             .IsRequired()
-            .HasConversion(SalesCpqValueConverters.CurrencyCodeConverter)
+            .HasConversion(SalesValueConverters.CurrencyCodeConverter)
             .HasMaxLength(3);
 
         // ── Quantity Controls ──────────────────────────────────────────
@@ -62,49 +62,102 @@ public sealed class ProductConfiguration : IEntityTypeConfiguration<Product>
         builder.Property(x => x.BatchQuantity).HasPrecision(18, 4);
 
         // ── Pricing Configuration ──────────────────────────────────────
-        builder.Property(x => x.PricingMethod).IsRequired().HasConversion<string>().HasMaxLength(30);
+        // FIXED (rule 5.19): HasConversion<string>() shorthand replaced with
+        // explicit named converters — the shorthand form uses Convert.ChangeType
+        // internally, which throws IConvertible on enums. This was the
+        // confirmed root cause of the /api/sales/products 500 crash.
+        builder.Property(x => x.PricingMethod)
+            .IsRequired()
+            .HasConversion(SalesValueConverters.PricingMethodConverter)
+            .HasMaxLength(30);
+
         builder.Property(x => x.IsPricingMethodEditable).IsRequired();
         builder.Property(x => x.IsPriceEditable).IsRequired();
-        builder.Property(x => x.SubscriptionPricingType).HasConversion<string>().HasMaxLength(20);
+
+        builder.Property(x => x.SubscriptionPricingType)
+            .HasConversion(SalesValueConverters.SubscriptionPricingTypeConverter)
+            .HasMaxLength(20);
+
         builder.Property(x => x.SubscriptionTermMonths);
+
         builder.Property(x => x.DefaultPricingTableId)
-            .HasConversion(SalesCpqValueConverters.NullablePricingTableIdConverter);
-        builder.Property(x => x.BlockPricingDimension).IsRequired().HasConversion<string>().HasMaxLength(30);
+            .HasConversion(SalesValueConverters.NullablePricingTableIdConverter);
+
+        builder.Property(x => x.BlockPricingDimension)
+            .IsRequired()
+            .HasConversion(SalesValueConverters.BlockPricingDimensionConverter)
+            .HasMaxLength(30);
+
         builder.Property(x => x.IsCostEditable).IsRequired();
+
         builder.Property(x => x.CostScheduleId)
-            .HasConversion(SalesCpqValueConverters.NullableCostScheduleIdConverter);
+            .HasConversion(SalesValueConverters.NullableCostScheduleIdConverter);
+
         builder.Property(x => x.IsOptional).IsRequired();
         builder.Property(x => x.IsPriceHiddenInSearch).IsRequired();
         builder.Property(x => x.PercentOfTotalRate).HasPrecision(18, 6);
-        builder.Property(x => x.PercentOfTotalBase).HasConversion<string>().HasMaxLength(20);
+
+        builder.Property(x => x.PercentOfTotalBase)
+            .HasConversion(SalesValueConverters.PercentOfTotalBaseConverter)
+            .HasMaxLength(20);
+
         builder.Property(x => x.PercentOfTotalCategory).HasMaxLength(100);
         builder.Property(x => x.PercentOfTotalConstraint).HasMaxLength(500);
+
         builder.Property(x => x.PercentOfTotalTargetId)
-            .HasConversion(SalesCpqValueConverters.NullableProductIdConverter);
+            .HasConversion(SalesValueConverters.NullableProductIdConverter);
+
         builder.Property(x => x.IsIncludedInPercentOfTotal).IsRequired();
         builder.Property(x => x.ExcludedFromPercentOfTotalCategory).HasMaxLength(100);
 
         // ── Discounting Configuration ──────────────────────────────────
         builder.Property(x => x.IsNonDiscountable).IsRequired();
         builder.Property(x => x.IsNonPartnerDiscountable).IsRequired();
+
         builder.Property(x => x.DiscountScheduleId)
-            .HasConversion(SalesCpqValueConverters.NullableDiscountScheduleIdConverter);
+            .HasConversion(SalesValueConverters.NullableDiscountScheduleIdConverter);
+
         builder.Property(x => x.DiscountCategory).HasMaxLength(100);
+
         builder.Property(x => x.TermDiscountScheduleId)
-            .HasConversion(SalesCpqValueConverters.NullableDiscountScheduleIdConverter);
+            .HasConversion(SalesValueConverters.NullableDiscountScheduleIdConverter);
+
         builder.Property(x => x.CompoundDiscountRate).HasPrecision(18, 6);
-        builder.Property(x => x.TermDiscountLevel).HasConversion<string>().HasMaxLength(20);
+
+        builder.Property(x => x.TermDiscountLevel)
+            .HasConversion(SalesValueConverters.TermDiscountLevelConverter)
+            .HasMaxLength(20);
 
         // ── Workflow & Billing Configuration ────────────────────────────
         builder.Property(x => x.IsExcludedFromOpportunity).IsRequired();
         builder.Property(x => x.IsHidden).IsRequired();
         builder.Property(x => x.GeneratesContractedPrice).IsRequired();
-        builder.Property(x => x.AssetConversionBehavior).IsRequired().HasConversion<string>().HasMaxLength(30);
-        builder.Property(x => x.AssetAmendmentBehavior).HasConversion<string>().HasMaxLength(20);
-        builder.Property(x => x.SubscriptionType).IsRequired().HasConversion<string>().HasMaxLength(20);
-        builder.Property(x => x.ChargeType).IsRequired().HasConversion<string>().HasMaxLength(20);
+
+        builder.Property(x => x.AssetConversionBehavior)
+            .IsRequired()
+            .HasConversion(SalesValueConverters.AssetConversionBehaviorConverter)
+            .HasMaxLength(30);
+
+        builder.Property(x => x.AssetAmendmentBehavior)
+            .HasConversion(SalesValueConverters.AssetAmendmentBehaviorConverter)
+            .HasMaxLength(20);
+
+        builder.Property(x => x.SubscriptionType)
+            .IsRequired()
+            .HasConversion(SalesValueConverters.SubscriptionTypeConverter)
+            .HasMaxLength(20);
+
+        builder.Property(x => x.ChargeType)
+            .IsRequired()
+            .HasConversion(SalesValueConverters.ChargeTypeConverter)
+            .HasMaxLength(20);
+
         builder.Property(x => x.IsTaxable).IsRequired();
-        builder.Property(x => x.BillingType).HasConversion<string>().HasMaxLength(20);
+
+        builder.Property(x => x.BillingType)
+            .HasConversion(SalesValueConverters.BillingTypeConverter)
+            .HasMaxLength(20);
+
         builder.Property(x => x.TaxCode).HasMaxLength(50);
 
         // ── Relationships: each declared ONCE, from the owner (Product) side.
@@ -134,16 +187,22 @@ public sealed class ProductAttributeConfiguration : IEntityTypeConfiguration<Pro
         builder.HasKey(x => x.Id);
 
         builder.Property(x => x.Id)
-            .HasConversion(SalesCpqValueConverters.ProductAttributeIdConverter)
+            .HasConversion(SalesValueConverters.ProductAttributeIdConverter)
             .ValueGeneratedNever();
 
         builder.Property(x => x.ProductId)
             .IsRequired()
-            .HasConversion(SalesCpqValueConverters.ProductIdConverter);
+            .HasConversion(SalesValueConverters.ProductIdConverter);
         builder.HasIndex(x => x.ProductId);
 
         builder.Property(x => x.AttributeName).IsRequired().HasMaxLength(150);
-        builder.Property(x => x.AttributeType).IsRequired().HasConversion<string>().HasMaxLength(20);
+
+        // FIXED (rule 5.19): was HasConversion<string>() shorthand.
+        builder.Property(x => x.AttributeType)
+            .IsRequired()
+            .HasConversion(SalesValueConverters.ProductAttributeTypeConverter)
+            .HasMaxLength(20);
+
         builder.Property(x => x.AttributeValue).HasMaxLength(500);
         builder.Property(x => x.IsPricingDimension).IsRequired();
         builder.Property(x => x.SortOrder).IsRequired();
@@ -164,12 +223,12 @@ public sealed class ProductCostConfiguration : IEntityTypeConfiguration<ProductC
         builder.HasKey(x => x.Id);
 
         builder.Property(x => x.Id)
-            .HasConversion(SalesCpqValueConverters.ProductCostIdConverter)
+            .HasConversion(SalesValueConverters.ProductCostIdConverter)
             .ValueGeneratedNever();
 
         builder.Property(x => x.ProductId)
             .IsRequired()
-            .HasConversion(SalesCpqValueConverters.ProductIdConverter);
+            .HasConversion(SalesValueConverters.ProductIdConverter);
         builder.HasIndex(x => x.ProductId);
 
         builder.Property(x => x.MinQuantity).IsRequired().HasPrecision(18, 4);
@@ -192,12 +251,12 @@ public sealed class ProductFamilyConfiguration : IEntityTypeConfiguration<Produc
         builder.HasKey(x => x.Id);
 
         builder.Property(x => x.Id)
-            .HasConversion(SalesCpqValueConverters.ProductFamilyIdConverter)
+            .HasConversion(SalesValueConverters.ProductFamilyIdConverter)
             .ValueGeneratedNever();
 
         builder.Property(x => x.TenantId)
             .IsRequired()
-            .HasConversion(SalesCpqValueConverters.TenantIdConverter);
+            .HasConversion(SalesValueConverters.TenantIdConverter);
 
         // No BusinessUnitId — confirmed tenant-global.
         builder.HasIndex(x => new { x.TenantId, x.Name }).IsUnique();

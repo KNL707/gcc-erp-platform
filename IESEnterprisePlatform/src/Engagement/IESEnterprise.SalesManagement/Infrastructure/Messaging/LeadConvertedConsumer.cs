@@ -51,10 +51,10 @@ public sealed class LeadConvertedConsumer(
 
         var entry = SalesPipelineEntry.CreateFromLeadQualified(
             tenantId, evt.OpportunityId, evt.AccountId, evt.BusinessUnitId,
-            accountName, evt.Title, estimatedValue: 0m);
+            accountName, evt.Title, estimatedValue: evt.EstimatedValue ?? 0m,
+            readinessScore: evt.ReadinessScore, purchaseLikelihood: evt.PurchaseLikelihood);
 
         await pipelineRepository.AddAsync(entry, ct);
 
-        Console.WriteLine($"[INFO] SalesPipelineEntry created for Opportunity {evt.OpportunityId}");
     }
 }

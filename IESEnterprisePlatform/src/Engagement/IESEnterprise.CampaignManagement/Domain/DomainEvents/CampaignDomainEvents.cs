@@ -100,6 +100,11 @@ public sealed record CampaignEnrollmentCreated(
 // via the initial enroll (first step) or AdvanceStep() (subsequent steps).
 // The WorkflowStepExecutor consumer listens for this and triggers the
 // actual action (send email / alert SDR / tag contact / wait).
+//
+// Session 3: ContactEmail added so the event is self-contained (same
+// philosophy as CampaignResponseRecorded) — WorkflowStepExecutor never
+// needs a cross-context CRM lookup or an extra CampaignEnrollment query
+// just to send an email (ADR-004).
 
 public sealed record EnrollmentStepAdvanced(
     Guid EnrollmentId,
@@ -108,6 +113,7 @@ public sealed record EnrollmentStepAdvanced(
     Guid WorkflowCampaignId,
     Guid ContactId,
     Guid StepId,
+    string? ContactEmail,
     DateTimeOffset OccurredAt) : IDomainEvent;
 
 public sealed record EnrollmentCompleted(

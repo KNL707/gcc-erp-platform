@@ -139,6 +139,21 @@ public sealed class Lead : AggregateRoot<LeadId>
         return lead;
     }
 
+    // Lead.cs
+    public void UpdateDetails(
+        string? firstName, string? lastName, string? email, string? phone,
+        string? company, string? jobTitle, decimal? estimatedBudget)
+    {
+        FirstName = string.IsNullOrWhiteSpace(firstName) ? null : firstName.Trim();
+        LastName = string.IsNullOrWhiteSpace(lastName) ? null : lastName.Trim();
+        Email = string.IsNullOrWhiteSpace(email) ? null : email.Trim();
+        Phone = string.IsNullOrWhiteSpace(phone) ? null : phone.Trim();
+        Company = string.IsNullOrWhiteSpace(company) ? null : company.Trim();
+        JobTitle = string.IsNullOrWhiteSpace(jobTitle) ? null : jobTitle.Trim();
+        EstimatedBudget = estimatedBudget;
+        // No domain event — informational fields, same pattern as UpdateValue()
+    }
+
     /// <summary>
     /// Links an Account to this Lead without requiring qualification.
     /// Used by ConvertLeadHandler when a new Account is created at conversion time.
@@ -234,25 +249,19 @@ public sealed class Lead : AggregateRoot<LeadId>
     /// Raises LeadConverted event to cross-context boundary (SalesManagement).
     /// Must only be called after Lead.Qualify().
     /// </summary>
-    public void ConvertToOpportunity(Guid opportunityId, string opportunityTitle)
+    public void ConvertToOpportunity(Guid opportunityId, string opportunityTitle, decimal? estimatedValue = null)
     {
         if (Status != LeadStatus.Qualified)
-            throw new CrmDomainException(
-                $"Lead '{Id}' must be Qualified before conversion. Current status: {Status}");
-
+            throw new CrmDomainException($"Lead '{Id}' must be Qualified before conversion. Current status: {Status}");
         if (AccountId is null)
-            throw new CrmDomainException(
-                $"Lead '{Id}' must have an associated Account to convert to Opportunity.");
+            throw new CrmDomainException($"Lead '{Id}' must have an associated Account to convert to Opportunity.");
+
+        Status = LeadStatus.Converted;
 
         RaiseDomainEvent(new LeadConverted(
-            Id.Value,
-            opportunityId,
-            TenantId.Value,
-            AccountId.Value,
-            ContactId?.Value,
-            opportunityTitle,
-            BusinessUnitId,
-            DateTimeOffset.UtcNow));
+            Id.Value, opportunityId, TenantId.Value, AccountId.Value, ContactId?.Value,
+            opportunityTitle, BusinessUnitId, DateTimeOffset.UtcNow,
+            estimatedValue, ReadinessScore, PurchaseLikelihood?.ToString()));
     }
 }
 
@@ -261,6 +270,7 @@ public enum LeadStatus
     New = 1,
     Qualified = 2,
     Disqualified = 3,
+    Converted = 4
 }
 
 public enum LeadPriority

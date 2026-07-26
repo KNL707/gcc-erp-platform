@@ -4,6 +4,7 @@
 @inject IESEnterprise.Web.Auth.ICurrentUserContext UserContext
 @inject NotificationService Notifications
 @inject DialogService Dialogs
+@inject NavigationManager Nav
 
 <PageTitle>Quotes</PageTitle>
 
@@ -55,6 +56,10 @@
                             <RadzenStack Orientation="Orientation.Horizontal" Gap="0.25rem">
                                 @if (q.Status == "Draft")
                                 {
+
+                                    <RadzenButton Icon="visibility" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light"
+                                                  Click="@(() => Nav.NavigateTo($"/sales/quotes/{q.Id}"))"
+                                                  title="View detail" />
                                     <RadzenButton Icon="send" Size="ButtonSize.Small"
                                                   ButtonStyle="ButtonStyle.Info"
                                                   Click="@(() => IssueQuoteAsync(q.Id))"
@@ -62,6 +67,10 @@
                                 }
                                 @if (q.Status == "Issued")
                                 {
+
+                                    <RadzenButton Icon="visibility" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light"
+                                                  Click="@(() => Nav.NavigateTo($"/sales/quotes/{q.Id}"))"
+                                                  title="View detail" />
                                     <RadzenButton Icon="check_circle" Size="ButtonSize.Small"
                                                   ButtonStyle="ButtonStyle.Success"
                                                   Click="@(() => ApproveQuoteAsync(q.Id))"
@@ -85,6 +94,10 @@
                     <RadzenColumn Size="6">
                         <RadzenLabel Text="Quote Number" />
                         <RadzenTextBox @bind-Value="_quoteNumber" Style="width:100%" />
+                    </RadzenColumn>
+                    <RadzenColumn Size="6">
+                        <RadzenLabel Text="Valid Until" />
+                        <RadzenDatePicker @bind-Value="_validUntil" Style="width:100%" />
                     </RadzenColumn>
                 </RadzenRow>
                 <RadzenRow>
@@ -125,6 +138,10 @@
     private bool                  _showCreate = false;
     private string?               _quoteNumber;
     private string?               _notes;
+    private DateOnly              _validUntil;
+    private Guid?                 _accountId=null;
+    private Guid?                 _contactId=null;
+    private Guid?                 _salesRepUserId=null;
 
     protected override async Task OnInitializedAsync()
     {
@@ -173,7 +190,7 @@
         {
             await Api.CreateQuoteAsync(new CreateQuoteRequest(
                 UserContext.TenantId.Value, ActiveBusinessUnitId,
-                Guid.Empty, _quoteNumber!));
+                Guid.Empty, _quoteNumber!, _validUntil, _notes, _accountId, _contactId, _salesRepUserId));
             _showCreate = false;
             Notifications.Notify(NotificationSeverity.Success, "Quote created");
             await LoadAsync();

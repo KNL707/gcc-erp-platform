@@ -60,6 +60,21 @@ public static class SalesEndpoints
             return Results.Ok(result);
         });
 
+        group.MapGet("/quotes/pending-approval", async (
+           [FromQuery] Guid tenantId,
+           [FromQuery] Guid businessUnitId,
+           [FromQuery] string? requiredApproverRole,
+           IMediator mediator,
+           CancellationToken ct) =>
+        {
+            if (tenantId == Guid.Empty || businessUnitId == Guid.Empty)
+                return Results.BadRequest("tenantId and businessUnitId are required.");
+
+            var result = await mediator.Send(
+                new GetQuotesPendingApprovalQuery(tenantId, businessUnitId, requiredApproverRole), ct);
+            return Results.Ok(result);
+        });
+
         group.MapPost("/quotes", async (
             CreateQuoteApiRequest req,
             IMediator mediator,
@@ -67,9 +82,11 @@ public static class SalesEndpoints
         {
             var id = await mediator.Send(new CreateQuoteCommand(
                 req.TenantId, req.BusinessUnitId, req.OpportunityId,
-                req.QuoteNumber, req.ValidUntil, req.Notes), ct);
+                req.QuoteNumber, req.ValidUntil, req.Notes,
+                req.AccountId, req.ContactId, req.SalesRepUserId), ct);
             return Results.Ok(id);
         });
+
 
         group.MapPost("/quotes/{quoteId:guid}/lines", async (
             Guid quoteId,
@@ -79,7 +96,8 @@ public static class SalesEndpoints
         {
             await mediator.Send(new AddQuoteLineCommand(
                 req.TenantId, req.BusinessUnitId, quoteId,
-                req.Description, req.Quantity, req.UnitPrice), ct);
+                req.Description, req.Quantity, req.UnitPrice,
+                req.ProductId, req.PriceBookId), ct);
             return Results.Ok();
         });
 
@@ -93,6 +111,22 @@ public static class SalesEndpoints
                 req.TenantId, req.BusinessUnitId, quoteId), ct);
             return Results.Ok();
         });
+
+
+        // ── ADD new route for header updates ──────────────────────────────────────
+        group.MapPut("/quotes/{quoteId:guid}/header", async (
+             Guid quoteId,
+             UpdateQuoteHeaderApiRequest req,
+             IMediator mediator,
+             CancellationToken ct) =>
+         {
+             await mediator.Send(new UpdateQuoteHeaderCommand(
+                 req.TenantId, req.BusinessUnitId, quoteId,
+                 req.AccountId, req.ContactId, req.SalesRepUserId,
+                 req.AdditionalDiscountPercent, req.MarkupPercent), ct);
+             return Results.Ok();
+         });
+
 
         // ApproverRole, ApproverId, ApproverName all sourced from JWT — never from request body.
         // This ensures the audit record reflects the authenticated identity, not a self-declared value.
@@ -129,6 +163,20 @@ public static class SalesEndpoints
             }
         });
 
+
+        group.MapGet("/quotes/{quoteId:guid}", async (
+            Guid quoteId,
+            [FromQuery] Guid tenantId,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            if (tenantId == Guid.Empty)
+                return Results.BadRequest("tenantId is required.");
+
+            var result = await mediator.Send(new GetQuoteDetailQuery(tenantId, quoteId), ct);
+            return result is null ? Results.NotFound() : Results.Ok(result);
+        });
+
         // ── Pipeline stage update (Task 3.3 write action) ─────────────────────
 
         group.MapPut("/pipeline/{opportunityId:guid}/stage", async (
@@ -141,6 +189,93 @@ public static class SalesEndpoints
                 req.TenantId, req.BusinessUnitId, opportunityId,
                 req.StageName, req.ProbabilityPercent, req.EstimatedValue), ct);
             return Results.Ok();
+        });
+
+        // ── Products ──────────────────────────────────────────────────────────
+
+        group.MapGet("/products", async (
+            [FromQuery] Guid tenantId,
+            [FromQuery] Guid businessUnitId,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            if (tenantId == Guid.Empty || businessUnitId == Guid.Empty)
+                return Results.BadRequest("tenantId and businessUnitId are required.");
+
+            var result = await mediator.Send(new ListProductsQuery(tenantId, businessUnitId), ct);
+            return Results.Ok(result);
+        });
+
+        group.MapPost("/products", async (
+            CreateProductApiRequest req,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            var id = await mediator.Send(new CreateProductCommand(
+                req.TenantId, req.BusinessUnitId, req.Name, req.CurrencyCode,
+                req.ProductCode, req.ProductFamilyId, req.PricingMethod,
+                req.IsOptional, req.IsTaxable), ct);
+            return Results.Ok(id);
+        });
+
+        group.MapPut("/products/{productId:guid}/activate", async (
+            Guid productId,
+            ProductLifecycleApiRequest req,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            await mediator.Send(new ActivateProductCommand(req.TenantId, req.BusinessUnitId, productId), ct);
+            return Results.Ok();
+        });
+
+        group.MapPut("/products/{productId:guid}/deactivate", async (
+            Guid productId,
+            ProductLifecycleApiRequest req,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            await mediator.Send(new DeactivateProductCommand(req.TenantId, req.BusinessUnitId, productId), ct);
+            return Results.Ok();
+        });
+
+        // Tenant-wide product list — no BU filter. Used by PriceBooks.razor's
+        // "Add Entry" picker for tenant-wide price books. Path is 2 segments
+        // ("/products/by-tenant"), no collision with the 3-segment
+        // "/products/{id}/activate" style routes above.
+        group.MapGet("/products/by-tenant", async (
+            [FromQuery] Guid tenantId,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            if (tenantId == Guid.Empty)
+                return Results.BadRequest("tenantId is required.");
+
+            var result = await mediator.Send(new ListProductsByTenantQuery(tenantId), ct);
+            return Results.Ok(result);
+        });
+
+        // ── Product Families ─────────────────────────────────────────────────
+
+        group.MapGet("/product-families", async (
+            [FromQuery] Guid tenantId,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            if (tenantId == Guid.Empty)
+                return Results.BadRequest("tenantId is required.");
+
+            var result = await mediator.Send(new ListProductFamiliesQuery(tenantId), ct);
+            return Results.Ok(result);
+        });
+
+        group.MapPost("/product-families", async (
+            CreateProductFamilyApiRequest req,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            var id = await mediator.Send(new CreateProductFamilyCommand(
+                req.TenantId, req.Name, req.Description, req.SortOrder), ct);
+            return Results.Ok(id);
         });
 
         // ── Price Books ───────────────────────────────────────────────────────
@@ -178,6 +313,78 @@ public static class SalesEndpoints
             var id = await mediator.Send(new AddPriceBookEntryCommand(
                 req.TenantId, priceBookId, req.ProductId,
                 req.UnitPrice, req.CurrencyCode), ct);
+            return Results.Ok(id);
+        });
+
+        // ── Price Rules ───────────────────────────────────────────────────────
+
+        group.MapGet("/price-rules", async (
+            [FromQuery] Guid tenantId,
+            [FromQuery] Guid businessUnitId,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            if (tenantId == Guid.Empty || businessUnitId == Guid.Empty)
+                return Results.BadRequest("tenantId and businessUnitId are required.");
+
+            var result = await mediator.Send(new ListPriceRulesQuery(tenantId, businessUnitId), ct);
+            return Results.Ok(result);
+        });
+
+        group.MapPost("/price-rules", async (
+            CreatePriceRuleApiRequest req,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            var id = await mediator.Send(new CreatePriceRuleCommand(
+                req.TenantId, req.Name, req.DiscountPercent, req.BusinessUnitId, req.Priority), ct);
+            return Results.Ok(id);
+        });
+
+        group.MapPost("/price-rules/{priceRuleId:guid}/conditions", async (
+            Guid priceRuleId,
+            AddPriceRuleConditionApiRequest req,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            var id = await mediator.Send(new AddPriceRuleConditionCommand(
+                req.TenantId, priceRuleId, req.FieldName, req.Operator, req.Value), ct);
+            return Results.Ok(id);
+        });
+
+        // ── Discount Schedules ────────────────────────────────────────────────
+
+        group.MapGet("/discount-schedules", async (
+            [FromQuery] Guid tenantId,
+            [FromQuery] Guid businessUnitId,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            if (tenantId == Guid.Empty || businessUnitId == Guid.Empty)
+                return Results.BadRequest("tenantId and businessUnitId are required.");
+
+            var result = await mediator.Send(new ListDiscountSchedulesQuery(tenantId, businessUnitId), ct);
+            return Results.Ok(result);
+        });
+
+        group.MapPost("/discount-schedules", async (
+            CreateDiscountScheduleApiRequest req,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            var id = await mediator.Send(new CreateDiscountScheduleCommand(
+                req.TenantId, req.Name, req.BusinessUnitId, req.EffectiveFrom, req.EffectiveTo), ct);
+            return Results.Ok(id);
+        });
+
+        group.MapPost("/discount-schedules/{discountScheduleId:guid}/tiers", async (
+            Guid discountScheduleId,
+            AddDiscountScheduleTierApiRequest req,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            var id = await mediator.Send(new AddDiscountScheduleTierCommand(
+                req.TenantId, discountScheduleId, req.MinQuantity, req.MaxQuantity, req.DiscountPercent), ct);
             return Results.Ok(id);
         });
 
@@ -242,6 +449,8 @@ public static class SalesEndpoints
                 req.UserId, req.FullName, req.Email), ct);
             return Results.Ok();
         });
+
+
     }
 }
 
@@ -253,14 +462,40 @@ public sealed record CreateQuoteApiRequest(
     Guid OpportunityId,
     string QuoteNumber,
     DateOnly ValidUntil,
-    string? Notes = null);
+    string? Notes = null,
+    Guid? AccountId = null,
+    Guid? ContactId = null,
+    Guid? SalesRepUserId = null);
+
+public sealed record CreateProductApiRequest(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    string Name,
+    string CurrencyCode,
+    string? ProductCode = null,
+    Guid? ProductFamilyId = null,
+    string PricingMethod = "List",
+    bool IsOptional = false,
+    bool IsTaxable = true);
+
+public sealed record ProductLifecycleApiRequest(
+    Guid TenantId,
+    Guid BusinessUnitId);
+
+public sealed record CreateProductFamilyApiRequest(
+    Guid TenantId,
+    string Name,
+    string? Description = null,
+    int SortOrder = 0);
 
 public sealed record AddQuoteLineApiRequest(
     Guid TenantId,
     Guid BusinessUnitId,
     string Description,
     int Quantity,
-    decimal UnitPrice);
+    decimal UnitPrice,
+    Guid? ProductId = null,
+    Guid? PriceBookId = null);
 
 public sealed record IssueQuoteApiRequest(
     Guid TenantId,
@@ -290,6 +525,32 @@ public sealed record AddPriceBookEntryApiRequest(
     decimal UnitPrice,
     string CurrencyCode);
 
+public sealed record CreatePriceRuleApiRequest(
+    Guid TenantId,
+    string Name,
+    decimal DiscountPercent,
+    Guid? BusinessUnitId = null,
+    int Priority = 0);
+
+public sealed record AddPriceRuleConditionApiRequest(
+    Guid TenantId,
+    string FieldName,
+    string Operator,
+    string Value);
+
+public sealed record CreateDiscountScheduleApiRequest(
+    Guid TenantId,
+    string Name,
+    Guid? BusinessUnitId = null,
+    DateTimeOffset? EffectiveFrom = null,
+    DateTimeOffset? EffectiveTo = null);
+
+public sealed record AddDiscountScheduleTierApiRequest(
+    Guid TenantId,
+    decimal MinQuantity,
+    decimal? MaxQuantity,
+    decimal DiscountPercent);
+
 public sealed record CreateSalesMethodApiRequest(
     Guid TenantId,
     Guid BusinessUnitId,
@@ -309,3 +570,13 @@ public sealed record AssignRepApiRequest(
     Guid UserId,
     string FullName,
     string? Email = null);
+
+
+public sealed record UpdateQuoteHeaderApiRequest(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid? AccountId = null,
+    Guid? ContactId = null,
+    Guid? SalesRepUserId = null,
+    decimal? AdditionalDiscountPercent = null,
+    decimal? MarkupPercent = null);

@@ -194,7 +194,8 @@ internal sealed class ListLeadsQueryHandler(ILeadRepository repo)
         }
         else
         {
-            leads = await repo.GetByBusinessUnitAsync(q.BusinessUnitId, new TenantId(q.TenantId), ct);
+            var all = await repo.GetByBusinessUnitAsync(q.BusinessUnitId, new TenantId(q.TenantId), ct);
+            leads = all.Where(l => l.Status != LeadStatus.Converted).ToList();
         }
 
         return leads.Select(MapToResponse).ToList().AsReadOnly();

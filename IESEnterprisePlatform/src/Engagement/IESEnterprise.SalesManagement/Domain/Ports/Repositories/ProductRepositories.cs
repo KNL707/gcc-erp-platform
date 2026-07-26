@@ -19,6 +19,9 @@ public interface IProductRepository
 
     Task AddAsync(Product product, CancellationToken ct = default);
     Task UpdateAsync(Product product, CancellationToken ct = default);
+
+    Task<IReadOnlyList<Product>> FindByTenantAsync(
+        TenantId tenantId, CancellationToken ct = default);
 }
 
 public interface IProductFamilyRepository

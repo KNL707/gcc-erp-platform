@@ -2,6 +2,7 @@ using IESEnterprise.CustomerRelationship.Domain.Aggregates;
 using IESEnterprise.CustomerRelationship.Domain.Ports.Repositories;
 using IESEnterprise.CustomerRelationship.Domain.ValueObjects;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
+using Microsoft.AspNetCore.Components;
 using Microsoft.EntityFrameworkCore;
 
 namespace IESEnterprise.CustomerRelationship.Infrastructure.Persistence.Repositories;
@@ -81,7 +82,8 @@ public sealed class SqlServerContactRepository(CrmDbContext db) : IContactReposi
     }
 }
 
-public sealed class SqlServerLeadRepository(CrmDbContext db) : ILeadRepository
+public sealed class SqlServerLeadRepository(CrmDbContext db, CrmOutboxDispatcher dispatcher) : ILeadRepository
+
 {
     public async Task<Lead?> FindByIdAsync(
         LeadId id, TenantId tenantId, CancellationToken ct = default) =>
@@ -103,17 +105,19 @@ public sealed class SqlServerLeadRepository(CrmDbContext db) : ILeadRepository
     public async Task AddAsync(Lead lead, CancellationToken ct = default)
     {
         await db.Leads.AddAsync(lead, ct);
+        dispatcher.Stage(lead.DomainEvents);
         await db.SaveChangesAsync(ct);
     }
 
     public async Task UpdateAsync(Lead lead, CancellationToken ct = default)
     {
         db.Leads.Update(lead);
+        dispatcher.Stage(lead.DomainEvents);
         await db.SaveChangesAsync(ct);
     }
 }
 
-public sealed class SqlServerOpportunityRepository(CrmDbContext db) : IOpportunityRepository
+public sealed class SqlServerOpportunityRepository(CrmDbContext db, CrmOutboxDispatcher dispatcher) : IOpportunityRepository
 {
     public async Task<Opportunity?> FindByIdAsync(
         OpportunityId id, TenantId tenantId, CancellationToken ct = default) =>
@@ -146,12 +150,14 @@ public sealed class SqlServerOpportunityRepository(CrmDbContext db) : IOpportuni
     public async Task AddAsync(Opportunity opportunity, CancellationToken ct = default)
     {
         await db.Opportunities.AddAsync(opportunity, ct);
+        dispatcher.Stage(opportunity.DomainEvents);
         await db.SaveChangesAsync(ct);
     }
 
     public async Task UpdateAsync(Opportunity opportunity, CancellationToken ct = default)
     {
         db.Opportunities.Update(opportunity);
+        dispatcher.Stage(opportunity.DomainEvents);
         await db.SaveChangesAsync(ct);
     }
 }

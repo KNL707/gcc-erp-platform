@@ -202,6 +202,11 @@
                                       Frozen="true" FrozenPosition="FrozenColumnPosition.Right">
                     <Template Context="lead">
                         <div class="action-cell">
+                            @if (lead.Status is "New" or "Qualified")
+                            {
+                                <button class="act-btn act-edit" title="Edit Lead"
+                                        @onclick="@(() => OpenEdit(lead))">✎</button>
+                            }
                             @if (lead.Status == "New")
                             {
                                 <button class="act-btn act-qualify"
@@ -430,6 +435,66 @@
                               Disabled="@_saving" />
                 <RadzenButton Text="Disqualify" ButtonStyle="ButtonStyle.Danger"
                               Click="@DisqualifyLead" IsBusy="@_saving" BusyText="Saving…" />
+            </div>
+        </div>
+    </div>
+}
+
+@* ── Edit Lead ── *@
+@if (_showEdit && _selected is not null)
+{
+    <div class="dlg-overlay" @onclick="@(() => { _showEdit = false; _formError = ""; })">
+        <div class="dlg-box" @onclick:stopPropagation="true">
+            <div class="dlg-header">
+                <h2 class="dlg-title">Edit Lead</h2>
+                <button class="dlg-close" @onclick="@(() => { _showEdit = false; _formError = ""; })">✕</button>
+            </div>
+            <div class="dlg-body">
+                <div class="field-row">
+                    <div class="field-group">
+                        <label>First Name</label>
+                        <RadzenTextBox Name="EditFirstName" @bind-Value="_editFirstName" 
+                                        Disabled="@(_selected?.ContactId.HasValue == true)"
+                                        Placeholder="Ahmed" class="rz-w-full" />
+                    </div>
+                    <div class="field-group">
+                        <label>Last Name</label>
+                        <RadzenTextBox Name="EditLastName" @bind-Value="_editLastName"
+                                       Disabled="@(_selected?.ContactId.HasValue == true)"
+                                       Placeholder="Al Rashidi" class="rz-w-full" />
+                    </div>
+                </div>
+                <div class="field-group">
+                    <label>Email</label>
+                    <RadzenTextBox Name="EditEmail" @bind-Value="_editEmail" Placeholder="ahmed@company.ae" class="rz-w-full" />
+                </div>
+                <div class="field-row">
+                    <div class="field-group">
+                        <label>Phone</label>
+                        <RadzenTextBox @bind-Value="_editPhone" Placeholder="+971 50 000 0000" class="rz-w-full" />
+                    </div>
+                    <div class="field-group">
+                        <label>Job Title</label>
+                        <RadzenTextBox @bind-Value="_editJobTitle" Placeholder="IT Director" class="rz-w-full" />
+                    </div>
+                </div>
+                <div class="field-group">
+                    <label>Company</label>
+                    <RadzenTextBox @bind-Value="_editCompany" Placeholder="Al Futtaim Group" class="rz-w-full" />
+                </div>
+                <div class="field-group">
+                    <label>Estimated Budget</label>
+                    <RadzenNumeric TValue="decimal?" @bind-Value="_editEstimatedBudget" Step="1000" Format="N0" class="rz-w-full" />
+                </div>
+                @if (!string.IsNullOrEmpty(_formError))
+                { <div class="form-error">@_formError</div> }
+            </div>
+            <div class="dlg-footer">
+                <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
+                              Click="@(() => { _showEdit = false; _formError = ""; })"
+                              Disabled="@_saving" />
+                <RadzenButton Text="Save" ButtonStyle="ButtonStyle.Primary"
+                              Click="@SaveEdit" IsBusy="@_saving" BusyText="Saving…" />
             </div>
         </div>
     </div>
@@ -677,6 +742,7 @@
     .act-qualify    { background: #d1fae5; color: #065f46; }
     .act-disqualify { background: #fee2e2; color: #991b1b; }
     .act-convert    { background: #ede9fe; color: #5b21b6; }
+    .act-edit       { background: #e0f2fe; color: #0369a1; padding: .3rem .5rem; }
 
     /* ── Dialogs ── */
     .dlg-overlay  { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 1rem; }
@@ -734,6 +800,16 @@
     private string  _createPhone     = string.Empty;
     private string  _createJobTitle  = string.Empty;
     private string  _createCompany   = string.Empty;
+
+    // ── Edit Lead state ──────────────────────────────────────────────────────
+    private bool     _showEdit             = false;
+    private string   _editFirstName        = string.Empty;
+    private string   _editLastName         = string.Empty;
+    private string   _editEmail            = string.Empty;
+    private string   _editPhone            = string.Empty;
+    private string   _editCompany          = string.Empty;
+    private string   _editJobTitle         = string.Empty;
+    private decimal? _editEstimatedBudget  = null;
     private string  _createCountry   = "UAE";
     private string  _createCity      = string.Empty;
     private string  _createSource    = "Website";
@@ -1025,6 +1101,40 @@
 
     // ── Dialog openers ───────────────────────────────────────────────────────
 
+    private void OpenEdit(LeadItem lead)
+    {
+        _selected               = lead;
+        _editFirstName          = lead.FirstName ?? string.Empty;
+        _editLastName           = lead.LastName ?? string.Empty;
+        _editEmail              = lead.Email ?? string.Empty;
+        _editPhone              = lead.Phone ?? string.Empty;
+        _editCompany            = lead.Company ?? string.Empty;
+        _editJobTitle           = lead.JobTitle ?? string.Empty;
+        _editEstimatedBudget    = lead.EstimatedBudget;
+        _formError = string.Empty; _showEdit = true;
+    }
+
+    private async Task SaveEdit()
+    {
+        _saving = true;
+        try
+        {
+            await Api.UpdateLeadDetailsAsync(TenantId, BusinessUnitId, _selected!.LeadId,
+            new UpdateLeadDetailsApiRequest(TenantId, BusinessUnitId,
+                _selected.ContactId.HasValue ? null : (string.IsNullOrWhiteSpace(_editFirstName) ? null : _editFirstName.Trim()),
+                _selected.ContactId.HasValue ? null : (string.IsNullOrWhiteSpace(_editLastName) ? null : _editLastName.Trim()),
+                string.IsNullOrWhiteSpace(_editEmail) ? null : _editEmail.Trim(),
+                string.IsNullOrWhiteSpace(_editPhone) ? null : _editPhone.Trim(),
+                string.IsNullOrWhiteSpace(_editCompany) ? null : _editCompany.Trim(),
+                string.IsNullOrWhiteSpace(_editJobTitle) ? null : _editJobTitle.Trim(),
+                _editEstimatedBudget)); 
+            _showEdit = false;
+            await LoadAsync();
+        }
+        catch (Exception ex) { _formError = ex.Message; }
+        finally { _saving = false; }
+    }
+
     private void OpenDisqualify(LeadItem lead)
     {
         _selected = lead; _disqualifyReason = string.Empty;
@@ -1038,7 +1148,9 @@
         // (the free-text field the user actually typed/received), not the
         // derived DisplayName — DisplayName prefers FirstName+LastName even when
         // the lead has a more specific Description on file.
-        _convertTitle            = !string.IsNullOrWhiteSpace(lead.Description) ? lead.Description! : lead.DisplayName;
+        _convertTitle = lead.Source == "CampaignResponse"
+        ? $"{(string.IsNullOrWhiteSpace(lead.AccountName) ? lead.DisplayName : lead.AccountName)} — {lead.ResponseType}"
+        : (!string.IsNullOrWhiteSpace(lead.Description) ? lead.Description! : lead.DisplayName);
         // A3 fix: pre-fill from the lead's own Estimated Budget instead of blank.
         _convertValue            = lead.EstimatedBudget;
         _convertCurrency         = "AED";

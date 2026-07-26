@@ -190,7 +190,8 @@ public sealed class CampaignSendWorker(
         var newAttempts = members
             .Where(m => !existingContactIds.Contains(m.ContactId))
             .Select(m => CampaignSendAttempt.Create(
-                tenantId, campaign.BusinessUnitId, campaign.Id.Value, m.ContactId))
+                tenantId, campaign.BusinessUnitId, campaign.Id.Value, m.ContactId,
+                AssignVariantLabel(campaign)))
             .ToList();
 
         if (newAttempts.Count > 0)
@@ -199,16 +200,15 @@ public sealed class CampaignSendWorker(
             await db.SaveChangesAsync(ct);
         }
 
-        // Resolve template content ONCE per campaign, not per recipient.
-        // Defensive on purpose (see Session 2 design notes): EmailVariant.TemplateId
-        // is a bare string with no format enforcement at the domain layer, and
-        // there is no confirmed guarantee every campaign creation path stored a
-        // real EmailTemplateId.Value.ToString() in it. A malformed or
-        // missing/archived template fails EVERY recipient the same uniform way
-        // (CampaignSendAttempt.MarkFailed) rather than throwing and leaving the
-        // whole batch — including recipients from other campaigns this cycle —
-        // unprocessed.
-        var (subject, htmlBody, templateError) = await ResolveTemplateAsync(db, tenantId, campaign, ct);
+        // Resolve BOTH variants' template content ONCE per campaign (not per
+        // recipient) — A/B test gap closure. Each recipient's attempt already
+        // carries which variant it was assigned (VariantLabel), decided at
+        // attempt-creation time above, so this is just "what does each label
+        // actually say" — a lookup, not a per-send decision.
+        var variantA = await ResolveVariantAsync(db, tenantId, campaign.VariantA, ct);
+        var variantB = campaign.IsAbTest && campaign.VariantB is not null
+            ? await ResolveVariantAsync(db, tenantId, campaign.VariantB, ct)
+            : null;
 
         var pendingAttempts = await db.CampaignSendAttempts
             .Where(a => a.TenantId == tenantId
@@ -220,9 +220,13 @@ public sealed class CampaignSendWorker(
 
         foreach (var attempt in pendingAttempts)
         {
-            if (templateError is not null)
+            var resolved = (variantB is not null && attempt.VariantLabel == campaign.VariantB!.Label)
+                ? variantB
+                : variantA;
+
+            if (resolved.Error is not null)
             {
-                attempt.MarkFailed(templateError);
+                attempt.MarkFailed(resolved.Error);
                 continue;
             }
 
@@ -234,7 +238,7 @@ public sealed class CampaignSendWorker(
 
             try
             {
-                await emailDispatcher.SendDirectAsync(member.Email!, subject!, htmlBody!, tenantId.Value, ct);
+                await emailDispatcher.SendDirectAsync(member.Email!, resolved.Subject!, resolved.HtmlBody!, tenantId.Value, ct);
                 attempt.MarkSent();
             }
             catch (Exception ex)
@@ -279,26 +283,51 @@ public sealed class CampaignSendWorker(
         campaign.ClearDomainEvents();
     }
 
-    private static async Task<(string? Subject, string? HtmlBody, string? Error)> ResolveTemplateAsync(
-        MarketingDbContext db, TenantId tenantId, SingleSendCampaign campaign, CancellationToken ct)
+    // A/B test gap closure: assigns each newly-created attempt to Variant A
+    // or B by weighted random draw against VariantA.SplitRatio. Deliberately
+    // NOT deterministic per-contact — the split is a statistical target
+    // across the whole recipient list for this campaign, not a stable
+    // property of any individual contact (a contact enrolled in two
+    // different A/B campaigns has no reason to always land in the same
+    // variant of both).
+    private static string AssignVariantLabel(SingleSendCampaign campaign)
     {
-        var variant = campaign.VariantA;
+        if (!campaign.IsAbTest || campaign.VariantB is null)
+            return campaign.VariantA?.Label ?? "Variant A";
+
+        return Random.Shared.NextDouble() < (double)campaign.VariantA!.SplitRatio
+            ? campaign.VariantA.Label
+            : campaign.VariantB.Label;
+    }
+
+    private sealed record ResolvedVariant(string? Subject, string? HtmlBody, string? Error);
+
+    // Defensive on purpose (see Session 2 design notes): EmailVariant.TemplateId
+    // is a bare string with no format enforcement at the domain layer. A
+    // malformed or missing/archived template fails every attempt assigned to
+    // THAT variant the same uniform way (CampaignSendAttempt.MarkFailed) —
+    // notably, a broken VariantB no longer fails VariantA's recipients too,
+    // now that each variant is resolved and applied independently.
+    private static async Task<ResolvedVariant> ResolveVariantAsync(
+        MarketingDbContext db, TenantId tenantId, EmailVariant? variant, CancellationToken ct)
+    {
         if (variant is null)
-            return (null, null, "Campaign has no VariantA configured — nothing to send.");
+            return new ResolvedVariant(null, null, "Campaign has no variant configured — nothing to send.");
 
         if (!Guid.TryParse(variant.TemplateId, out var templateGuid))
-            return (null, null, $"VariantA.TemplateId ('{variant.TemplateId}') is not a valid template reference.");
+            return new ResolvedVariant(null, null,
+                $"{variant.Label}.TemplateId ('{variant.TemplateId}') is not a valid template reference.");
 
         var template = await db.EmailTemplates
             .FirstOrDefaultAsync(t => t.Id == new EmailTemplateId(templateGuid) && t.TenantId == tenantId, ct);
 
         if (template is null)
-            return (null, null, $"Email template '{templateGuid}' was not found.");
+            return new ResolvedVariant(null, null, $"Email template '{templateGuid}' was not found.");
 
         if (template.IsArchived)
-            return (null, null, $"Email template '{templateGuid}' is archived.");
+            return new ResolvedVariant(null, null, $"Email template '{templateGuid}' is archived.");
 
-        return (template.Subject, template.HtmlBody, null);
+        return new ResolvedVariant(template.Subject, template.HtmlBody, null);
     }
 
     // ── Minimal fixed resolvers — same pattern as CampaignOutboxPublisher ──

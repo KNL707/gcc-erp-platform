@@ -60,17 +60,18 @@ public sealed class CampaignSegment : AggregateRoot<CampaignSegmentId>
     /// members are skipped by ContactId; their Email is NOT updated on a
     /// repeat add — re-add after removal if a refreshed email is needed.
     /// </summary>
-    public void AddMembers(IEnumerable<(Guid ContactId, string? Email)> contacts)
+    public void AddMembers(IEnumerable<(Guid ContactId, string? Email)> members)
     {
-        var toAdd = contacts
-            .Where(c => !_members.Any(m => m.ContactId == c.ContactId))
+        var toAdd = members
+            .Where(m => !_members.Any(existing => existing.ContactId == m.ContactId))
             .ToList();
         if (toAdd.Count == 0) return;
 
-        foreach (var c in toAdd)
-            _members.Add(SegmentMember.Create(c.ContactId, c.Email));
+        foreach (var m in toAdd)
+            _members.Add(SegmentMember.Create(m.ContactId, m.Email));
 
-        RaiseDomainEvent(new SegmentMembersAdded(Id.Value, TenantId.Value, toAdd.Count, DateTimeOffset.UtcNow));
+        RaiseDomainEvent(new SegmentMembersAdded(
+            Id.Value, TenantId.Value, toAdd.Count, DateTimeOffset.UtcNow));
     }
 
     public void RemoveMember(Guid contactId)
@@ -429,6 +430,16 @@ public sealed class CampaignEnrollment : AggregateRoot<CampaignEnrollmentId>
     public Guid BusinessUnitId { get; private set; }
     public Guid WorkflowCampaignId { get; private set; }
     public Guid ContactId { get; private set; }
+
+    // Session 3 (Workflow step execution): this parameter already existed on
+    // Create() below but was never actually stored anywhere, never included
+    // in EnrollmentStepAdvanced, and never passed a real value by
+    // EnrollContactHandler — the denormalization the old comment there
+    // claimed was done, wasn't. Finishing it here: same pattern as
+    // SegmentMember.Email (Session 2) — captured once at enroll-time so
+    // WorkflowStepExecutor never needs a cross-context CRM lookup (ADR-004).
+    public string? Email { get; private set; }
+
     public EnrollmentStatus Status { get; private set; }
     public StepId? CurrentStepId { get; private set; }
     public DateTimeOffset EnrolledAt { get; private set; }
@@ -444,6 +455,7 @@ public sealed class CampaignEnrollment : AggregateRoot<CampaignEnrollmentId>
             BusinessUnitId = businessUnitId,
             WorkflowCampaignId = workflowCampaignId,
             ContactId = contactId,
+            Email = contactEmail,
             Status = EnrollmentStatus.Enrolled,
             CurrentStepId = firstStepId,
             EnrolledAt = DateTimeOffset.UtcNow
@@ -456,6 +468,7 @@ public sealed class CampaignEnrollment : AggregateRoot<CampaignEnrollmentId>
             workflowCampaignId,
             contactId,
             firstStepId.Value,
+            contactEmail,
             DateTimeOffset.UtcNow));
 
         return enrollment;
@@ -473,6 +486,7 @@ public sealed class CampaignEnrollment : AggregateRoot<CampaignEnrollmentId>
             WorkflowCampaignId,
             ContactId,
             nextStepId.Value,
+            Email,
             DateTimeOffset.UtcNow));
     }
 
@@ -587,13 +601,20 @@ public sealed class CampaignSendAttempt : AggregateRoot<CampaignSendAttemptId>
     public string? ErrorMessage { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
 
+    // NEW — A/B test gap closure. Which variant (VariantA.Label / VariantB.Label)
+    // this specific recipient was assigned at attempt-creation time. Null for
+    // non-A/B campaigns is possible in principle but ProcessCampaignAsync always
+    // sets it (to VariantA.Label) for consistency/debugging even on standard sends.
+    public string? VariantLabel { get; private set; }
+
     public static CampaignSendAttempt Create(
-        TenantId tenantId, Guid businessUnitId, Guid campaignId, Guid contactId) => new()
+        TenantId tenantId, Guid businessUnitId, Guid campaignId, Guid contactId, string? variantLabel = null) => new()
         {
             TenantId = tenantId,
             BusinessUnitId = businessUnitId,
             CampaignId = campaignId,
             ContactId = contactId,
+            VariantLabel = variantLabel,
             Status = SendAttemptStatus.Queued,
             CreatedAt = DateTimeOffset.UtcNow
         };

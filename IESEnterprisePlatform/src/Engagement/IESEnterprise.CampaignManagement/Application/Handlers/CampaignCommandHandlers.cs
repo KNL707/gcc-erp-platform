@@ -257,7 +257,7 @@ internal sealed class EnrollContactHandler(
         // executors (e.g. SmtpEmailDispatcher) can send without a
         // cross-context lookup per step execution (ADR-004 compliance).
         var enrollment = CampaignEnrollment.Create(
-            tenantId, cmd.BusinessUnitId, cmd.WorkflowCampaignId, cmd.ContactId, firstStep.Id, firstStep.StepOrder);
+            tenantId, cmd.BusinessUnitId, cmd.WorkflowCampaignId, cmd.ContactId, firstStep.Id, firstStep.StepOrder, cmd.ContactEmail);
 
         await enrollmentRepo.AddAsync(enrollment, ct);
         return enrollment.Id.Value;

@@ -15,12 +15,12 @@ public sealed class ProductBundleConfiguration : IEntityTypeConfiguration<Produc
         builder.HasKey(x => x.Id);
 
         builder.Property(x => x.Id)
-            .HasConversion(SalesCpqValueConverters.ProductBundleIdConverter)
+            .HasConversion(SalesValueConverters.ProductBundleIdConverter)
             .ValueGeneratedNever();
 
         builder.Property(x => x.TenantId)
             .IsRequired()
-            .HasConversion(SalesCpqValueConverters.TenantIdConverter);
+            .HasConversion(SalesValueConverters.TenantIdConverter);
         builder.HasIndex(x => x.TenantId);
 
         builder.Property(x => x.BusinessUnitId).IsRequired();
@@ -28,7 +28,7 @@ public sealed class ProductBundleConfiguration : IEntityTypeConfiguration<Produc
 
         builder.Property(x => x.ParentProductId)
             .IsRequired()
-            .HasConversion(SalesCpqValueConverters.ProductIdConverter);
+            .HasConversion(SalesValueConverters.ProductIdConverter);
         builder.HasIndex(x => x.ParentProductId);
 
         builder.Property(x => x.Name).IsRequired().HasMaxLength(255);
@@ -55,17 +55,17 @@ public sealed class ProductBundleComponentConfiguration : IEntityTypeConfigurati
         builder.HasKey(x => x.Id);
 
         builder.Property(x => x.Id)
-            .HasConversion(SalesCpqValueConverters.ProductBundleComponentIdConverter)
+            .HasConversion(SalesValueConverters.ProductBundleComponentIdConverter)
             .ValueGeneratedNever();
 
         builder.Property(x => x.ProductBundleId)
             .IsRequired()
-            .HasConversion(SalesCpqValueConverters.ProductBundleIdConverter);
+            .HasConversion(SalesValueConverters.ProductBundleIdConverter);
         builder.HasIndex(x => x.ProductBundleId);
 
         builder.Property(x => x.ComponentProductId)
             .IsRequired()
-            .HasConversion(SalesCpqValueConverters.ProductIdConverter);
+            .HasConversion(SalesValueConverters.ProductIdConverter);
         builder.HasIndex(x => x.ComponentProductId);
 
         builder.Property(x => x.DefaultQuantity).IsRequired().HasPrecision(18, 4);

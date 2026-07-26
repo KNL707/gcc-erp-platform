@@ -29,12 +29,33 @@
                                 ValueProperty="Id"
                                 Placeholder="Select a segment..."
                                 Style="width:100%;"
+                                Change="@OnSegmentChangedAsync"
                                 Disabled="@(_segments.Count == 0)" />
             </RadzenFormField>
             @if (_segments.Count == 0 && !_loadingSegments)
             {
                 <RadzenText TextStyle="TextStyle.Caption" style="color:var(--rz-warning);">
                     No active segments found. Create a segment first.
+                </RadzenText>
+            }
+            else if (_segmentId != Guid.Empty)
+            {
+                @* NEW — surfaces how many recipients this campaign will actually
+                   reach before the user sends it. Was previously invisible —
+                   the screen only ever showed the segment's name. *@
+                <RadzenText TextStyle="TextStyle.Caption" style="color:var(--rz-text-secondary-color);">
+                    @if (_loadingSegmentMemberCount)
+                    {
+                        <text>Checking segment size...</text>
+                    }
+                    else if (_segmentMemberCount == 0)
+                    {
+                        <RadzenText Text="This segment has no members yet — nothing will be sent." style="color:var(--rz-warning);" />
+                    }
+                    else
+                    {
+                        <text>@_segmentMemberCount recipient@(_segmentMemberCount == 1 ? "" : "s") in this segment</text>
+                    }
                 </RadzenText>
             }
 
@@ -169,11 +190,30 @@
     private List<IESEnterprise.Web.Services.CampaignSegmentDto> _segments = [];
     private List<IESEnterprise.Web.Services.EmailTemplateDto> _templates = [];
 
+    // NEW — audience-size visibility (was previously invisible on this screen).
+    private int  _segmentMemberCount;
+    private bool _loadingSegmentMemberCount;
+
     protected override async Task OnInitializedAsync()
     {
         await ((IESEnterprise.Web.Auth.BlazorCurrentUserContext)UserContext).InitialiseAsync();
         await LoadSegmentsAsync();
         await LoadTemplatesAsync();
+    }
+
+    private async Task OnSegmentChangedAsync(object value)
+    {
+        _segmentMemberCount = 0;
+        if (_segmentId == Guid.Empty) return;
+
+        _loadingSegmentMemberCount = true;
+        try
+        {
+            var members = await Api.GetSegmentMembersAsync(UserContext.TenantId.Value, _segmentId);
+            _segmentMemberCount = members?.Count ?? 0;
+        }
+        catch (HttpRequestException) { _segmentMemberCount = 0; }
+        finally { _loadingSegmentMemberCount = false; }
     }
 
     private void OnAbTestToggled(bool value)

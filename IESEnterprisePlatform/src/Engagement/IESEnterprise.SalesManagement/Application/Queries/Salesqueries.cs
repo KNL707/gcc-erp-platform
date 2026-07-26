@@ -33,6 +33,23 @@ public sealed record QuoteSummaryDto(
     decimal TotalAmount,
     DateTimeOffset CreatedAt);
 
+public sealed record QuoteLineDto(
+    Guid Id,
+    string Description,
+    int Quantity,
+    decimal UnitPrice,
+    Guid? ProductId,
+    string? AppliedPricingMethod,
+    decimal? ListUnitPrice);
+
+public sealed record QuoteDetailDto(
+    Guid Id,
+    string QuoteNumber,
+    string Status,
+    decimal TotalAmount,
+    decimal TotalDiscountPercent,
+    IReadOnlyList<QuoteLineDto> Lines);
+
 public sealed record SalesMethodSummaryDto(
     Guid MethodId,
     string Name,
@@ -53,6 +70,21 @@ public sealed record PriceBookSummaryDto(
     Guid? BusinessUnitId,
     bool IsActive,
     int EntryCount);
+
+public sealed record ProductSummaryDto(
+    Guid ProductId,
+    string Name,
+    string? ProductCode,
+    bool IsActive,
+    string PricingMethod,
+    Guid? ProductFamilyId);
+
+public sealed record ProductFamilyDto(
+    Guid ProductFamilyId,
+    string Name,
+    string? Description,
+    bool IsActive,
+    int SortOrder);
 
 
 
@@ -142,6 +174,33 @@ public sealed record GetQuotesPendingApprovalQuery(
     Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
 }
 
+[Permission("Quote:Read")]
+public sealed record GetQuoteDetailQuery(
+    Guid TenantId,
+    Guid QuoteId) : IQuery<QuoteDetailDto?>;
+ 
+internal sealed class GetQuoteDetailQueryHandler(IQuoteRepository quoteRepository)
+    : IRequestHandler<GetQuoteDetailQuery, QuoteDetailDto?>
+{
+    public async Task<QuoteDetailDto?> Handle(GetQuoteDetailQuery query, CancellationToken ct)
+    {
+        var tenantId = new TenantId(query.TenantId);
+        var quoteId = new QuoteId(query.QuoteId);
+ 
+        var quote = await quoteRepository.FindByIdAsync(quoteId, tenantId, ct);
+        if (quote is null) return null;
+ 
+        return new QuoteDetailDto(
+            quote.Id.Value, quote.QuoteNumber, quote.Status.ToString(),
+            quote.TotalAmount, quote.TotalDiscountPercent,
+            quote.Lines
+                .Select(l => new QuoteLineDto(
+                    l.Id, l.Description, l.Quantity, l.UnitPrice,
+                    l.ProductId, l.AppliedPricingMethod, l.ListUnitPrice))
+                .ToList()
+                .AsReadOnly());
+    }
+}
 // ── Sales Method queries ──────────────────────────────────────────────────────
 
 [Permission("SalesMethod:Manage")]
@@ -164,13 +223,35 @@ public sealed record ListTerritoriesQuery(
 
 // ── Price List queries ────────────────────────────────────────────────────────
 
-[Permission("PriceBook:Manage")]
+[Permission("Sales:ManagePriceBooks")]
 public sealed record ListPriceBooksQuery(
     Guid TenantId,
     Guid BusinessUnitId) : IQuery<IReadOnlyList<PriceBookSummaryDto>>, IBusinessUnitScoped
 {
     Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
 }
+
+[Permission("Sales:ManageProducts")]
+public sealed record ListProductsQuery(
+    Guid TenantId,
+    Guid BusinessUnitId) : IQuery<IReadOnlyList<ProductSummaryDto>>, IBusinessUnitScoped
+{
+    Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
+}
+
+// Tenant-wide product list — no BU filter. Used by PriceBooks.razor's "Add
+// Entry" picker, since a tenant-wide PriceBook can carry entries for
+// products from any BU under the tenant (Product itself is required-BU
+// per Product.cs, but PriceBook is not — Session 0's scoping table).
+// Not IBusinessUnitScoped — deliberately tenant-only, same rationale as
+// ListProductFamiliesQuery below.
+[Permission("Sales:ManageProducts")]
+public sealed record ListProductsByTenantQuery(Guid TenantId) : IQuery<IReadOnlyList<ProductSummaryDto>>;
+
+// ProductFamily is deliberately tenant-global, not BU-scoped — see
+// ProductFamily.cs's own header comment. No IBusinessUnitScoped here.
+[Permission("Sales:ManageProducts")]
+public sealed record ListProductFamiliesQuery(Guid TenantId) : IQuery<IReadOnlyList<ProductFamilyDto>>;
 
 // ── Query Handlers ────────────────────────────────────────────────────────────
 
@@ -195,7 +276,9 @@ internal sealed class GetPipelineQueryHandler(SalesDbContext db)
                     CAST(EstimatedValue * ProbabilityPercent / 100.0 AS decimal(18,4))   AS WeightedValue,
                     CAST(CASE WHEN IsWon = 0 AND IsLost = 0 THEN 1 ELSE 0 END AS bit)   AS IsOpen,
                     IsWon,
-                    IsLost
+                    IsLost,
+                    ReadinessScore,
+                    PurchaseLikelihood
                 FROM [sales].[SalesPipelineEntries]
                 WHERE TenantId       = {tenantId}
                   AND BusinessUnitId = {businessUnitId}
@@ -367,10 +450,63 @@ internal sealed class ListPriceBooksQueryHandler(IPriceBookRepository priceBookR
     }
 }
 
+internal sealed class ListProductsQueryHandler(IProductRepository productRepository)
+    : IRequestHandler<ListProductsQuery, IReadOnlyList<ProductSummaryDto>>
+{
+    public async Task<IReadOnlyList<ProductSummaryDto>> Handle(
+        ListProductsQuery query, CancellationToken ct)
+    {
+        var tenantId = new TenantId(query.TenantId);
+        var products = await productRepository.FindByBusinessUnitAsync(
+            query.BusinessUnitId, tenantId, ct);
+
+        return products
+            .Select(p => new ProductSummaryDto(
+                p.Id.Value, p.Name, p.ProductCode, p.IsActive,
+                p.PricingMethod.ToString(), p.ProductFamilyId?.Value))
+            .ToList()
+            .AsReadOnly();
+    }
+}
+
+internal sealed class ListProductsByTenantQueryHandler(IProductRepository productRepository)
+    : IRequestHandler<ListProductsByTenantQuery, IReadOnlyList<ProductSummaryDto>>
+{
+    public async Task<IReadOnlyList<ProductSummaryDto>> Handle(
+        ListProductsByTenantQuery query, CancellationToken ct)
+    {
+        var tenantId = new TenantId(query.TenantId);
+        var products = await productRepository.FindByTenantAsync(tenantId, ct);
+
+        return products
+            .Select(p => new ProductSummaryDto(
+                p.Id.Value, p.Name, p.ProductCode, p.IsActive,
+                p.PricingMethod.ToString(), p.ProductFamilyId?.Value))
+            .ToList()
+            .AsReadOnly();
+    }
+}
+
+internal sealed class ListProductFamiliesQueryHandler(IProductFamilyRepository familyRepository)
+    : IRequestHandler<ListProductFamiliesQuery, IReadOnlyList<ProductFamilyDto>>
+{
+    public async Task<IReadOnlyList<ProductFamilyDto>> Handle(
+        ListProductFamiliesQuery query, CancellationToken ct)
+    {
+        var tenantId = new TenantId(query.TenantId);
+        var families = await familyRepository.FindByTenantAsync(tenantId, ct);
+
+        return families
+            .Select(f => new ProductFamilyDto(f.Id.Value, f.Name, f.Description, f.IsActive, f.SortOrder))
+            .ToList()
+            .AsReadOnly();
+    }
+}
+
 
 // ── Queries ───────────────────────────────────────────────────────────────────
 
-[Permission("PriceRule:Manage")]
+[Permission("Sales:ManagePriceRules")]
 public sealed record ListPriceRulesQuery(
     Guid TenantId,
     Guid BusinessUnitId) : IQuery<IReadOnlyList<PriceRuleSummaryDto>>, IBusinessUnitScoped
@@ -378,7 +514,7 @@ public sealed record ListPriceRulesQuery(
     Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
 }
 
-[Permission("DiscountSchedule:Manage")]
+[Permission("Sales:ManageDiscountSchedules")]
 public sealed record ListDiscountSchedulesQuery(
     Guid TenantId,
     Guid BusinessUnitId) : IQuery<IReadOnlyList<DiscountScheduleSummaryDto>>, IBusinessUnitScoped

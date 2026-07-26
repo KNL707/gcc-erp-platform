@@ -41,7 +41,6 @@
 		<Folder Include="Application\DTOs\Requests\" />
 		<Folder Include="Application\DTOs\Responses\" />
 		<Folder Include="Application\Ports\" />
-		<Folder Include="Domain\Entities\" />
 		<Folder Include="Domain\Ports\Services\" />
 		<Folder Include="Infrastructure\ExternalServices\" />
 		<Folder Include="Presentation\Endpoints\" />

@@ -66,6 +66,8 @@ internal sealed class CampaignSegmentConfiguration : IEntityTypeConfiguration<Ca
                         v => new SegmentMemberId(v)));
 
             member.Property(m => m.ContactId).IsRequired();
+            // NEW — Session 2 (Send Engine). Denormalized at add-time so the
+            // send worker never needs a cross-context CRM lookup (ADR-004).
             member.Property(m => m.Email).HasMaxLength(320);
             member.Property(m => m.AddedAt).IsRequired();
             member.HasIndex(m => m.ContactId);
@@ -263,6 +265,8 @@ internal sealed class CampaignEnrollmentConfiguration : IEntityTypeConfiguration
         builder.HasIndex(x => new { x.TenantId, x.WorkflowCampaignId });
 
         builder.Property(x => x.ContactId).IsRequired();
+        // NEW — Session 3. See CampaignEnrollment.Email doc comment.
+        builder.Property(x => x.Email).HasMaxLength(320);
         builder.Property(x => x.Status)
             .IsRequired()
             .HasConversion<string>()
@@ -442,6 +446,9 @@ internal sealed class CampaignSendAttemptConfiguration : IEntityTypeConfiguratio
             .IsRequired()
             .HasConversion<string>()
             .HasMaxLength(20);
+        // NEW — A/B test gap closure. Which variant (VariantA/B.Label) this
+        // attempt was assigned and sent with.
+        builder.Property(x => x.VariantLabel).HasMaxLength(100);
         builder.Property(x => x.SentAt);
         builder.Property(x => x.ErrorMessage).HasMaxLength(2000);
         builder.Property(x => x.CreatedAt).IsRequired();

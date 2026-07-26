@@ -1,4 +1,5 @@
 using IESEnterprise.CustomerRelationship.Domain.Aggregates;
+using IESEnterprise.CustomerRelationship.Domain.Entities;
 using IESEnterprise.CustomerRelationship.Domain.ValueObjects;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using Microsoft.EntityFrameworkCore;
@@ -312,5 +313,27 @@ internal sealed class OpportunityStageAttachmentConfiguration : IEntityTypeConfi
             .HasDatabaseName("IX_OpportunityStageAttachments_Opp_Stage");
         builder.HasIndex(x => new { x.TenantId, x.BusinessUnitId })
             .HasDatabaseName("IX_OpportunityStageAttachments_Tenant_BU");
+    }
+}
+
+internal sealed class CrmOutboxMessageConfiguration : IEntityTypeConfiguration<CrmOutboxMessage>
+{
+    public void Configure(EntityTypeBuilder<CrmOutboxMessage> builder)
+    {
+        builder.ToTable("CrmOutboxMessages");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id)
+            .HasConversion(id => id.Value, v => new CrmOutboxMessageId(v))
+            .ValueGeneratedNever();
+
+        builder.Property(x => x.TenantId).IsRequired();
+        builder.HasIndex(x => x.TenantId);   // ← RLS predicate goes on this, from day 1
+
+        builder.Property(x => x.EventType).IsRequired();
+        builder.Property(x => x.PayloadJson).HasColumnType("nvarchar(max)").IsRequired();
+        builder.Property(x => x.OccurredAt).IsRequired();
+        builder.Property(x => x.ProcessedAt);
+        builder.Property(x => x.AttemptCount).IsRequired();
+        builder.Property(x => x.LastError).HasMaxLength(2000);
     }
 }

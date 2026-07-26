@@ -2,6 +2,8 @@ using IESEnterprise.CustomerRelationship.Domain.Aggregates;
 using IESEnterprise.CustomerRelationship.Infrastructure.Persistence.Configurations;
 using IESEnterprise.Platform.Multitenancy;
 using Microsoft.EntityFrameworkCore;
+using IESEnterprise.CustomerRelationship.Domain.Entities;
+
 
 namespace IESEnterprise.CustomerRelationship.Infrastructure.Persistence;
 
@@ -20,6 +22,7 @@ public sealed class CrmDbContext : DbContext
     public DbSet<Lead> Leads => Set<Lead>();
     public DbSet<Opportunity> Opportunities => Set<Opportunity>();
     public DbSet<OpportunityStageHistory> OpportunityStageHistories { get; set; } = null!;
+    public DbSet<CrmOutboxMessage> CrmOutboxMessages => Set<CrmOutboxMessage>();
 
     // Opportunity Pipeline Stage Attachments enhancement — Session 2
     public DbSet<OpportunityStageAttachment> OpportunityStageAttachments => Set<OpportunityStageAttachment>();
@@ -33,5 +36,6 @@ public sealed class CrmDbContext : DbContext
         modelBuilder.ApplyConfiguration(new OpportunityConfiguration());
         modelBuilder.ApplyConfiguration(new OpportunityStageAttachmentConfiguration());
         modelBuilder.ApplyConfiguration(new OpportunityStageHistoryConfiguration());
+        modelBuilder.ApplyConfiguration(new CrmOutboxMessageConfiguration());
     }
 }

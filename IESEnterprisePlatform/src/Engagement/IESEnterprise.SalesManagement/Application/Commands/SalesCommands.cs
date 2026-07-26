@@ -141,11 +141,14 @@ public sealed record CreateQuoteCommand(
     Guid OpportunityId,
     string QuoteNumber,
     DateOnly ValidUntil,
-    string? Notes = null) : ICommand<Guid>, IBusinessUnitScoped
+    string? Notes = null,
+    // PHASE A — new optional header fields
+    Guid? AccountId = null,
+    Guid? ContactId = null,
+    Guid? SalesRepUserId = null) : ICommand<Guid>, IBusinessUnitScoped
 {
     Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
 }
-
 internal sealed class CreateQuoteHandler(
     IQuoteRepository quoteRepository) : IRequestHandler<CreateQuoteCommand, Guid>
 {
@@ -154,9 +157,45 @@ internal sealed class CreateQuoteHandler(
         var tenantId = new TenantId(command.TenantId);
         var quote = Quote.Create(
             tenantId, command.OpportunityId, command.BusinessUnitId,
-            command.QuoteNumber, command.ValidUntil, command.Notes);
+            command.QuoteNumber, command.ValidUntil, command.Notes,
+            command.AccountId, command.ContactId, command.SalesRepUserId);
         await quoteRepository.AddAsync(quote, ct);
         return quote.Id.Value;
+    }
+}
+
+
+[Permission("Quote:Create")]
+public sealed record UpdateQuoteHeaderCommand(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid QuoteId,
+    Guid? AccountId = null,
+    Guid? ContactId = null,
+    Guid? SalesRepUserId = null,
+    decimal? AdditionalDiscountPercent = null,
+    decimal? MarkupPercent = null) : ICommand, IBusinessUnitScoped
+{
+    Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
+}
+
+internal sealed class UpdateQuoteHeaderHandler(
+    IQuoteRepository quoteRepository) : IRequestHandler<UpdateQuoteHeaderCommand, Unit>
+{
+    public async Task<Unit> Handle(UpdateQuoteHeaderCommand command, CancellationToken ct)
+    {
+        var tenantId = new TenantId(command.TenantId);
+        var quoteId = new QuoteId(command.QuoteId);
+
+        var quote = await quoteRepository.FindByIdAsync(quoteId, tenantId, ct)
+            ?? throw new QuoteNotFoundException(quoteId);
+
+        quote.UpdateHeaderDetails(
+            command.AccountId, command.ContactId, command.SalesRepUserId,
+            command.AdditionalDiscountPercent, command.MarkupPercent);
+
+        await quoteRepository.UpdateAsync(quote, ct);
+        return Unit.Value;
     }
 }
 
@@ -383,7 +422,7 @@ internal sealed class UpdatePipelineStageHandler(
 // Guid.Empty would silently break something downstream. Flag if (b) is
 // actually required.
 
-[Permission("PriceBook:Manage")]
+[Permission("Sales:ManagePriceBooks")]
 public sealed record CreatePriceBookCommand(
     Guid TenantId,
     string Name,
@@ -409,7 +448,7 @@ internal sealed class CreatePriceBookHandler(
 //    since PriceListItem was added via a different, unseen path or was never
 //    wired end-to-end. Adding this now since PriceBookEntry needs one.) ──────
 
-[Permission("PriceBook:Manage")]
+[Permission("Sales:ManagePriceBooks")]
 public sealed record AddPriceBookEntryCommand(
     Guid TenantId,
     Guid PriceBookId,
@@ -441,7 +480,7 @@ internal sealed class AddPriceBookEntryHandler(
 
 // ── CreatePriceRuleCommand ────────────────────────────────────────────────────
 
-[Permission("PriceRule:Manage")]
+[Permission("Sales:ManagePriceRules")]
 public sealed record CreatePriceRuleCommand(
     Guid TenantId,
     string Name,
@@ -465,7 +504,7 @@ internal sealed class CreatePriceRuleHandler(
 
 // ── AddPriceRuleConditionCommand ──────────────────────────────────────────────
 
-[Permission("PriceRule:Manage")]
+[Permission("Sales:ManagePriceRules")]
 public sealed record AddPriceRuleConditionCommand(
     Guid TenantId,
     Guid PriceRuleId,
@@ -495,7 +534,7 @@ internal sealed class AddPriceRuleConditionHandler(
 
 // ── CreateDiscountScheduleCommand ─────────────────────────────────────────────
 
-[Permission("DiscountSchedule:Manage")]
+[Permission("Sales:ManageDiscountSchedules")]
 public sealed record CreateDiscountScheduleCommand(
     Guid TenantId,
     string Name,
@@ -520,7 +559,7 @@ internal sealed class CreateDiscountScheduleHandler(
 
 // ── AddDiscountScheduleTierCommand ────────────────────────────────────────────
 
-[Permission("DiscountSchedule:Manage")]
+[Permission("Sales:ManageDiscountSchedules")]
 public sealed record AddDiscountScheduleTierCommand(
     Guid TenantId,
     Guid DiscountScheduleId,
@@ -544,5 +583,147 @@ internal sealed class AddDiscountScheduleTierHandler(
         var tier = schedule.AddTier(command.MinQuantity, command.MaxQuantity, command.DiscountPercent);
         await discountScheduleRepository.UpdateAsync(schedule, ct);
         return tier.Id.Value;
+    }
+}
+
+// ── CreateProductCommand ──────────────────────────────────────────────────────
+// Core fields only. Product.Create() has ~40 optional parameters covering
+// hardware specs, subscription terms, discount/tax governance, etc. — far
+// beyond what a v1 admin screen needs. Everything else stays at
+// Product.Create()'s own defaults. Follow-up commands (UpdatePricingMethod,
+// AddAttribute, AddCostTier — all already exist on the aggregate per Session 1)
+// can be added later if the UI needs to edit those fields.
+//
+// IBusinessUnitScoped implemented here (unlike CreatePriceBookCommand above) —
+// Product.BusinessUnitId is a required Guid, not nullable ("Products are
+// BU-linked" — Product.cs), so there's no Guid.Empty risk. Matches
+// CreateSalesMethodCommand's precedent exactly.
+
+[Permission("Sales:ManageProducts")]
+public sealed record CreateProductCommand(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    string Name,
+    string CurrencyCode,
+    string? ProductCode = null,
+    Guid? ProductFamilyId = null,
+    string PricingMethod = "List",
+    bool IsOptional = false,
+    bool IsTaxable = true) : ICommand<Guid>, IBusinessUnitScoped
+{
+    Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
+}
+
+internal sealed class CreateProductHandler(
+    IProductRepository productRepository) : IRequestHandler<CreateProductCommand, Guid>
+{
+    public async Task<Guid> Handle(CreateProductCommand command, CancellationToken ct)
+    {
+        var tenantId = new TenantId(command.TenantId);
+
+        if (!string.IsNullOrWhiteSpace(command.ProductCode)
+            && await productRepository.ExistsByCodeAsync(
+                command.ProductCode, command.BusinessUnitId, tenantId, ct))
+        {
+            throw new SalesDomainException(
+                $"Product code '{command.ProductCode}' already exists for this business unit.");
+        }
+
+        if (!Enum.TryParse<PricingMethod>(command.PricingMethod, ignoreCase: true, out var pricingMethod))
+            throw new SalesDomainException($"Unknown PricingMethod '{command.PricingMethod}'.");
+
+        var product = Product.Create(
+            tenantId,
+            command.BusinessUnitId,
+            command.Name,
+            CurrencyCode.Create(command.CurrencyCode),
+            productCode: command.ProductCode,
+            productFamilyId: command.ProductFamilyId.HasValue
+                ? new ProductFamilyId(command.ProductFamilyId.Value)
+                : null,
+            pricingMethod: pricingMethod,
+            isOptional: command.IsOptional,
+            isTaxable: command.IsTaxable);
+
+        await productRepository.AddAsync(product, ct);
+        return product.Id.Value;
+    }
+}
+
+// ── ActivateProductCommand / DeactivateProductCommand ─────────────────────────
+
+[Permission("Sales:ManageProducts")]
+public sealed record ActivateProductCommand(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid ProductId) : ICommand, IBusinessUnitScoped
+{
+    Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
+}
+
+internal sealed class ActivateProductHandler(
+    IProductRepository productRepository) : IRequestHandler<ActivateProductCommand, Unit>
+{
+    public async Task<Unit> Handle(ActivateProductCommand command, CancellationToken ct)
+    {
+        var tenantId = new TenantId(command.TenantId);
+        var productId = new ProductId(command.ProductId);
+
+        var product = await productRepository.FindByIdAsync(productId, tenantId, ct)
+            ?? throw new SalesDomainException($"Product '{command.ProductId}' was not found.");
+
+        product.Activate();
+        await productRepository.UpdateAsync(product, ct);
+        return Unit.Value;
+    }
+}
+
+[Permission("Sales:ManageProducts")]
+public sealed record DeactivateProductCommand(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid ProductId) : ICommand, IBusinessUnitScoped
+{
+    Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
+}
+
+internal sealed class DeactivateProductHandler(
+    IProductRepository productRepository) : IRequestHandler<DeactivateProductCommand, Unit>
+{
+    public async Task<Unit> Handle(DeactivateProductCommand command, CancellationToken ct)
+    {
+        var tenantId = new TenantId(command.TenantId);
+        var productId = new ProductId(command.ProductId);
+
+        var product = await productRepository.FindByIdAsync(productId, tenantId, ct)
+            ?? throw new SalesDomainException($"Product '{command.ProductId}' was not found.");
+
+        product.Deactivate();
+        await productRepository.UpdateAsync(product, ct);
+        return Unit.Value;
+    }
+}
+
+// ── CreateProductFamilyCommand ─────────────────────────────────────────────────
+// Deliberately tenant-global — ProductFamily.cs's own header comment confirms
+// this (product categorization shared across all BUs, unlike Product itself).
+// No IBusinessUnitScoped — no BusinessUnitId exists on this command at all.
+
+[Permission("Sales:ManageProducts")]
+public sealed record CreateProductFamilyCommand(
+    Guid TenantId,
+    string Name,
+    string? Description = null,
+    int SortOrder = 0) : ICommand<Guid>;
+
+internal sealed class CreateProductFamilyHandler(
+    IProductFamilyRepository familyRepository) : IRequestHandler<CreateProductFamilyCommand, Guid>
+{
+    public async Task<Guid> Handle(CreateProductFamilyCommand command, CancellationToken ct)
+    {
+        var tenantId = new TenantId(command.TenantId);
+        var family = ProductFamily.Create(tenantId, command.Name, command.Description, command.SortOrder);
+        await familyRepository.AddAsync(family, ct);
+        return family.Id.Value;
     }
 }

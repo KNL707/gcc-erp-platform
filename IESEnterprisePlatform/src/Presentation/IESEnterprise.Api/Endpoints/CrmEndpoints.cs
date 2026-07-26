@@ -1,7 +1,7 @@
 using IESEnterprise.CustomerRelationship.Application.Commands;
 using IESEnterprise.CustomerRelationship.Application.Queries;
-using IESEnterprise.CustomerRelationship.Domain.Aggregates;   // OpportunityStageAttachment.MaxFileSizeBytes
-using IESEnterprise.CustomerRelationship.Domain.Exceptions;   // CrmDomainException → 400
+using IESEnterprise.CustomerRelationship.Domain.Aggregates;   
+using IESEnterprise.CustomerRelationship.Domain.Exceptions;   
 using IESEnterprise.CustomerRelationship.Infrastructure.Import;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
@@ -303,6 +303,20 @@ public static class CrmEndpoints
             return Results.Ok(result);
         });
 
+        // PUT /api/crm/leads/{id} — updates editable intake fields (name/email/phone/
+        // company/job title/estimated budget). Does not touch Status, AccountId,
+        // ContactId, or any state-transition field — those stay on Qualify/Disqualify/
+        // Convert. Informational fields only, mirrors UpdateAccount's shape.
+        group.MapPut("/leads/{id:guid}", async (
+            Guid id, [FromBody] UpdateLeadDetailsApiRequest req,
+            IMediator mediator, CancellationToken ct) =>
+        {
+            await mediator.Send(new UpdateLeadDetailsCommand(
+                req.TenantId, req.BusinessUnitId, id,
+                req.FirstName, req.LastName, req.Email, req.Phone,
+                req.Company, req.JobTitle, req.EstimatedBudget), ct);
+            return Results.NoContent();
+        }).WithName("UpdateLeadDetails");
         // =====================================================================
         // OPPORTUNITIES
         // =====================================================================
@@ -661,6 +675,11 @@ public sealed record QualifyLeadApiRequest(
 public sealed record DisqualifyLeadApiRequest(
     Guid TenantId, Guid BusinessUnitId, string Reason);
 
+public sealed record UpdateLeadDetailsApiRequest(
+    Guid TenantId, Guid BusinessUnitId,
+    string? FirstName = null, string? LastName = null, string? Email = null,
+    string? Phone = null, string? Company = null, string? JobTitle = null,
+    decimal? EstimatedBudget = null);
 
 // Session 6 — qualification assessment fields (separate from /qualify state transition)
 public sealed record SetLeadQualificationDetailsRequest(

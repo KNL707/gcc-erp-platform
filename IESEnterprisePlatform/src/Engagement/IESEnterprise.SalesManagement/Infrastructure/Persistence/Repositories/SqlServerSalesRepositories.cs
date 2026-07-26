@@ -28,8 +28,8 @@ internal sealed class SqlServerSalesMethodRepository(SalesDbContext db) : ISales
         return await db.SalesMethods
             .Include(m => m.Stages)
             .FirstOrDefaultAsync(
-                m => EF.Property<Guid>(m, "Id") == id.Value
-                  && EF.Property<Guid>(m, "TenantId") == tenantId.Value, ct);
+                m => EF.Property<SalesMethodId>(m, "Id") == id
+                  && EF.Property<TenantId>(m, "TenantId") == tenantId, ct);
     }
 
     public async Task<IReadOnlyList<SalesMethod>> FindByBusinessUnitAsync(
@@ -38,7 +38,7 @@ internal sealed class SqlServerSalesMethodRepository(SalesDbContext db) : ISales
         var results = await db.SalesMethods
             .Include(m => m.Stages)
             .Where(m => m.BusinessUnitId == businessUnitId
-                     && EF.Property<Guid>(m, "TenantId") == tenantId.Value)
+                     && EF.Property<TenantId>(m, "TenantId") == tenantId)
             .OrderBy(m => m.Name)
             .ToListAsync(ct);
         return results.AsReadOnly();
@@ -67,8 +67,8 @@ internal sealed class SqlServerSalesTerritoryRepository(SalesDbContext db) : ISa
         return await db.SalesTerritories
             .Include(t => t.Representatives)
             .FirstOrDefaultAsync(
-                t => EF.Property<Guid>(t, "Id") == id.Value
-                  && EF.Property<Guid>(t, "TenantId") == tenantId.Value, ct);
+                t => EF.Property<SalesTerritoryId>(t, "Id") == id
+                  && EF.Property<TenantId>(t, "TenantId") == tenantId, ct);
     }
 
     public async Task<IReadOnlyList<SalesTerritory>> FindByBusinessUnitAsync(
@@ -77,7 +77,7 @@ internal sealed class SqlServerSalesTerritoryRepository(SalesDbContext db) : ISa
         var results = await db.SalesTerritories
             .Include(t => t.Representatives)
             .Where(t => t.BusinessUnitId == businessUnitId
-                     && EF.Property<Guid>(t, "TenantId") == tenantId.Value)
+                     && EF.Property<TenantId>(t, "TenantId") == tenantId)
             .OrderBy(t => t.Name)
             .ToListAsync(ct);
         return results.AsReadOnly();
@@ -106,8 +106,8 @@ internal sealed class SqlServerQuoteRepository(SalesDbContext db) : IQuoteReposi
         return await db.Quotes
             .Include(q => q.Lines)
             .FirstOrDefaultAsync(
-                q => EF.Property<Guid>(q, "Id") == id.Value
-                  && EF.Property<Guid>(q, "TenantId") == tenantId.Value, ct);
+                q => EF.Property<QuoteId>(q, "Id") == id
+                  && EF.Property<TenantId>(q, "TenantId") == tenantId, ct);
     }
 
     public async Task<IReadOnlyList<Quote>> FindByOpportunityAsync(
@@ -116,7 +116,7 @@ internal sealed class SqlServerQuoteRepository(SalesDbContext db) : IQuoteReposi
         var results = await db.Quotes
             .Include(q => q.Lines)
             .Where(q => q.OpportunityId == opportunityId
-                     && EF.Property<Guid>(q, "TenantId") == tenantId.Value)
+                     && EF.Property<TenantId>(q, "TenantId") == tenantId)
             .OrderByDescending(q => q.ValidUntil)
             .ToListAsync(ct);
         return results.AsReadOnly();
@@ -128,7 +128,7 @@ internal sealed class SqlServerQuoteRepository(SalesDbContext db) : IQuoteReposi
         var results = await db.Quotes
             .Include(q => q.Lines)
             .Where(q => q.BusinessUnitId == businessUnitId
-                     && EF.Property<Guid>(q, "TenantId") == tenantId.Value)
+                     && EF.Property<TenantId>(q, "TenantId") == tenantId)
             .OrderByDescending(q => q.ValidUntil)
             .ToListAsync(ct);
         return results.AsReadOnly();
@@ -157,8 +157,8 @@ internal sealed class SqlServerPriceBookRepository(SalesDbContext db) : IPriceBo
         return await db.PriceBooks
             .Include(p => p.Entries)
             .FirstOrDefaultAsync(
-                p => EF.Property<Guid>(p, "Id") == id.Value
-                  && EF.Property<Guid>(p, "TenantId") == tenantId.Value, ct);
+                p => EF.Property<PriceBookId>(p, "Id") == id
+                  && EF.Property<TenantId>(p, "TenantId") == tenantId, ct);
     }
 
     public async Task<IReadOnlyList<PriceBook>> FindActiveByBusinessUnitAsync(
@@ -166,7 +166,7 @@ internal sealed class SqlServerPriceBookRepository(SalesDbContext db) : IPriceBo
     {
         var results = await db.PriceBooks
             .Include(p => p.Entries)
-            .Where(p => EF.Property<Guid>(p, "TenantId") == tenantId.Value
+            .Where(p => EF.Property<TenantId>(p, "TenantId") == tenantId
                      && p.IsActive
                      && (p.BusinessUnitId == null || p.BusinessUnitId == businessUnitId))
             .OrderByDescending(p => p.EffectiveFrom)
@@ -197,16 +197,26 @@ internal sealed class SqlServerPriceRuleRepository(SalesDbContext db) : IPriceRu
         return await db.PriceRules
             .Include(r => r.Conditions)
             .FirstOrDefaultAsync(
-                r => EF.Property<Guid>(r, "Id") == id.Value
-                  && EF.Property<Guid>(r, "TenantId") == tenantId.Value, ct);
+                r => EF.Property<PriceRuleId>(r, "Id") == id
+                  && EF.Property<TenantId>(r, "TenantId") == tenantId, ct);
     }
 
     public async Task<IReadOnlyList<PriceRule>> FindActiveByBusinessUnitAsync(
         Guid businessUnitId, TenantId tenantId, CancellationToken ct = default)
     {
+        // AsSplitQuery() added — HYPOTHESIS, not confirmed root cause. This is
+        // the only place in this file where an enum ValueConverter
+        // (PriceRuleOperatorConverter) is applied inside an OwnsMany owned
+        // entity, combined with a top-level Where + Include in a single-query
+        // JOIN. Split query generates a separate SQL statement per collection
+        // instead of one combined JOIN, which is Microsoft's own first
+        // troubleshooting step for owned-collection query oddities. If this
+        // does NOT resolve the crash, revert this line — the real cause is
+        // elsewhere (see PriceRule.cs / SalesDbContext.cs review needed).
         var results = await db.PriceRules
+            .AsSplitQuery()
             .Include(r => r.Conditions)
-            .Where(r => EF.Property<Guid>(r, "TenantId") == tenantId.Value
+            .Where(r => EF.Property<TenantId>(r, "TenantId") == tenantId
                      && r.IsActive
                      && (r.BusinessUnitId == null || r.BusinessUnitId == businessUnitId))
             .OrderByDescending(r => r.Priority)
@@ -238,8 +248,8 @@ internal sealed class SqlServerDiscountScheduleRepository(SalesDbContext db) : I
         return await db.DiscountSchedules
             .Include(s => s.Tiers)
             .FirstOrDefaultAsync(
-                s => EF.Property<Guid>(s, "Id") == id.Value
-                  && EF.Property<Guid>(s, "TenantId") == tenantId.Value, ct);
+                s => EF.Property<DiscountScheduleId>(s, "Id") == id
+                  && EF.Property<TenantId>(s, "TenantId") == tenantId, ct);
     }
 
     public async Task<IReadOnlyList<DiscountSchedule>> FindActiveByBusinessUnitAsync(
@@ -247,7 +257,7 @@ internal sealed class SqlServerDiscountScheduleRepository(SalesDbContext db) : I
     {
         var results = await db.DiscountSchedules
             .Include(s => s.Tiers)
-            .Where(s => EF.Property<Guid>(s, "TenantId") == tenantId.Value
+            .Where(s => EF.Property<TenantId>(s, "TenantId") == tenantId
                      && s.IsActive
                      && (s.BusinessUnitId == null || s.BusinessUnitId == businessUnitId))
             .OrderBy(s => s.Name)
@@ -280,7 +290,7 @@ internal sealed class SqlServerSalesPipelineRepository(SalesDbContext db) : ISal
         return await db.PipelineEntries
             .FirstOrDefaultAsync(
                 e => e.OpportunityId == opportunityId
-                  && EF.Property<Guid>(e, "TenantId") == tenantId.Value, ct);
+                  && EF.Property<TenantId>(e, "TenantId") == tenantId, ct);
     }
 
     public async Task<IReadOnlyList<SalesPipelineEntry>> FindOpenByBusinessUnitAsync(
@@ -291,7 +301,7 @@ internal sealed class SqlServerSalesPipelineRepository(SalesDbContext db) : ISal
         // compliance only and is not called by the query handlers.
         var results = await db.PipelineEntries
             .Where(e => e.BusinessUnitId == businessUnitId
-                     && EF.Property<Guid>(e, "TenantId") == tenantId.Value
+                     && EF.Property<TenantId>(e, "TenantId") == tenantId
                      && !e.IsWon && !e.IsLost)
             .OrderBy(e => e.CurrentStage)
             .ThenByDescending(e => e.EstimatedValue)

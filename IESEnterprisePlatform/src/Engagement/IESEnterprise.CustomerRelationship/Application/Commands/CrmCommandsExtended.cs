@@ -53,6 +53,49 @@ internal sealed class UpdateAccountHandler(
     }
 }
 
+// ── UpdateLeadDetailsCommand ───────────────────────────────────────────────
+
+[Permission("Lead:Update")]
+public sealed record UpdateLeadDetailsCommand(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid LeadId,
+    string? FirstName = null,
+    string? LastName = null,
+    string? Email = null,
+    string? Phone = null,
+    string? Company = null,
+    string? JobTitle = null,
+    decimal? EstimatedBudget = null) : ICommand, IBusinessUnitScoped
+{
+    Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
+}
+
+internal sealed class UpdateLeadDetailsHandler(
+    ILeadRepository leadRepository) : ICommandHandler<UpdateLeadDetailsCommand>
+{
+    public async Task<Unit> Handle(UpdateLeadDetailsCommand command, CancellationToken ct)
+    {
+        var tenantId = new TenantId(command.TenantId);
+        var leadId = new LeadId(command.LeadId);
+
+        var lead = await leadRepository.FindByIdAsync(leadId, tenantId, ct)
+            ?? throw new LeadNotFoundException(leadId);
+
+        lead.UpdateDetails(
+            command.FirstName,
+            command.LastName,
+            command.Email,
+            command.Phone,
+            command.Company,
+            command.JobTitle,
+            command.EstimatedBudget);
+
+        await leadRepository.UpdateAsync(lead, ct);
+        return Unit.Value;
+    }
+}
+
 // ── DeactivateAccountCommand ──────────────────────────────────────────────────
 
 [Permission("Account:Deactivate")]
@@ -224,8 +267,7 @@ public sealed record MarkOpportunityWonCommand(
 internal sealed class MarkOpportunityWonHandler(
     IOpportunityRepository opportunityRepository,
     IOpportunityStageAttachmentRepository attachmentRepository,
-    IOpportunityStageHistoryRepository historyRepository,
-    IPublishEndpoint publishEndpoint) : ICommandHandler<MarkOpportunityWonCommand>
+    IOpportunityStageHistoryRepository historyRepository) : ICommandHandler<MarkOpportunityWonCommand>
 {
     public async Task<Unit> Handle(MarkOpportunityWonCommand command, CancellationToken ct)
     {
@@ -253,24 +295,13 @@ internal sealed class MarkOpportunityWonHandler(
         // ─────────────────────────────────────────────────────────────────────
 
         opportunity.MarkWon(reason, command.CloseNotes, command.ClosedByUserId);
-        await opportunityRepository.UpdateAsync(opportunity, ct);
+        await opportunityRepository.UpdateAsync(opportunity, ct);   // ← OpportunityWon now rides along automatically
         await historyRepository.AddAsync(OpportunityStageHistory.Create(
             tenantId, command.BusinessUnitId, opportunityId,
             previousStatus.ToString(), "ClosedWon",
             reason: reason.ToString(), notes: command.CloseNotes,
-            changedByUserId: command.ClosedByUserId, 
+            changedByUserId: command.ClosedByUserId,
             changedByUserName: command.ClosedByUserName), ct);
-        await publishEndpoint.Publish(new OpportunityWon(
-            opportunity.Id.Value,
-            tenantId.Value,
-            opportunity.AccountId.Value,
-            opportunity.LeadId.Value,
-            opportunity.ContactId?.Value,
-            reason.ToString(),
-            command.CloseNotes,
-            command.ClosedByUserId,
-            DateTimeOffset.UtcNow), ct);
-
 
         return Unit.Value;
     }

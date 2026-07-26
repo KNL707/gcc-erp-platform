@@ -68,4 +68,46 @@ public static class SalesCpqValueConverters
 
     public static readonly ValueConverter<ProductBundleComponentId, Guid> ProductBundleComponentIdConverter =
         new(id => id.Value, v => new ProductBundleComponentId(v));
+
+    public static readonly ValueConverter<PricingMethod, string> PricingMethodConverter =
+        new(v => v.ToString(), v => Enum.Parse<PricingMethod>(v));
+
+    public static readonly ValueConverter<SubscriptionPricingType?, string?> SubscriptionPricingTypeConverter =
+        new(v => v == null ? null : v.ToString(),
+            v => v == null ? null : Enum.Parse<SubscriptionPricingType>(v));
+
+    public static readonly ValueConverter<BlockPricingDimension, string> BlockPricingDimensionConverter =
+        new(v => v.ToString(), v => Enum.Parse<BlockPricingDimension>(v));
+
+    public static readonly ValueConverter<PercentOfTotalBase?, string?> PercentOfTotalBaseConverter =
+        new(v => v == null ? null : v.ToString(),
+            v => v == null ? null : Enum.Parse<PercentOfTotalBase>(v));
+
+    public static readonly ValueConverter<TermDiscountLevel?, string?> TermDiscountLevelConverter =
+        new(v => v == null ? null : v.ToString(),
+            v => v == null ? null : Enum.Parse<TermDiscountLevel>(v));
+
+    public static readonly ValueConverter<AssetConversionBehavior, string> AssetConversionBehaviorConverter =
+        new(v => v.ToString(), v => Enum.Parse<AssetConversionBehavior>(v));
+
+    public static readonly ValueConverter<AssetAmendmentBehavior?, string?> AssetAmendmentBehaviorConverter =
+        new(v => v == null ? null : v.ToString(),
+            v => v == null ? null : Enum.Parse<AssetAmendmentBehavior>(v));
+
+    public static readonly ValueConverter<SubscriptionType, string> SubscriptionTypeConverter =
+        new(v => v.ToString(), v => Enum.Parse<SubscriptionType>(v));
+
+    public static readonly ValueConverter<ChargeType, string> ChargeTypeConverter =
+        new(v => v.ToString(), v => Enum.Parse<ChargeType>(v));
+
+    public static readonly ValueConverter<BillingType?, string?> BillingTypeConverter =
+        new(v => v == null ? null : v.ToString(),
+            v => v == null ? null : Enum.Parse<BillingType>(v));
+
+    public static readonly ValueConverter<ProductAttributeType, string> ProductAttributeTypeConverter =
+        new(v => v.ToString(), v => Enum.Parse<ProductAttributeType>(v));
+
+    public static readonly ValueConverter<PriceRuleOperator, string> PriceRuleOperatorConverter =
+        new(v => v.ToString(), v => Enum.Parse<PriceRuleOperator>(v));
+
 }

@@ -27,18 +27,21 @@ public sealed class SalesPipelineEntry
     public bool IsLost { get; private set; }
     public bool IsOpen => !IsWon && !IsLost;
     public DateTimeOffset LastUpdated { get; private set; }
+    public int? ReadinessScore { get; private set; }
+    public string? PurchaseLikelihood { get; private set; }
 
     // EF Core constructor
     private SalesPipelineEntry() { }
-
     public static SalesPipelineEntry CreateFromLeadQualified(
-        TenantId tenantId,
-        Guid opportunityId,
-        Guid accountId,
-        Guid businessUnitId,
-        string accountName,
-        string opportunityName,
-        decimal estimatedValue)
+    TenantId tenantId,
+    Guid opportunityId,
+    Guid accountId,
+    Guid businessUnitId,
+    string accountName,
+    string opportunityName,
+    decimal estimatedValue,
+    int? readinessScore = null,
+    string? purchaseLikelihood = null)
     {
         if (opportunityId == Guid.Empty)
             throw new ArgumentException("OpportunityId is required.", nameof(opportunityId));
@@ -49,19 +52,21 @@ public sealed class SalesPipelineEntry
 
         return new SalesPipelineEntry
         {
-            Id              = PipelineEntryId.New(),
-            TenantId        = tenantId,
-            OpportunityId   = opportunityId,
-            AccountId       = accountId,
-            BusinessUnitId  = businessUnitId,
-            AccountName     = accountName.Trim(),
+            Id = PipelineEntryId.New(),
+            TenantId = tenantId,
+            OpportunityId = opportunityId,
+            AccountId = accountId,
+            BusinessUnitId = businessUnitId,
+            AccountName = accountName.Trim(),
             OpportunityName = opportunityName.Trim(),
-            CurrentStage    = "Qualification",
-            EstimatedValue  = estimatedValue,
+            CurrentStage = "Qualification",
+            EstimatedValue = estimatedValue,
             ProbabilityPercent = 10m,
-            IsWon           = false,
-            IsLost          = false,
-            LastUpdated     = DateTimeOffset.UtcNow,
+            IsWon = false,
+            IsLost = false,
+            LastUpdated = DateTimeOffset.UtcNow,
+            ReadinessScore = readinessScore,
+            PurchaseLikelihood = purchaseLikelihood,
         };
     }
 

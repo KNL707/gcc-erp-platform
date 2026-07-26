@@ -4,6 +4,7 @@ using IESEnterprise.Api.Seed;
 using IESEnterprise.AuditLog.Infrastructure.DependencyInjection;
 using IESEnterprise.AuditLog.Infrastructure.Messaging;
 using IESEnterprise.CampaignManagement.Infrastructure.DependencyInjection;
+using IESEnterprise.CampaignManagement.Infrastructure.Messaging;
 using IESEnterprise.CustomerRelationship.Infrastructure.DependencyInjection;
 using IESEnterprise.CustomerRelationship.Infrastructure.Messaging;
 using IESEnterprise.EnterpriseStructure.Infrastructure.Extensions;
@@ -254,6 +255,8 @@ builder.Services.AddOpenApi();
 builder.Services.AddHostedService<OpenIddictSeeder>();
 builder.Services.AddHostedService<DevTenantSeeder>();
 builder.Services.AddHostedService<PlatformOperatorSeeder>();
+builder.Services.AddHostedService<CampaignOutboxPublisher>();
+builder.Services.AddHostedService<CrmOutboxPublisher>();
 
 // ── Session 6 — ApiRateLimitPerMinute: hard-block, no bypass ──────────────────
 // TenantQuotaContext is populated once per request (see the small middleware

@@ -72,6 +72,7 @@ public static class CustomerRelationshipExtensions
         services.AddScoped<IOpportunityStageAttachmentRepository, SqlServerOpportunityStageAttachmentRepository>();
         services.AddScoped<IOpportunityStageHistoryRepository, SqlServerOpportunityStageHistoryRepository>();
         services.AddScoped<PoolTenantConnectionInterceptor>();
+        services.AddScoped<CrmOutboxDispatcher>();
 
         // ── MediatR ────────────────────────────────────────────────────────────
         services.AddMediatR(cfg =>

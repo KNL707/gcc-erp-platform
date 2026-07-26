@@ -127,6 +127,20 @@
                     <RadzenPanelMenuItem Text="Price Lists" Icon="price_change" Path="/sales/price-lists" />
                     <RadzenPanelMenuItem Text="Territories" Icon="map" Path="/sales/territories" />
                     <RadzenPanelMenuItem Text="Methods" Icon="playlist_add_check" Path="/sales/methods" />
+
+                    @* Pricing Setup — CPQ admin screens (Session 5). Narrower than the
+                       rest of Sales: IsAdmin or Sales Manager/Director only, not plain
+                       Sales Representative — see IsSalesManager comment above. *@
+                    @if (IsAdmin || IsSalesManager)
+                    {
+                        <RadzenPanelMenuItem Text="Pricing Setup" Icon="tune" Expanded="false">
+                            <ChildContent>
+                                <RadzenPanelMenuItem Text="Product Catalog" Icon="inventory_2" Path="/sales/products" />
+                                <RadzenPanelMenuItem Text="Price Books" Icon="menu_book" Path="/sales/price-books" />
+                                <RadzenPanelMenuItem Text="Pricing Rules" Icon="rule" Path="/sales/pricing-rules" />
+                            </ChildContent>
+                        </RadzenPanelMenuItem>
+                    }
                 </RadzenPanelMenuItem>
             }
 
@@ -297,6 +311,16 @@
     private bool IsSalesRole =>
         CurrentUser.IsInRole("Sales Manager / Director") ||
         CurrentUser.IsInRole("Sales Representative");
+
+    // Granular check used for pricing/catalog admin screens (Product Catalog,
+    // Price Books, Pricing Rules) — narrower than IsSalesRole. These are
+    // setup/admin screens (who defines prices), not day-to-day rep screens
+    // (Pipeline/Quotes — who executes against them), mirroring how Finance
+    // below narrows Ledger vs Chart of Accounts by granular role rather than
+    // the whole-section check. Widen to IsSalesRole if reps should also
+    // manage pricing setup.
+    private bool IsSalesManager =>
+        CurrentUser.IsInRole("Sales Manager / Director");
 
     private bool IsAccountMgr =>
         CurrentUser.IsInRole("AccountManager");

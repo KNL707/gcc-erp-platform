@@ -55,8 +55,8 @@
                 <RadzenFormField Text="Select Contact" Variant="Variant.Outlined">
                     <RadzenDropDown @bind-Value="_enrollContactId"
                                     Data="_contactDisplays"
-                                    TextProperty="Name"
-                                    ValueProperty="Id"
+                                    TextProperty="FullName"
+                                    ValueProperty="ContactId"
                                     Placeholder="Select a contact..."
                                     Style="width:300px;"
                                     Disabled="@(_loadingContacts || _contactDisplays.Count == 0)" />
@@ -180,16 +180,15 @@
 
     [Parameter] public Guid CampaignId { get; set; }
 
-    // ── Local picker class ───────────────────────────────────────────────────
-    private sealed class ContactDisplay
-    {
-        public Guid   Id   { get; set; }
-        public string Name { get; set; } = string.Empty;
-    }
+    // Session 3: switched from Api.ListContactsAsync/local ContactDisplay to
+    // the same ContactPickerDto source CampaignSegments.razor already uses
+    // (Session 2) — that DTO carries Email, which this screen needs to pass
+    // through on enroll (CampaignEnrollment.Email / EnrollmentStepAdvanced).
+    // The local ContactDisplay class is gone — ContactPickerDto is used directly.
 
     // ── State ────────────────────────────────────────────────────────────────
     private IReadOnlyList<IESEnterprise.Web.Services.EnrollmentDto> _enrollments = [];
-    private List<ContactDisplay> _contactDisplays = [];
+    private List<IESEnterprise.Web.Services.ContactPickerDto> _contactDisplays = [];
     private IESEnterprise.Web.Services.WorkflowCampaignDetailDto?   _campaignDetail;
 
     private bool _loading;
@@ -234,15 +233,9 @@
         _loadingContacts = true;
         try
         {
-            var result = await Api.ListContactsAsync(
+            var contacts = await Api.ListContactsForPickerAsync(
                 UserContext.TenantId.Value, ActiveBusinessUnitId);
-            _contactDisplays = result?
-                .Select(c => new ContactDisplay
-                {
-                    Id   = c.ContactId,
-                    Name = $"{c.FirstName} {c.LastName}".Trim()
-                })
-                .ToList() ?? [];
+            _contactDisplays = contacts?.ToList() ?? [];
         }
         catch (HttpRequestException) { }
         finally { _loadingContacts = false; }
@@ -271,12 +264,19 @@
         _enrolling = true;
         try
         {
+            // Session 3: email captured here, once, at enroll time — same
+            // pattern as CampaignSegments.razor (Session 2). No cross-context
+            // lookup happens later; WorkflowStepExecutor reads it straight
+            // off the enrollment/event.
+            var selectedContact = _contactDisplays.FirstOrDefault(c => c.ContactId == _enrollContactId);
+
             await Api.EnrollContactAsync(
                 new IESEnterprise.Web.Services.EnrollContactRequest(
                     UserContext.TenantId.Value,
                     ActiveBusinessUnitId,
                     CampaignId,
-                    _enrollContactId));
+                    _enrollContactId,
+                    selectedContact?.Email ?? string.Empty));
 
             Notifications.Notify(NotificationSeverity.Success, "Enrolled",
                 $"{ResolveContactName(_enrollContactId)} enrolled successfully.");
@@ -381,8 +381,8 @@
     // ── Helpers ───────────────────────────────────────────────────────────────
     private string ResolveContactName(Guid contactId)
     {
-        var match = _contactDisplays.FirstOrDefault(c => c.Id == contactId);
-        return match?.Name ?? contactId.ToString("N")[..8] + "…";
+        var match = _contactDisplays.FirstOrDefault(c => c.ContactId == contactId);
+        return match?.FullName ?? contactId.ToString("N")[..8] + "…";
     }
 
     private string ResolveStepLabel(Guid? stepId)

@@ -1,0 +1,289 @@
+@page "/sales/price-books"
+@attribute [Authorize]
+@inject IESEnterprise.Web.Services.ApiClient Api
+@inject IESEnterprise.Web.Auth.ICurrentUserContext UserContext
+@inject NavigationManager Nav
+@inject NotificationService Notifications
+
+<PageTitle>Price Books</PageTitle>
+
+<RadzenStack Gap="1.5rem">
+    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center"
+                 JustifyContent="JustifyContent.SpaceBetween">
+        <RadzenText TextStyle="TextStyle.H4">Price Books</RadzenText>
+        <RadzenButton Text="New Price Book" Icon="add" ButtonStyle="ButtonStyle.Primary"
+                      Size="ButtonSize.Small" Click="@(() => _showCreate = true)" />
+    </RadzenStack>
+
+    @* ── Create form ─────────────────────────────────────────────────────────── *@
+    @if (_showCreate)
+    {
+        <RadzenCard>
+            <RadzenStack Gap="1rem">
+                <RadzenText TextStyle="TextStyle.H6">Create Price Book</RadzenText>
+
+                <RadzenFormField Text="Name" Variant="Variant.Outlined">
+                    <RadzenTextBox @bind-Value="_newName" Style="width:100%;" />
+                </RadzenFormField>
+
+                <RadzenStack Orientation="Orientation.Horizontal" Gap="1rem">
+                    <RadzenFormField Text="Effective From" Variant="Variant.Outlined">
+                        <RadzenDatePicker TValue="DateTime" @bind-Value="_newEffectiveFrom"
+                                          DateFormat="dd MMM yyyy" />
+                    </RadzenFormField>
+                    <RadzenFormField Text="Effective To (optional)" Variant="Variant.Outlined">
+                        <RadzenDatePicker TValue="DateTime?" @bind-Value="_newEffectiveTo"
+                                          DateFormat="dd MMM yyyy" />
+                    </RadzenFormField>
+                </RadzenStack>
+
+                <RadzenFormField Text="Restrict to current Business Unit" Variant="Variant.Outlined">
+                    <RadzenSwitch @bind-Value="_newRestrictToBu" />
+                </RadzenFormField>
+                @if (!_newRestrictToBu)
+                {
+                    <RadzenText TextStyle="TextStyle.Caption">
+                        Off = tenant-wide. Every business unit will see this price book.
+                    </RadzenText>
+                }
+
+                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
+                    <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
+                                  Click="@CancelCreate" />
+                    <RadzenButton Text="Create" ButtonStyle="ButtonStyle.Primary"
+                                  IsBusy="_saving" Click="@CreateAsync" />
+                </RadzenStack>
+            </RadzenStack>
+        </RadzenCard>
+    }
+
+    @* ── Add Entry panel ──────────────────────────────────────────────────────── *@
+    @if (_addingEntryTo is not null)
+    {
+        <RadzenCard Style="max-width:560px;">
+            <RadzenStack Gap="1rem">
+                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center">
+                    <RadzenText TextStyle="TextStyle.Subtitle1">Add Entry — @_addingEntryTo.Name</RadzenText>
+                    <RadzenButton Icon="close" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.ExtraSmall"
+                                  Click="@CloseAddEntry" />
+                </RadzenStack>
+
+                @if (_products.Count == 0)
+                {
+                    <RadzenAlert AlertStyle="AlertStyle.Info" ShowIcon="true" Variant="Variant.Flat">
+                        No products found for this tenant. Create a product in the
+                        Product Catalog first.
+                    </RadzenAlert>
+                }
+
+                <RadzenFormField Text="Product" Variant="Variant.Outlined">
+                    <RadzenDropDown TValue="Guid" @bind-Value="_entryProductId"
+                                    Data="_products" TextProperty="Name" ValueProperty="ProductId"
+                                    Style="width:100%;" Disabled="@(_products.Count == 0)" />
+                </RadzenFormField>
+
+                <RadzenStack Orientation="Orientation.Horizontal" Gap="1rem">
+                    <RadzenFormField Text="Unit Price" Variant="Variant.Outlined">
+                        <RadzenNumeric TValue="decimal" @bind-Value="_entryUnitPrice" Min="0" />
+                    </RadzenFormField>
+                    <RadzenFormField Text="Currency" Variant="Variant.Outlined">
+                        <RadzenDropDown TValue="string" @bind-Value="_entryCurrencyCode"
+                                        Data="_currencyOptions" />
+                    </RadzenFormField>
+                </RadzenStack>
+
+                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
+                    <RadzenButton Text="Add Entry" Icon="add" ButtonStyle="ButtonStyle.Primary"
+                                  IsBusy="_addingEntry"
+                                  Disabled="@(_entryProductId == Guid.Empty)"
+                                  Click="@AddEntryAsync" />
+                </RadzenStack>
+            </RadzenStack>
+        </RadzenCard>
+    }
+
+    <RadzenCard>
+        @if (_loading)
+        {
+            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" AlignItems="AlignItems.Center">
+                <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate"
+                                           Size="ProgressBarCircularSize.Small" />
+                <RadzenText>Loading price books...</RadzenText>
+            </RadzenStack>
+        }
+        else
+        {
+            <RadzenDataGrid Data="_priceBooks" TItem="IESEnterprise.SalesManagement.Application.Queries.PriceBookSummaryDto"
+                            AllowPaging="true" PageSize="15" AllowSorting="true"
+                            EmptyText="No price books found.">
+                <Columns>
+
+                    <RadzenDataGridColumn TItem="IESEnterprise.SalesManagement.Application.Queries.PriceBookSummaryDto"
+                                          Property="Name" Title="Name" Width="220px" />
+
+                    <RadzenDataGridColumn TItem="IESEnterprise.SalesManagement.Application.Queries.PriceBookSummaryDto"
+                                          Title="Scope" Width="180px">
+                        <Template Context="row">
+                            @(row.BusinessUnitId is null ? "Tenant-wide" : ResolveBuName(row.BusinessUnitId.Value))
+                        </Template>
+                    </RadzenDataGridColumn>
+
+                    <RadzenDataGridColumn TItem="IESEnterprise.SalesManagement.Application.Queries.PriceBookSummaryDto"
+                                          Property="EntryCount" Title="Entries" Width="100px" />
+
+                    <RadzenDataGridColumn TItem="IESEnterprise.SalesManagement.Application.Queries.PriceBookSummaryDto"
+                                          Property="IsActive" Title="Status" Width="110px">
+                        <Template Context="row">
+                            <RadzenBadge BadgeStyle="@(row.IsActive ? BadgeStyle.Success : BadgeStyle.Danger)"
+                                         Text="@(row.IsActive ? "Active" : "Inactive")" />
+                        </Template>
+                    </RadzenDataGridColumn>
+
+                    @* ── Actions column ──────────────────────────────────────── *@
+                    <RadzenDataGridColumn TItem="IESEnterprise.SalesManagement.Application.Queries.PriceBookSummaryDto"
+                                          Title="" Width="130px" Sortable="false">
+                        <Template Context="row">
+                            <RadzenButton Icon="playlist_add" Text="Add Entry"
+                                          Size="ButtonSize.ExtraSmall"
+                                          ButtonStyle="ButtonStyle.Info"
+                                          Click="@(() => OpenAddEntry(row))" />
+                        </Template>
+                    </RadzenDataGridColumn>
+
+                </Columns>
+            </RadzenDataGrid>
+        }
+    </RadzenCard>
+</RadzenStack>
+
+@code {
+    [CascadingParameter(Name = "ActiveBusinessUnitId")]
+    private Guid ActiveBusinessUnitId { get; set; }
+
+    private Guid _loadedBuId;
+    private IReadOnlyList<IESEnterprise.SalesManagement.Application.Queries.PriceBookSummaryDto> _priceBooks = [];
+    private List<IESEnterprise.SalesManagement.Application.Queries.ProductSummaryDto> _products = [];
+    private Dictionary<Guid, string> _buNames = [];
+    private bool _loading;
+    private bool _saving;
+
+    // Create form state
+    private bool _showCreate;
+    private string _newName = string.Empty;
+    private DateTime _newEffectiveFrom = DateTime.Today;
+    private DateTime? _newEffectiveTo;
+    private bool _newRestrictToBu;
+
+    // Add Entry panel state
+    private IESEnterprise.SalesManagement.Application.Queries.PriceBookSummaryDto? _addingEntryTo;
+    private Guid _entryProductId = Guid.Empty;
+    private decimal _entryUnitPrice;
+    private string _entryCurrencyCode = "AED";
+    private bool _addingEntry;
+
+    private readonly List<string> _currencyOptions = ["AED", "SAR", "BHD", "USD"];
+
+    protected override async Task OnInitializedAsync()
+    {
+        await ((IESEnterprise.Web.Auth.BlazorCurrentUserContext)UserContext).InitialiseAsync();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (ActiveBusinessUnitId == Guid.Empty || ActiveBusinessUnitId == _loadedBuId) return;
+        if (!RendererInfo.IsInteractive) return;
+        _loadedBuId = ActiveBusinessUnitId;
+        try { await LoadAsync(); } catch (HttpRequestException) { }
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            var tenantId = UserContext.TenantId.Value;
+
+            // Rule 5.26 pattern — load in parallel, build a lookup dictionary
+            // for the cross-aggregate BU-name display instead of a server join.
+            // Products loaded tenant-wide (not BU-scoped) — a tenant-wide
+            // PriceBook's entries can span products from any BU under the
+            // tenant; see ListProductsByTenantQuery.
+            var booksTask = Api.ListPriceBooksAsync(tenantId, ActiveBusinessUnitId);
+            var productsTask = Api.ListProductsByTenantAsync(tenantId);
+            var busTask = Api.ListBusinessUnitsForTenantAsync(tenantId);
+            await Task.WhenAll(booksTask, productsTask, busTask);
+
+            // _priceBooks = booksTask.Result ?? [];
+            // _products = productsTask.Result?.ToList() ?? [];
+            _buNames = busTask.Result?.ToDictionary(b => b.Id, b => b.Name) ?? [];
+        }
+        catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message); }
+        finally { _loading = false; }
+    }
+
+    private string ResolveBuName(Guid businessUnitId) =>
+        _buNames.TryGetValue(businessUnitId, out var name) ? name : businessUnitId.ToString()[..8];
+
+    // ── Create ────────────────────────────────────────────────────────────────
+
+    private void CancelCreate()
+    {
+        _showCreate = false;
+        _newName = string.Empty;
+        _newEffectiveFrom = DateTime.Today;
+        _newEffectiveTo = null;
+        _newRestrictToBu = false;
+    }
+
+    private async Task CreateAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_newName))
+        { Notifications.Notify(NotificationSeverity.Warning, "Validation", "Name is required."); return; }
+
+        _saving = true;
+        try
+        {
+            await Api.CreatePriceBookAsync(new IESEnterprise.Web.Services.CreatePriceBookRequest(
+                UserContext.TenantId.Value,
+                _newName,
+                DateOnly.FromDateTime(_newEffectiveFrom),
+                _newRestrictToBu ? ActiveBusinessUnitId : null,
+                _newEffectiveTo.HasValue ? DateOnly.FromDateTime(_newEffectiveTo.Value) : null));
+            Notifications.Notify(NotificationSeverity.Success, "Created", "Price book created.");
+            CancelCreate();
+            await LoadAsync();
+        }
+        catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message); }
+        finally { _saving = false; }
+    }
+
+    // ── Add Entry ─────────────────────────────────────────────────────────────
+
+    private void OpenAddEntry(IESEnterprise.SalesManagement.Application.Queries.PriceBookSummaryDto book)
+    {
+        _addingEntryTo = book;
+        _entryProductId = Guid.Empty;
+        _entryUnitPrice = 0;
+        _entryCurrencyCode = "AED";
+    }
+
+    private void CloseAddEntry() => _addingEntryTo = null;
+
+    private async Task AddEntryAsync()
+    {
+        if (_addingEntryTo is null || _entryProductId == Guid.Empty) return;
+
+        _addingEntry = true;
+        try
+        {
+            await Api.AddPriceBookEntryAsync(_addingEntryTo.PriceBookId,
+                new IESEnterprise.Web.Services.AddPriceBookEntryRequest(
+                    UserContext.TenantId.Value, _entryProductId, _entryUnitPrice, _entryCurrencyCode));
+            Notifications.Notify(NotificationSeverity.Success, "Added", "Entry added to price book.");
+            CloseAddEntry();
+            await LoadAsync();
+        }
+        catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message); }
+        finally { _addingEntry = false; }
+    }
+}

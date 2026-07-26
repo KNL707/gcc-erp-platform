@@ -1,5 +1,6 @@
 ﻿using IESEnterprise.Api.Endpoints;
 using IESEnterprise.CampaignManagement.Application.Commands;
+using IESEnterprise.SalesManagement.Application.Queries;
 using IESEnterprise.Web.Auth;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -19,43 +20,43 @@ public sealed class ApiClient
     private readonly TenantSlugAccessor _slugAccessor;
     private readonly BearerTokenAccessor _tokenAccessor;
 
-    private static readonly JsonSerializerOptions _json = new()
-    {
-        PropertyNameCaseInsensitive = true,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-        Converters = { new JsonStringEnumConverter() }
-    };
+        private static readonly JsonSerializerOptions _json = new()
+        {
+            PropertyNameCaseInsensitive = true,
+            DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+            Converters = { new JsonStringEnumConverter() }
+        };
 
-    public ApiClient(IHttpClientFactory factory, TenantSlugAccessor slugAccessor, BearerTokenAccessor tokenAccessor)
-    {
-        _http = factory.CreateClient("api");
-        _slugAccessor = slugAccessor;
-        _tokenAccessor = tokenAccessor;
-    }
+        public ApiClient(IHttpClientFactory factory, TenantSlugAccessor slugAccessor, BearerTokenAccessor tokenAccessor)
+        {
+            _http = factory.CreateClient("api");
+            _slugAccessor = slugAccessor;
+            _tokenAccessor = tokenAccessor;
+        }
 
-    // ── Helpers ───────────────────────────────────────────────────────────────
+        // ── Helpers ───────────────────────────────────────────────────────────────
 
-    private void AddTenantHeader(HttpRequestMessage request)
-    {
-        var slug = _slugAccessor.Slug;
-        if (!string.IsNullOrWhiteSpace(slug))
-            request.Headers.TryAddWithoutValidation("X-Tenant-Slug", slug);
+        private void AddTenantHeader(HttpRequestMessage request)
+        {
+            var slug = _slugAccessor.Slug;
+            if (!string.IsNullOrWhiteSpace(slug))
+                request.Headers.TryAddWithoutValidation("X-Tenant-Slug", slug);
 
-        var token = _tokenAccessor.Token;
-        if (!string.IsNullOrWhiteSpace(token))
-            request.Headers.Authorization =
-                new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
-    }
+            var token = _tokenAccessor.Token;
+            if (!string.IsNullOrWhiteSpace(token))
+                request.Headers.Authorization =
+                    new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+        }
 
-    private async Task<T?> GetAsync<T>(string url, CancellationToken ct = default)
-        where T : class
-    {
-        using var request = new HttpRequestMessage(HttpMethod.Get, url);
-        AddTenantHeader(request);
-        var response = await _http.SendAsync(request, ct);
-        response.EnsureSuccessStatusCode();
-        return await response.Content.ReadFromJsonAsync<T>(_json, ct);
-    }
+        private async Task<T?> GetAsync<T>(string url, CancellationToken ct = default)
+            where T : class
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            AddTenantHeader(request);
+            var response = await _http.SendAsync(request, ct);
+            response.EnsureSuccessStatusCode();
+            return await response.Content.ReadFromJsonAsync<T>(_json, ct);
+        }
 
     private async Task<TResult> PostStructAsync<TCommand, TResult>(
         string url, TCommand command, CancellationToken ct = default)
@@ -390,6 +391,12 @@ public sealed class ApiClient
         PutAsync($"/api/crm/accounts/{id}",
             new UpdateAccountApiRequest(tenantId, businessUnitId, request.Name, request.Industry,
                 request.Website, request.BillingCity, request.BillingCountry), ct);
+    public Task UpdateLeadDetailsAsync(Guid tenantId, Guid businessUnitId, Guid id,
+    UpdateLeadDetailsApiRequest request, CancellationToken ct = default) =>
+    PutAsync($"/api/crm/leads/{id}",
+        new UpdateLeadDetailsApiRequest(tenantId, businessUnitId, request.FirstName,
+            request.LastName, request.Email, request.Phone, request.Company,
+            request.JobTitle, request.EstimatedBudget), ct);
 
     public Task DeactivateAccountAsync(Guid tenantId, Guid businessUnitId, Guid id,
         CancellationToken ct = default) =>
@@ -496,6 +503,7 @@ public sealed class ApiClient
     // Session 6 — contact picker (active contacts + AccountName, server-side join)
     public Task<IReadOnlyList<ContactPickerDto>?> ListContactsForPickerAsync(Guid tenantId, Guid businessUnitId, CancellationToken ct = default) =>
         GetAsync<IReadOnlyList<ContactPickerDto>>($"/api/crm/contacts/picker?tenantId={tenantId}&businessUnitId={businessUnitId}", ct);
+
 
     // =========================================================================
     // CRM — Opportunities
@@ -665,6 +673,9 @@ public sealed class ApiClient
     public Task<Guid> CreateQuoteAsync(CreateQuoteRequest request, CancellationToken ct = default) =>
         PostStructAsync<CreateQuoteRequest, Guid>("/api/sales/quotes", request, ct);
 
+    public Task UpdateQuoteHeaderAsync(Guid quoteId, UpdateQuoteHeaderRequest request, CancellationToken ct = default) =>
+        PutAsync($"/api/sales/quotes/{quoteId}/header", request, ct);
+
     public Task AddQuoteLineAsync(Guid id, AddQuoteLineRequest request, CancellationToken ct = default) =>
         PostAsync($"/api/sales/quotes/{id}/lines", request, ct);
 
@@ -673,6 +684,70 @@ public sealed class ApiClient
 
     public Task ApproveQuoteAsync(Guid id, ApproveQuoteRequest request, CancellationToken ct = default) =>
         PutAsync($"/api/sales/quotes/{id}/approve", request, ct);
+
+
+    public Task<IReadOnlyList<PendingApprovalQuoteDto>?> ListQuotesPendingApprovalAsync(
+        Guid tenantId, Guid businessUnitId, string? requiredApproverRole = null,
+        CancellationToken ct = default)
+    {
+        var qs = BuildQueryString(
+            ("tenantId", tenantId.ToString()),
+            ("businessUnitId", businessUnitId.ToString()),
+            ("requiredApproverRole", requiredApproverRole));
+        return GetAsync<IReadOnlyList<PendingApprovalQuoteDto>>($"/api/sales/quotes/pending-approval{qs}", ct);
+    }
+
+
+    public Task<QuoteDetailDto?> GetQuoteDetailAsync(
+        Guid tenantId, Guid quoteId, CancellationToken ct = default)
+    {
+        var qs = BuildQueryString(("tenantId", tenantId.ToString()));
+        return GetAsync<QuoteDetailDto>($"/api/sales/quotes/{quoteId}{qs}", ct);
+    }
+
+    // =========================================================================
+    // SALES — Products
+    // =========================================================================
+
+    public Task<IReadOnlyList<ProductSummaryDto>?> ListProductsAsync(
+        Guid tenantId, Guid businessUnitId, CancellationToken ct = default)
+    {
+        var qs = BuildQueryString(
+            ("tenantId", tenantId.ToString()), ("businessUnitId", businessUnitId.ToString()));
+        return GetAsync<IReadOnlyList<ProductSummaryDto>>($"/api/sales/products{qs}", ct);
+    }
+
+    public Task<Guid> CreateProductAsync(CreateProductRequest request, CancellationToken ct = default) =>
+        PostStructAsync<CreateProductRequest, Guid>("/api/sales/products", request, ct);
+
+    public Task ActivateProductAsync(
+        Guid productId, ProductLifecycleRequest request, CancellationToken ct = default) =>
+        PutAsync($"/api/sales/products/{productId}/activate", request, ct);
+
+    public Task DeactivateProductAsync(
+        Guid productId, ProductLifecycleRequest request, CancellationToken ct = default) =>
+        PutAsync($"/api/sales/products/{productId}/deactivate", request, ct);
+
+    // Tenant-wide product list (no BU filter) — for PriceBooks.razor's Add
+    // Entry picker on tenant-wide price books. See ProductLifecycleRequest
+    // note above and SalesQueries.cs's ListProductsByTenantQuery comment.
+    public Task<IReadOnlyList<ProductSummaryDto>?> ListProductsByTenantAsync(
+        Guid tenantId, CancellationToken ct = default)
+    {
+        var qs = BuildQueryString(("tenantId", tenantId.ToString()));
+        return GetAsync<IReadOnlyList<ProductSummaryDto>>($"/api/sales/products/by-tenant{qs}", ct);
+    }
+
+    public Task<IReadOnlyList<ProductFamilyDto>?> ListProductFamiliesAsync(
+        Guid tenantId, CancellationToken ct = default)
+    {
+        var qs = BuildQueryString(("tenantId", tenantId.ToString()));
+        return GetAsync<IReadOnlyList<ProductFamilyDto>>($"/api/sales/product-families{qs}", ct);
+    }
+
+    public Task<Guid> CreateProductFamilyAsync(
+        CreateProductFamilyRequest request, CancellationToken ct = default) =>
+        PostStructAsync<CreateProductFamilyRequest, Guid>("/api/sales/product-families", request, ct);
 
     // =========================================================================
     // SALES — Price Books
@@ -694,6 +769,54 @@ public sealed class ApiClient
         PostStructAsync<AddPriceBookEntryRequest, Guid>(
             $"/api/sales/price-books/{priceBookId}/entries", request, ct);
 
+    // =========================================================================
+    // SALES — Price Rules
+    // =========================================================================
+    // NOTE: returns the Application-layer PriceRuleSummaryDto directly (via the
+    // existing `using IESEnterprise.SalesManagement.Application.Queries;` at the
+    // top of this file) — deliberately NOT re-declared as a local record here.
+    // PriceBookSummaryDto below IS locally re-declared with a different shape
+    // than the server actually returns (Id/ItemCount vs PriceBookId/EntryCount),
+    // which silently deserializes those two fields to default values. Flagging,
+    // not fixing here — out of scope for this change. Follow the Application-DTO
+    // pattern for new additions to avoid repeating that bug.
+
+    public Task<IReadOnlyList<PriceRuleSummaryDto>?> ListPriceRulesAsync(
+        Guid tenantId, Guid businessUnitId, CancellationToken ct = default)
+    {
+        var qs = BuildQueryString(
+            ("tenantId", tenantId.ToString()), ("businessUnitId", businessUnitId.ToString()));
+        return GetAsync<IReadOnlyList<PriceRuleSummaryDto>>($"/api/sales/price-rules{qs}", ct);
+    }
+
+    public Task<Guid> CreatePriceRuleAsync(CreatePriceRuleRequest request, CancellationToken ct = default) =>
+        PostStructAsync<CreatePriceRuleRequest, Guid>("/api/sales/price-rules", request, ct);
+
+    public Task<Guid> AddPriceRuleConditionAsync(
+        Guid priceRuleId, AddPriceRuleConditionRequest request, CancellationToken ct = default) =>
+        PostStructAsync<AddPriceRuleConditionRequest, Guid>(
+            $"/api/sales/price-rules/{priceRuleId}/conditions", request, ct);
+
+    // =========================================================================
+    // SALES — Discount Schedules
+    // =========================================================================
+
+    public Task<IReadOnlyList<DiscountScheduleSummaryDto>?> ListDiscountSchedulesAsync(
+        Guid tenantId, Guid businessUnitId, CancellationToken ct = default)
+    {
+        var qs = BuildQueryString(
+            ("tenantId", tenantId.ToString()), ("businessUnitId", businessUnitId.ToString()));
+        return GetAsync<IReadOnlyList<DiscountScheduleSummaryDto>>($"/api/sales/discount-schedules{qs}", ct);
+    }
+
+    public Task<Guid> CreateDiscountScheduleAsync(
+        CreateDiscountScheduleRequest request, CancellationToken ct = default) =>
+        PostStructAsync<CreateDiscountScheduleRequest, Guid>("/api/sales/discount-schedules", request, ct);
+
+    public Task<Guid> AddDiscountScheduleTierAsync(
+        Guid discountScheduleId, AddDiscountScheduleTierRequest request, CancellationToken ct = default) =>
+        PostStructAsync<AddDiscountScheduleTierRequest, Guid>(
+            $"/api/sales/discount-schedules/{discountScheduleId}/tiers", request, ct);
 
     // =========================================================================
     // SALES — Methods & Territories
@@ -1002,10 +1125,9 @@ public sealed class ApiClient
         Guid tenantId, Guid segmentId, CancellationToken ct = default)
         => GetAsync<IReadOnlyList<SegmentMemberDto>>($"/api/campaigns/segments/{segmentId}/members?tenantId={tenantId}", ct);
 
-    public sealed record SegmentMemberInput(Guid ContactId, string? Email);
-
-    public sealed record AddSegmentMembersRequest(
-        Guid TenantId, Guid BusinessUnitId, IReadOnlyList<SegmentMemberInput> Members);
+    public Task AddSegmentMembersAsync(
+        Guid segmentId, AddSegmentMembersRequest request, CancellationToken ct = default)
+        => PostAsync($"/api/campaigns/segments/{segmentId}/members", request, ct);
 
     public Task RemoveSegmentMemberAsync(
         Guid segmentId, Guid contactId, Guid tenantId, Guid businessUnitId, CancellationToken ct = default)
@@ -1371,6 +1493,13 @@ public sealed record LeadDetailDto(
     string? ContactEmail,
     string? ContactPhone);
 
+
+public sealed record UpdateLeadDetailsApiRequest(
+    Guid TenantId, Guid BusinessUnitId,
+    string? FirstName = null, string? LastName = null, string? Email = null,
+    string? Phone = null, string? Company = null, string? JobTitle = null,
+    decimal? EstimatedBudget = null);
+
 // Session 6 — contact picker DTO. Active contacts with AccountName flattened
 // server-side for the "Existing Contact" picker in the Create Lead dialog.
 public sealed record ContactPickerDto(
@@ -1524,16 +1653,37 @@ public sealed record AssignOpportunityRequest(
     Guid AssignedByUserId);
 
 // ── Sales ─────────────────────────────────────────────────────────────────────
-public sealed record PipelineEntryDto(Guid Id, Guid OpportunityId, string Stage, decimal? EstimatedValue, decimal? WeightedValue, bool IsOpen, bool IsWon, bool IsLost);
+public sealed record PipelineEntryDto(Guid Id, Guid OpportunityId, string Stage, decimal? EstimatedValue, decimal? WeightedValue, bool IsOpen, bool IsWon, bool IsLost, int? ReadinessScore, string? PurchaseLikelihood);
 public sealed record ForecastDto(string Stage, int OpportunityCount, decimal TotalWeightedValue);
 public sealed record QuoteSummaryDto(Guid Id, string QuoteNumber, string Status, decimal TotalAmount, DateTimeOffset CreatedAt);
-public sealed record CreateQuoteRequest(Guid TenantId, Guid BusinessUnitId, Guid OpportunityId, string QuoteNumber);
-public sealed record AddQuoteLineRequest(Guid TenantId, Guid BusinessUnitId, string Description, int Quantity, decimal UnitPrice);
+public sealed record CreateQuoteRequest(Guid TenantId,Guid BusinessUnitId,Guid OpportunityId, string QuoteNumber,
+    DateOnly ValidUntil,string? Notes = null,Guid? AccountId = null,Guid? ContactId = null,Guid? SalesRepUserId = null );
+
+public sealed record UpdateQuoteHeaderRequest(Guid TenantId,Guid BusinessUnitId,Guid? AccountId = null,
+    Guid? ContactId = null,Guid? SalesRepUserId = null,decimal? AdditionalDiscountPercent = null,
+    decimal? MarkupPercent = null);
+public sealed record AddQuoteLineRequest(Guid TenantId, Guid BusinessUnitId, string Description, int Quantity, decimal UnitPrice, Guid? ProductId = null, Guid? PriceBookId = null);
 public sealed record IssueQuoteRequest(Guid TenantId, Guid BusinessUnitId);
 public sealed record ApproveQuoteRequest(Guid TenantId, Guid BusinessUnitId);
-public sealed record PriceBookSummaryDto(Guid Id, string Name, bool IsActive, int ItemCount);
+
+public sealed record QuoteLineDto(Guid Id, string Description, int Quantity, decimal UnitPrice, Guid? ProductId,
+                                    string? AppliedPricingMethod, decimal? ListUnitPrice);
+
+public sealed record QuoteDetailDto(Guid Id, string QuoteNumber, string Status, decimal TotalAmount,
+                                    decimal TotalDiscountPercent, IReadOnlyList<QuoteLineDto> Lines);
+public sealed record CreateProductRequest(Guid TenantId, Guid BusinessUnitId, string Name, string CurrencyCode,
+                                        string? ProductCode = null, Guid? ProductFamilyId = null,
+                                        string PricingMethod = "List", bool IsOptional = false, bool IsTaxable = true);
+public sealed record ProductLifecycleRequest(Guid TenantId, Guid BusinessUnitId);
+public sealed record CreateProductFamilyRequest(Guid TenantId, string Name, string? Description = null, int SortOrder = 0);
+public sealed record ProductSummaryDto(Guid Id, string Name, string? ProductCode, string CurrencyCode, string PricingMethod, bool IsOptional, bool IsTaxable, Guid? ProductFamilyId);
 public sealed record CreatePriceBookRequest(Guid TenantId, string Name, DateOnly EffectiveFrom, Guid? BusinessUnitId = null, DateOnly? EffectiveTo = null);
+public sealed record PriceBookSummaryDto(Guid Id, string Name, DateOnly EffectiveFrom, DateOnly? EffectiveTo, bool IsActive);
 public sealed record AddPriceBookEntryRequest(Guid TenantId, Guid ProductId, decimal UnitPrice, string CurrencyCode);
+public sealed record CreatePriceRuleRequest(Guid TenantId, string Name, decimal DiscountPercent, Guid? BusinessUnitId = null, int Priority = 0);
+public sealed record AddPriceRuleConditionRequest(Guid TenantId, string FieldName, string Operator, string Value);
+public sealed record CreateDiscountScheduleRequest(Guid TenantId, string Name, Guid? BusinessUnitId = null, DateTimeOffset? EffectiveFrom = null, DateTimeOffset? EffectiveTo = null);
+public sealed record AddDiscountScheduleTierRequest(Guid TenantId, decimal MinQuantity, decimal? MaxQuantity, decimal DiscountPercent);
 public sealed record SalesMethodDto(Guid Id, string Name, bool IsActive, int StageCount);
 public sealed record CreateSalesMethodRequest(Guid TenantId, Guid BusinessUnitId, string Name);
 public sealed record SalesTerritoryDto(Guid Id, string Name, string TerritoryType, bool IsActive, int RepCount);
@@ -1659,7 +1809,7 @@ public sealed record AddWorkflowStepRequest(Guid TenantId, Guid BusinessUnitId, 
 public sealed record AddWorkflowTransitionRequest(Guid TenantId, Guid BusinessUnitId, Guid CampaignId, Guid FromStepId, Guid ToStepId, int ConditionType);
 public sealed record ActivateWorkflowCampaignRequest(Guid TenantId, Guid BusinessUnitId, Guid CampaignId);
 public sealed record EnrollmentDto(Guid Id, Guid ContactId, string Status, DateTimeOffset EnrolledAt, DateTimeOffset? CompletedAt, Guid? CurrentStepId);
-public sealed record EnrollContactRequest(Guid TenantId, Guid BusinessUnitId, Guid WorkflowCampaignId, Guid ContactId);
+public sealed record EnrollContactRequest(Guid TenantId, Guid BusinessUnitId, Guid WorkflowCampaignId, Guid ContactId, string? ContactEmail = null);
 public sealed record ExitEnrollmentRequest(Guid TenantId, Guid BusinessUnitId, Guid CampaignEnrollmentId, string Reason);
 public sealed record CampaignResponseDto(Guid Id, Guid ContactId, Guid CampaignId, string ResponseType, string? Notes, DateTimeOffset RecordedAt);
 public sealed record RecordCampaignResponseRequest(Guid TenantId, Guid BusinessUnitId, Guid CampaignId, Guid ContactId, int ResponseType, string? Notes);

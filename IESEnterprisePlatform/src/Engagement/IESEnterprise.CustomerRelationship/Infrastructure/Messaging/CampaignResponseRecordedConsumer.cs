@@ -84,9 +84,10 @@ public sealed class CampaignResponseRecordedConsumer : IConsumer<CampaignRespons
         // Resolve contact to get AccountId and display name
         Guid? accountId = null;
         string contactName = string.Empty;
+        ContactResponse? contact = null;
         try
         {
-            var contact = await _mediator.Send(
+            contact = await _mediator.Send(
                 new SystemGetContactQuery(evt.TenantId, evt.ContactId), ct);
             accountId = contact?.AccountId;
             contactName = contact is not null
@@ -110,14 +111,18 @@ public sealed class CampaignResponseRecordedConsumer : IConsumer<CampaignRespons
         try
         {
             leadId = await _mediator.Send(
-                new SystemCreateLeadCommand(
-                    TenantId: evt.TenantId,
-                    BusinessUnitId: evt.BusinessUnitId,
-                    Description: description,
-                    Source: "CampaignResponse",
-                    AccountId: accountId,
-                    ContactId: evt.ContactId),
-                ct);
+                                        new SystemCreateLeadCommand(
+                                            TenantId: evt.TenantId,
+                                            BusinessUnitId: evt.BusinessUnitId,
+                                            Description: description,
+                                            Source: "CampaignResponse",
+                                            AccountId: accountId,
+                                            ContactId: evt.ContactId,
+                                            FirstName: contact?.FirstName,
+                                            LastName: contact?.LastName,
+                                            Email: contact?.Email,
+                                            JobTitle: contact?.JobTitle),
+                                        ct);
 
             Console.WriteLine(
                 $"[INFO] Lead {leadId} created for contact {evt.ContactId}, response={evt.ResponseType}");
@@ -206,11 +211,12 @@ public sealed class CampaignResponseRecordedConsumer : IConsumer<CampaignRespons
 }
 
 // ── System-scoped commands ────────────────────────────────────────────────────
-
 public sealed record SystemCreateLeadCommand(
     Guid TenantId, Guid BusinessUnitId,
     string Description, string Source,
-    Guid? AccountId = null, Guid? ContactId = null) : ISystemCommand<Guid>;
+    Guid? AccountId = null, Guid? ContactId = null,
+    string? FirstName = null, string? LastName = null,
+    string? Email = null, string? JobTitle = null) : ISystemCommand<Guid>;
 
 internal sealed class SystemCreateLeadHandler(ILeadRepository leadRepository)
     : IRequestHandler<SystemCreateLeadCommand, Guid>
@@ -224,8 +230,8 @@ internal sealed class SystemCreateLeadHandler(ILeadRepository leadRepository)
         var accountId = cmd.AccountId.HasValue ? new AccountId(cmd.AccountId.Value) : null;
         var contactId = cmd.ContactId.HasValue ? new ContactId(cmd.ContactId.Value) : null;
 
-        var lead = Lead.Create(tenantId, cmd.BusinessUnitId, cmd.Description,
-                               source, accountId, contactId);
+        var lead = Lead.Create(tenantId, cmd.BusinessUnitId, cmd.Description, source, accountId, contactId,
+            firstName: cmd.FirstName, lastName: cmd.LastName, email: cmd.Email, jobTitle: cmd.JobTitle);
         await leadRepository.AddAsync(lead, ct);
         return lead.Id.Value;
     }
@@ -293,6 +299,7 @@ internal sealed class SystemConvertLeadHandler(
         lead.ConvertToOpportunity(opportunity.Id.Value, cmd.OpportunityTitle);
 
         await opportunityRepository.AddAsync(opportunity, ct);
+        await leadRepository.UpdateAsync(lead, ct);
 
         return opportunity.Id.Value;
     }

@@ -8,16 +8,8 @@ namespace IESEnterprise.SalesManagement.Domain.Aggregates;
 
 /// <summary>
 /// An individual line on a Quote. Owned by Quote — no independent lifecycle.
-///
-/// EXTENDED (Session 2): ProductId/AppliedPricingMethod/PriceBookEntryId are
-/// nullable, additive fields (rule 5.24) recording what PricingEngine
-/// calculated. All null for lines added via the original manual-price
-/// AddLine() — that path is untouched.
-///
-/// EXTENDED (Session 4): ListUnitPrice — the strategy's raw output BEFORE
-/// any PriceRule discount was applied. Needed to compute Quote.TotalDiscountPercent
-/// server-side (see Quote.TotalDiscountPercent). Null for manual-price lines,
-/// same reasoning as the other CPQ-only fields.
+/// Unchanged from Session 4 — bundle nesting (ParentQuoteLineId) is Phase B,
+/// not this pass.
 /// </summary>
 public sealed class QuoteLine : Entity<Guid>
 {
@@ -33,7 +25,6 @@ public sealed class QuoteLine : Entity<Guid>
 
     private QuoteLine() : base(Guid.NewGuid()) { }
 
-    // Original constructor — UNCHANGED signature, still used by AddLine().
     internal QuoteLine(Guid id, string description, int quantity, decimal unitPrice)
         : base(id)
     {
@@ -49,8 +40,6 @@ public sealed class QuoteLine : Entity<Guid>
         UnitPrice = unitPrice;
     }
 
-    // CPQ-aware constructor — used by AddPricedLine(). Session 4 adds the
-    // trailing listUnitPrice parameter.
     internal QuoteLine(
         Guid id, string description, int quantity, decimal unitPrice,
         Guid? productId, string? appliedPricingMethod, Guid? priceBookEntryId,
@@ -75,15 +64,8 @@ public sealed class QuoteLine : Entity<Guid>
 }
 
 /// <summary>
-/// Immutable audit record written when a Quote is approved.
-/// Captures WHO approved, WHAT role they held, and WHAT discount level
-/// they authorised — satisfying Image 3 discount authority audit requirements.
-/// Owned by Quote — no independent lifecycle. THIS is the real shape,
-/// verified against the actual uploaded Quote.cs — no Id, no Comments,
-/// no separate QuoteId column (it's an owned entity via OwnsOne).
-///
-/// EXTENDED (Session 4): TriggeredByDiscountThreshold / RequiredApproverRole
-/// record WHY this approval was gated. Both nullable/additive (rule 5.24).
+/// Immutable audit record written when a Quote is approved. Unchanged from
+/// Session 4.
 /// </summary>
 public sealed class QuoteApprovalAudit
 {
@@ -92,17 +74,9 @@ public sealed class QuoteApprovalAudit
     public string ApproverRole { get; private set; } = null!;
     public decimal MaxDiscountPercent { get; private set; }
     public DateTimeOffset ApprovedAt { get; private set; }
-
-    /// <summary>True if this quote's discount% required approval beyond
-    /// auto-approve authority (i.e. MaxDiscountPercent > 10%, per
-    /// DiscountAuthority.RequiredRoleForDiscount's SalesRep bracket).</summary>
     public bool? TriggeredByDiscountThreshold { get; private set; }
-
-    /// <summary>The role DiscountAuthority.RequiredRoleForDiscount() determined
-    /// was needed for this MaxDiscountPercent, at the moment of approval.</summary>
     public string? RequiredApproverRole { get; private set; }
 
-    // EF Core constructor
     private QuoteApprovalAudit() { }
 
     internal QuoteApprovalAudit(
@@ -127,15 +101,29 @@ public sealed class QuoteApprovalAudit
 /// <summary>
 /// A formal price proposal issued against a CRM Opportunity.
 ///
+/// PHASE A ADDITIONS (this session) — header fields matching Salesforce
+/// CPQ's QuoteModel: AccountId/ContactId/SalesRepUserId (flat FK fields,
+/// exactly matching how Salesforce's own SBQQ__Quote__c stores Account__c/
+/// Contact__c directly on the row — no nested cross-context object, per
+/// rule 5.26's lookup-dictionary pattern for display), plus
+/// AdditionalDiscountPercent/MarkupPercent (Salesforce's
+/// applyAdditionalDiscountLast / markup fields).
+///
+/// PRICING WATERFALL (matches Salesforce's netTotal -> customerTotal split):
+///   TotalAmount   = sum(line.UnitPrice * line.Quantity)              [Salesforce: netTotal]
+///   CustomerTotal = TotalAmount * (1 - AdditionalDiscountPercent/100)
+///                                * (1 + MarkupPercent/100)            [Salesforce: customerTotal]
+///
+/// TotalDiscountPercent (the ONLY basis ApproveQuoteHandler uses for the
+/// Discount Authority check) is now computed against CustomerTotal, not
+/// TotalAmount. This is deliberate and load-bearing: if it used TotalAmount,
+/// a salesperson could apply an 80% AdditionalDiscountPercent at the header
+/// and bypass the Discount Authority Matrix entirely, since header discount
+/// wouldn't be counted. Using CustomerTotal closes that gap.
+///
 /// Lifecycle:  Draft → Issued → Accepted
 ///                           → Rejected
 ///             Any open status → Expired
-///
-/// Invariants:
-/// - Cannot issue with no lines
-/// - Only Draft quotes can be modified
-/// - Only Issued quotes can be Accepted or Rejected
-/// - QuoteNumber is unique within a tenant
 /// </summary>
 public sealed class Quote : AggregateRoot<QuoteId>
 {
@@ -148,29 +136,41 @@ public sealed class Quote : AggregateRoot<QuoteId>
     public QuoteStatus Status { get; private set; }
     public DateOnly ValidUntil { get; private set; }
     public string? Notes { get; private set; }
-    public decimal TotalAmount => _lines.Sum(l => l.LineTotal);
-    public IReadOnlyList<QuoteLine> Lines => _lines.AsReadOnly();
 
+    // ── PHASE A — header fields ─────────────────────────────────────────────
+    public Guid? AccountId { get; private set; }
+    public Guid? ContactId { get; private set; }
+    public Guid? SalesRepUserId { get; private set; }
+    public decimal? AdditionalDiscountPercent { get; private set; }
+    public decimal? MarkupPercent { get; private set; }
+
+    public decimal TotalAmount => _lines.Sum(l => l.LineTotal);
+
+    /// <summary>
+    /// Salesforce's "customerTotal" — TotalAmount after header-level
+    /// AdditionalDiscountPercent and MarkupPercent are applied. Equal to
+    /// TotalAmount when both header fields are null (0% adjustment) —
+    /// existing quotes with no header discount are unaffected.
+    /// </summary>
+    public decimal CustomerTotal
+    {
+        get
+        {
+            var afterDiscount = TotalAmount * (1m - (AdditionalDiscountPercent ?? 0m) / 100m);
+            var afterMarkup = afterDiscount * (1m + (MarkupPercent ?? 0m) / 100m);
+            return afterMarkup;
+        }
+    }
+
+    public IReadOnlyList<QuoteLine> Lines => _lines.AsReadOnly();
     public QuoteApprovalAudit? ApprovalAudit { get; private set; }
 
     /// <summary>
-    /// Real, server-computed discount percentage — the ONLY basis
-    /// ApproveQuoteHandler uses for the discount-authority check (Session 4;
-    /// previously the handler trusted a caller-supplied MaxDiscountPercent,
-    /// which meant the authority check could be trivially bypassed by
-    /// declaring a lower number than the quote actually carried — a real,
-    /// verified gap in the existing code, not a hypothetical).
-    ///
-    /// Computed ONLY over lines with a ListUnitPrice (CPQ-priced lines that
-    /// went through PricingEngine). Manually-priced lines (ListUnitPrice
-    /// null) are EXCLUDED — not treated as 0% discount — because there is
-    /// no authoritative baseline to compare a manual line's price against.
-    ///
-    /// KNOWN GAP, flagged not hidden: a quote made up ENTIRELY of manual
-    /// lines returns 0% here, meaning the discount-authority gate does
-    /// nothing for a pure-manual quote. Closing this needs a product
-    /// decision on what a manual line's "list price" baseline even means —
-    /// not something to invent here.
+    /// Real, server-computed discount percentage vs. list price, computed
+    /// against CustomerTotal (post header-discount/markup) — see class-level
+    /// remarks for why this must not use TotalAmount instead. Computed ONLY
+    /// over lines with a ListUnitPrice (CPQ-priced lines) — manual lines have
+    /// no list-price baseline and are excluded, not treated as 0%.
     /// </summary>
     public decimal TotalDiscountPercent
     {
@@ -182,12 +182,21 @@ public sealed class Quote : AggregateRoot<QuoteId>
             var listTotal = cpqLines.Sum(l => l.ListUnitPrice!.Value * l.Quantity);
             if (listTotal == 0m) return 0m;
 
-            var actualTotal = cpqLines.Sum(l => l.UnitPrice * l.Quantity);
-            return Math.Round((1m - (actualTotal / listTotal)) * 100m, 2);
+            // Manual (non-CPQ) lines still contribute their actual price to
+            // CustomerTotal's numerator via TotalAmount -> CustomerTotal, but
+            // have no list-price basis of their own. Scaling CustomerTotal by
+            // the CPQ-only proportion of TotalAmount keeps the ratio honest
+            // when a quote mixes manual and CPQ lines, rather than silently
+            // comparing a partial numerator to a partial denominator.
+            var cpqActualTotal = cpqLines.Sum(l => l.UnitPrice * l.Quantity);
+            var cpqShareOfCustomerTotal = TotalAmount == 0m
+                ? 0m
+                : CustomerTotal * (cpqActualTotal / TotalAmount);
+
+            return Math.Round((1m - (cpqShareOfCustomerTotal / listTotal)) * 100m, 2);
         }
     }
 
-    // EF Core constructor
     private Quote() : base(new QuoteId(Guid.NewGuid())) { }
 
     private Quote(
@@ -214,7 +223,12 @@ public sealed class Quote : AggregateRoot<QuoteId>
         Guid businessUnitId,
         string quoteNumber,
         DateOnly validUntil,
-        string? notes = null)
+        string? notes = null,
+        // PHASE A — optional trailing params, rule 5.24, no breaking change
+        // to any existing caller of the original 6-arg Create().
+        Guid? accountId = null,
+        Guid? contactId = null,
+        Guid? salesRepUserId = null)
     {
         if (opportunityId == Guid.Empty)
             throw new ArgumentException("OpportunityId is required.", nameof(opportunityId));
@@ -225,7 +239,12 @@ public sealed class Quote : AggregateRoot<QuoteId>
 
         var quote = new Quote(
             QuoteId.New(), tenantId, opportunityId, businessUnitId,
-            quoteNumber.Trim(), validUntil, notes?.Trim());
+            quoteNumber.Trim(), validUntil, notes?.Trim())
+        {
+            AccountId = accountId,
+            ContactId = contactId,
+            SalesRepUserId = salesRepUserId
+        };
 
         quote.RaiseDomainEvent(new QuoteCreated(
             quote.Id.Value, tenantId.Value, businessUnitId,
@@ -234,18 +253,38 @@ public sealed class Quote : AggregateRoot<QuoteId>
         return quote;
     }
 
+    /// <summary>
+    /// Sets/updates header fields. Draft-only, same editability rule as lines.
+    /// No domain event — these are informational/relationship fields, not
+    /// lifecycle transitions (same rationale as Opportunity.UpdateValue()).
+    /// </summary>
+    public void UpdateHeaderDetails(
+        Guid? accountId = null,
+        Guid? contactId = null,
+        Guid? salesRepUserId = null,
+        decimal? additionalDiscountPercent = null,
+        decimal? markupPercent = null)
+    {
+        EnsureEditable();
+
+        if (additionalDiscountPercent is decimal adp && (adp < 0 || adp > 100))
+            throw new SalesDomainException("AdditionalDiscountPercent must be between 0 and 100.");
+        if (markupPercent is decimal mp && mp < 0)
+            throw new SalesDomainException("MarkupPercent cannot be negative.");
+
+        AccountId = accountId;
+        ContactId = contactId;
+        SalesRepUserId = salesRepUserId;
+        AdditionalDiscountPercent = additionalDiscountPercent;
+        MarkupPercent = markupPercent;
+    }
+
     public void AddLine(string description, int quantity, decimal unitPrice)
     {
         EnsureEditable();
         _lines.Add(new QuoteLine(Guid.NewGuid(), description, quantity, unitPrice));
     }
 
-    /// <summary>
-    /// CPQ-aware line addition — used by AddQuoteLineCommand's handler once
-    /// it has a PricingResult from PricingEngine. Session 4 adds the
-    /// trailing listUnitPrice parameter (PricingResult.ListUnitPrice),
-    /// preserving the pre-rule-discount price for TotalDiscountPercent.
-    /// </summary>
     public void AddPricedLine(
         string description, int quantity, decimal unitPrice,
         Guid productId, string appliedPricingMethod, Guid priceBookEntryId,
@@ -269,12 +308,6 @@ public sealed class Quote : AggregateRoot<QuoteId>
             TotalAmount, DateTimeOffset.UtcNow));
     }
 
-    /// <summary>
-    /// Approves the quote and writes an immutable audit record.
-    /// The application layer (ApproveQuoteHandler) validates discount authority
-    /// BEFORE calling this method, computing maxDiscountPercent from
-    /// TotalDiscountPercent (Session 4) — NOT from caller input.
-    /// </summary>
     public void Approve(
         Guid approverId,
         string approverName,
@@ -290,13 +323,8 @@ public sealed class Quote : AggregateRoot<QuoteId>
         Status = QuoteStatus.Accepted;
 
         ApprovalAudit = new QuoteApprovalAudit(
-            approverId,
-            approverName,
-            approverRole,
-            maxDiscountPercent,
-            DateTimeOffset.UtcNow,
-            triggeredByDiscountThreshold,
-            requiredApproverRole);
+            approverId, approverName, approverRole, maxDiscountPercent,
+            DateTimeOffset.UtcNow, triggeredByDiscountThreshold, requiredApproverRole);
 
         RaiseDomainEvent(new QuoteAccepted(
             Id.Value, TenantId.Value, OpportunityId,

@@ -184,7 +184,7 @@ internal sealed class CreateLeadHandler(
 /// PurchaseLikelihood — and optionally links an Account if the Lead doesn't
 /// already have one. Deliberately separate from CreateLeadCommand: these are
 /// working fields a rep sets while assessing the lead, not intake fields.
-/// See Lead.SetQualificationDetails() for full rationale.
+/// See Lead.SetQualificationDetails() for full rationale.  
 /// </summary>
 [Permission("Lead:Update")]
 public sealed record SetLeadQualificationDetailsCommand(
@@ -358,8 +358,7 @@ internal sealed class ConvertLeadHandler(
     ILeadRepository leadRepository,
     IOpportunityRepository opportunityRepository,
     IAccountRepository accountRepository,
-    IContactRepository contactRepository,
-    IPublishEndpoint publishEndpoint) : ICommandHandler<ConvertLeadCommand, Guid>
+    IContactRepository contactRepository) : ICommandHandler<ConvertLeadCommand, Guid>
 {
     public async Task<Guid> Handle(ConvertLeadCommand command, CancellationToken ct)
     {
@@ -456,24 +455,14 @@ internal sealed class ConvertLeadHandler(
             command.ExpectedCloseDate);
 
         // ── Step 4: Convert the lead ──────────────────────────────────────────
-        lead.ConvertToOpportunity(opportunity.Id.Value, command.OpportunityTitle);
+        lead.ConvertToOpportunity(opportunity.Id.Value, command.OpportunityTitle, opportunity.EstimatedValue);
+
+        // LeadConvertedConsumer in SalesManagement receives this and creates
+        // SalesPipelineEntry with IsWon=0, IsLost=0 → appears on Pipeline screen.
 
         await opportunityRepository.AddAsync(opportunity, ct);
         await leadRepository.UpdateAsync(lead, ct);
-
-        // Publishes through PlatformDbContext outbox (UseBusOutbox in Program.cs).
-        // LeadConvertedConsumer in SalesManagement receives this and creates
-        // SalesPipelineEntry with IsWon=0, IsLost=0 → appears on Pipeline screen.
-        await publishEndpoint.Publish(new LeadConverted(
-            lead.Id.Value,
-            opportunity.Id.Value,
-            tenantId.Value,
-            accountId.Value,
-            contactId?.Value,
-            command.OpportunityTitle,
-            command.BusinessUnitId,
-            DateTimeOffset.UtcNow), ct);
-
+                
         return opportunity.Id.Value;
     }
 }
@@ -500,8 +489,7 @@ public sealed record CreateOpportunityCommand(
 }
 
 internal sealed class CreateOpportunityHandler(
-    IOpportunityRepository opportunityRepository,
-    IPublishEndpoint publishEndpoint) : ICommandHandler<CreateOpportunityCommand, Guid>
+    IOpportunityRepository opportunityRepository) : ICommandHandler<CreateOpportunityCommand, Guid>
 {
     public async Task<Guid> Handle(CreateOpportunityCommand command, CancellationToken ct)
     {
@@ -521,16 +509,6 @@ internal sealed class CreateOpportunityHandler(
             command.ExpectedCloseDate);
 
         await opportunityRepository.AddAsync(opportunity, ct);
-
-        await publishEndpoint.Publish(new LeadConverted(
-            leadId.Value,
-            opportunity.Id.Value,
-            tenantId.Value,
-            accountId.Value,
-            null,
-            command.Title,
-            command.BusinessUnitId,
-            DateTimeOffset.UtcNow), ct);
 
         return opportunity.Id.Value;
     }

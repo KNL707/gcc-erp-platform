@@ -65,6 +65,12 @@
                                     @(e.WeightedValue.HasValue ? $"AED {e.WeightedValue.Value:N2}" : "–")
                                 </Template>
                             </RadzenDataGridColumn>
+                            <RadzenDataGridColumn TItem="PipelineEntryDto" Property="ReadinessScore" Title="Readiness" Width="110px">
+                                <Template Context="e">@(e.ReadinessScore.HasValue ? $"{e.ReadinessScore}%" : "–")</Template>
+                            </RadzenDataGridColumn>
+                            <RadzenDataGridColumn TItem="PipelineEntryDto" Property="PurchaseLikelihood" Title="Likelihood" Width="110px">
+                                <Template Context="e">@(e.PurchaseLikelihood ?? "–")</Template>
+                            </RadzenDataGridColumn>
                             <RadzenDataGridColumn TItem="PipelineEntryDto"
                                                   Title="Status" Width="100px"
                                                   TextAlign="TextAlign.Center">

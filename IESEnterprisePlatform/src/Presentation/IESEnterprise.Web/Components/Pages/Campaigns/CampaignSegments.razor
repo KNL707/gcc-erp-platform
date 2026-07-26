@@ -463,9 +463,9 @@
                 .Select(c => new IESEnterprise.Web.Services.SegmentMemberInput(c.ContactId, c.Email))
                 .ToList();
 
-            // await Api.AddSegmentMembersAsync(_managingSegment.Id,
-            //     new IESEnterprise.Web.Services.AddSegmentMembersRequest(
-            //         UserContext.TenantId.Value, ActiveBusinessUnitId, members));
+            await Api.AddSegmentMembersAsync(_managingSegment.Id,
+                new IESEnterprise.Web.Services.AddSegmentMembersRequest(
+                    UserContext.TenantId.Value, ActiveBusinessUnitId, members));
 
             Notifications.Notify(NotificationSeverity.Success, "Added", "Contacts added to segment.");
             _selectedContactIds = [];

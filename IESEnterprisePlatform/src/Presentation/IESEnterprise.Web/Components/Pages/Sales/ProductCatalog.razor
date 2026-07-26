@@ -1,0 +1,334 @@
+@page "/sales/products"
+@attribute [Authorize]
+@inject IESEnterprise.Web.Services.ApiClient Api
+@inject IESEnterprise.Web.Auth.ICurrentUserContext UserContext
+@inject NavigationManager Nav
+@inject NotificationService Notifications
+
+<PageTitle>Product Catalog</PageTitle>
+
+<RadzenStack Gap="1.5rem">
+    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center"
+                 JustifyContent="JustifyContent.SpaceBetween">
+        <RadzenText TextStyle="TextStyle.H4">Product Catalog</RadzenText>
+        <RadzenButton Text="New Product" Icon="add" ButtonStyle="ButtonStyle.Primary"
+                      Size="ButtonSize.Small" Click="@(() => _showCreate = true)" />
+    </RadzenStack>
+
+    @* ── Create form ─────────────────────────────────────────────────────────── *@
+    @if (_showCreate)
+    {
+        <RadzenCard>
+            <RadzenStack Gap="1rem">
+                <RadzenText TextStyle="TextStyle.H6">Create Product</RadzenText>
+
+                <RadzenFormField Text="Name" Variant="Variant.Outlined">
+                    <RadzenTextBox @bind-Value="_newName" Style="width:100%;" />
+                </RadzenFormField>
+
+                <RadzenFormField Text="Product Code (optional)" Variant="Variant.Outlined">
+                    <RadzenTextBox @bind-Value="_newProductCode" Style="width:100%;" />
+                </RadzenFormField>
+
+                <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" AlignItems="AlignItems.End">
+                    <RadzenFormField Text="Product Family (optional)" Variant="Variant.Outlined" Style="flex:1;">
+                        <RadzenDropDown TValue="Guid?" @bind-Value="_newProductFamilyId"
+                                        Data="_families" TextProperty="Name" ValueProperty="ProductFamilyId"
+                                        AllowClear="true" Style="width:100%;" />
+                    </RadzenFormField>
+                    <RadzenButton Icon="add" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                                  Click="@(() => _showCreateFamily = !_showCreateFamily)"
+                                  Text="New Family" />
+                </RadzenStack>
+
+                @if (_showCreateFamily)
+                {
+                    <RadzenCard Variant="Variant.Outlined" Style="padding:0.75rem;">
+                        <RadzenStack Gap="0.5rem">
+                            <RadzenFormField Text="Family Name" Variant="Variant.Outlined">
+                                <RadzenTextBox @bind-Value="_newFamilyName" Style="width:100%;" />
+                            </RadzenFormField>
+                            <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
+                                <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                                              Click="@(() => { _showCreateFamily = false; _newFamilyName = string.Empty; })" />
+                                <RadzenButton Text="Add Family" ButtonStyle="ButtonStyle.Primary" Size="ButtonSize.Small"
+                                              IsBusy="_savingFamily"
+                                              Disabled="@(string.IsNullOrWhiteSpace(_newFamilyName))"
+                                              Click="@CreateFamilyAsync" />
+                            </RadzenStack>
+                        </RadzenStack>
+                    </RadzenCard>
+                }
+
+                <RadzenFormField Text="Currency" Variant="Variant.Outlined">
+                    <RadzenDropDown TValue="string" @bind-Value="_newCurrencyCode"
+                                    Data="_currencyOptions" Style="width:100%;" />
+                </RadzenFormField>
+
+                <RadzenFormField Text="Pricing Method" Variant="Variant.Outlined">
+                    <RadzenDropDown TValue="string" @bind-Value="_newPricingMethod"
+                                    Data="_pricingMethodOptions" Style="width:100%;" />
+                </RadzenFormField>
+
+                @if (_newPricingMethod != "List")
+                {
+                    <RadzenText TextStyle="TextStyle.Caption" style="color:var(--rz-warning);">
+                        Per Session 2, only List and Percent-of-Total pricing are fully wired
+                        through the pricing engine today — the other methods' supporting data
+                        (block tiers / cost markup / attribute-value pricing) isn't built yet and
+                        will throw a clear error on quote lines using this product. Use List for
+                        now if you need this product priced today.
+                    </RadzenText>
+                }
+
+                <RadzenStack Orientation="Orientation.Horizontal" Gap="1rem">
+                    <RadzenFormField Text="Optional Line Item" Variant="Variant.Outlined">
+                        <RadzenSwitch @bind-Value="_newIsOptional" />
+                    </RadzenFormField>
+                    <RadzenFormField Text="Taxable" Variant="Variant.Outlined">
+                        <RadzenSwitch @bind-Value="_newIsTaxable" />
+                    </RadzenFormField>
+                </RadzenStack>
+
+                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
+                    <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
+                                  Click="@CancelCreate" />
+                    <RadzenButton Text="Create" ButtonStyle="ButtonStyle.Primary"
+                                  IsBusy="_saving" Click="@CreateAsync" />
+                </RadzenStack>
+            </RadzenStack>
+        </RadzenCard>
+    }
+
+    <RadzenCard>
+        @if (_loading)
+        {
+            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" AlignItems="AlignItems.Center">
+                <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate"
+                                           Size="ProgressBarCircularSize.Small" />
+                <RadzenText>Loading products...</RadzenText>
+            </RadzenStack>
+        }
+        else
+        {
+            <RadzenDataGrid Data="_products" TItem="IESEnterprise.SalesManagement.Application.Queries.ProductSummaryDto"
+                            AllowPaging="true" PageSize="15" AllowSorting="true"
+                            EmptyText="No products found.">
+                <Columns>
+
+                    <RadzenDataGridColumn TItem="IESEnterprise.SalesManagement.Application.Queries.ProductSummaryDto"
+                                          Property="Name" Title="Name" Width="220px" />
+
+                    <RadzenDataGridColumn TItem="IESEnterprise.SalesManagement.Application.Queries.ProductSummaryDto"
+                                          Property="ProductCode" Title="Code" Width="130px" />
+
+                    <RadzenDataGridColumn TItem="IESEnterprise.SalesManagement.Application.Queries.ProductSummaryDto"
+                                          Property="PricingMethod" Title="Pricing Method" Width="150px" />
+
+                    <RadzenDataGridColumn TItem="IESEnterprise.SalesManagement.Application.Queries.ProductSummaryDto"
+                                          Title="Family" Width="150px">
+                        <Template Context="row">
+                            @(row.ProductFamilyId is null ? "—" : ResolveFamilyName(row.ProductFamilyId.Value))
+                        </Template>
+                    </RadzenDataGridColumn>
+
+                    <RadzenDataGridColumn TItem="IESEnterprise.SalesManagement.Application.Queries.ProductSummaryDto"
+                                          Property="IsActive" Title="Status" Width="110px">
+                        <Template Context="row">
+                            <RadzenBadge BadgeStyle="@(row.IsActive ? BadgeStyle.Success : BadgeStyle.Danger)"
+                                         Text="@(row.IsActive ? "Active" : "Inactive")" />
+                        </Template>
+                    </RadzenDataGridColumn>
+
+                    @* ── Actions column ──────────────────────────────────────── *@
+                    <RadzenDataGridColumn TItem="IESEnterprise.SalesManagement.Application.Queries.ProductSummaryDto"
+                                          Title="" Width="140px" Sortable="false">
+                        <Template Context="row">
+                            @if (row.IsActive)
+                            {
+                                <RadzenButton Icon="block" Text="Deactivate"
+                                              Size="ButtonSize.ExtraSmall"
+                                              ButtonStyle="ButtonStyle.Warning"
+                                              IsBusy="@(_togglingId == row.ProductId)"
+                                              Click="@(() => DeactivateAsync(row.ProductId))" />
+                            }
+                            else
+                            {
+                                <RadzenButton Icon="check_circle" Text="Activate"
+                                              Size="ButtonSize.ExtraSmall"
+                                              ButtonStyle="ButtonStyle.Success"
+                                              IsBusy="@(_togglingId == row.ProductId)"
+                                              Click="@(() => ActivateAsync(row.ProductId))" />
+                            }
+                        </Template>
+                    </RadzenDataGridColumn>
+
+                </Columns>
+            </RadzenDataGrid>
+        }
+    </RadzenCard>
+</RadzenStack>
+
+@code {
+    [CascadingParameter(Name = "ActiveBusinessUnitId")]
+    private Guid ActiveBusinessUnitId { get; set; }
+
+    private Guid _loadedBuId;
+    private IReadOnlyList<IESEnterprise.SalesManagement.Application.Queries.ProductSummaryDto> _products = [];
+    private List<IESEnterprise.SalesManagement.Application.Queries.ProductFamilyDto> _families = [];
+    private bool _loading;
+    private bool _saving;
+    private Guid _togglingId = Guid.Empty;
+
+    // Create form state
+    private bool _showCreate;
+    private string _newName = string.Empty;
+    private string _newProductCode = string.Empty;
+    private string _newCurrencyCode = "AED";
+    private string _newPricingMethod = "List";
+    private bool _newIsOptional;
+    private bool _newIsTaxable = true;
+    private Guid? _newProductFamilyId;
+
+    // Quick-create-family state (ProductFamily is tenant-global, not
+    // BU-scoped — see ProductFamily.cs)
+    private bool _showCreateFamily;
+    private string _newFamilyName = string.Empty;
+    private bool _savingFamily;
+
+    private readonly List<string> _currencyOptions = ["AED", "SAR", "BHD", "USD"];
+
+    // Populated from the real enum — never hardcoded member names, so this
+    // always matches whatever PricingMethod actually contains server-side.
+    private readonly List<string> _pricingMethodOptions =
+        Enum.GetValues<IESEnterprise.SalesManagement.Domain.ValueObjects.PricingMethod>()
+            .Select(v => v.ToString())
+            .ToList();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await ((IESEnterprise.Web.Auth.BlazorCurrentUserContext)UserContext).InitialiseAsync();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (ActiveBusinessUnitId == Guid.Empty || ActiveBusinessUnitId == _loadedBuId) return;
+        if (!RendererInfo.IsInteractive) return;
+        _loadedBuId = ActiveBusinessUnitId;
+        try { await LoadAsync(); } catch (HttpRequestException) { }
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            var tenantId = UserContext.TenantId.Value;
+            var productsTask = Api.ListProductsAsync(tenantId, ActiveBusinessUnitId);
+            var familiesTask = Api.ListProductFamiliesAsync(tenantId);
+            await Task.WhenAll(productsTask, familiesTask);
+
+            // _products = productsTask.Result ?? [];
+            _families = familiesTask.Result?.ToList() ?? [];
+        }
+        catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message); }
+        finally { _loading = false; }
+    }
+
+    private string ResolveFamilyName(Guid productFamilyId) =>
+        _families.FirstOrDefault(f => f.ProductFamilyId == productFamilyId)?.Name
+            ?? productFamilyId.ToString()[..8];
+
+    // ── Create ────────────────────────────────────────────────────────────────
+
+    private void CancelCreate()
+    {
+        _showCreate = false;
+        _newName = _newProductCode = string.Empty;
+        _newCurrencyCode = "AED";
+        _newPricingMethod = "List";
+        _newIsOptional = false;
+        _newIsTaxable = true;
+        _newProductFamilyId = null;
+        _showCreateFamily = false;
+        _newFamilyName = string.Empty;
+    }
+
+    private async Task CreateFamilyAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_newFamilyName)) return;
+
+        _savingFamily = true;
+        try
+        {
+            var newId = await Api.CreateProductFamilyAsync(new IESEnterprise.Web.Services.CreateProductFamilyRequest(
+                UserContext.TenantId.Value, _newFamilyName));
+            Notifications.Notify(NotificationSeverity.Success, "Created", "Product family created.");
+
+            var familiesResult = await Api.ListProductFamiliesAsync(UserContext.TenantId.Value);
+            _families = familiesResult?.ToList() ?? [];
+            _newProductFamilyId = newId;
+
+            _showCreateFamily = false;
+            _newFamilyName = string.Empty;
+        }
+        catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message); }
+        finally { _savingFamily = false; }
+    }
+
+    private async Task CreateAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_newName))
+        { Notifications.Notify(NotificationSeverity.Warning, "Validation", "Name is required."); return; }
+
+        _saving = true;
+        try
+        {
+            await Api.CreateProductAsync(new IESEnterprise.Web.Services.CreateProductRequest(
+                UserContext.TenantId.Value,
+                ActiveBusinessUnitId,
+                _newName,
+                _newCurrencyCode,
+                string.IsNullOrWhiteSpace(_newProductCode) ? null : _newProductCode,
+                _newProductFamilyId,
+                _newPricingMethod,
+                _newIsOptional,
+                _newIsTaxable));
+            Notifications.Notify(NotificationSeverity.Success, "Created", "Product created.");
+            CancelCreate();
+            await LoadAsync();
+        }
+        catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message); }
+        finally { _saving = false; }
+    }
+
+    // ── Activate / Deactivate ─────────────────────────────────────────────────
+
+    private async Task ActivateAsync(Guid productId)
+    {
+        _togglingId = productId;
+        try
+        {
+            await Api.ActivateProductAsync(productId, new IESEnterprise.Web.Services.ProductLifecycleRequest(
+                UserContext.TenantId.Value, ActiveBusinessUnitId));
+            Notifications.Notify(NotificationSeverity.Info, "Activated", "Product activated.");
+            await LoadAsync();
+        }
+        catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message); }
+        finally { _togglingId = Guid.Empty; }
+    }
+
+    private async Task DeactivateAsync(Guid productId)
+    {
+        _togglingId = productId;
+        try
+        {
+            await Api.DeactivateProductAsync(productId, new IESEnterprise.Web.Services.ProductLifecycleRequest(
+                UserContext.TenantId.Value, ActiveBusinessUnitId));
+            Notifications.Notify(NotificationSeverity.Info, "Deactivated", "Product deactivated.");
+            await LoadAsync();
+        }
+        catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message); }
+        finally { _togglingId = Guid.Empty; }
+    }
+}

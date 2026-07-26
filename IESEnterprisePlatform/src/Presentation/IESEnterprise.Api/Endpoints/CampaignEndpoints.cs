@@ -470,7 +470,8 @@ public static class CampaignEndpoints
                 request.TenantId,
                 request.BusinessUnitId,
                 request.WorkflowCampaignId,
-                request.ContactId), ct);
+                request.ContactId,
+                request.ContactEmail), ct);
             return Results.Ok(enrollmentId);
         }).WithName("EnrollContact");
 

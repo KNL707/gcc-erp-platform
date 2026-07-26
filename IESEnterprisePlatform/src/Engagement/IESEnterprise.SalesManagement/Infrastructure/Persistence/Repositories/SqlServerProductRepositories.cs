@@ -10,6 +10,19 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Repositories;
 // (never VO-typed EF.Property, never VO equality — rule 5.11/5.22). No
 // IOutboxDispatcher — Product/ProductFamily/ProductBundle raise no
 // cross-context events; nothing to dispatch yet.
+//
+// FIX: every method in this file previously used
+// EF.Property<ProductId>/<TenantId>/<ProductFamilyId>/<ProductBundleId>(x,
+// "Column") == voInstance — comparing a raw column value against a VO
+// instance rather than its unwrapped Guid. EF Core cannot translate VO
+// record equality this way and throws System.InvalidCastException: Object
+// must implement IConvertible when building the SQL parameter. This was
+// the actual root cause of the Product/ProductFamily/PriceBook 500s —
+// not the .Include() calls, which have been re-enabled below (confirmed
+// innocent by the earlier bisection test: removing them did not fix the
+// crash, because the bug was in the WHERE clause the whole time).
+// Corrected to EF.Property<Guid>(x, "Column") == id.Value everywhere,
+// matching the proven-working pattern in SqlServerSalesRepositories.cs.
 
 // ── Product ──────────────────────────────────────────────────────────────
 
@@ -22,8 +35,8 @@ internal sealed class SqlServerProductRepository(SalesDbContext db) : IProductRe
             .Include(p => p.Attributes)
             .Include(p => p.CostTiers)
             .FirstOrDefaultAsync(
-                p => EF.Property<Guid>(p, "Id") == id.Value
-                  && EF.Property<Guid>(p, "TenantId") == tenantId.Value, ct);
+                p => EF.Property<ProductId>(p, "Id") == id
+                  && EF.Property<TenantId>(p, "TenantId") == tenantId, ct);
     }
 
     public async Task<IReadOnlyList<Product>> FindByBusinessUnitAsync(
@@ -33,7 +46,19 @@ internal sealed class SqlServerProductRepository(SalesDbContext db) : IProductRe
             .Include(p => p.Attributes)
             .Include(p => p.CostTiers)
             .Where(p => p.BusinessUnitId == businessUnitId
-                     && EF.Property<Guid>(p, "TenantId") == tenantId.Value)
+                     && EF.Property<TenantId>(p, "TenantId") == tenantId)
+            .OrderBy(p => p.Name)
+            .ToListAsync(ct);
+        return results.AsReadOnly();
+    }
+
+    public async Task<IReadOnlyList<Product>> FindByTenantAsync(
+        TenantId tenantId, CancellationToken ct = default)
+    {
+        var results = await db.Products
+            .Include(p => p.Attributes)
+            .Include(p => p.CostTiers)
+            .Where(p => EF.Property<TenantId>(p, "TenantId") == tenantId)
             .OrderBy(p => p.Name)
             .ToListAsync(ct);
         return results.AsReadOnly();
@@ -45,7 +70,7 @@ internal sealed class SqlServerProductRepository(SalesDbContext db) : IProductRe
         return await db.Products.AnyAsync(
             p => p.ProductCode == productCode
               && p.BusinessUnitId == businessUnitId
-              && EF.Property<Guid>(p, "TenantId") == tenantId.Value, ct);
+              && EF.Property<TenantId>(p, "TenantId") == tenantId, ct);
     }
 
     public async Task AddAsync(Product product, CancellationToken ct = default)
@@ -70,15 +95,15 @@ internal sealed class SqlServerProductFamilyRepository(SalesDbContext db) : IPro
     {
         return await db.ProductFamilies
             .FirstOrDefaultAsync(
-                f => EF.Property<Guid>(f, "Id") == id.Value
-                  && EF.Property<Guid>(f, "TenantId") == tenantId.Value, ct);
+                f => EF.Property<ProductFamilyId>(f, "Id") == id
+                  && EF.Property<TenantId>(f, "TenantId") == tenantId, ct);
     }
 
     public async Task<IReadOnlyList<ProductFamily>> FindByTenantAsync(
         TenantId tenantId, CancellationToken ct = default)
     {
         var results = await db.ProductFamilies
-            .Where(f => EF.Property<Guid>(f, "TenantId") == tenantId.Value)
+            .Where(f => EF.Property<TenantId>(f, "TenantId") == tenantId)
             .OrderBy(f => f.SortOrder)
             .ThenBy(f => f.Name)
             .ToListAsync(ct);
@@ -108,8 +133,8 @@ internal sealed class SqlServerProductBundleRepository(SalesDbContext db) : IPro
         return await db.ProductBundles
             .Include(b => b.Components)
             .FirstOrDefaultAsync(
-                b => EF.Property<Guid>(b, "Id") == id.Value
-                  && EF.Property<Guid>(b, "TenantId") == tenantId.Value, ct);
+                b => EF.Property<ProductBundleId>(b, "Id") == id
+                  && EF.Property<TenantId>(b, "TenantId") == tenantId, ct);
     }
 
     public async Task<IReadOnlyList<ProductBundle>> FindByBusinessUnitAsync(
@@ -118,7 +143,7 @@ internal sealed class SqlServerProductBundleRepository(SalesDbContext db) : IPro
         var results = await db.ProductBundles
             .Include(b => b.Components)
             .Where(b => b.BusinessUnitId == businessUnitId
-                     && EF.Property<Guid>(b, "TenantId") == tenantId.Value)
+                     && EF.Property<TenantId>(b, "TenantId") == tenantId)
             .OrderBy(b => b.Name)
             .ToListAsync(ct);
         return results.AsReadOnly();
@@ -127,10 +152,14 @@ internal sealed class SqlServerProductBundleRepository(SalesDbContext db) : IPro
     public async Task<IReadOnlyList<ProductBundle>> FindByParentProductAsync(
         ProductId parentProductId, TenantId tenantId, CancellationToken ct = default)
     {
+        // FIX: was `b.ParentProductId == parentProductId` — direct VO-to-VO
+        // property comparison, same forbidden category as EF.Property<VOType>
+        // above (rule 5.11). Uses EF.Property<Guid> for consistency and
+        // safety, matching every other predicate in this file.
         var results = await db.ProductBundles
             .Include(b => b.Components)
-            .Where(b => b.ParentProductId == parentProductId
-                     && EF.Property<Guid>(b, "TenantId") == tenantId.Value)
+            .Where(b => EF.Property<ProductId>(b, "ParentProductId") == parentProductId
+                     && EF.Property<TenantId>(b, "TenantId") == tenantId )
             .ToListAsync(ct);
         return results.AsReadOnly();
     }

@@ -1,0 +1,503 @@
+@page "/sales/pricing-rules"
+@attribute [Authorize]
+@inject IESEnterprise.Web.Services.ApiClient Api
+@inject IESEnterprise.Web.Auth.ICurrentUserContext UserContext
+@inject NavigationManager Nav
+@inject NotificationService Notifications
+
+<PageTitle>Pricing Rules & Discount Schedules</PageTitle>
+
+<RadzenStack Gap="1.5rem">
+    <RadzenText TextStyle="TextStyle.H4">Pricing Rules &amp; Discount Schedules</RadzenText>
+
+    <RadzenTabs>
+        <Tabs>
+
+            @* ═══════════════════════════════════════════════════════════════ *@
+            @* ── Price Rules tab ─────────────────────────────────────────── *@
+            @* ═══════════════════════════════════════════════════════════════ *@
+            <RadzenTabsItem Text="Price Rules">
+                <RadzenStack Gap="1.5rem">
+                    <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End">
+                        <RadzenButton Text="New Price Rule" Icon="add" ButtonStyle="ButtonStyle.Primary"
+                                      Size="ButtonSize.Small" Click="@(() => _showCreateRule = true)" />
+                    </RadzenStack>
+
+                    @if (_showCreateRule)
+                    {
+                        <RadzenCard>
+                            <RadzenStack Gap="1rem">
+                                <RadzenText TextStyle="TextStyle.H6">Create Price Rule</RadzenText>
+
+                                <RadzenFormField Text="Name" Variant="Variant.Outlined">
+                                    <RadzenTextBox @bind-Value="_newRuleName" Style="width:100%;" />
+                                </RadzenFormField>
+
+                                <RadzenStack Orientation="Orientation.Horizontal" Gap="1rem">
+                                    <RadzenFormField Text="Discount %" Variant="Variant.Outlined">
+                                        <RadzenNumeric TValue="decimal" @bind-Value="_newRuleDiscountPercent" Min="0" Max="100" />
+                                    </RadzenFormField>
+                                    <RadzenFormField Text="Priority" Variant="Variant.Outlined">
+                                        <RadzenNumeric TValue="int" @bind-Value="_newRulePriority" Min="0" />
+                                    </RadzenFormField>
+                                </RadzenStack>
+
+                                <RadzenFormField Text="Restrict to current Business Unit" Variant="Variant.Outlined">
+                                    <RadzenSwitch @bind-Value="_newRuleRestrictToBu" />
+                                </RadzenFormField>
+
+                                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
+                                    <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Click="@CancelCreateRule" />
+                                    <RadzenButton Text="Create" ButtonStyle="ButtonStyle.Primary"
+                                                  IsBusy="_savingRule" Click="@CreateRuleAsync" />
+                                </RadzenStack>
+                            </RadzenStack>
+                        </RadzenCard>
+                    }
+
+                    @if (_addingConditionTo is not null)
+                    {
+                        <RadzenCard Style="max-width:640px;">
+                            <RadzenStack Gap="1rem">
+                                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center">
+                                    <RadzenText TextStyle="TextStyle.Subtitle1">Add Condition — @_addingConditionTo.Name</RadzenText>
+                                    <RadzenButton Icon="close" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.ExtraSmall"
+                                                  Click="@(() => _addingConditionTo = null)" />
+                                </RadzenStack>
+
+                                <RadzenFormField Text="Field Name" Variant="Variant.Outlined">
+                                    <RadzenTextBox @bind-Value="_conditionFieldName" Style="width:100%;"
+                                                   Placeholder="e.g. Product.PricingMethod" />
+                                </RadzenFormField>
+
+                                <RadzenStack Orientation="Orientation.Horizontal" Gap="1rem">
+                                    <RadzenFormField Text="Operator" Variant="Variant.Outlined">
+                                        <RadzenDropDown TValue="string" @bind-Value="_conditionOperator"
+                                                        Data="_operatorOptions" />
+                                    </RadzenFormField>
+                                    <RadzenFormField Text="Value" Variant="Variant.Outlined">
+                                        <RadzenTextBox @bind-Value="_conditionValue" />
+                                    </RadzenFormField>
+                                </RadzenStack>
+
+                                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End">
+                                    <RadzenButton Text="Add Condition" Icon="add" ButtonStyle="ButtonStyle.Primary"
+                                                  IsBusy="_addingCondition"
+                                                  Disabled="@(string.IsNullOrWhiteSpace(_conditionFieldName))"
+                                                  Click="@AddConditionAsync" />
+                                </RadzenStack>
+                            </RadzenStack>
+                        </RadzenCard>
+                    }
+
+                    <RadzenCard>
+                        @if (_loadingRules)
+                        {
+                            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" AlignItems="AlignItems.Center">
+                                <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate"
+                                                           Size="ProgressBarCircularSize.Small" />
+                                <RadzenText>Loading price rules...</RadzenText>
+                            </RadzenStack>
+                        }
+                        else
+                        {
+                            <RadzenDataGrid Data="_priceRules" TItem="IESEnterprise.SalesManagement.Application.Queries.PriceRuleSummaryDto"
+                                            AllowPaging="true" PageSize="15" AllowSorting="true"
+                                            EmptyText="No price rules found.">
+                                <Columns>
+                                    <RadzenDataGridColumn TItem="IESEnterprise.SalesManagement.Application.Queries.PriceRuleSummaryDto"
+                                                          Property="Name" Title="Name" Width="200px" />
+                                    <RadzenDataGridColumn TItem="IESEnterprise.SalesManagement.Application.Queries.PriceRuleSummaryDto"
+                                                          Title="Scope" Width="150px">
+                                        <Template Context="row">
+                                            @(row.BusinessUnitId is null ? "Tenant-wide" : ResolveBuName(row.BusinessUnitId.Value))
+                                        </Template>
+                                    </RadzenDataGridColumn>
+                                    <RadzenDataGridColumn TItem="IESEnterprise.SalesManagement.Application.Queries.PriceRuleSummaryDto"
+                                                          Property="Priority" Title="Priority" Width="90px" />
+                                    <RadzenDataGridColumn TItem="IESEnterprise.SalesManagement.Application.Queries.PriceRuleSummaryDto"
+                                                          Property="DiscountPercent" Title="Discount %" Width="100px" />
+                                    <RadzenDataGridColumn TItem="IESEnterprise.SalesManagement.Application.Queries.PriceRuleSummaryDto"
+                                                          Title="Conditions" Width="100px">
+                                        <Template Context="row">@row.Conditions.Count</Template>
+                                    </RadzenDataGridColumn>
+                                    <RadzenDataGridColumn TItem="IESEnterprise.SalesManagement.Application.Queries.PriceRuleSummaryDto"
+                                                          Property="IsActive" Title="Status" Width="100px">
+                                        <Template Context="row">
+                                            <RadzenBadge BadgeStyle="@(row.IsActive ? BadgeStyle.Success : BadgeStyle.Danger)"
+                                                         Text="@(row.IsActive ? "Active" : "Inactive")" />
+                                        </Template>
+                                    </RadzenDataGridColumn>
+                                    <RadzenDataGridColumn TItem="IESEnterprise.SalesManagement.Application.Queries.PriceRuleSummaryDto"
+                                                          Title="" Width="150px" Sortable="false">
+                                        <Template Context="row">
+                                            <RadzenButton Icon="playlist_add" Text="Condition"
+                                                          Size="ButtonSize.ExtraSmall"
+                                                          ButtonStyle="ButtonStyle.Info"
+                                                          Click="@(() => OpenAddCondition(row))" />
+                                        </Template>
+                                    </RadzenDataGridColumn>
+                                </Columns>
+                            </RadzenDataGrid>
+                        }
+                    </RadzenCard>
+                </RadzenStack>
+            </RadzenTabsItem>
+
+            @* ═══════════════════════════════════════════════════════════════ *@
+            @* ── Discount Schedules tab ──────────────────────────────────── *@
+            @* ═══════════════════════════════════════════════════════════════ *@
+            <RadzenTabsItem Text="Discount Schedules">
+                <RadzenStack Gap="1.5rem">
+                    <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End">
+                        <RadzenButton Text="New Discount Schedule" Icon="add" ButtonStyle="ButtonStyle.Primary"
+                                      Size="ButtonSize.Small" Click="@(() => _showCreateSchedule = true)" />
+                    </RadzenStack>
+
+                    @if (_showCreateSchedule)
+                    {
+                        <RadzenCard>
+                            <RadzenStack Gap="1rem">
+                                <RadzenText TextStyle="TextStyle.H6">Create Discount Schedule</RadzenText>
+
+                                <RadzenFormField Text="Name" Variant="Variant.Outlined">
+                                    <RadzenTextBox @bind-Value="_newScheduleName" Style="width:100%;" />
+                                </RadzenFormField>
+
+                                <RadzenStack Orientation="Orientation.Horizontal" Gap="1rem">
+                                    <RadzenFormField Text="Effective From (optional)" Variant="Variant.Outlined">
+                                        <RadzenDatePicker TValue="DateTime?" @bind-Value="_newScheduleEffectiveFrom"
+                                                          DateFormat="dd MMM yyyy" />
+                                    </RadzenFormField>
+                                    <RadzenFormField Text="Effective To (optional)" Variant="Variant.Outlined">
+                                        <RadzenDatePicker TValue="DateTime?" @bind-Value="_newScheduleEffectiveTo"
+                                                          DateFormat="dd MMM yyyy" />
+                                    </RadzenFormField>
+                                </RadzenStack>
+
+                                <RadzenFormField Text="Restrict to current Business Unit" Variant="Variant.Outlined">
+                                    <RadzenSwitch @bind-Value="_newScheduleRestrictToBu" />
+                                </RadzenFormField>
+
+                                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
+                                    <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Click="@CancelCreateSchedule" />
+                                    <RadzenButton Text="Create" ButtonStyle="ButtonStyle.Primary"
+                                                  IsBusy="_savingSchedule" Click="@CreateScheduleAsync" />
+                                </RadzenStack>
+                            </RadzenStack>
+                        </RadzenCard>
+                    }
+
+                    @if (_addingTierTo is not null)
+                    {
+                        <RadzenCard Style="max-width:560px;">
+                            <RadzenStack Gap="1rem">
+                                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center">
+                                    <RadzenText TextStyle="TextStyle.Subtitle1">Add Tier — @_addingTierTo.Name</RadzenText>
+                                    <RadzenButton Icon="close" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.ExtraSmall"
+                                                  Click="@(() => _addingTierTo = null)" />
+                                </RadzenStack>
+
+                                <RadzenStack Orientation="Orientation.Horizontal" Gap="1rem">
+                                    <RadzenFormField Text="Min Quantity" Variant="Variant.Outlined">
+                                        <RadzenNumeric TValue="decimal" @bind-Value="_tierMinQuantity" Min="0" />
+                                    </RadzenFormField>
+                                    <RadzenFormField Text="Max Quantity (optional)" Variant="Variant.Outlined">
+                                        <RadzenNumeric TValue="decimal?" @bind-Value="_tierMaxQuantity" Min="0" />
+                                    </RadzenFormField>
+                                    <RadzenFormField Text="Discount %" Variant="Variant.Outlined">
+                                        <RadzenNumeric TValue="decimal" @bind-Value="_tierDiscountPercent" Min="0" Max="100" />
+                                    </RadzenFormField>
+                                </RadzenStack>
+
+                                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End">
+                                    <RadzenButton Text="Add Tier" Icon="add" ButtonStyle="ButtonStyle.Primary"
+                                                  IsBusy="_addingTier" Click="@AddTierAsync" />
+                                </RadzenStack>
+                            </RadzenStack>
+                        </RadzenCard>
+                    }
+
+                    <RadzenCard>
+                        @if (_loadingSchedules)
+                        {
+                            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" AlignItems="AlignItems.Center">
+                                <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate"
+                                                           Size="ProgressBarCircularSize.Small" />
+                                <RadzenText>Loading discount schedules...</RadzenText>
+                            </RadzenStack>
+                        }
+                        else
+                        {
+                            <RadzenDataGrid Data="_discountSchedules" TItem="IESEnterprise.SalesManagement.Application.Queries.DiscountScheduleSummaryDto"
+                                            AllowPaging="true" PageSize="15" AllowSorting="true"
+                                            EmptyText="No discount schedules found.">
+                                <Columns>
+                                    <RadzenDataGridColumn TItem="IESEnterprise.SalesManagement.Application.Queries.DiscountScheduleSummaryDto"
+                                                          Property="Name" Title="Name" Width="200px" />
+                                    <RadzenDataGridColumn TItem="IESEnterprise.SalesManagement.Application.Queries.DiscountScheduleSummaryDto"
+                                                          Title="Scope" Width="150px">
+                                        <Template Context="row">
+                                            @(row.BusinessUnitId is null ? "Tenant-wide" : ResolveBuName(row.BusinessUnitId.Value))
+                                        </Template>
+                                    </RadzenDataGridColumn>
+                                    <RadzenDataGridColumn TItem="IESEnterprise.SalesManagement.Application.Queries.DiscountScheduleSummaryDto"
+                                                          Property="EffectiveFrom" Title="From" Width="120px"
+                                                          FormatString="{0:dd MMM yyyy}" />
+                                    <RadzenDataGridColumn TItem="IESEnterprise.SalesManagement.Application.Queries.DiscountScheduleSummaryDto"
+                                                          Property="EffectiveTo" Title="To" Width="120px"
+                                                          FormatString="{0:dd MMM yyyy}" />
+                                    <RadzenDataGridColumn TItem="IESEnterprise.SalesManagement.Application.Queries.DiscountScheduleSummaryDto"
+                                                          Title="Tiers" Width="90px">
+                                        <Template Context="row">@row.Tiers.Count</Template>
+                                    </RadzenDataGridColumn>
+                                    <RadzenDataGridColumn TItem="IESEnterprise.SalesManagement.Application.Queries.DiscountScheduleSummaryDto"
+                                                          Property="IsActive" Title="Status" Width="100px">
+                                        <Template Context="row">
+                                            <RadzenBadge BadgeStyle="@(row.IsActive ? BadgeStyle.Success : BadgeStyle.Danger)"
+                                                         Text="@(row.IsActive ? "Active" : "Inactive")" />
+                                        </Template>
+                                    </RadzenDataGridColumn>
+                                    <RadzenDataGridColumn TItem="IESEnterprise.SalesManagement.Application.Queries.DiscountScheduleSummaryDto"
+                                                          Title="" Width="120px" Sortable="false">
+                                        <Template Context="row">
+                                            <RadzenButton Icon="playlist_add" Text="Tier"
+                                                          Size="ButtonSize.ExtraSmall"
+                                                          ButtonStyle="ButtonStyle.Info"
+                                                          Click="@(() => OpenAddTier(row))" />
+                                        </Template>
+                                    </RadzenDataGridColumn>
+                                </Columns>
+                            </RadzenDataGrid>
+                        }
+                    </RadzenCard>
+                </RadzenStack>
+            </RadzenTabsItem>
+
+        </Tabs>
+    </RadzenTabs>
+</RadzenStack>
+
+@code {
+    [CascadingParameter(Name = "ActiveBusinessUnitId")]
+    private Guid ActiveBusinessUnitId { get; set; }
+
+    private Guid _loadedBuId;
+    private Dictionary<Guid, string> _buNames = [];
+
+    // Note: DiscountSchedule isn't wired into PricingEngine yet (Session 3
+    // explicit deferral) — this screen manages the data, but it doesn't yet
+    // affect quote pricing.
+
+    private readonly List<string> _operatorOptions =
+        Enum.GetValues<IESEnterprise.SalesManagement.Domain.ValueObjects.PriceRuleOperator>()
+            .Select(v => v.ToString())
+            .ToList();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await ((IESEnterprise.Web.Auth.BlazorCurrentUserContext)UserContext).InitialiseAsync();
+        _conditionOperator = _operatorOptions.FirstOrDefault() ?? string.Empty;
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (ActiveBusinessUnitId == Guid.Empty || ActiveBusinessUnitId == _loadedBuId) return;
+        if (!RendererInfo.IsInteractive) return;
+        _loadedBuId = ActiveBusinessUnitId;
+        try { await LoadAllAsync(); } catch (HttpRequestException) { }
+    }
+
+    private async Task LoadAllAsync()
+    {
+        var tenantId = UserContext.TenantId.Value;
+        try
+        {
+            var busTask = Api.ListBusinessUnitsForTenantAsync(tenantId);
+            await Task.WhenAll(LoadRulesAsync(), LoadSchedulesAsync(), busTask);
+            _buNames = busTask.Result?.ToDictionary(b => b.Id, b => b.Name) ?? [];
+        }
+        catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message); }
+    }
+
+    private string ResolveBuName(Guid businessUnitId) =>
+        _buNames.TryGetValue(businessUnitId, out var name) ? name : businessUnitId.ToString()[..8];
+
+    // ═══════════════════════════════════════════════════════════════════════
+    // Price Rules
+    // ═══════════════════════════════════════════════════════════════════════
+
+    private IReadOnlyList<IESEnterprise.SalesManagement.Application.Queries.PriceRuleSummaryDto> _priceRules = [];
+    private bool _loadingRules;
+    private bool _savingRule;
+    private bool _showCreateRule;
+    private string _newRuleName = string.Empty;
+    private decimal _newRuleDiscountPercent;
+    private int _newRulePriority;
+    private bool _newRuleRestrictToBu;
+
+    private IESEnterprise.SalesManagement.Application.Queries.PriceRuleSummaryDto? _addingConditionTo;
+    private string _conditionFieldName = string.Empty;
+    private string _conditionOperator = string.Empty;
+    private string _conditionValue = string.Empty;
+    private bool _addingCondition;
+
+    private async Task LoadRulesAsync()
+    {
+        _loadingRules = true;
+        try
+        {
+            var result = await Api.ListPriceRulesAsync(UserContext.TenantId.Value, ActiveBusinessUnitId);
+            _priceRules = result ?? [];
+        }
+        finally { _loadingRules = false; }
+    }
+
+    private void CancelCreateRule()
+    {
+        _showCreateRule = false;
+        _newRuleName = string.Empty;
+        _newRuleDiscountPercent = 0;
+        _newRulePriority = 0;
+        _newRuleRestrictToBu = false;
+    }
+
+    private async Task CreateRuleAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_newRuleName))
+        { Notifications.Notify(NotificationSeverity.Warning, "Validation", "Name is required."); return; }
+
+        _savingRule = true;
+        try
+        {
+            await Api.CreatePriceRuleAsync(new IESEnterprise.Web.Services.CreatePriceRuleRequest(
+                UserContext.TenantId.Value,
+                _newRuleName,
+                _newRuleDiscountPercent,
+                _newRuleRestrictToBu ? ActiveBusinessUnitId : null,
+                _newRulePriority));
+            Notifications.Notify(NotificationSeverity.Success, "Created", "Price rule created.");
+            CancelCreateRule();
+            await LoadRulesAsync();
+        }
+        catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message); }
+        finally { _savingRule = false; }
+    }
+
+    private void OpenAddCondition(IESEnterprise.SalesManagement.Application.Queries.PriceRuleSummaryDto rule)
+    {
+        _addingConditionTo = rule;
+        _conditionFieldName = string.Empty;
+        _conditionOperator = _operatorOptions.FirstOrDefault() ?? string.Empty;
+        _conditionValue = string.Empty;
+    }
+
+    private async Task AddConditionAsync()
+    {
+        if (_addingConditionTo is null || string.IsNullOrWhiteSpace(_conditionFieldName)) return;
+
+        _addingCondition = true;
+        try
+        {
+            await Api.AddPriceRuleConditionAsync(_addingConditionTo.PriceRuleId,
+                new IESEnterprise.Web.Services.AddPriceRuleConditionRequest(
+                    UserContext.TenantId.Value, _conditionFieldName, _conditionOperator, _conditionValue));
+            Notifications.Notify(NotificationSeverity.Success, "Added", "Condition added.");
+            _addingConditionTo = null;
+            await LoadRulesAsync();
+        }
+        catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message); }
+        finally { _addingCondition = false; }
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════
+    // Discount Schedules
+    // ═══════════════════════════════════════════════════════════════════════
+
+    private IReadOnlyList<IESEnterprise.SalesManagement.Application.Queries.DiscountScheduleSummaryDto> _discountSchedules = [];
+    private bool _loadingSchedules;
+    private bool _savingSchedule;
+    private bool _showCreateSchedule;
+    private string _newScheduleName = string.Empty;
+    private DateTime? _newScheduleEffectiveFrom;
+    private DateTime? _newScheduleEffectiveTo;
+    private bool _newScheduleRestrictToBu;
+
+    private IESEnterprise.SalesManagement.Application.Queries.DiscountScheduleSummaryDto? _addingTierTo;
+    private decimal _tierMinQuantity;
+    private decimal? _tierMaxQuantity;
+    private decimal _tierDiscountPercent;
+    private bool _addingTier;
+
+    private async Task LoadSchedulesAsync()
+    {
+        _loadingSchedules = true;
+        try
+        {
+            var result = await Api.ListDiscountSchedulesAsync(UserContext.TenantId.Value, ActiveBusinessUnitId);
+            _discountSchedules = result ?? [];
+        }
+        finally { _loadingSchedules = false; }
+    }
+
+    private void CancelCreateSchedule()
+    {
+        _showCreateSchedule = false;
+        _newScheduleName = string.Empty;
+        _newScheduleEffectiveFrom = null;
+        _newScheduleEffectiveTo = null;
+        _newScheduleRestrictToBu = false;
+    }
+
+    private async Task CreateScheduleAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_newScheduleName))
+        { Notifications.Notify(NotificationSeverity.Warning, "Validation", "Name is required."); return; }
+
+        _savingSchedule = true;
+        try
+        {
+            await Api.CreateDiscountScheduleAsync(new IESEnterprise.Web.Services.CreateDiscountScheduleRequest(
+                UserContext.TenantId.Value,
+                _newScheduleName,
+                _newScheduleRestrictToBu ? ActiveBusinessUnitId : null,
+                _newScheduleEffectiveFrom.HasValue
+                    ? new DateTimeOffset(_newScheduleEffectiveFrom.Value)
+                    : null,
+                _newScheduleEffectiveTo.HasValue
+                    ? new DateTimeOffset(_newScheduleEffectiveTo.Value)
+                    : null));
+            Notifications.Notify(NotificationSeverity.Success, "Created", "Discount schedule created.");
+            CancelCreateSchedule();
+            await LoadSchedulesAsync();
+        }
+        catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message); }
+        finally { _savingSchedule = false; }
+    }
+
+    private void OpenAddTier(IESEnterprise.SalesManagement.Application.Queries.DiscountScheduleSummaryDto schedule)
+    {
+        _addingTierTo = schedule;
+        _tierMinQuantity = 0;
+        _tierMaxQuantity = null;
+        _tierDiscountPercent = 0;
+    }
+
+    private async Task AddTierAsync()
+    {
+        if (_addingTierTo is null) return;
+
+        _addingTier = true;
+        try
+        {
+            await Api.AddDiscountScheduleTierAsync(_addingTierTo.DiscountScheduleId,
+                new IESEnterprise.Web.Services.AddDiscountScheduleTierRequest(
+                    UserContext.TenantId.Value, _tierMinQuantity, _tierMaxQuantity, _tierDiscountPercent));
+            Notifications.Notify(NotificationSeverity.Success, "Added", "Tier added.");
+            _addingTierTo = null;
+            await LoadSchedulesAsync();
+        }
+        catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message); }
+        finally { _addingTier = false; }
+    }
+}
