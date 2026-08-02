@@ -1,5 +1,6 @@
 @page "/sales/price-books"
 @attribute [Authorize]
+@implements IDisposable
 @inject IESEnterprise.Web.Services.ApiClient Api
 @inject IESEnterprise.Web.Auth.ICurrentUserContext UserContext
 @inject NavigationManager Nav
@@ -68,7 +69,7 @@
                                   Click="@CloseAddEntry" />
                 </RadzenStack>
 
-                @if (_products.Count == 0)
+                @if (_products.Count == 0 && !_loadingProducts)
                 {
                     <RadzenAlert AlertStyle="AlertStyle.Info" ShowIcon="true" Variant="Variant.Flat">
                         No products found for this tenant. Create a product in the
@@ -79,7 +80,22 @@
                 <RadzenFormField Text="Product" Variant="Variant.Outlined">
                     <RadzenDropDown TValue="Guid" @bind-Value="_entryProductId"
                                     Data="_products" TextProperty="Name" ValueProperty="ProductId"
-                                    Style="width:100%;" Disabled="@(_products.Count == 0)" />
+                                    AllowFiltering="true"
+                                    FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive"
+                                    FilterOperator="StringFilterOperator.Contains"
+                                    Placeholder="Search products..."
+                                    IsLoading="@_loadingProducts"
+                                    Style="width:100%;"
+                                    Disabled="@(_products.Count == 0 && !_loadingProducts)">
+                        <LoadingTemplate>
+                            <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center"
+                                         Gap="0.5rem" Style="padding:0.5rem 0.75rem;">
+                                <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate"
+                                                           Size="ProgressBarCircularSize.ExtraSmall" />
+                                <RadzenText TextStyle="TextStyle.Caption">Loading products...</RadzenText>
+                            </RadzenStack>
+                        </LoadingTemplate>
+                    </RadzenDropDown>
                 </RadzenFormField>
 
                 <RadzenStack Orientation="Orientation.Horizontal" Gap="1rem">
@@ -113,25 +129,33 @@
         }
         else
         {
-            <RadzenDataGrid Data="_priceBooks" TItem="IESEnterprise.SalesManagement.Application.Queries.PriceBookSummaryDto"
+            <RadzenDataGrid Data="_priceBooks" TItem="IESEnterprise.Web.Services.PriceBookSummaryDto"
                             AllowPaging="true" PageSize="15" AllowSorting="true"
                             EmptyText="No price books found.">
                 <Columns>
 
-                    <RadzenDataGridColumn TItem="IESEnterprise.SalesManagement.Application.Queries.PriceBookSummaryDto"
+                    <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.PriceBookSummaryDto"
                                           Property="Name" Title="Name" Width="220px" />
 
-                    <RadzenDataGridColumn TItem="IESEnterprise.SalesManagement.Application.Queries.PriceBookSummaryDto"
+                    <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.PriceBookSummaryDto"
                                           Title="Scope" Width="180px">
                         <Template Context="row">
                             @(row.BusinessUnitId is null ? "Tenant-wide" : ResolveBuName(row.BusinessUnitId.Value))
                         </Template>
                     </RadzenDataGridColumn>
 
-                    <RadzenDataGridColumn TItem="IESEnterprise.SalesManagement.Application.Queries.PriceBookSummaryDto"
+                    <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.PriceBookSummaryDto"
+                                          Title="Effective" Width="220px">
+                        <Template Context="row">
+                            @row.EffectiveFrom.ToString("dd MMM yyyy")
+                            @(row.EffectiveTo.HasValue ? $" – {row.EffectiveTo.Value:dd MMM yyyy}" : " – open")
+                        </Template>
+                    </RadzenDataGridColumn>
+
+                    <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.PriceBookSummaryDto"
                                           Property="EntryCount" Title="Entries" Width="100px" />
 
-                    <RadzenDataGridColumn TItem="IESEnterprise.SalesManagement.Application.Queries.PriceBookSummaryDto"
+                    <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.PriceBookSummaryDto"
                                           Property="IsActive" Title="Status" Width="110px">
                         <Template Context="row">
                             <RadzenBadge BadgeStyle="@(row.IsActive ? BadgeStyle.Success : BadgeStyle.Danger)"
@@ -140,18 +164,72 @@
                     </RadzenDataGridColumn>
 
                     @* ── Actions column ──────────────────────────────────────── *@
-                    <RadzenDataGridColumn TItem="IESEnterprise.SalesManagement.Application.Queries.PriceBookSummaryDto"
-                                          Title="" Width="130px" Sortable="false">
+                    <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.PriceBookSummaryDto"
+                                          Title="" Width="220px" Sortable="false">
                         <Template Context="row">
-                            <RadzenButton Icon="playlist_add" Text="Add Entry"
-                                          Size="ButtonSize.ExtraSmall"
-                                          ButtonStyle="ButtonStyle.Info"
-                                          Click="@(() => OpenAddEntry(row))" />
+                            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem">
+                                <RadzenButton Icon="@(_viewingEntriesFor?.PriceBookId == row.PriceBookId ? "expand_less" : "expand_more")"
+                                              Text="Entries"
+                                              Size="ButtonSize.ExtraSmall"
+                                              ButtonStyle="ButtonStyle.Light"
+                                              Click="@(() => ToggleEntries(row))" />
+                                <RadzenButton Icon="playlist_add" Text="Add Entry"
+                                              Size="ButtonSize.ExtraSmall"
+                                              ButtonStyle="ButtonStyle.Info"
+                                              Click="@(() => OpenAddEntry(row))" />
+                            </RadzenStack>
                         </Template>
                     </RadzenDataGridColumn>
 
                 </Columns>
             </RadzenDataGrid>
+
+            @* ── Entries detail panel (master-detail, driven manually — no
+                 reliance on Radzen's row-expand/Template API) ──────────────── *@
+            @if (_viewingEntriesFor is not null)
+            {
+                <RadzenStack Gap="0.5rem" Style="margin-top:1rem;">
+                    <RadzenText TextStyle="TextStyle.Subtitle1">
+                        Entries — @_viewingEntriesFor.Name
+                    </RadzenText>
+
+                    @if (_loadingEntriesFor.Contains(_viewingEntriesFor.PriceBookId))
+                    {
+                        <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" AlignItems="AlignItems.Center">
+                            <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate"
+                                                       Size="ProgressBarCircularSize.ExtraSmall" />
+                            <RadzenText TextStyle="TextStyle.Caption">Loading entries...</RadzenText>
+                        </RadzenStack>
+                    }
+                    else if (_entriesByBook.TryGetValue(_viewingEntriesFor.PriceBookId, out var entries))
+                    {
+                        @if (entries.Count == 0)
+                        {
+                            <RadzenText TextStyle="TextStyle.Caption">
+                                No entries in this price book yet.
+                            </RadzenText>
+                        }
+                        else
+                        {
+                            <RadzenDataGrid Data="entries" TItem="IESEnterprise.Web.Services.PriceBookEntryDto"
+                                            AllowPaging="false" AllowSorting="false">
+                                <Columns>
+                                    <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.PriceBookEntryDto"
+                                                          Property="ProductName" Title="Product" Width="240px" />
+                                    <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.PriceBookEntryDto"
+                                                          Property="ProductCode" Title="Code" Width="140px" />
+                                    <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.PriceBookEntryDto"
+                                                          Title="Unit Price" Width="160px">
+                                        <Template Context="entry">
+                                            @entry.UnitPrice.ToString("N2") @entry.CurrencyCode
+                                        </Template>
+                                    </RadzenDataGridColumn>
+                                </Columns>
+                            </RadzenDataGrid>
+                        }
+                    }
+                </RadzenStack>
+            }
         }
     </RadzenCard>
 </RadzenStack>
@@ -161,11 +239,22 @@
     private Guid ActiveBusinessUnitId { get; set; }
 
     private Guid _loadedBuId;
-    private IReadOnlyList<IESEnterprise.SalesManagement.Application.Queries.PriceBookSummaryDto> _priceBooks = [];
-    private List<IESEnterprise.SalesManagement.Application.Queries.ProductSummaryDto> _products = [];
+    private IReadOnlyList<IESEnterprise.Web.Services.PriceBookSummaryDto> _priceBooks = [];
+    private List<IESEnterprise.Web.Services.ProductSummaryDto> _products = [];
     private Dictionary<Guid, string> _buNames = [];
     private bool _loading;
+    private bool _loadingProducts;
     private bool _saving;
+
+    // Prevents two overlapping calls to LoadAsync() from racing each other.
+    // Without this, a BU-switch (OnParametersSetAsync) firing while
+    // CreateAsync()/AddEntryAsync()'s own trailing "await LoadAsync()" is
+    // still in flight would produce two concurrent render batches against
+    // the same RadzenDataGrid subtree — this was the actual mechanism behind
+    // the ObjectDisposedException surfacing in RenderTreeDiffBuilder, not the
+    // disposal guard alone (which only stops THIS component's field writes,
+    // not the renderer-level race between two overlapping loads).
+    private bool _loadInFlight;
 
     // Create form state
     private bool _showCreate;
@@ -175,7 +264,7 @@
     private bool _newRestrictToBu;
 
     // Add Entry panel state
-    private IESEnterprise.SalesManagement.Application.Queries.PriceBookSummaryDto? _addingEntryTo;
+    private IESEnterprise.Web.Services.PriceBookSummaryDto? _addingEntryTo;
     private Guid _entryProductId = Guid.Empty;
     private decimal _entryUnitPrice;
     private string _entryCurrencyCode = "AED";
@@ -183,9 +272,34 @@
 
     private readonly List<string> _currencyOptions = ["AED", "SAR", "BHD", "USD"];
 
+    // Master-detail: entries lazy-loaded per price book, shown in a manual
+    // detail panel below the grid (not Radzen's own row-expand/Template API —
+    // that turned out to have a different delegate signature than assumed
+    // for RowExpand and failed to compile; this manual toggle uses only
+    // Click/@if patterns already proven working elsewhere in this file).
+    // Cached by PriceBookId so re-opening the same book doesn't refetch.
+    // Invalidated in AddEntryAsync so a newly-added entry shows up on reopen.
+    private IESEnterprise.Web.Services.PriceBookSummaryDto? _viewingEntriesFor;
+    private readonly Dictionary<Guid, List<IESEnterprise.Web.Services.PriceBookEntryDto>> _entriesByBook = [];
+    private readonly HashSet<Guid> _loadingEntriesFor = [];
+
+    // Guards every async continuation below against updating state / triggering
+    // a render after this component has already been disposed (e.g. the user
+    // navigated away, or the SignalR circuit tore down, while an awaited API
+    // call was still in flight).
+    private bool _disposed;
+
+    public void Dispose() => _disposed = true;
+
     protected override async Task OnInitializedAsync()
     {
+        // Blazor Server prerenders this component once statically (no live
+        // circuit, no JS interop) before the real interactive circuit connects
+        // and runs it again. InitialiseAsync() depends on circuit/JS-interop
+        // backed state that doesn't exist during that first pass.
+        if (!RendererInfo.IsInteractive) return;
         await ((IESEnterprise.Web.Auth.BlazorCurrentUserContext)UserContext).InitialiseAsync();
+        if (_disposed) return;
     }
 
     protected override async Task OnParametersSetAsync()
@@ -193,12 +307,19 @@
         if (ActiveBusinessUnitId == Guid.Empty || ActiveBusinessUnitId == _loadedBuId) return;
         if (!RendererInfo.IsInteractive) return;
         _loadedBuId = ActiveBusinessUnitId;
-        try { await LoadAsync(); } catch (HttpRequestException) { }
+        try { await LoadAsync(); }
+        catch (HttpRequestException) { }
+        catch (ObjectDisposedException) { }
+        catch (OperationCanceledException) { }
     }
 
     private async Task LoadAsync()
     {
+        if (_loadInFlight) return;
+        _loadInFlight = true;
+
         _loading = true;
+        _loadingProducts = true;
         try
         {
             var tenantId = UserContext.TenantId.Value;
@@ -213,12 +334,53 @@
             var busTask = Api.ListBusinessUnitsForTenantAsync(tenantId);
             await Task.WhenAll(booksTask, productsTask, busTask);
 
-            // _priceBooks = booksTask.Result ?? [];
-            // _products = productsTask.Result?.ToList() ?? [];
+            // Component may have been disposed (navigation away, circuit
+            // reconnect/teardown) while these calls were in flight — bail
+            // out before touching any state or triggering a render.
+            if (_disposed) return;
+
+            _priceBooks = booksTask.Result ?? [];
+
+            // ProductSummaryDto's C# property is ProductId (not Id) — "Id" only
+            // exists on the JSON wire via [property: JsonPropertyName("Id")].
+            // The dropdown below binds ValueProperty="ProductId" accordingly.
+            // (A prior comment here incorrectly cited the SQL column name as
+            // justification for using "Id" — that's the DB column, not the
+            // C# property Radzen's reflection-based ValueProperty looks up.)
+            // Bundle-parent products are excluded — bundles are priced via
+            // their component products, not individually, so they should
+            // never be selectable in a PriceBook entry.
+            _products = (productsTask.Result ?? [])
+                .Where(p => !p.IsBundleParent)
+                .ToList();
             _buNames = busTask.Result?.ToDictionary(b => b.Id, b => b.Name) ?? [];
         }
-        catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message); }
-        finally { _loading = false; }
+        catch (Exception ex) { if (!_disposed) Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message); }
+        finally { if (!_disposed) { _loading = false; _loadingProducts = false; _loadInFlight = false; } }
+    }
+
+    private async Task ToggleEntries(IESEnterprise.Web.Services.PriceBookSummaryDto book)
+    {
+        if (_viewingEntriesFor?.PriceBookId == book.PriceBookId)
+        {
+            _viewingEntriesFor = null;
+            return;
+        }
+
+        _viewingEntriesFor = book;
+
+        if (_entriesByBook.ContainsKey(book.PriceBookId)) return;
+
+        _loadingEntriesFor.Add(book.PriceBookId);
+        StateHasChanged();
+        try
+        {
+            var result = await Api.ListPriceBookEntriesAsync(book.PriceBookId, UserContext.TenantId.Value);
+            if (_disposed) return;
+            _entriesByBook[book.PriceBookId] = result?.ToList() ?? [];
+        }
+        catch (Exception ex) { if (!_disposed) Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message); }
+        finally { if (!_disposed) _loadingEntriesFor.Remove(book.PriceBookId); }
     }
 
     private string ResolveBuName(Guid businessUnitId) =>
@@ -249,17 +411,20 @@
                 DateOnly.FromDateTime(_newEffectiveFrom),
                 _newRestrictToBu ? ActiveBusinessUnitId : null,
                 _newEffectiveTo.HasValue ? DateOnly.FromDateTime(_newEffectiveTo.Value) : null));
+
+            if (_disposed) return;
+
             Notifications.Notify(NotificationSeverity.Success, "Created", "Price book created.");
             CancelCreate();
             await LoadAsync();
         }
-        catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message); }
-        finally { _saving = false; }
+        catch (Exception ex) { if (!_disposed) Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message); }
+        finally { if (!_disposed) _saving = false; }
     }
 
     // ── Add Entry ─────────────────────────────────────────────────────────────
 
-    private void OpenAddEntry(IESEnterprise.SalesManagement.Application.Queries.PriceBookSummaryDto book)
+    private void OpenAddEntry(IESEnterprise.Web.Services.PriceBookSummaryDto book)
     {
         _addingEntryTo = book;
         _entryProductId = Guid.Empty;
@@ -279,11 +444,15 @@
             await Api.AddPriceBookEntryAsync(_addingEntryTo.PriceBookId,
                 new IESEnterprise.Web.Services.AddPriceBookEntryRequest(
                     UserContext.TenantId.Value, _entryProductId, _entryUnitPrice, _entryCurrencyCode));
+
+            if (_disposed) return;
+
+            _entriesByBook.Remove(_addingEntryTo.PriceBookId);
             Notifications.Notify(NotificationSeverity.Success, "Added", "Entry added to price book.");
             CloseAddEntry();
             await LoadAsync();
         }
-        catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message); }
-        finally { _addingEntry = false; }
+        catch (Exception ex) { if (!_disposed) Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message); }
+        finally { if (!_disposed) _addingEntry = false; }
     }
 }

@@ -3,13 +3,21 @@ using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using IESEnterprise.SalesManagement.Domain.DomainEvents;
 using IESEnterprise.SalesManagement.Domain.Exceptions;
 using IESEnterprise.SalesManagement.Domain.ValueObjects;
+using System.Numerics;
 
 namespace IESEnterprise.SalesManagement.Domain.Aggregates;
 
 /// <summary>
 /// An individual line on a Quote. Owned by Quote — no independent lifecycle.
-/// Unchanged from Session 4 — bundle nesting (ParentQuoteLineId) is Phase B,
-/// not this pass.
+///
+/// PHASE B ADDITIONS — ParentQuoteLineId / QuoteLineGroupId, matching
+/// Salesforce CPQ's QuoteLineModel.parentItemKey / parentGroupKey exactly.
+/// ParentQuoteLineId is a self-reference within the SAME Quote's _lines
+/// collection (not a separate FK table) — a bundle's child components point
+/// back at the parent line's Id. QuoteLineGroupId points at a QuoteLineGroup
+/// owned by the same Quote (presentation grouping — separate concept from
+/// bundle nesting, per the doc's own distinction between parentItemKey and
+/// parentGroupKey).
 /// </summary>
 public sealed class QuoteLine : Entity<Guid>
 {
@@ -23,8 +31,13 @@ public sealed class QuoteLine : Entity<Guid>
     public Guid? PriceBookEntryId { get; private set; }
     public decimal? ListUnitPrice { get; private set; }
 
+    // PHASE B
+    public Guid? ParentQuoteLineId { get; private set; }
+    public Guid? QuoteLineGroupId { get; private set; }
+
     private QuoteLine() : base(Guid.NewGuid()) { }
 
+    // Original manual-price constructor — UNCHANGED, still used by AddLine().
     internal QuoteLine(Guid id, string description, int quantity, decimal unitPrice)
         : base(id)
     {
@@ -40,6 +53,8 @@ public sealed class QuoteLine : Entity<Guid>
         UnitPrice = unitPrice;
     }
 
+    // CPQ-aware constructor (Session 2/4) — UNCHANGED signature, still used
+    // by AddPricedLine() for non-bundle lines.
     internal QuoteLine(
         Guid id, string description, int quantity, decimal unitPrice,
         Guid? productId, string? appliedPricingMethod, Guid? priceBookEntryId,
@@ -61,11 +76,69 @@ public sealed class QuoteLine : Entity<Guid>
         PriceBookEntryId = priceBookEntryId;
         ListUnitPrice = listUnitPrice;
     }
+    internal void UpdateQuantity(int quantity)
+    {
+        if (quantity < 1)
+            throw new ArgumentException("Quantity must be at least 1.", nameof(quantity));
+        Quantity = quantity;
+    }
+
+    // PHASE B — bundle-aware constructor. Used ONLY by Quote.AddPricedLine()
+    // when parentQuoteLineId/quoteLineGroupId are supplied. Two more trailing
+    // params than the constructor above — additive, rule 5.24.
+    internal QuoteLine(
+        Guid id, string description, int quantity, decimal unitPrice,
+        Guid? productId, string? appliedPricingMethod, Guid? priceBookEntryId,
+        decimal? listUnitPrice, Guid? parentQuoteLineId, Guid? quoteLineGroupId)
+        : base(id)
+    {
+        if (string.IsNullOrWhiteSpace(description))
+            throw new ArgumentException("Line description is required.", nameof(description));
+        if (quantity < 1)
+            throw new ArgumentException("Quantity must be at least 1.", nameof(quantity));
+        if (unitPrice < 0)
+            throw new ArgumentException("Unit price cannot be negative.", nameof(unitPrice));
+
+        Description = description.Trim();
+        Quantity = quantity;
+        UnitPrice = unitPrice;
+        ProductId = productId;
+        AppliedPricingMethod = appliedPricingMethod;
+        PriceBookEntryId = priceBookEntryId;
+        ListUnitPrice = listUnitPrice;
+        ParentQuoteLineId = parentQuoteLineId;
+        QuoteLineGroupId = quoteLineGroupId;
+    }
+
 }
 
 /// <summary>
-/// Immutable audit record written when a Quote is approved. Unchanged from
-/// Session 4.
+/// A presentation grouping of quote lines — e.g. "Hardware" / "Support" —
+/// matching Salesforce's QuoteLineGroupModel. DISTINCT from bundle nesting
+/// (ParentQuoteLineId): a group is a display/organizational concept; a
+/// bundle parent/child relationship is a pricing/composition concept. A
+/// line can belong to a group AND be a bundle child at the same time.
+/// Owned by Quote — no independent lifecycle, no repository of its own.
+/// </summary>
+public sealed class QuoteLineGroup : Entity<Guid>
+{
+    public string Name { get; private set; } = null!;
+    public int SortOrder { get; private set; }
+
+    private QuoteLineGroup() : base(Guid.NewGuid()) { }
+
+    internal QuoteLineGroup(Guid id, string name, int sortOrder) : base(id)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            throw new ArgumentException("QuoteLineGroup name is required.", nameof(name));
+
+        Name = name.Trim();
+        SortOrder = sortOrder;
+    }
+}
+
+/// <summary>
+/// Immutable audit record written when a Quote is approved. Unchanged.
 /// </summary>
 public sealed class QuoteApprovalAudit
 {
@@ -101,25 +174,8 @@ public sealed class QuoteApprovalAudit
 /// <summary>
 /// A formal price proposal issued against a CRM Opportunity.
 ///
-/// PHASE A ADDITIONS (this session) — header fields matching Salesforce
-/// CPQ's QuoteModel: AccountId/ContactId/SalesRepUserId (flat FK fields,
-/// exactly matching how Salesforce's own SBQQ__Quote__c stores Account__c/
-/// Contact__c directly on the row — no nested cross-context object, per
-/// rule 5.26's lookup-dictionary pattern for display), plus
-/// AdditionalDiscountPercent/MarkupPercent (Salesforce's
-/// applyAdditionalDiscountLast / markup fields).
-///
-/// PRICING WATERFALL (matches Salesforce's netTotal -> customerTotal split):
-///   TotalAmount   = sum(line.UnitPrice * line.Quantity)              [Salesforce: netTotal]
-///   CustomerTotal = TotalAmount * (1 - AdditionalDiscountPercent/100)
-///                                * (1 + MarkupPercent/100)            [Salesforce: customerTotal]
-///
-/// TotalDiscountPercent (the ONLY basis ApproveQuoteHandler uses for the
-/// Discount Authority check) is now computed against CustomerTotal, not
-/// TotalAmount. This is deliberate and load-bearing: if it used TotalAmount,
-/// a salesperson could apply an 80% AdditionalDiscountPercent at the header
-/// and bypass the Discount Authority Matrix entirely, since header discount
-/// wouldn't be counted. Using CustomerTotal closes that gap.
+/// Header fields (Phase A) + bundle nesting / groups (Phase B) — see
+/// QuoteLine / QuoteLineGroup remarks for the CPQ-model mapping.
 ///
 /// Lifecycle:  Draft → Issued → Accepted
 ///                           → Rejected
@@ -128,30 +184,24 @@ public sealed class QuoteApprovalAudit
 public sealed class Quote : AggregateRoot<QuoteId>
 {
     private readonly List<QuoteLine> _lines = [];
+    private readonly List<QuoteLineGroup> _groups = [];
 
     public TenantId TenantId { get; private set; } = null!;
-    public Guid OpportunityId { get; private set; }
+    public Guid? OpportunityId { get; private set; }
     public Guid BusinessUnitId { get; private set; }
     public string QuoteNumber { get; private set; } = null!;
     public QuoteStatus Status { get; private set; }
     public DateOnly ValidUntil { get; private set; }
     public string? Notes { get; private set; }
 
-    // ── PHASE A — header fields ─────────────────────────────────────────────
     public Guid? AccountId { get; private set; }
     public Guid? ContactId { get; private set; }
     public Guid? SalesRepUserId { get; private set; }
     public decimal? AdditionalDiscountPercent { get; private set; }
     public decimal? MarkupPercent { get; private set; }
-
+    public Guid? PriceBookId { get; private set; }
     public decimal TotalAmount => _lines.Sum(l => l.LineTotal);
 
-    /// <summary>
-    /// Salesforce's "customerTotal" — TotalAmount after header-level
-    /// AdditionalDiscountPercent and MarkupPercent are applied. Equal to
-    /// TotalAmount when both header fields are null (0% adjustment) —
-    /// existing quotes with no header discount are unaffected.
-    /// </summary>
     public decimal CustomerTotal
     {
         get
@@ -163,15 +213,9 @@ public sealed class Quote : AggregateRoot<QuoteId>
     }
 
     public IReadOnlyList<QuoteLine> Lines => _lines.AsReadOnly();
+    public IReadOnlyList<QuoteLineGroup> Groups => _groups.AsReadOnly();
     public QuoteApprovalAudit? ApprovalAudit { get; private set; }
 
-    /// <summary>
-    /// Real, server-computed discount percentage vs. list price, computed
-    /// against CustomerTotal (post header-discount/markup) — see class-level
-    /// remarks for why this must not use TotalAmount instead. Computed ONLY
-    /// over lines with a ListUnitPrice (CPQ-priced lines) — manual lines have
-    /// no list-price baseline and are excluded, not treated as 0%.
-    /// </summary>
     public decimal TotalDiscountPercent
     {
         get
@@ -182,12 +226,6 @@ public sealed class Quote : AggregateRoot<QuoteId>
             var listTotal = cpqLines.Sum(l => l.ListUnitPrice!.Value * l.Quantity);
             if (listTotal == 0m) return 0m;
 
-            // Manual (non-CPQ) lines still contribute their actual price to
-            // CustomerTotal's numerator via TotalAmount -> CustomerTotal, but
-            // have no list-price basis of their own. Scaling CustomerTotal by
-            // the CPQ-only proportion of TotalAmount keeps the ratio honest
-            // when a quote mixes manual and CPQ lines, rather than silently
-            // comparing a partial numerator to a partial denominator.
             var cpqActualTotal = cpqLines.Sum(l => l.UnitPrice * l.Quantity);
             var cpqShareOfCustomerTotal = TotalAmount == 0m
                 ? 0m
@@ -202,7 +240,7 @@ public sealed class Quote : AggregateRoot<QuoteId>
     private Quote(
         QuoteId id,
         TenantId tenantId,
-        Guid opportunityId,
+        Guid? opportunityId,
         Guid businessUnitId,
         string quoteNumber,
         DateOnly validUntil,
@@ -219,45 +257,198 @@ public sealed class Quote : AggregateRoot<QuoteId>
 
     public static Quote Create(
         TenantId tenantId,
-        Guid opportunityId,
+        Guid? opportunityId,
         Guid businessUnitId,
         string quoteNumber,
         DateOnly validUntil,
         string? notes = null,
-        // PHASE A — optional trailing params, rule 5.24, no breaking change
-        // to any existing caller of the original 6-arg Create().
         Guid? accountId = null,
         Guid? contactId = null,
-        Guid? salesRepUserId = null)
+        Guid? salesRepUserId = null,
+        Guid? priceBookId = null,
+        string? numberBase = null,
+        string? revisionLabel = null)
     {
+        // null = deliberately standalone (no linked Opportunity). Guid.Empty
+        // is still rejected — that's a caller bug, not a standalone quote,
+        // same distinction CloneFrom relies on.
         if (opportunityId == Guid.Empty)
-            throw new ArgumentException("OpportunityId is required.", nameof(opportunityId));
+            throw new ArgumentException(
+                "OpportunityId cannot be Guid.Empty — pass null for a standalone Quote with no linked Opportunity.",
+                nameof(opportunityId));
         if (businessUnitId == Guid.Empty)
             throw new ArgumentException("BusinessUnitId is required.", nameof(businessUnitId));
         if (string.IsNullOrWhiteSpace(quoteNumber))
             throw new ArgumentException("QuoteNumber is required.", nameof(quoteNumber));
 
         var quote = new Quote(
-            QuoteId.New(), tenantId, opportunityId, businessUnitId,
-            quoteNumber.Trim(), validUntil, notes?.Trim())
+        QuoteId.New(), tenantId, opportunityId, businessUnitId,
+        quoteNumber.Trim(), validUntil, notes?.Trim())
         {
             AccountId = accountId,
             ContactId = contactId,
-            SalesRepUserId = salesRepUserId
+            SalesRepUserId = salesRepUserId,
+            PriceBookId = priceBookId
         };
 
+        // QuoteCreated's own field is still plain Guid (that event record
+        // wasn't part of the files reviewed for this change) — coerced to
+        // Guid.Empty here rather than assumed nullable, same approach used
+        // in CloneFrom below.
         quote.RaiseDomainEvent(new QuoteCreated(
             quote.Id.Value, tenantId.Value, businessUnitId,
-            opportunityId, quoteNumber, DateTimeOffset.UtcNow));
+            opportunityId ?? Guid.Empty, quoteNumber, DateTimeOffset.UtcNow));
 
         return quote;
     }
 
     /// <summary>
-    /// Sets/updates header fields. Draft-only, same editability rule as lines.
-    /// No domain event — these are informational/relationship fields, not
-    /// lifecycle transitions (same rationale as Opportunity.UpdateValue()).
+    /// Session 1 (Quote Workspace Redesign) — clones a Quote's header, lines,
+    /// and groups into a brand-new Draft Quote. Mirrors Product.CloneFrom's
+    /// role as a domain-owned factory rather than something reconstructed in
+    /// the Application layer — cloning rules belong to the aggregate.
+    ///
+    /// Always resets Status to Draft regardless of the source's status.
+    /// ApprovalAudit is never copied — a clone has not been approved.
+    /// Bundle parent/child relationships (ParentQuoteLineId) and group
+    /// membership (QuoteLineGroupId) are preserved by mapping old Ids to the
+    /// newly-generated ones as lines/groups are re-added. Relies on the
+    /// domain's own single-level-nesting invariant (see RemoveLine remarks)
+    /// — parents are always added before children.
     /// </summary>
+    
+    public string? NumberBase { get; private set; }
+    public string? RevisionLabel { get; private set; }
+    public static Quote CloneFrom(Quote source, string? newQuoteNumber = null)
+    {
+        string quoteNumber;
+        string? numberBase = null;
+        string? revisionLabel = null;
+
+        if (newQuoteNumber is not null)
+        {
+            quoteNumber = newQuoteNumber.Trim();
+        }
+        else if (source.NumberBase is not null)
+        {
+            revisionLabel = NextRevisionLabel(source.RevisionLabel);
+            numberBase = source.NumberBase;
+            quoteNumber = numberBase + revisionLabel;
+        }
+        else
+        {
+            quoteNumber = $"{source.QuoteNumber}-COPY"; // legacy quotes predating server-side numbering
+        }
+
+        var clone = new Quote(
+            QuoteId.New(), source.TenantId, source.OpportunityId, source.BusinessUnitId,
+            quoteNumber, source.ValidUntil, source.Notes)
+        {
+            AccountId = source.AccountId,
+            ContactId = source.ContactId,
+            SalesRepUserId = source.SalesRepUserId,
+            AdditionalDiscountPercent = source.AdditionalDiscountPercent,
+            MarkupPercent = source.MarkupPercent,
+            NumberBase = numberBase,
+            RevisionLabel = revisionLabel
+        };
+
+        // Groups first — map source group Id -> new group Id.
+        var groupIdMap = new Dictionary<Guid, Guid>();
+        foreach (var group in source.Groups)
+        {
+            var newGroup = clone.AddGroup(group.Name, group.SortOrder);
+            groupIdMap[group.Id] = newGroup.Id;
+        }
+
+        // Bundle parents (and plain manual/CPQ lines) before children, so
+        // ParentQuoteLineId can be remapped when children are added.
+        var lineIdMap = new Dictionary<Guid, Guid>();
+
+        foreach (var line in source.Lines.Where(l => l.ParentQuoteLineId is null))
+        {
+            Guid? newGroupId = line.QuoteLineGroupId is Guid gid && groupIdMap.TryGetValue(gid, out var mappedGroup)
+                ? mappedGroup
+                : null;
+
+            Guid newLineId;
+            if (line.ProductId is null)
+            {
+                // Manual line — no pricing/bundle metadata to carry over.
+                clone.AddLine(line.Description, line.Quantity, line.UnitPrice);
+                newLineId = clone.Lines[^1].Id;
+            }
+            else
+            {
+                newLineId = clone.AddBundleAwareLine(
+                    line.Description, line.Quantity, line.UnitPrice,
+                    line.ProductId.Value,
+                    line.AppliedPricingMethod ?? string.Empty,
+                    line.PriceBookEntryId ?? Guid.Empty,
+                    line.ListUnitPrice ?? line.UnitPrice,
+                    parentQuoteLineId: null,
+                    quoteLineGroupId: newGroupId);
+            }
+
+            lineIdMap[line.Id] = newLineId;
+        }
+
+        foreach (var child in source.Lines.Where(l => l.ParentQuoteLineId is not null))
+        {
+            Guid? newGroupId = child.QuoteLineGroupId is Guid gid && groupIdMap.TryGetValue(gid, out var mappedGroup)
+                ? mappedGroup
+                : null;
+
+            // Parent must already be cloned above — if it isn't in the map,
+            // the source data itself violates the parent-before-child
+            // invariant this aggregate otherwise enforces. Fail loudly
+            // rather than silently dropping the child line.
+            if (!lineIdMap.TryGetValue(child.ParentQuoteLineId!.Value, out var newParentId))
+                throw new SalesDomainException(
+                    $"Quote '{source.Id.Value}' line '{child.Id}' references parent " +
+                    $"'{child.ParentQuoteLineId}' which was not found among the Quote's own lines.");
+
+            clone.AddBundleAwareLine(
+                child.Description, child.Quantity, child.UnitPrice,
+                child.ProductId ?? Guid.Empty,
+                child.AppliedPricingMethod ?? string.Empty,
+                child.PriceBookEntryId ?? Guid.Empty,
+                child.ListUnitPrice ?? child.UnitPrice,
+                parentQuoteLineId: newParentId,
+                quoteLineGroupId: newGroupId);
+        }
+
+        clone.RaiseDomainEvent(new QuoteCreated(
+            clone.Id.Value, source.TenantId.Value, source.BusinessUnitId,
+            source.OpportunityId ?? Guid.Empty, quoteNumber, DateTimeOffset.UtcNow));
+
+        return clone;
+    }
+
+    /// <summary>
+    /// Clone-lineage: O -> C1 -> C2 -> C3... A null/unrecognized label is
+    /// treated as "O" defensively (should not happen once RevisionLabel is
+    /// populated at creation).
+    /// </summary>
+    private static string NextRevisionLabel(string? currentLabel)
+    {
+        if (string.IsNullOrWhiteSpace(currentLabel) || currentLabel == "O")
+            return "C1";
+        if (currentLabel.StartsWith('C') && int.TryParse(currentLabel.AsSpan(1), out var n))
+            return $"C{n + 1}";
+        return "C1";
+    }
+    // Replaces the retry-loop's use of Renumber() for duplicate-key collisions —
+    // Renumber() alone left NumberBase/RevisionLabel stale after a forced
+    // rename. Should be exceedingly rare now that generation is atomic
+    // upstream; this is defense-in-depth, not the primary mechanism anymore.
+    public void ForceRenumberOnConflict(string uniqueSuffix)
+    {
+        QuoteNumber = $"{NumberBase ?? QuoteNumber}{uniqueSuffix}".Trim();
+        NumberBase = null;
+        RevisionLabel = null;
+    }
+
     public void UpdateHeaderDetails(
         Guid? accountId = null,
         Guid? contactId = null,
@@ -279,12 +470,36 @@ public sealed class Quote : AggregateRoot<QuoteId>
         MarkupPercent = markupPercent;
     }
 
+    // Add near UpdateNotes()
+    public void Renumber(string newQuoteNumber)
+    {
+        if (string.IsNullOrWhiteSpace(newQuoteNumber))
+            throw new ArgumentException("QuoteNumber is required.", nameof(newQuoteNumber));
+        QuoteNumber = newQuoteNumber.Trim();
+    }
+
+    /// <summary>
+    /// Updates free-text Notes on the Quote. Informational field only — no
+    /// domain event raised, same rationale as AdditionalDiscountPercent/
+    /// MarkupPercent in UpdateHeaderDetails (working data, not a lifecycle
+    /// transition).
+    /// </summary>
+    public void UpdateNotes(string? notes)
+    {
+        EnsureEditable();
+        Notes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim();
+    }
+
     public void AddLine(string description, int quantity, decimal unitPrice)
     {
         EnsureEditable();
         _lines.Add(new QuoteLine(Guid.NewGuid(), description, quantity, unitPrice));
     }
 
+    /// <summary>
+    /// Non-bundle CPQ line — UNCHANGED signature from Session 4. Still used
+    /// by AddQuoteLineHandler for single-product lines.
+    /// </summary>
     public void AddPricedLine(
         string description, int quantity, decimal unitPrice,
         Guid productId, string appliedPricingMethod, Guid priceBookEntryId,
@@ -295,6 +510,90 @@ public sealed class Quote : AggregateRoot<QuoteId>
             Guid.NewGuid(), description, quantity, unitPrice,
             productId, appliedPricingMethod, priceBookEntryId, listUnitPrice));
     }
+    /// <summary>
+    /// Sets the Quote's header-level Price Book. Can be changed freely until the
+    /// first line is added — once any line exists, it's locked (rule: "restrict
+    /// user from selecting a different price book" — enforced here, not just in
+    /// the UI, so a direct API call can't bypass it either).
+    /// </summary>
+    public void SetPriceBook(Guid priceBookId)
+    {
+        EnsureEditable();
+        if (priceBookId == Guid.Empty)
+            throw new ArgumentException("PriceBookId cannot be empty.", nameof(priceBookId));
+        if (_lines.Any())
+            throw new SalesDomainException(
+                "Cannot change the Price Book after lines have been added to this Quote. Remove all lines first.");
+
+        PriceBookId = priceBookId;
+    }
+    /// <summary>
+    /// PHASE B — bundle-aware line addition. Returns the new line's Id so
+    /// the caller (AddBundleToQuoteCommand's handler) can use it as
+    /// parentQuoteLineId for the bundle's child lines in the SAME call.
+    /// </summary>
+    public Guid AddBundleAwareLine(
+        string description, int quantity, decimal unitPrice,
+        Guid productId, string appliedPricingMethod, Guid priceBookEntryId,
+        decimal listUnitPrice,
+        Guid? parentQuoteLineId = null,
+        Guid? quoteLineGroupId = null)
+    {
+        EnsureEditable();
+
+        if (parentQuoteLineId is Guid pql && !_lines.Any(l => l.Id == pql))
+            throw new SalesDomainException(
+                $"ParentQuoteLineId '{pql}' does not reference an existing line on this Quote.");
+        if (quoteLineGroupId is Guid qlg && !_groups.Any(g => g.Id == qlg))
+            throw new SalesDomainException(
+                $"QuoteLineGroupId '{qlg}' does not reference an existing group on this Quote.");
+
+        var line = new QuoteLine(
+            Guid.NewGuid(), description, quantity, unitPrice,
+            productId, appliedPricingMethod, priceBookEntryId, listUnitPrice,
+            parentQuoteLineId, quoteLineGroupId);
+
+        _lines.Add(line);
+        return line.Id;
+    }
+
+    /// <summary>
+    /// Removes a bundle child line, or an entire bundle (parent + all its
+    /// children) if the given line has no parent itself. Does NOT cascade
+    /// into further nesting levels beyond one (Salesforce's own model is
+    /// effectively flat parent->children, no grandchildren for standard
+    /// bundles) — flag if multi-level nesting is actually needed.
+    /// </summary>
+    public void RemoveLine(Guid lineId)
+    {
+        EnsureEditable();
+        var line = _lines.FirstOrDefault(l => l.Id == lineId)
+            ?? throw new SalesDomainException($"Line '{lineId}' was not found on this Quote.");
+
+        if (line.ParentQuoteLineId is null)
+        {
+            // Removing a bundle parent removes its children too.
+            var children = _lines.Where(l => l.ParentQuoteLineId == lineId).ToList();
+            foreach (var child in children) _lines.Remove(child);
+        }
+
+        _lines.Remove(line);
+    }
+    public void UpdateLineQuantity(Guid lineId, int quantity)
+    {
+        EnsureEditable();
+        var line = _lines.FirstOrDefault(l => l.Id == lineId)
+            ?? throw new SalesDomainException($"Line '{lineId}' was not found on this Quote.");
+
+        line.UpdateQuantity(quantity);
+    }
+    public QuoteLineGroup AddGroup(string name, int sortOrder = 0)
+    {
+        EnsureEditable();
+        var group = new QuoteLineGroup(Guid.NewGuid(), name, sortOrder);
+        _groups.Add(group);
+        return group;
+    }
 
     public void Issue()
     {
@@ -304,7 +603,7 @@ public sealed class Quote : AggregateRoot<QuoteId>
 
         Status = QuoteStatus.Issued;
         RaiseDomainEvent(new QuoteIssued(
-            Id.Value, TenantId.Value, OpportunityId,
+            Id.Value, TenantId.Value, OpportunityId ?? Guid.Empty,
             TotalAmount, DateTimeOffset.UtcNow));
     }
 
@@ -327,7 +626,7 @@ public sealed class Quote : AggregateRoot<QuoteId>
             DateTimeOffset.UtcNow, triggeredByDiscountThreshold, requiredApproverRole);
 
         RaiseDomainEvent(new QuoteAccepted(
-            Id.Value, TenantId.Value, OpportunityId,
+            Id.Value, TenantId.Value, OpportunityId ?? Guid.Empty,
             TotalAmount, DateTimeOffset.UtcNow));
     }
 
@@ -341,7 +640,7 @@ public sealed class Quote : AggregateRoot<QuoteId>
 
         Status = QuoteStatus.Rejected;
         RaiseDomainEvent(new QuoteRejected(
-            Id.Value, TenantId.Value, OpportunityId,
+            Id.Value, TenantId.Value, OpportunityId ?? Guid.Empty,
             reason.Trim(), DateTimeOffset.UtcNow));
     }
 

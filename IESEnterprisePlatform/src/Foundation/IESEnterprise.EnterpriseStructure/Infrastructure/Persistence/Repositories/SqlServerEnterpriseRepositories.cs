@@ -2,6 +2,7 @@ using IESEnterprise.EnterpriseStructure.Domain.Aggregates;
 using IESEnterprise.EnterpriseStructure.Domain.Ports.Repositories;
 using IESEnterprise.EnterpriseStructure.Domain.ValueObjects;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Polly;
 
@@ -188,5 +189,78 @@ internal sealed class SqlServerDepartmentRepository(EnterpriseStructureDbContext
     {
         db.Departments.Update(department);
         await db.SaveChangesAsync(ct);
+    }
+}
+
+internal sealed class SqlServerDocumentNumberingConfigRepository(EnterpriseStructureDbContext db)
+    : IDocumentNumberingConfigRepository
+{
+    public async Task<DocumentNumberingConfig?> FindByTenantAndTypeAsync(
+        TenantId tenantId, DocumentType documentType, CancellationToken ct = default)
+    {
+        return await db.DocumentNumberingConfigs
+            .FirstOrDefaultAsync(
+                c => EF.Property<TenantId>(c, "TenantId") == tenantId
+                  && c.DocumentType == documentType, ct);
+    }
+
+    public async Task AddAsync(DocumentNumberingConfig config, CancellationToken ct = default)
+    {
+        await db.DocumentNumberingConfigs.AddAsync(config, ct);
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task<TResult> UpdateWithRetryAsync<TResult>(
+        TenantId tenantId,
+        DocumentType documentType,
+        Func<DocumentNumberingConfig, TResult> mutate,
+        CancellationToken ct = default)
+    {
+        for (var attempt = 1; attempt <= 5; attempt++)
+        {
+            var config = await FindByTenantAndTypeAsync(tenantId, documentType, ct)
+                ?? throw new InvalidOperationException(
+                    $"No document numbering is configured for tenant '{tenantId.Value}' / " +
+                    $"'{documentType}'. An administrator must set this up first.");
+
+            var result = mutate(config);
+
+            try
+            {
+                db.DocumentNumberingConfigs.Update(config);
+                await db.SaveChangesAsync(ct);
+                return result;
+            }
+            catch (DbUpdateConcurrencyException) when (attempt < 5)
+            {
+                db.Entry(config).State = EntityState.Detached;
+            }
+        }
+
+        throw new InvalidOperationException(
+            $"Could not reserve the next document number for tenant '{tenantId.Value}' / " +
+            $"'{documentType}' — persistent concurrency conflict after 5 attempts.");
+    }
+
+    public async Task<string?> FindCostCenterCodeForBusinessUnitAsync(
+        Guid businessUnitId, TenantId tenantId, CancellationToken ct = default)
+    {
+        const string sql = """
+            SELECT TOP 1 d.CostCenterCode AS Value
+            FROM enterprise.Departments d
+            INNER JOIN enterprise.DepartmentAssignments da ON da.DepartmentId = d.DepartmentId
+            WHERE da.AssignedBusinessUnitId = @businessUnitId
+              AND d.TenantId = @tenantId
+              AND da.IsActive = 1
+              AND d.IsActive = 1
+            """;
+
+        var results = await db.Database
+            .SqlQueryRaw<string>(sql,
+                new SqlParameter("@businessUnitId", businessUnitId),
+                new SqlParameter("@tenantId", tenantId.Value))
+            .ToListAsync(ct);
+
+        return results.FirstOrDefault();
     }
 }

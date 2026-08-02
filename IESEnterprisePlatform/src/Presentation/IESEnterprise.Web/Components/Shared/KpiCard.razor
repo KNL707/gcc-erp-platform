@@ -1,0 +1,25 @@
+﻿@using Radzen
+@using Radzen.Blazor
+
+<RadzenCard Style="height: 100%;">
+    <RadzenStack Gap="0.5rem">
+        <RadzenText TextStyle="TextStyle.Caption" Style="color: var(--rz-text-secondary-color);">@Label</RadzenText>
+
+        <RadzenText TextStyle="TextStyle.H4" class="rz-m-0" Style="@($"color: {ValueColor ?? "var(--rz-text-color)"}; font-weight: {(Emphasized ? "350" : "300")};")">
+            @Value
+        </RadzenText>
+
+        @if (!string.IsNullOrEmpty(SubText))
+        {
+            <RadzenText TextStyle="TextStyle.Caption" Style="color: var(--rz-text-tertiary-color);">@SubText</RadzenText>
+        }
+    </RadzenStack>
+</RadzenCard>
+
+@code {
+    [Parameter] public string Label { get; set; } = string.Empty;
+    [Parameter] public string Value { get; set; } = string.Empty;
+    [Parameter] public string? SubText { get; set; }
+    [Parameter] public string? ValueColor { get; set; }
+    [Parameter] public bool Emphasized { get; set; } = false;
+}

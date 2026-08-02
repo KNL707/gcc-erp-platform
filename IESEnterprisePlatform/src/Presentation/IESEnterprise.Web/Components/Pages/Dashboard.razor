@@ -151,26 +151,34 @@ else
                         <RadzenStack Orientation="Orientation.Horizontal" Gap="1rem" style="width: 100%;">
                             <div style="height: 300px; flex: 1 1 auto; min-width: 0;">
                                 
-                                <RadzenChart SeriesClick="@(args => Nav.NavigateTo("/sales/pipeline"))">
-                                    @* FillMode="Gradient" + RadzenSeriesDataLabels for the
-                                       "reference demo" look (permanent AED-formatted numbers
-                                       on gradient bands). TooltipTemplate removed again —
-                                       confirmed via 3 rounds of isolated testing that it and
-                                       RadzenSeriesDataLabels cannot coexist on this series in
-                                       this build (RZ9996). Whoever restored TooltipTemplate
-                                       here since then likely didn't have that history in
-                                       front of them — re-adding both together will throw
-                                       again, don't. *@
-                                    <RadzenFunnelSeries Data="@_stageBreakdown"
-                                                         CategoryProperty="Stage"
-                                                         ValueProperty="Value"
-                                                         Title="Pipeline"
-                                                         Fills="@_stageFills"
-                                                         FillMode="FillMode.Gradient"
-                                                         Strokes="@FunnelStrokes"
-                                                         StrokeWidth="1">
+                                <RadzenChart>
+                                    @* Swapped from RadzenFunnelSeries to RadzenPieSeries per
+                                       explicit direction, matching the confirmed-working
+                                       Playground combo you pointed at: FillMode="Gradient",
+                                       SegmentGap, CornerRadius, RadzenSeriesDataLabels, no
+                                       TooltipTemplate. Worth flagging once: the funnel was the
+                                       one chart on this dashboard rendering with zero issues
+                                       across every prior round — a pie loses the "narrowing
+                                       through sequential stages" read a funnel gives for
+                                       pipeline data (Prospecting -> ... -> Negotiation isn't
+                                       really a parts-of-a-whole breakdown, it's a sequence).
+                                       Doing it as asked since it was explicit and referenced
+                                       twice — say the word if you want the funnel shape back
+                                       once you see this rendered.
+                                       No SeriesClick nav-to-pipeline on this version — Pie
+                                       slices don't carry the same "click a stage" affordance
+                                       a funnel band does as naturally; the "View full
+                                       pipeline" button below still covers that. *@
+                                    <RadzenPieSeries Data="@_stageBreakdown"
+                                                      CategoryProperty="Stage"
+                                                      ValueProperty="Value"
+                                                      Title="Pipeline"
+                                                      Fills="@_stageFills"
+                                                      FillMode="FillMode.Gradient"
+                                                      SegmentGap="2"
+                                                      CornerRadius="4">
                                         <RadzenSeriesDataLabels Visible="true" Formatter="@(v => FormatAed(Convert.ToDecimal(v)))" />
-                                    </RadzenFunnelSeries>
+                                    </RadzenPieSeries>
                                     <RadzenLegend Visible="false" />
                                 </RadzenChart>
                             </div>
@@ -204,26 +212,63 @@ else
             <RadzenColumn Size="6">
                 <RadzenCard class="panel-card">
                     <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-mb-3">Opportunities Created — Last 6 Months</RadzenText>
-                    @if (_monthlyOpportunities.Count > 0)
+                    @if (_monthlyByIndustry.Count > 0)
                     {
                         <div style="height: 300px;">
-                           
+                            @* Grouped column chart per explicit direction — one sibling
+                               RadzenColumnSeries per industry, all sharing the same
+                               MonthLabel categories, matching the confirmed reference
+                               pattern (multiple series in one RadzenChart group
+                               automatically, same structure as the Apples/Oranges/
+                               Bananas demo). Industry comes from a join: Opportunity ->
+                               AccountId -> AccountResponse.Industry (both confirmed real
+                               fields, not guessed). Industry is free text, not a fixed
+                               enum, so this is capped to the top 5 industries by volume
+                               plus a catch-all "Other" bucket — an uncapped free-text
+                               group-by would risk a dozen+ near-empty series and an
+                               unreadable chart on real tenant data. *@
                             <RadzenChart>
-                                <RadzenColumnOptions Width="40" Margin="16" Radius="6" />
-                                <RadzenColumnSeries Data="@_monthlyOpportunities"
-                                                     CategoryProperty="MonthLabel"
-                                                     ValueProperty="Count"
-                                                     Title="Opportunities"
-                                                     Fills="@_monthlyFills">
-                                    <TooltipTemplate Context="m">
-                                        <div class="chart-tooltip">
-                                            <div class="chart-tooltip-title">@m.MonthLabel</div>
-                                            <div class="chart-tooltip-body">@m.Count opportunit@(m.Count == 1 ? "y" : "ies") created</div>
-                                        </div>
-                                    </TooltipTemplate>
-                                </RadzenColumnSeries>
+                                <RadzenColumnOptions Width="20" Margin="4" Radius="4" />
+                                @foreach (var industry in _monthlyByIndustry.Keys)
+                                {
+                                    <RadzenColumnSeries Data="@_monthlyByIndustry[industry]"
+                                                         CategoryProperty="MonthLabel"
+                                                         ValueProperty="Count"
+                                                         Title="@industry"
+                                                         Fill="@_monthlyIndustryFills[industry]">
+                                        @* RadzenSeriesDataLabels removed here — RZ9996 fired
+                                           for real: RadzenColumnSeries's whitelist for nested
+                                           content is only ChildContent/TooltipTemplate, no
+                                           DataLabels slot, unlike Pie/Funnel/Pyramid where the
+                                           exact same tag does compile. That's a real per-
+                                           component difference in Radzen's analyzer, not
+                                           something I can work around with the same recipe.
+                                           Not re-guessing at a replacement attribute name
+                                           (burned twice already on invented Radzen params) —
+                                           on-bar numbers for this chart need a real, verified
+                                           mechanism before I add them back. Tooltip still
+                                           gives the exact figure on hover in the meantime. *@
+                                        <TooltipTemplate Context="m">
+                                            <div class="chart-tooltip">
+                                                <div class="chart-tooltip-title">@industry — @m.MonthLabel</div>
+                                                <div class="chart-tooltip-body">@m.Count opportunit@(m.Count == 1 ? "y" : "ies") created</div>
+                                            </div>
+                                        </TooltipTemplate>
+                                    </RadzenColumnSeries>
+                                }
                                 <RadzenCategoryAxis Padding="20" />
-                                <RadzenValueAxis />
+                                @* Step="1" is a real, documented RadzenValueAxis parameter
+                                   (confirmed against Radzen's own chart-axis guide) — it
+                                   overrides the "nice number" auto-scaling that was
+                                   producing 0.5 increments. My previous fix (a Formatter
+                                   rounding each tick value) was wrong twice over: Math.Round
+                                   defaults to banker's rounding (rounds to the nearest EVEN
+                                   number), so 1.5 rounded to 2 and 0.5 rounded to 0 — that's
+                                   exactly why the axis showed repeated "2" and "0" labels.
+                                   Step="1" fixes the actual cause (fractional tick spacing)
+                                   instead of reformatting already-wrong tick values. *@
+                                <RadzenValueAxis Min="0" Step="1" />
+                                <RadzenLegend Position="LegendPosition.Bottom" />
                             </RadzenChart>
                         </div>
                     }
@@ -243,41 +288,27 @@ else
                     <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-mb-3">Leads by Status</RadzenText>
                     @if (_leadFunnel.Count > 0)
                     {
-                        <div style="height: 300px;">
-                            
-                                <RadzenChart Animate="true" TooltipVisible="true">
-                                    @* FillMode="Gradient" kept (docs confirm it just applies
-                                       radial opacity easing to the same Fills array, it does
-                                       not require a different color format — this was NOT the
-                                       cause of the near-black render).
-
-                                       StartAngle/TotalAngle dead-code cleaned up: they were
-                                       `@(false ? X : Y)` — always the same branch, leftover
-                                       toggle scaffolding from an experiment that was never
-                                       wired to anything. Removed rather than left ticking.
-
-                                       TooltipTemplate re-enabled — safe here specifically
-                                       because this series has no RadzenSeriesDataLabels
-                                       sibling (that's what actually triggers RZ9996 on
-                                       Funnel/Pyramid above, not TooltipTemplate on its own).
-
-                                       IF slices still render blank/near-black after this:
-                                       that is very likely NOT fixable from this markup. See
-                                       chat notes — a matching Radzen forum report describes
-                                       RadzenPieSeries/RadzenDonutSeries failing to draw any
-                                       slices under severe value imbalance (their repro:
-                                       4200/2/2), which is the same shape as Qualified≈20 vs
-                                       Disqualified/New/Converted near-zero. If confirmed, the
-                                       fix is swapping this panel off Pie/Donut entirely
-                                       (e.g. back to a bar-style breakdown), not another
-                                       markup tweak — flag it back to me rather than guessing
-                                       at more parameters. *@
+                        <RadzenStack Orientation="Orientation.Horizontal" Gap="1rem" style="width: 100%; height: 300px;">
+                            <div style="flex: 1 1 auto; min-width: 0; height: 100%;">
+                                @* Native RadzenSeriesDataLabels on RadzenDonutSeries compiled
+                                   clean (no RZ9996) but rendered nothing visible — likely
+                                   colliding with the center-hole TitleTemplate content, but
+                                   I don't have a confirmed parameter name to fix that
+                                   positioning directly, and I'm not guessing another one.
+                                   Switched to the same custom side-legend-with-counts
+                                   pattern already proven 100% reliable elsewhere in this
+                                   file (Pyramid, and the original Pie build) instead of
+                                   continuing to chase an unverifiable runtime mystery.
+                                   FillMode.Solid kept (fixed the real black-render bug from
+                                   two rounds ago); TooltipTemplate restored since there's no
+                                   competing DataLabels sibling anymore. *@
+                                <RadzenChart Style="height:100%; width:100%;" Animate="true" TooltipVisible="true">
                                     <RadzenDonutSeries Data="@_leadFunnel"
                                                         CategoryProperty="Stage"
                                                         ValueProperty="Count"
                                                         Title="Leads"
                                                         Fills="@_leadFunnelFills"
-                                                        FillMode="FillMode.Gradient"
+                                                        FillMode="FillMode.Solid"
                                                         SegmentGap="4"
                                                         CornerRadius="4">
                                         <TooltipTemplate Context="f">
@@ -293,9 +324,24 @@ else
                                             </div>
                                         </TitleTemplate>
                                     </RadzenDonutSeries>
-                                    <RadzenLegend Position="LegendPosition.Right" />
+                                    <RadzenLegend Visible="false" />
                                 </RadzenChart>
-                        </div>
+                            </div>
+                            <RadzenStack Gap="0.75rem" style="min-width: 140px; flex-shrink: 0; justify-content: center;">
+                                @for (var i = 0; i < _leadFunnel.Count; i++)
+                                {
+                                    var f = _leadFunnel[i];
+                                    var swatch = i < _leadFunnelFills.Count ? _leadFunnelFills[i] : "var(--rz-primary)";
+                                    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
+                                        <div style="width:10px;height:10px;border-radius:2px;flex-shrink:0;background:@swatch;"></div>
+                                        <RadzenStack Gap="0">
+                                            <RadzenText TextStyle="TextStyle.Body2" class="rz-mb-0">@f.Stage</RadzenText>
+                                            <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary-color rz-mb-0">@f.Count lead@(f.Count == 1 ? "" : "s")</RadzenText>
+                                        </RadzenStack>
+                                    </RadzenStack>
+                                }
+                            </RadzenStack>
+                        </RadzenStack>
                     }
                     else
                     {
@@ -331,19 +377,35 @@ else
                             @* Padding on all sides — the pyramid's base/apex previously spanned
                                the full container with zero margin, causing the triangle to
                                visually touch the card edges left/right/top. *@
-                            <div style="height: 300px; flex: 1 1 auto; min-width: 0; padding: 16px 24px 8px 24px; box-sizing: border-box;">
-                                <RadzenChart>
+                            <div style="height: 300px; flex: 1 1 auto; min-width: 0; padding: 16px 24px 8px 24px; box-sizing: border-box; overflow: hidden;">
+                                @* Style="height:100%; width:100%" added directly on RadzenChart —
+                                   it was previously left to its own default sizing, which for a
+                                   pyramid's wide/short SVG aspect ratio was overriding this
+                                   wrapper's 300px cap and painting past the card into the page
+                                   below. Pie/Donut default-size fine at this same card width
+                                   (more circular, less aspect-ratio-sensitive); pyramid clearly
+                                   doesn't. overflow:hidden on the wrapper is a hard backstop
+                                   regardless of the exact internal cause. *@
+                                <RadzenChart Style="height:100%; width:100%;">
                                     @* Same RZ9996 constraint as the Funnel above — data labels
                                        and TooltipTemplate can't coexist on this series in this
                                        build. Restoring the labels since that's what actually
                                        matches the reference image's "permanent numbers on
                                        gradient bands" look; the side legend still gives the
-                                       "N leads" wording the raw on-shape number doesn't. *@
+                                       "N leads" wording the raw on-shape number doesn't.
+
+                                       FillMode switched from Gradient to Solid — confirmed
+                                       black rendering live when this tenant's real data
+                                       collapses to a single populated bucket (e.g. all 2
+                                       leads landing in "Not set", every other bucket at
+                                       zero). Same root cause as the Donut fix above: Gradient
+                                       mode's radial easing goes dark at/near a 100%-share
+                                       segment; Solid has no such math. *@
                                     <RadzenPyramidSeries Data="@_purchaseLikelihood"
                                                           CategoryProperty="Stage"
                                                           ValueProperty="Count"
                                                           Fills="@_purchaseLikelihoodFills"
-                                                          FillMode="FillMode.Gradient">
+                                                          FillMode="FillMode.Solid">
                                         <RadzenSeriesDataLabels Visible="true" />
                                     </RadzenPyramidSeries>
                                     <RadzenLegend Visible="false" />
@@ -667,7 +729,8 @@ else
     private int          _roleCount;
     private int          _policyCount;
     private List<StageRow>     _stageBreakdown = new();
-    private List<MonthlyOpportunityRow> _monthlyOpportunities = new();
+    private Dictionary<string, List<MonthlyOpportunityRow>> _monthlyByIndustry = new();
+    private Dictionary<string, string> _monthlyIndustryFills = new();
     private List<AttentionRow> _attentionItems  = new();
 
     protected override async Task OnInitializedAsync()
@@ -876,11 +939,11 @@ else
             // that's why Qualified/Disqualified rendered visually identical.
             _leadFunnelFills = _leadFunnel.Select(f => f.Stage switch
             {
-                "New" => "--rz-primary-lighter",
-                "Qualified" => "--rz-primary-light",
-                "Disqualified" => "--rz-primary-dark",
-                "Converted" => "--rz-primary-darker",
-                _ => "--rz-primary"
+                "New" => "#0EA5E9",
+                "Qualified" => "#059669",
+                "Disqualified" => "#EF4444",
+                "Converted" => "#8B5CF6",
+                _ => "#94A3B8"
             }).ToList();
 
             // ── Purchase Likelihood — Lead.PurchaseLikelihood is a nullable
@@ -893,33 +956,100 @@ else
                 .Select(g => new FunnelRow(g.Key, g.Count()))
                 .OrderBy(f => PurchaseLikelihoodOrder.TryGetValue(f.Stage, out var i) ? i : int.MaxValue)
                 .ToList();
+            // Was: every single bucket (High/Medium/Low/fallback) mapped to the exact
+            // same value, "--rz-base-background-color" — the panel's own background,
+            // not a data color, AND a bare custom-property name rather than valid
+            // CSS (needed var(--...) to mean anything as a fill). That's the real
+            // cause of "showing black data", not just FillMode — distinct real hex
+            // colors, keyed by bucket like _leadFunnelFills above.
             _purchaseLikelihoodFills = _purchaseLikelihood.Select(f => f.Stage switch
             {
-                "High" => "--rz-base-background-color",
-                "Medium" => "--rz-base-background-color",
-                "Low" => "--rz-base-background-color",
-                _ => "--rz-base-background-color"
+                "High" => "#3B82F6",
+                "Medium" => "#8B5CF6",
+                "Low" => "#EC4899",
+                _ => "#94A3B8"
             }).ToList();
 
-            // ── Opportunities Created by Month — last 6 months, real CreatedAt
-            // data only. CreatedAt is confirmed nullable on OpportunitySummaryDto;
-            // rows without it are excluded rather than guessed into a bucket. ──
+            // ── Opportunities Created — by Month AND Industry (grouped column
+            // chart). Joins OpportunitySummaryDto.AccountId -> AccountResponse.Industry
+            // (both confirmed real fields — AccountId is nullable on the opportunity,
+            // Industry is a non-nullable free-text string on the account). CreatedAt is
+            // confirmed nullable; rows without it are excluded, same as before. ──
+            var accounts = await TryLoadAsync("Accounts",
+                () => Api.ListAccountsAsync(tenantId, buId),
+                new List<IESEnterprise.Web.Services.AccountResponse>());
+
+            var industryByAccountId = accounts.ToDictionary(a => a.AccountId, a => a.Industry);
+
+            string IndustryFor(IESEnterprise.Web.Services.OpportunitySummaryDto o)
+            {
+                if (!o.AccountId.HasValue) return "Unspecified";
+                if (!industryByAccountId.TryGetValue(o.AccountId.Value, out var industry)) return "Unspecified";
+                return string.IsNullOrWhiteSpace(industry) ? "Unspecified" : industry.Trim();
+            }
+
             var sixMonthsAgo = new DateTimeOffset(DateTime.UtcNow.Year, DateTime.UtcNow.Month, 1, 0, 0, 0, TimeSpan.Zero)
                 .AddMonths(-5);
-            _monthlyOpportunities = Enumerable.Range(0, 6)
-                .Select(i => sixMonthsAgo.AddMonths(i))
-                .Select(monthStart => new MonthlyOpportunityRow(
-                    monthStart.ToString("MMM yyyy"),
-                    opportunities.Count(o => o.CreatedAt.HasValue
-                        && o.CreatedAt.Value.Year == monthStart.Year
-                        && o.CreatedAt.Value.Month == monthStart.Month)))
+            var monthStarts = Enumerable.Range(0, 6).Select(i => sixMonthsAgo.AddMonths(i)).ToList();
+
+            var opportunitiesInWindow = opportunities
+                .Where(o => o.CreatedAt.HasValue
+                         && o.CreatedAt.Value >= sixMonthsAgo
+                         && o.CreatedAt.Value < sixMonthsAgo.AddMonths(6))
                 .ToList();
 
-            // One consistent color for every bar — unlike the stage chart,
-            // months don't have a natural per-category color meaning, so a
-            // repeated brand color (index-matched, same Fills mechanism as
-            // the stage chart) reads cleaner than an arbitrary rainbow.
-            _monthlyFills = Enumerable.Repeat("#6366f1", _monthlyOpportunities.Count).ToList();
+            // Industry is FREE TEXT on the account, not a fixed enum — a real tenant
+            // could produce a dozen+ distinct values, which would turn a grouped
+            // column chart into unreadable noise (the exact risk flagged before this
+            // was built). Capped to the top 5 industries by total volume over this
+            // window; everything else collapses into "Other" rather than getting its
+            // own series. "Unspecified" (no account, or account missing/blank
+            // industry) is treated as just another bucket for ranking purposes, not
+            // given special priority.
+            const int MaxIndustrySeries = 5;
+            var topIndustries = opportunitiesInWindow
+                .GroupBy(IndustryFor)
+                .OrderByDescending(g => g.Count())
+                .Take(MaxIndustrySeries)
+                .Select(g => g.Key)
+                .ToList();
+            var topIndustrySet = new HashSet<string>(topIndustries, StringComparer.OrdinalIgnoreCase);
+
+            string BucketFor(IESEnterprise.Web.Services.OpportunitySummaryDto o)
+            {
+                var industry = IndustryFor(o);
+                return topIndustrySet.Contains(industry) ? industry : "Other";
+            }
+
+            var seriesOrder = topIndustries
+                .Concat(opportunitiesInWindow.Select(BucketFor).Any(b => b == "Other") ? new[] { "Other" } : Array.Empty<string>())
+                .ToList();
+
+            _monthlyByIndustry = seriesOrder.ToDictionary(
+                industry => industry,
+                industry => monthStarts
+                    .Select(monthStart => new MonthlyOpportunityRow(
+                        monthStart.ToString("MMM yyyy"),
+                        opportunitiesInWindow.Count(o =>
+                            BucketFor(o) == industry
+                            && o.CreatedAt!.Value.Year == monthStart.Year
+                            && o.CreatedAt!.Value.Month == monthStart.Month)))
+                    .ToList());
+
+            // One consistent color per INDUSTRY (whole series), not per bar — uses the
+            // singular Fill property (confirmed: RadzenColumnSeries has both Fill,
+            // one color for the whole series, and Fills, a per-item override list
+            // that takes precedence over Fill — this wants the former, matching how
+            // the reference grouped-column demo colors each fruit's series). "Other"
+            // and "Unspecified" always get the same neutral grey regardless of
+            // position, so they read consistently even as real industries rotate in
+            // and out of the top-5 as data changes.
+            var industryPalette = new[] { "#6366F1", "#059669", "#F59E0B", "#EC4899", "#0EA5E9" };
+            _monthlyIndustryFills = seriesOrder.ToDictionary(
+                industry => industry,
+                industry => industry is "Other" or "Unspecified"
+                    ? "#94A3B8"
+                    : industryPalette[topIndustries.IndexOf(industry) % industryPalette.Length]);
         }
 
         // ── Campaigns activity count — shown on the Sales KPI row AND the
@@ -1041,7 +1171,6 @@ else
     // RadzenColumnSeries.Fills is an index-matched list — Fills[i] colors Data[i].
     // Recomputed alongside _stageBreakdown so index order always matches.
     private List<string> _stageFills = new();
-    private List<string> _monthlyFills = new();
 
     // RadzenFunnelSeries.Strokes — one entry per segment, positional like Fills (see index-
     // alignment note above _stageFills's assignment in LoadDashboardDataAsync). Using the

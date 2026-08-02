@@ -1,0 +1,14 @@
+@page "/sales/products/{ProductId:guid}"
+@attribute [Authorize]
+
+@* Thin wrapper — all real content lives in ProductWorkspace.razor, shared
+   with ProductCatalog.razor's master-detail row expansion. This page exists
+   so direct links (Clone's navigation, breadcrumbs, bookmarks) still work —
+   exact same reasoning as QuoteDetail.razor. *@
+<PageTitle>Product Detail</PageTitle>
+
+<ProductWorkspace ProductId="@ProductId" ShowBreadcrumbAndBack="true" />
+
+@code {
+    [Parameter] public Guid ProductId { get; set; }
+}

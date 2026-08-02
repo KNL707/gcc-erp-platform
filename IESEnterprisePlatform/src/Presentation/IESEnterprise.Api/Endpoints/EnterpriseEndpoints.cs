@@ -242,6 +242,36 @@ public static class EnterpriseEndpoints
              return Results.Ok();
          });
 
+        // ── Document Numbering ───────────────────────────────────────────────
+        group.MapPost("/document-numbers/generate", async (
+            GenerateDocumentNumberRequest req, IMediator mediator, CancellationToken ct) =>
+        {
+            if (req.TenantId == Guid.Empty || req.BusinessUnitId == Guid.Empty)
+                return Results.BadRequest("TenantId and BusinessUnitId are required.");
+            var result = await mediator.Send(
+                new GenerateDocumentNumberCommand(req.TenantId, req.BusinessUnitId, req.DocumentType), ct);
+            return Results.Ok(result);
+        }).WithName("GenerateDocumentNumber");
+
+        group.MapGet("/document-numbering-config", async (
+            [FromQuery] Guid tenantId, [FromQuery] string documentType,
+            IMediator mediator, CancellationToken ct) =>
+        {
+            if (tenantId == Guid.Empty)
+                return Results.BadRequest("tenantId is required.");
+            var result = await mediator.Send(new GetDocumentNumberingConfigQuery(tenantId, documentType), ct);
+            return result is null ? Results.NotFound() : Results.Ok(result);
+        }).WithName("GetDocumentNumberingConfig");
+
+        group.MapPost("/document-numbering-config", async (
+            SaveDocumentNumberingConfigRequest req, IMediator mediator, CancellationToken ct) =>
+        {
+            var id = await mediator.Send(new SaveDocumentNumberingConfigCommand(
+                req.TenantId, req.DocumentType, req.Prefix, req.PatternTokens,
+                req.Delimiter, req.PaddingDigits, req.StartingNumber), ct);
+            return Results.Ok(id);
+        }).WithName("SaveDocumentNumberingConfig");
+
         return app;
     }
 }
@@ -291,3 +321,9 @@ public sealed record AssignDepartmentToBusinessUnitRequest(
     Guid TenantId, Guid DepartmentId, Guid BusinessUnitId);
 
 public sealed record DeactivateDepartmentRequest(Guid TenantId, Guid DepartmentId);
+public sealed record GenerateDocumentNumberRequest(
+    Guid TenantId, Guid BusinessUnitId, string DocumentType);
+
+public sealed record SaveDocumentNumberingConfigRequest(
+    Guid TenantId, string DocumentType, string Prefix,
+    List<string> PatternTokens, string Delimiter, int PaddingDigits, long StartingNumber);

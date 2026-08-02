@@ -34,52 +34,86 @@
                             GridLines="DataGridGridLines.Horizontal">
                 <Columns>
                     <RadzenDataGridColumn TItem="QuoteSummaryDto"
-                                          Property="QuoteNumber" Title="Quote #" Width="160px" />
+                                          Property="QuoteNumber" Title="Quote #" Width="150px" />
                     <RadzenDataGridColumn TItem="QuoteSummaryDto"
-                                          Property="Status" Title="Status" Width="120px">
+                                          Title="Opportunity" Width="220px">
+                        <Template Context="q">
+                            @if (q.OpportunityId is Guid oppId && _opportunitiesById.TryGetValue(oppId, out var opp))
+                            {
+                                <a href="javascript:void(0)"
+                                   @onclick="@(() => Nav.NavigateTo($"/crm/opportunities/{oppId}"))"
+                                   style="text-decoration:none">@opp.Title</a>
+                            }
+                            else if (q.OpportunityId is not null)
+                            {
+                                @* Opportunity linked but not found in the loaded list (e.g. different BU) —
+                                   show the raw fact rather than nothing, per rule 5.26's own guidance to
+                                   never silently drop a foreign-key relationship from the display. *@
+                                <RadzenText TextStyle="TextStyle.Body2" style="color:var(--rz-text-disabled-color)">Linked opportunity</RadzenText>
+                            }
+                            else
+                            {
+                                <RadzenBadge BadgeStyle="BadgeStyle.Light" Text="Standalone" />
+                            }
+                        </Template>
+                    </RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="QuoteSummaryDto"
+                                          Property="Status" Title="Status" Width="110px">
                         <Template Context="q">
                             <RadzenBadge BadgeStyle="@StatusStyle(q.Status)" Text="@q.Status" />
                         </Template>
                     </RadzenDataGridColumn>
                     <RadzenDataGridColumn TItem="QuoteSummaryDto"
                                           Property="TotalAmount" Title="Total"
-                                          Width="160px" TextAlign="TextAlign.Right">
+                                          Width="150px" TextAlign="TextAlign.Right">
                         <Template Context="q">AED @q.TotalAmount.ToString("N2")</Template>
                     </RadzenDataGridColumn>
                     <RadzenDataGridColumn TItem="QuoteSummaryDto"
-                                          Property="CreatedAt" Title="Created" Width="160px">
+                                          Property="CreatedAt" Title="Created" Width="140px">
                         <Template Context="q">@q.CreatedAt.ToString("dd MMM yyyy")</Template>
                     </RadzenDataGridColumn>
-                    <RadzenDataGridColumn TItem="QuoteSummaryDto" Width="160px" Title="Actions"
+                    <RadzenDataGridColumn TItem="QuoteSummaryDto" Width="200px" Title="Actions"
                                           TextAlign="TextAlign.Center">
                         <Template Context="q">
-                            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.25rem">
+                            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.25rem" JustifyContent="JustifyContent.Center">
+                                <RadzenButton Icon="visibility" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light"
+                                              Click="@(() => Nav.NavigateTo($"/sales/quotes/{q.Id}"))"
+                                              title="View detail" />
                                 @if (q.Status == "Draft")
                                 {
-
-                                    <RadzenButton Icon="visibility" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light"
-                                                  Click="@(() => Nav.NavigateTo($"/sales/quotes/{q.Id}"))"
-                                                  title="View detail" />
                                     <RadzenButton Icon="send" Size="ButtonSize.Small"
                                                   ButtonStyle="ButtonStyle.Info"
                                                   Click="@(() => IssueQuoteAsync(q.Id))"
-                                                  title="Issue to customer" />
+                                                  title="Submit for Approval" />
                                 }
                                 @if (q.Status == "Issued")
                                 {
-
-                                    <RadzenButton Icon="visibility" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light"
-                                                  Click="@(() => Nav.NavigateTo($"/sales/quotes/{q.Id}"))"
-                                                  title="View detail" />
                                     <RadzenButton Icon="check_circle" Size="ButtonSize.Small"
                                                   ButtonStyle="ButtonStyle.Success"
                                                   Click="@(() => ApproveQuoteAsync(q.Id))"
                                                   title="Approve" />
                                 }
+                                @* Clone is available regardless of status — mirrors QuoteDetail.razor,
+                                   which has no status guard on its own Clone button. *@
+                                <RadzenButton Icon="content_copy" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light"
+                                              IsBusy="@(_cloningQuoteId == q.Id)"
+                                              Click="@(() => CloneQuoteAsync(q.Id, q.QuoteNumber))"
+                                              title="Clone" />
                             </RadzenStack>
                         </Template>
                     </RadzenDataGridColumn>
                 </Columns>
+                <Template Context="quote">
+                    @* Master-detail row expansion — Radzen's standard pattern:
+                       a Template directly under RadzenDataGrid (sibling to
+                       Columns) adds an expand/collapse chevron per row.
+                       Reuses the exact same component as the standalone
+                       /sales/quotes/{id} page — see QuoteWorkspace.razor. *@
+                    <div style="padding:1rem 0.5rem">
+                        <QuoteWorkspace QuoteId="@quote.Id" ShowBreadcrumbAndBack="false"
+                                        OnCloned="@(async (Guid newId) => { await LoadAsync(); Nav.NavigateTo($"/sales/quotes/{newId}"); })" />
+                    </div>
+                </Template>
             </RadzenDataGrid>
         </RadzenCard>
     }
@@ -90,10 +124,49 @@
         <RadzenCard>
             <RadzenStack Gap="1rem">
                 <RadzenText TextStyle="TextStyle.H6">New Quote</RadzenText>
+
+                <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
+                    <input type="checkbox" id="standaloneToggle" @bind="_isStandalone"
+                           @bind:after="@(() => _selectedOpportunityId = null)" />
+                    <label for="standaloneToggle" style="cursor:pointer;user-select:none">
+                        Standalone quote (no linked Opportunity)
+                    </label>
+                </RadzenStack>
+
+                @if (!_isStandalone)
+                {
+                    <RadzenRow>
+                        <RadzenColumn Size="12">
+                            <RadzenLabel Text="Opportunity" />
+                            <RadzenDropDown TValue="Guid?" @bind-Value="_selectedOpportunityId"
+                                            Data="@_opportunities" TextProperty="Title" ValueProperty="OpportunityId"
+                                            Style="width:100%"
+                                            Placeholder="Select an opportunity..." />
+                            @if (_opportunities.Count == 0)
+                            {
+                                <RadzenText TextStyle="TextStyle.Caption" style="color:var(--rz-warning)">
+                                    No open opportunities found for this Business Unit — switch to Standalone or create one in CRM first.
+                                </RadzenText>
+                            }
+                        </RadzenColumn>
+                    </RadzenRow>
+                }
+                <RadzenRow>
+                    <RadzenColumn Size="12">
+                        <RadzenLabel Text="Price Book" />
+                        <RadzenDropDown TValue="Guid?" @bind-Value="_selectedPriceBookId"
+                                        Data="@_priceBooks" TextProperty="Name" ValueProperty="PriceBookId"
+                                        Style="width:100%" Placeholder="Select a price book..." />
+                    </RadzenColumn>
+                </RadzenRow>
                 <RadzenRow>
                     <RadzenColumn Size="6">
                         <RadzenLabel Text="Quote Number" />
-                        <RadzenTextBox @bind-Value="_quoteNumber" Style="width:100%" />
+                        <RadzenColumn Size="12">
+                            <RadzenText TextStyle="TextStyle.Body2" TagName="TagName.Span" class="rz-text-secondary">
+                                Quote number will be generated automatically on save.
+                            </RadzenText>
+                        </RadzenColumn>
                     </RadzenColumn>
                     <RadzenColumn Size="6">
                         <RadzenLabel Text="Valid Until" />
@@ -107,7 +180,12 @@
                     </RadzenColumn>
                 </RadzenRow>
 
-                @* ── Discount authority notice (Image 3) ────────────────── *@
+                @if (_formError is not null)
+                {
+                    <RadzenAlert AlertStyle="AlertStyle.Danger" AllowClose="false">@_formError</RadzenAlert>
+                }
+
+                @* ── Discount authority notice ──────────────────────────── *@
                 <RadzenAlert AlertStyle="AlertStyle.Info" AllowClose="false">
                     <strong>Discount Authority:</strong>
                     0–10% auto-approved · 11–25% requires Sales Manager ·
@@ -116,7 +194,7 @@
 
                 <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem">
                     <RadzenButton Text="Create" ButtonStyle="ButtonStyle.Primary"
-                                  Disabled="@string.IsNullOrWhiteSpace(_quoteNumber)"
+                                  IsBusy="_creating"                                  
                                   Click="@CreateAsync" />
                     <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
                                   Click="@(() => _showCreate = false)" />
@@ -131,17 +209,32 @@
     [CascadingParameter(Name = "ActiveBusinessUnitId")]
     private Guid ActiveBusinessUnitId { get; set; }
 
-    private List<QuoteSummaryDto> _quotes     = [];
-    private bool                  _loading    = false;
-    private string?               _error      = null;
-    private Guid                  _loadedBuId;
-    private bool                  _showCreate = false;
-    private string?               _quoteNumber;
-    private string?               _notes;
-    private DateOnly              _validUntil;
-    private Guid?                 _accountId=null;
-    private Guid?                 _contactId=null;
-    private Guid?                 _salesRepUserId=null;
+    private List<QuoteSummaryDto>                   _quotes            = [];
+    private List<OpportunitySummaryDto>             _opportunities     = [];
+    private Dictionary<Guid, OpportunitySummaryDto> _opportunitiesById = [];
+    private IReadOnlyList<PriceBookSummaryDto> _priceBooks = [];
+    private Guid? _selectedPriceBookId;
+    private bool    _loading    = false;
+    private string? _error      = null;
+    private Guid    _loadedBuId;
+
+    private bool     _showCreate  = false;
+    private bool     _creating    = false;
+    private string?  _formError   = null;
+    private string?  _notes;
+    private DateOnly _validUntil;
+    private bool     _isStandalone;
+    private Guid?    _selectedOpportunityId;
+
+    // Not wired in this session — deliberate, kept in scope with what was
+    // asked for (Create flow + Clone + status actions). AccountId/ContactId/
+    // SalesRepUserId remain settable via the Detail screen's header edit
+    // (UpdateHeaderDetails) after creation.
+    private Guid? _accountId      = null;
+    private Guid? _contactId      = null;
+    private Guid? _salesRepUserId = null;
+
+    private Guid? _cloningQuoteId;
 
     protected override async Task OnInitializedAsync()
     {
@@ -162,9 +255,15 @@
         _error   = null;
         try
         {
-            var result = await Api.ListQuotesAsync(
-                UserContext.TenantId.Value, ActiveBusinessUnitId);
-            _quotes = result?.ToList() ?? [];
+            var quotesTask = Api.ListQuotesAsync(UserContext.TenantId.Value, ActiveBusinessUnitId);
+            var opportunitiesTask = Api.ListOpportunitiesAsync(UserContext.TenantId.Value, ActiveBusinessUnitId);
+            var priceBooksTask = Api.ListPriceBooksAsync(UserContext.TenantId.Value, ActiveBusinessUnitId);
+            await Task.WhenAll(quotesTask, opportunitiesTask, priceBooksTask);
+
+            _quotes = quotesTask.Result?.ToList() ?? [];
+            _opportunities = opportunitiesTask.Result?.ToList() ?? [];
+            _opportunitiesById = _opportunities.ToDictionary(o => o.OpportunityId, o => o);
+            _priceBooks = priceBooksTask.Result ?? [];
         }
         catch (Exception ex)
         {
@@ -176,41 +275,52 @@
         }
     }
 
-    private void OpenCreatePanel()
+    
+    private async Task OpenCreatePanel()
     {
-        _quoteNumber = null;
-        _notes       = null;
-        _showCreate  = true;
+        _notes = null; _isStandalone = false; _selectedOpportunityId = null;
+        _formError = null; _selectedPriceBookId = null;
+        _showCreate = true;
     }
 
     private async Task CreateAsync()
-    {
-        if (string.IsNullOrWhiteSpace(_quoteNumber)) return;
+    {        
+        if (!_isStandalone && _selectedOpportunityId is null)
+        {
+            _formError = "Select an Opportunity, or switch on Standalone quote.";
+            return;
+        }
+
+        _formError = null;
+        _creating  = true;
         try
         {
             await Api.CreateQuoteAsync(new CreateQuoteRequest(
-                UserContext.TenantId.Value, ActiveBusinessUnitId,
-                Guid.Empty, _quoteNumber!, _validUntil, _notes, _accountId, _contactId, _salesRepUserId));
+            UserContext.TenantId.Value, ActiveBusinessUnitId, _selectedOpportunityId,
+            _validUntil, _notes, _accountId, _contactId, _salesRepUserId, _selectedPriceBookId));
             _showCreate = false;
-            Notifications.Notify(NotificationSeverity.Success, "Quote created");
             await LoadAsync();
         }
         catch (Exception ex)
         {
-            Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message);
+            _formError = $"Couldn't create quote: {ex.Message}"; 
+        }
+        finally
+        {
+            _creating = false;
         }
     }
 
     private async Task IssueQuoteAsync(Guid quoteId)
     {
         var confirmed = await Dialogs.Confirm(
-            "Issue this quote to the customer?", "Issue Quote");
+            "Submit this quote for approval?", "Submit for Approval");
         if (confirmed != true) return;
         try
         {
             await Api.IssueQuoteAsync(quoteId,
                 new IssueQuoteRequest(UserContext.TenantId.Value, ActiveBusinessUnitId));
-            Notifications.Notify(NotificationSeverity.Success, "Quote issued");
+            Notifications.Notify(NotificationSeverity.Success, "Quote submitted for approval");
             await LoadAsync();
         }
         catch (Exception ex)
@@ -242,6 +352,31 @@
         catch (Exception ex)
         {
             Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message);
+        }
+    }
+
+    private async Task CloneQuoteAsync(Guid quoteId, string quoteNumber)
+    {
+        var confirmed = await Dialogs.Confirm(
+            $"Clone quote {quoteNumber}? A new Draft quote will be created with the same lines.",
+            "Clone Quote");
+        if (confirmed != true) return;
+
+        _cloningQuoteId = quoteId;
+        try
+        {
+            var newQuoteId = await Api.CloneQuoteAsync(quoteId,
+                new CloneQuoteRequest(UserContext.TenantId.Value, ActiveBusinessUnitId));
+            Notifications.Notify(NotificationSeverity.Success, "Quote cloned");
+            Nav.NavigateTo($"/sales/quotes/{newQuoteId}");
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message);
+        }
+        finally
+        {
+            _cloningQuoteId = null;
         }
     }
 

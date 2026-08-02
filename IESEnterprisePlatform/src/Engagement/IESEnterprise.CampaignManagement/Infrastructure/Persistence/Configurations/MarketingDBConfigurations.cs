@@ -48,7 +48,6 @@ internal sealed class CampaignSegmentConfiguration : IEntityTypeConfiguration<Ca
                 .HasMaxLength(50)
                 .HasColumnName("SourceType");
             src.Property(s => s.ExternalReferenceId)
-                .IsRequired()
                 .HasMaxLength(500)
                 .HasColumnName("ExternalReferenceId");
         });

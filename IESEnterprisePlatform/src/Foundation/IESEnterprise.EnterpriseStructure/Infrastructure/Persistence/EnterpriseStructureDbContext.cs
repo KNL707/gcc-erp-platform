@@ -17,10 +17,9 @@ public sealed class EnterpriseStructureDbContext(
     public DbSet<LegalEntity> LegalEntities => Set<LegalEntity>();
     public DbSet<LegalReportingUnit> LegalReportingUnits => Set<LegalReportingUnit>();
     public DbSet<Department> Departments => Set<Department>();
+    public DbSet<DocumentNumberingConfig> DocumentNumberingConfigs => Set<DocumentNumberingConfig>();
 
-    // DepartmentAssignment is NOT a DbSet — it is owned by Department aggregate.
-    // Accessed via Department.Assignments navigation only.
-
+    
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -32,5 +31,6 @@ public sealed class EnterpriseStructureDbContext(
         modelBuilder.ApplyConfiguration(new LegalReportingUnitConfiguration());
         modelBuilder.ApplyConfiguration(new DepartmentConfiguration());
         modelBuilder.ApplyConfiguration(new DepartmentAssignmentConfiguration());
+        modelBuilder.ApplyConfiguration(new DocumentNumberingConfigConfiguration());
     }
 }

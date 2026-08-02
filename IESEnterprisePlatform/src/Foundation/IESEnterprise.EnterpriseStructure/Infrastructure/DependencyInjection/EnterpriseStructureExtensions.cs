@@ -69,6 +69,7 @@ public static class EnterpriseStructureExtensions
         services.AddScoped<ILegalEntityRepository, SqlServerLegalEntityRepository>();
         services.AddScoped<ILegalReportingUnitRepository, SqlServerLegalReportingUnitRepository>();
         services.AddScoped<IDepartmentRepository, SqlServerDepartmentRepository>();
+        services.AddScoped<IDocumentNumberingConfigRepository, SqlServerDocumentNumberingConfigRepository>();
 
         // ── MediatR — Command + Query Handlers ────────────────────────────────
         services.AddMediatR(cfg =>

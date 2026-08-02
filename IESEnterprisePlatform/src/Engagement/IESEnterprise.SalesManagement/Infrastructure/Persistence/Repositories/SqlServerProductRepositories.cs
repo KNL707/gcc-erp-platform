@@ -175,4 +175,177 @@ internal sealed class SqlServerProductBundleRepository(SalesDbContext db) : IPro
         db.ProductBundles.Update(bundle);
         await db.SaveChangesAsync(ct);
     }
+
+}
+
+internal sealed class SqlServerProductCategoryRepository(SalesDbContext db) : IProductCategoryRepository
+{
+    public async Task<ProductCategory?> FindByIdAsync(ProductCategoryId id, TenantId tenantId, CancellationToken ct = default)
+    {
+        return await db.ProductCategories
+            .FirstOrDefaultAsync(x => EF.Property<ProductCategoryId>(x, "Id") == id
+                                   && EF.Property<TenantId>(x, "TenantId") == tenantId, ct);
+    }
+    public async Task<IReadOnlyList<ProductCategory>> FindByTenantAsync(TenantId tenantId, CancellationToken ct = default)
+    {
+        return await db.ProductCategories
+            .Where(x => EF.Property<TenantId>(x, "TenantId") == tenantId)
+            .OrderBy(x => x.Name)
+            .ToListAsync(ct);
+    }
+
+    public async Task<IReadOnlyList<ProductCategory>> GetByTenantAsync(TenantId tenantId, CancellationToken ct = default)
+    {
+        return await FindByTenantAsync(tenantId, ct);
+    }
+    public async Task<IReadOnlyList<ProductCategory>> GetAllAsync(TenantId tenantId, CancellationToken ct = default)
+    {
+        var results = await db.ProductCategories
+            .Where(x => EF.Property<TenantId>(x, "TenantId") == tenantId)
+            .OrderBy(x => x.Name)
+            .ToListAsync(ct);
+        return results.AsReadOnly();
+    }
+
+    public async Task AddAsync(ProductCategory entity, CancellationToken ct = default)
+    {
+        await db.ProductCategories.AddAsync(entity, ct);
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task UpdateAsync(ProductCategory entity, CancellationToken ct = default)
+    {
+        db.ProductCategories.Update(entity);
+        await db.SaveChangesAsync(ct);
+    }
+}
+
+// ── Tag ─────────────────────────────────────────────────────────────────────
+internal sealed class SqlServerTagRepository(SalesDbContext db) : ITagRepository
+{
+    public async Task<Tag?> FindByIdAsync(TagId id, TenantId tenantId, CancellationToken ct = default)
+    {
+        return await db.Tags
+            .FirstOrDefaultAsync(x => EF.Property<TagId>(x, "Id") == id
+                                   && EF.Property<TenantId>(x, "TenantId") == tenantId, ct);
+    }
+
+    public async Task<IReadOnlyList<Tag>> GetAllAsync(TenantId tenantId, CancellationToken ct = default)
+    {
+        var results = await db.Tags
+            .Where(x => EF.Property<TenantId>(x, "TenantId") == tenantId)
+            .OrderBy(x => x.Name)
+            .ToListAsync(ct);
+        return results.AsReadOnly();
+    }
+
+    public async Task AddAsync(Tag entity, CancellationToken ct = default)
+    {
+        await db.Tags.AddAsync(entity, ct);
+        await db.SaveChangesAsync(ct);
+    }
+    public async Task<IReadOnlyList<Tag>> FindByTenantAsync(TenantId tenantId, CancellationToken ct = default)
+    {
+        return await db.Tags
+            .Where(x => EF.Property<TenantId>(x, "TenantId") == tenantId)
+            .OrderBy(x => x.Name)
+            .ToListAsync(ct);
+    }
+
+    public async Task UpdateAsync(Tag entity, CancellationToken ct = default)
+    {
+        db.Tags.Update(entity);
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task<IReadOnlyList<Tag>> GetByTenantAsync(TenantId tenantId, CancellationToken ct = default)
+    {
+        return await FindByTenantAsync(tenantId, ct);
+    }
+
+    public async Task<bool> ExistsByNameAsync(TenantId tenantId, string name, CancellationToken ct = default)
+    {
+        return await db.Tags
+            .AnyAsync(x => EF.Property<TenantId>(x, "TenantId") == tenantId && x.Name == name, ct);
+    }
+}
+
+// ── ProductTag ──────────────────────────────────────────────────────────────
+internal sealed class SqlServerProductTagRepository(SalesDbContext db) : IProductTagRepository
+{
+    public async Task<ProductTag?> FindByIdAsync(ProductTagId id, TenantId tenantId, CancellationToken ct = default)
+    {
+        return await db.ProductTags
+            .FirstOrDefaultAsync(x => EF.Property<ProductTagId>(x, "Id") == id
+                                   && EF.Property<TenantId>(x, "TenantId") == tenantId, ct);
+    }
+
+    public async Task AddAsync(ProductTag entity, CancellationToken ct = default)
+    {
+        await db.ProductTags.AddAsync(entity, ct);
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task RemoveAsync(ProductTag entity, CancellationToken ct = default)
+    {
+        db.ProductTags.Remove(entity);
+        await db.SaveChangesAsync(ct);
+    }
+    public async Task<IReadOnlyList<ProductTag>> FindByProductAsync(ProductId productId, TenantId tenantId, CancellationToken ct = default)
+    {
+        return await db.ProductTags
+            .Where(x => x.ProductId == productId && EF.Property<TenantId>(x, "TenantId") == tenantId)
+            .ToListAsync(ct);
+    }
+
+    public async Task<ProductTag?> FindAsync(ProductId productId, TagId tagId, TenantId tenantId, CancellationToken ct = default)
+    {
+        return await db.ProductTags
+            .FirstOrDefaultAsync(x => x.ProductId == productId && x.TagId == tagId && EF.Property<TenantId>(x, "TenantId") == tenantId, ct);
+    }
+
+    public async Task<IReadOnlyList<ProductTag>> GetByProductIdAsync(ProductId productId, TenantId tenantId, CancellationToken ct = default)
+    {
+        return await FindByProductAsync(productId, tenantId, ct);
+    }
+}
+
+// ── ProductBundleLookup ─────────────────────────────────────────────────────
+internal sealed class SqlServerProductBundleLookupRepository(SalesDbContext db) : IProductBundleLookupRepository
+{
+    public async Task<ProductBundle?> FindByIdAsync(ProductBundleId id, TenantId tenantId, CancellationToken ct = default)
+    {
+        return await db.ProductBundles
+            .Include(b => b.Components)
+            .FirstOrDefaultAsync(b => EF.Property<ProductBundleId>(b, "Id") == id
+                                   && EF.Property<TenantId>(b, "TenantId") == tenantId, ct);
+    }
+
+    public async Task<ProductBundle?> FindByParentProductIdAsync(ProductId parentProductId, TenantId tenantId, CancellationToken ct = default)
+    {
+        return await db.ProductBundles
+            .Include(b => b.Components)
+            .FirstOrDefaultAsync(b => EF.Property<TenantId>(b, "TenantId") == tenantId
+                                   && b.ParentProductId == parentProductId, ct);
+    }
+
+    public async Task AddAsync(ProductBundle entity, CancellationToken ct = default)
+    {
+        await db.ProductBundles.AddAsync(entity, ct);
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task UpdateAsync(ProductBundle entity, CancellationToken ct = default)
+    {
+        db.ProductBundles.Update(entity);
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task<ProductBundle?> FindByComponentIdAsync(ProductBundleComponentId componentId, TenantId tenantId, CancellationToken ct = default)
+    {
+        return await db.ProductBundles
+            .Include(b => b.Components)
+            .FirstOrDefaultAsync(b => EF.Property<TenantId>(b, "TenantId") == tenantId
+                                   && b.Components.Any(c => EF.Property<ProductBundleComponentId>(c, "Id") == componentId), ct);
+    }
 }

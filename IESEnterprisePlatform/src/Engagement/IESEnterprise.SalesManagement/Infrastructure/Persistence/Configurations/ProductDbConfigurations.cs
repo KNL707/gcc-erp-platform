@@ -28,6 +28,9 @@ public sealed class ProductConfiguration : IEntityTypeConfiguration<Product>
 
         builder.Property(x => x.BusinessUnitId).IsRequired();
         builder.HasIndex(x => new { x.TenantId, x.BusinessUnitId });
+        
+        builder.Property(x => x.ProductCategoryId)
+            .HasConversion(SalesValueConverters.NullableProductCategoryIdConverter);
 
         builder.Property(x => x.Name).IsRequired().HasMaxLength(255);
         builder.Property(x => x.IsActive).IsRequired();
@@ -160,6 +163,15 @@ public sealed class ProductConfiguration : IEntityTypeConfiguration<Product>
 
         builder.Property(x => x.TaxCode).HasMaxLength(50);
 
+        // ── Catalog display + audit (Session 1 follow-up) ──────────────
+        builder.Property(x => x.UnitOfMeasure).IsRequired().HasMaxLength(50).HasDefaultValue("Each");
+        builder.Property(x => x.WarrantyMonths);
+        builder.Property(x => x.Version).IsRequired().HasDefaultValue(1);
+        builder.Property(x => x.CreatedByUserId).IsRequired();
+        builder.Property(x => x.CreatedAt).IsRequired().HasDefaultValueSql("SYSDATETIMEOFFSET()");
+        builder.Property(x => x.LastModifiedByUserId);
+        builder.Property(x => x.LastModifiedAt);
+        
         // ── Relationships: each declared ONCE, from the owner (Product) side.
         // No HasOne<Product>() in the child configs — that duplicate pattern
         // caused phantom FK columns in Sprint 12 (rule 5.19).

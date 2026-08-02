@@ -5,6 +5,9 @@ using IESEnterprise.SalesManagement.Domain.Exceptions;
 using IESEnterprise.SalesManagement.Domain.Ports.Repositories;
 using IESEnterprise.SalesManagement.Domain.Services;
 using IESEnterprise.SalesManagement.Domain.ValueObjects;
+using IESEnterprise.AuditLog.Application.Commands;
+using IESEnterprise.EnterpriseStructure.Application.Queries;
+using IESEnterprise.Platform.Multitenancy;
 using MediatR;
 
 namespace IESEnterprise.SalesManagement.Application.Commands;
@@ -138,29 +141,91 @@ internal sealed class AssignRepresentativeHandler(
 public sealed record CreateQuoteCommand(
     Guid TenantId,
     Guid BusinessUnitId,
-    Guid OpportunityId,
-    string QuoteNumber,
+    Guid? OpportunityId,
     DateOnly ValidUntil,
     string? Notes = null,
-    // PHASE A — new optional header fields
     Guid? AccountId = null,
     Guid? ContactId = null,
-    Guid? SalesRepUserId = null) : ICommand<Guid>, IBusinessUnitScoped
+    Guid? SalesRepUserId = null,
+    Guid? PriceBookId = null) : ICommand<Guid>, IBusinessUnitScoped
 {
     Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
 }
+
 internal sealed class CreateQuoteHandler(
-    IQuoteRepository quoteRepository) : IRequestHandler<CreateQuoteCommand, Guid>
+    IQuoteRepository quoteRepository,
+    IMediator mediator) : IRequestHandler<CreateQuoteCommand, Guid>
 {
     public async Task<Guid> Handle(CreateQuoteCommand command, CancellationToken ct)
     {
         var tenantId = new TenantId(command.TenantId);
+
+        // Generated atomically, exactly at save time — not pre-reserved when
+        // the New Quote panel opens (that was the real source of the
+        // multi-user collision: numbers got burned on every abandoned/
+        // reopened panel, not just real creates). Cross-context call via
+        // MediatR — same in-process idiom already used by the System*
+        // consumer handlers (e.g. CampaignResponseRecordedConsumer ->
+        // SystemCreateLeadHandler); EnterpriseStructure still owns its own
+        // DbContext/table — no direct EF reference, ADR-004 respected.
+        var numberResult = await mediator.Send(
+            new GenerateDocumentNumberCommand(command.TenantId, command.BusinessUnitId, "Quotation"), ct);
+
         var quote = Quote.Create(
             tenantId, command.OpportunityId, command.BusinessUnitId,
-            command.QuoteNumber, command.ValidUntil, command.Notes,
-            command.AccountId, command.ContactId, command.SalesRepUserId);
+            numberResult.FullNumber, command.ValidUntil, command.Notes,
+            command.AccountId, command.ContactId, command.SalesRepUserId,
+            command.PriceBookId, numberResult.NumberBase, numberResult.RevisionLabel);
+
         await quoteRepository.AddAsync(quote, ct);
         return quote.Id.Value;
+    }
+}
+
+// ── CloneQuoteCommand ─────────────────────────────────────────────────────────
+// Session 1, Quote Workspace Redesign. Mirrors CloneProductCommand's shape
+// exactly — ActorUserId/ActorDisplayName/ActorEmail are sourced from JWT
+// claims by the endpoint (same pattern as ApproveQuoteApiRequest below), not
+// trusted from the client. NewQuoteNumber is optional — Quote.CloneFrom
+// defaults to "{source}-COPY" when omitted.
+
+[Permission("Quote:Create")]
+public sealed record CloneQuoteCommand(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid SourceQuoteId,
+    Guid ActorUserId,
+    string ActorDisplayName,
+    string ActorEmail,
+    string? NewQuoteNumber = null) : ICommand<Guid>, IBusinessUnitScoped
+{
+    Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
+}
+
+internal sealed class CloneQuoteHandler(
+    IQuoteRepository quoteRepository,
+    ITenantContext tenantContext,
+    IMediator mediator) : IRequestHandler<CloneQuoteCommand, Guid>
+{
+    public async Task<Guid> Handle(CloneQuoteCommand command, CancellationToken ct)
+    {
+        var tenantId = new TenantId(command.TenantId);
+        var sourceId = new QuoteId(command.SourceQuoteId);
+
+        var source = await quoteRepository.FindByIdAsync(sourceId, tenantId, ct)
+            ?? throw new QuoteNotFoundException(sourceId);
+
+        var clone = Quote.CloneFrom(source, command.NewQuoteNumber);
+        await quoteRepository.AddAsync(clone, ct);
+
+        await mediator.Send(new RecordAuditEntryCommand(
+            command.TenantId, tenantContext.CurrentTenantSlug, command.BusinessUnitId,
+            SourceContext: "Sales", Action: "QuoteCloned", command.ActorUserId,
+            command.ActorDisplayName, command.ActorEmail,
+            EntityType: "Quote", EntityId: clone.Id.Value.ToString(),
+            EntityDescription: $"{clone.QuoteNumber} (cloned from {source.QuoteNumber})"), ct);
+
+        return clone.Id.Value;
     }
 }
 
@@ -193,6 +258,56 @@ internal sealed class UpdateQuoteHeaderHandler(
         quote.UpdateHeaderDetails(
             command.AccountId, command.ContactId, command.SalesRepUserId,
             command.AdditionalDiscountPercent, command.MarkupPercent);
+
+        await quoteRepository.UpdateAsync(quote, ct);
+        return Unit.Value;
+    }
+}
+[Permission("Quote:Create")]
+public sealed record SetQuotePriceBookCommand(
+    Guid TenantId, Guid BusinessUnitId, Guid QuoteId, Guid PriceBookId)
+    : ICommand, IBusinessUnitScoped
+{
+    Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
+}
+
+internal sealed class SetQuotePriceBookHandler(IQuoteRepository quoteRepository)
+    : IRequestHandler<SetQuotePriceBookCommand, Unit>
+{
+    public async Task<Unit> Handle(SetQuotePriceBookCommand command, CancellationToken ct)
+    {
+        var tenantId = new TenantId(command.TenantId);
+        var quoteId = new QuoteId(command.QuoteId);
+        var quote = await quoteRepository.FindByIdAsync(quoteId, tenantId, ct)
+            ?? throw new QuoteNotFoundException(quoteId);
+
+        quote.SetPriceBook(command.PriceBookId);
+        await quoteRepository.UpdateAsync(quote, ct);
+        return Unit.Value;
+    }
+}
+[Permission("Quote:Create")]
+public sealed record UpdateQuoteNotesCommand(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid QuoteId,
+    string? Notes) : ICommand, IBusinessUnitScoped
+{
+    Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
+}
+
+internal sealed class UpdateQuoteNotesHandler(
+    IQuoteRepository quoteRepository) : IRequestHandler<UpdateQuoteNotesCommand, Unit>
+{
+    public async Task<Unit> Handle(UpdateQuoteNotesCommand command, CancellationToken ct)
+    {
+        var tenantId = new TenantId(command.TenantId);
+        var quoteId = new QuoteId(command.QuoteId);
+
+        var quote = await quoteRepository.FindByIdAsync(quoteId, tenantId, ct)
+            ?? throw new QuoteNotFoundException(quoteId);
+
+        quote.UpdateNotes(command.Notes);
 
         await quoteRepository.UpdateAsync(quote, ct);
         return Unit.Value;
@@ -237,7 +352,15 @@ internal sealed class AddQuoteLineHandler(
         // Manual-price fallback path — no ProductId/PriceBookId supplied.
         if (command.ProductId is null || command.PriceBookId is null)
         {
-            quote.AddLine(command.Description, command.Quantity, command.UnitPrice);
+            // Same fallback as the priced path below — description is optional
+            // in the UI ("Optional override" placeholder), but QuoteLine's
+            // constructor requires non-empty. Manual lines have no Product to
+            // fall back to, so use a neutral placeholder instead.
+            var manualDescription = string.IsNullOrWhiteSpace(command.Description)
+                ? "Manual line item"
+                : command.Description;
+
+            quote.AddLine(manualDescription, command.Quantity, command.UnitPrice);
             await quoteRepository.UpdateAsync(quote, ct);
             return Unit.Value;
         }
@@ -265,17 +388,23 @@ internal sealed class AddQuoteLineHandler(
             ["Product.Id"] = product.Id.Value.ToString(),
             ["Product.FamilyId"] = product.ProductFamilyId?.Value.ToString() ?? string.Empty,
             ["Product.PricingMethod"] = product.PricingMethod.ToString(),
-            ["Quote.OpportunityId"] = quote.OpportunityId.ToString(),
+            ["Quote.OpportunityId"] = quote.OpportunityId?.ToString() ?? string.Empty,
             ["Quote.BusinessUnitId"] = quote.BusinessUnitId.ToString()
         };
 
-        var result = pricingEngine.Calculate(
-            product, entry, command.Quantity, context, applicableRules, ruleFields);
+        var result = pricingEngine.Calculate(product, entry, command.Quantity, context, applicableRules, ruleFields);
+
+        // NEW — Description is optional in the UI ("Optional override" placeholder
+        // in AddQuoteLineForm.razor); fall back to the Product's own name when blank,
+        // since QuoteLine's constructor requires a non-empty description.
+        var effectiveDescription = string.IsNullOrWhiteSpace(command.Description)
+            ? product.Name
+            : command.Description;
 
         // NEW (Session 4) — pass result.ListUnitPrice through, so
         // Quote.TotalDiscountPercent has a real basis to compute against.
         quote.AddPricedLine(
-            command.Description, command.Quantity, result.UnitPrice,
+            effectiveDescription, command.Quantity, result.UnitPrice,
             command.ProductId.Value, result.AppliedMethod.ToString(), entry.Id.Value,
             result.ListUnitPrice);
 
@@ -284,6 +413,52 @@ internal sealed class AddQuoteLineHandler(
     }
 }
 
+[Permission("Quote:Create")]
+public sealed record RemoveQuoteLineCommand(
+    Guid TenantId, Guid BusinessUnitId, Guid QuoteId, Guid LineId) : ICommand, IBusinessUnitScoped
+{
+    Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
+}
+
+internal sealed class RemoveQuoteLineHandler(IQuoteRepository quoteRepository)
+    : IRequestHandler<RemoveQuoteLineCommand, Unit>
+{
+    public async Task<Unit> Handle(RemoveQuoteLineCommand command, CancellationToken ct)
+    {
+        var tenantId = new TenantId(command.TenantId);
+        var quoteId = new QuoteId(command.QuoteId);
+        var quote = await quoteRepository.FindByIdAsync(quoteId, tenantId, ct)
+            ?? throw new QuoteNotFoundException(quoteId);
+
+        quote.RemoveLine(command.LineId);
+        await quoteRepository.UpdateAsync(quote, ct);
+        return Unit.Value;
+    }
+}
+
+[Permission("Quote:Create")]
+public sealed record UpdateQuoteLineQuantityCommand(
+    Guid TenantId, Guid BusinessUnitId, Guid QuoteId, Guid LineId, int Quantity)
+    : ICommand, IBusinessUnitScoped
+{
+    Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
+}
+
+internal sealed class UpdateQuoteLineQuantityHandler(IQuoteRepository quoteRepository)
+    : IRequestHandler<UpdateQuoteLineQuantityCommand, Unit>
+{
+    public async Task<Unit> Handle(UpdateQuoteLineQuantityCommand command, CancellationToken ct)
+    {
+        var tenantId = new TenantId(command.TenantId);
+        var quoteId = new QuoteId(command.QuoteId);
+        var quote = await quoteRepository.FindByIdAsync(quoteId, tenantId, ct)
+            ?? throw new QuoteNotFoundException(quoteId);
+
+        quote.UpdateLineQuantity(command.LineId, command.Quantity);
+        await quoteRepository.UpdateAsync(quote, ct);
+        return Unit.Value;
+    }
+}
 
 // ── IssueQuoteCommand ─────────────────────────────────────────────────────────
 
@@ -598,6 +773,18 @@ internal sealed class AddDiscountScheduleTierHandler(
 // Product.BusinessUnitId is a required Guid, not nullable ("Products are
 // BU-linked" — Product.cs), so there's no Guid.Empty risk. Matches
 // CreateSalesMethodCommand's precedent exactly.
+//
+// ACTOR IDENTITY (Session 1 follow-up, corrected): ActorUserId/DisplayName/
+// Email are supplied explicitly by the caller, NOT resolved via
+// ICurrentUserContext inside this handler. Confirmed: every ICurrentUserContext
+// implementation in this codebase (Web.Auth, OpsPortal.Auth — both backed by
+// BlazorCurrentUserContext/AuthenticationStateProvider) is Blazor-host-only
+// and cannot be resolved inside Api's DI container, where this handler
+// actually runs (SalesEndpoints.cs's MapPost calls mediator.Send from Api,
+// reached over HTTP from Web — same pattern already used for TenantId/
+// BusinessUnitId on this exact command). The calling Razor screen must
+// populate these three fields from ITS OWN ICurrentUserContext, exactly the
+// way it already populates TenantId/BusinessUnitId today.
 
 [Permission("Sales:ManageProducts")]
 public sealed record CreateProductCommand(
@@ -605,17 +792,24 @@ public sealed record CreateProductCommand(
     Guid BusinessUnitId,
     string Name,
     string CurrencyCode,
+    Guid ActorUserId,
+    string ActorDisplayName,
+    string ActorEmail,
     string? ProductCode = null,
     Guid? ProductFamilyId = null,
     string PricingMethod = "List",
     bool IsOptional = false,
-    bool IsTaxable = true) : ICommand<Guid>, IBusinessUnitScoped
+    bool IsTaxable = true,
+    string UnitOfMeasure = "Each",
+    int? WarrantyMonths = null) : ICommand<Guid>, IBusinessUnitScoped
 {
     Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
 }
 
 internal sealed class CreateProductHandler(
-    IProductRepository productRepository) : IRequestHandler<CreateProductCommand, Guid>
+    IProductRepository productRepository,
+    ITenantContext tenantContext,
+    IMediator mediator) : IRequestHandler<CreateProductCommand, Guid>
 {
     public async Task<Guid> Handle(CreateProductCommand command, CancellationToken ct)
     {
@@ -637,6 +831,9 @@ internal sealed class CreateProductHandler(
             command.BusinessUnitId,
             command.Name,
             CurrencyCode.Create(command.CurrencyCode),
+            createdByUserId: command.ActorUserId,
+            unitOfMeasure: command.UnitOfMeasure,
+            warrantyMonths: command.WarrantyMonths,
             productCode: command.ProductCode,
             productFamilyId: command.ProductFamilyId.HasValue
                 ? new ProductFamilyId(command.ProductFamilyId.Value)
@@ -646,7 +843,242 @@ internal sealed class CreateProductHandler(
             isTaxable: command.IsTaxable);
 
         await productRepository.AddAsync(product, ct);
+
+        await mediator.Send(new RecordAuditEntryCommand(
+            command.TenantId, tenantContext.CurrentTenantSlug, command.BusinessUnitId,
+            SourceContext: "Sales", Action: "ProductCreated", command.ActorUserId,
+            command.ActorDisplayName, command.ActorEmail,
+            EntityType: "Product", EntityId: product.Id.Value.ToString(),
+            EntityDescription: product.Name), ct);
+
         return product.Id.Value;
+    }
+}
+
+// ── UpdateProductCommand ──────────────────────────────────────────────────────
+// Scope note (see Product.UpdateDetails' own doc comment): core catalog
+// fields + the two most commonly-revised governance-guarded fields
+// (PricingMethod, DefaultQuantity). Everything else is out of scope for this
+// pass — add incrementally when an actual screen needs it.
+
+[Permission("Sales:ManageProducts")]
+public sealed record UpdateProductCommand(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid ProductId,
+    string Name,
+    string CurrencyCode,
+    string UnitOfMeasure,
+    Guid ActorUserId,
+    string ActorDisplayName,
+    string ActorEmail,
+    string? ProductCode = null,
+    Guid? ProductFamilyId = null,
+    int? WarrantyMonths = null,
+    string? PricingMethod = null,
+    decimal? DefaultQuantity = null) : ICommand, IBusinessUnitScoped
+{
+    Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
+}
+
+internal sealed class UpdateProductHandler(
+    IProductRepository productRepository,
+    ITenantContext tenantContext,
+    IMediator mediator) : IRequestHandler<UpdateProductCommand, Unit>
+{
+    public async Task<Unit> Handle(UpdateProductCommand command, CancellationToken ct)
+    {
+        var tenantId = new TenantId(command.TenantId);
+        var product = await productRepository.FindByIdAsync(new ProductId(command.ProductId), tenantId, ct)
+            ?? throw new SalesDomainException($"Product '{command.ProductId}' was not found.");
+
+        PricingMethod? pricingMethod = null;
+        if (!string.IsNullOrWhiteSpace(command.PricingMethod))
+        {
+            if (!Enum.TryParse<PricingMethod>(command.PricingMethod, ignoreCase: true, out var parsed))
+                throw new SalesDomainException($"Unknown PricingMethod '{command.PricingMethod}'.");
+            pricingMethod = parsed;
+        }
+
+        product.UpdateDetails(
+            command.Name,
+            command.ProductCode,
+            command.ProductFamilyId.HasValue ? new ProductFamilyId(command.ProductFamilyId.Value) : null,
+            CurrencyCode.Create(command.CurrencyCode),
+            command.UnitOfMeasure,
+            command.WarrantyMonths,
+            modifiedByUserId: command.ActorUserId,
+            pricingMethod: pricingMethod,
+            defaultQuantity: command.DefaultQuantity);
+
+        await productRepository.UpdateAsync(product, ct);
+
+        await mediator.Send(new RecordAuditEntryCommand(
+            command.TenantId, tenantContext.CurrentTenantSlug, command.BusinessUnitId,
+            SourceContext: "Sales", Action: "ProductUpdated", command.ActorUserId,
+            command.ActorDisplayName, command.ActorEmail,
+            EntityType: "Product", EntityId: product.Id.Value.ToString(),
+            EntityDescription: product.Name,
+            DetailsJson: $$"""{"version":{{product.Version}}}"""), ct);
+
+        return Unit.Value;
+    }
+}
+
+// ── CloneProductCommand ───────────────────────────────────────────────────────
+// Coordinates TWO independent aggregates (Product, ProductBundle) through
+// their own repositories in one handler — same shape as ConvertLeadHandler
+// coordinating Lead/Account/Contact/Opportunity (rule 5.25). Product never
+// reaches into ProductBundle's internals or vice versa; each is built and
+// saved through its own repository.
+
+[Permission("Sales:ManageProducts")]
+public sealed record CloneProductCommand(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid SourceProductId,
+    Guid ActorUserId,
+    string ActorDisplayName,
+    string ActorEmail,
+    string? NewName = null) : ICommand<Guid>, IBusinessUnitScoped
+{
+    Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
+}
+
+internal sealed class CloneProductHandler(
+    IProductRepository productRepository,
+    IProductBundleRepository productBundleRepository,
+    ITenantContext tenantContext,
+    IMediator mediator) : IRequestHandler<CloneProductCommand, Guid>
+{
+    public async Task<Guid> Handle(CloneProductCommand command, CancellationToken ct)
+    {
+        var tenantId = new TenantId(command.TenantId);
+
+        var source = await productRepository.FindByIdAsync(new ProductId(command.SourceProductId), tenantId, ct)
+            ?? throw new SalesDomainException($"Product '{command.SourceProductId}' was not found.");
+
+        var clone = Product.CloneFrom(source, command.ActorUserId, command.NewName);
+        await productRepository.AddAsync(clone, ct);
+
+        // Bundle clone relies on the Session 1 unique-ParentProductId index —
+        // SingleOrDefault is intentional; if this ever throws
+        // InvalidOperationException, the DB invariant was violated and that's
+        // a real bug to fix, not something to silently swallow here.
+        var sourceBundles = await productBundleRepository.FindByParentProductAsync(
+            new ProductId(command.SourceProductId), tenantId, ct);
+        var sourceBundle = sourceBundles.SingleOrDefault();
+
+        if (sourceBundle is not null)
+        {
+            var clonedBundle = ProductBundle.Create(
+                tenantId, command.BusinessUnitId, clone.Id, sourceBundle.Name,
+                sourceBundle.RollUpPricingBehavior);
+
+            foreach (var component in sourceBundle.Components)
+                clonedBundle.AddComponent(
+                    component.ComponentProductId, component.DefaultQuantity,
+                    component.MinQuantity, component.MaxQuantity,
+                    component.IsRequired, component.IsPriceRolledUp, component.SortOrder);
+
+            await productBundleRepository.AddAsync(clonedBundle, ct);
+        }
+
+        await mediator.Send(new RecordAuditEntryCommand(
+            command.TenantId, tenantContext.CurrentTenantSlug, command.BusinessUnitId,
+            SourceContext: "Sales", Action: "ProductCloned", command.ActorUserId,
+            command.ActorDisplayName, command.ActorEmail,
+            EntityType: "Product", EntityId: clone.Id.Value.ToString(),
+            EntityDescription: $"{clone.Name} (cloned from {source.Name})"), ct);
+
+        return clone.Id.Value;
+    }
+}
+
+// ── CreateProductBundleCommand ─────────────────────────────────────────────────
+// New (Session 2): creates a ProductBundle for an EXISTING product — the
+// "Bundle checkbox + inline component lines" flow at Product creation time.
+// Called as a SECOND request from ProductCatalog.razor, right after
+// CreateProductAsync returns the new product's Id — not folded into
+// CreateProductCommand itself, because Product and ProductBundle are
+// separate aggregate roots (see ProductBundle.cs) and mixing their creation
+// into one command would blur that boundary the same way CloneProductCommand
+// deliberately keeps them apart via two repositories.
+//
+// ComponentDefinition is a plain input shape (not the domain entity) — the
+// Razor form collects a flat list of {ComponentProductId, Quantity, IsRequired}
+// rows; the handler turns each into a real ProductBundleComponent via
+// ProductBundle.AddComponent(), which is where the actual invariants
+// (no self-reference, no duplicate component, quantity > 0) get enforced.
+
+public sealed record ProductBundleComponentInput(
+    Guid ComponentProductId,
+    decimal DefaultQuantity = 1.0m,
+    decimal? MinQuantity = null,
+    decimal? MaxQuantity = null,
+    bool IsRequired = true,
+    bool IsPriceRolledUp = true);
+
+[Permission("Sales:ManageProducts")]
+public sealed record CreateProductBundleCommand(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid ParentProductId,
+    string Name,
+    Guid ActorUserId,
+    string ActorDisplayName,
+    string ActorEmail,
+    IReadOnlyList<ProductBundleComponentInput> Components,
+    string RollUpPricingBehavior = "Sum") : ICommand<Guid>, IBusinessUnitScoped
+{
+    Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
+}
+
+internal sealed class CreateProductBundleHandler(
+    IProductBundleRepository productBundleRepository,
+    ITenantContext tenantContext,
+    IMediator mediator) : IRequestHandler<CreateProductBundleCommand, Guid>
+{
+    public async Task<Guid> Handle(CreateProductBundleCommand command, CancellationToken ct)
+    {
+        var tenantId = new TenantId(command.TenantId);
+
+        if (!Enum.TryParse<RollUpPricingBehavior>(
+                command.RollUpPricingBehavior, ignoreCase: true, out var rollUp))
+            throw new SalesDomainException(
+                $"Unknown RollUpPricingBehavior '{command.RollUpPricingBehavior}'.");
+
+        // Relies on the Session 1 unique-ParentProductId index — a second
+        // create attempt for a product that already has a bundle will fail
+        // at the database with a unique-constraint violation. Deliberately
+        // not pre-checked here first (would be a race anyway); let the DB
+        // enforce it and surface that as an error to the caller.
+        var bundle = ProductBundle.Create(
+            tenantId, command.BusinessUnitId, new ProductId(command.ParentProductId),
+            command.Name, rollUp);
+
+        if (command.Components.Count == 0)
+            throw new SalesDomainException(
+                "A bundle needs at least one component line — add one before saving, " +
+                "or uncheck 'Bundle' if this is a standalone product.");
+
+        foreach (var c in command.Components)
+        {
+            bundle.AddComponent(
+                new ProductId(c.ComponentProductId), c.DefaultQuantity,
+                c.MinQuantity, c.MaxQuantity, c.IsRequired, c.IsPriceRolledUp);
+        }
+
+        await productBundleRepository.AddAsync(bundle, ct);
+
+        await mediator.Send(new RecordAuditEntryCommand(
+            command.TenantId, tenantContext.CurrentTenantSlug, command.BusinessUnitId,
+            SourceContext: "Sales", Action: "ProductBundleCreated", command.ActorUserId,
+            command.ActorDisplayName, command.ActorEmail,
+            EntityType: "Product", EntityId: command.ParentProductId.ToString(),
+            EntityDescription: $"Bundle '{bundle.Name}' ({command.Components.Count} components)"), ct);
+
+        return bundle.Id.Value;
     }
 }
 
@@ -704,6 +1136,7 @@ internal sealed class DeactivateProductHandler(
     }
 }
 
+
 // ── CreateProductFamilyCommand ─────────────────────────────────────────────────
 // Deliberately tenant-global — ProductFamily.cs's own header comment confirms
 // this (product categorization shared across all BUs, unlike Product itself).
@@ -725,5 +1158,123 @@ internal sealed class CreateProductFamilyHandler(
         var family = ProductFamily.Create(tenantId, command.Name, command.Description, command.SortOrder);
         await familyRepository.AddAsync(family, ct);
         return family.Id.Value;
+    }
+}
+
+
+[Permission("Quote:Create")]
+public sealed record AddBundleToQuoteCommand(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid QuoteId,
+    Guid ProductBundleId,
+    Guid PriceBookId,
+    int Quantity,
+    IReadOnlyList<Guid>? SelectedOptionalComponentIds = null,
+    string? GroupName = null) : ICommand, IBusinessUnitScoped
+{
+    Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
+}
+
+internal sealed class AddBundleToQuoteHandler(
+    IQuoteRepository quoteRepository,
+    IProductRepository productRepository,
+    IPriceBookRepository priceBookRepository,
+    IProductBundleRepository productBundleRepository,
+    PricingEngine pricingEngine) : IRequestHandler<AddBundleToQuoteCommand, Unit>
+{
+    public async Task<Unit> Handle(AddBundleToQuoteCommand command, CancellationToken ct)
+    {
+        var tenantId = new TenantId(command.TenantId);
+        var quoteId = new QuoteId(command.QuoteId);
+
+        var quote = await quoteRepository.FindByIdAsync(quoteId, tenantId, ct)
+            ?? throw new QuoteNotFoundException(quoteId);
+
+        var bundleId = new ProductBundleId(command.ProductBundleId);
+        var bundle = await productBundleRepository.FindByIdAsync(bundleId, tenantId, ct)
+            ?? throw new SalesDomainException($"ProductBundle '{command.ProductBundleId}' was not found.");
+
+        if (bundle.RollUpPricingBehavior == RollUpPricingBehavior.Custom)
+            throw new SalesDomainException(
+                "RollUpPricingBehavior.Custom is not implemented — no calculation rule exists for " +
+                "it yet. Use Sum or ParentPriceOnly, or define what Custom actually means before " +
+                "this bundle can be added to a quote.");
+
+        var priceBookId = new PriceBookId(command.PriceBookId);
+        var priceBook = await priceBookRepository.FindByIdAsync(priceBookId, tenantId, ct)
+            ?? throw new SalesDomainException($"PriceBook '{command.PriceBookId}' was not found.");
+
+        // ── Parent line ──────────────────────────────────────────────────────
+        var parentProduct = await productRepository.FindByIdAsync(bundle.ParentProductId, tenantId, ct)
+            ?? throw new SalesDomainException(
+                $"Bundle '{command.ProductBundleId}' parent Product '{bundle.ParentProductId.Value}' was not found.");
+
+        var parentEntry = priceBook.FindEntryFor(bundle.ParentProductId)
+            ?? throw new SalesDomainException(
+                $"Bundle parent Product '{bundle.ParentProductId.Value}' has no entry in PriceBook " +
+                $"'{command.PriceBookId}'.");
+
+        var parentResult = pricingEngine.Calculate(parentProduct, parentEntry, command.Quantity);
+
+        Guid? groupId = null;
+        if (!string.IsNullOrWhiteSpace(command.GroupName))
+            groupId = quote.AddGroup(command.GroupName).Id;
+
+        var parentLineId = quote.AddBundleAwareLine(
+            parentProduct.Name, command.Quantity, parentResult.UnitPrice,
+            bundle.ParentProductId.Value, parentResult.AppliedMethod.ToString(), parentEntry.Id.Value,
+            parentResult.ListUnitPrice, parentQuoteLineId: null, quoteLineGroupId: groupId);
+
+        // ── Child lines ──────────────────────────────────────────────────────
+        var selected = command.SelectedOptionalComponentIds ?? [];
+        var componentsToInclude = bundle.Components
+            .Where(c => c.IsRequired || selected.Contains(c.Id.Value))
+            .ToList();
+
+        foreach (var component in componentsToInclude)
+        {
+            var childProduct = await productRepository.FindByIdAsync(component.ComponentProductId, tenantId, ct);
+            if (childProduct is null)
+            {
+                throw new SalesDomainException(
+                    $"Bundle component Product '{component.ComponentProductId.Value}' was not found.");
+            }
+
+            var childEntry = priceBook.FindEntryFor(component.ComponentProductId);
+            if (childEntry is null)
+            {
+                throw new SalesDomainException(
+                    $"Bundle component Product '{component.ComponentProductId.Value}' has no entry in " +
+                    $"PriceBook '{command.PriceBookId}'.");
+            }
+
+            var childQuantity = component.DefaultQuantity * command.Quantity;
+
+            // FLAG: ProductBundleComponent.DefaultQuantity is decimal (Session 1
+            // supports fractional component ratios), but QuoteLine.Quantity is
+            // int (Session 2 baseline). This cast TRUNCATES any fractional part
+            // silently. Not fixed here — QuoteLine.Quantity would need to become
+            // decimal, which ripples into PricingEngine/AddQuoteLineCommand/UI
+            // grids that assume int. Flagging as a real, unresolved precision
+            // gap rather than picking a rounding rule that might be wrong.
+            var childResult = pricingEngine.Calculate(childProduct, childEntry, childQuantity);
+
+            // ParentPriceOnly: children show as $0 (informational) — parent
+            // carries the full price. Sum: each child keeps its own calculated
+            // price, contributing to the quote total normally.
+            var childUnitPrice = bundle.RollUpPricingBehavior == RollUpPricingBehavior.ParentPriceOnly
+                ? 0m
+                : childResult.UnitPrice;
+
+            quote.AddBundleAwareLine(
+                childProduct.Name, (int)childQuantity, childUnitPrice,
+                component.ComponentProductId.Value, childResult.AppliedMethod.ToString(),
+                childEntry.Id.Value, childResult.ListUnitPrice,
+                parentQuoteLineId: parentLineId, quoteLineGroupId: groupId);
+        }
+
+        await quoteRepository.UpdateAsync(quote, ct);
+        return Unit.Value;
     }
 }

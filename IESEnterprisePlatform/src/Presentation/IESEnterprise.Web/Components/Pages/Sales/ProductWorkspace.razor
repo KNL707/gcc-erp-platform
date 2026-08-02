@@ -1,0 +1,508 @@
+@inherits IESEnterprise.Web.Components.TenantAwareComponentBase
+@inject IESEnterprise.Web.Auth.ICurrentUserContext UserContext
+@using IESEnterprise.Web.Services
+@using IESEnterprise.Web.Components.Shared
+
+<div class="product-workspace">
+
+@if (_loading)
+{
+    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem" class="rz-p-4">
+        <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate" Size="ProgressBarCircularSize.Small" />
+        <RadzenText TextStyle="TextStyle.Body2">Loading product…</RadzenText>
+    </RadzenStack>
+}
+else if (_product is null)
+{
+    <RadzenAlert AlertStyle="AlertStyle.Danger" Variant="Variant.Flat" Shade="Shade.Lighter">
+        Product could not be loaded.
+    </RadzenAlert>
+}
+else
+{
+    @if (ShowBreadcrumbAndBack)
+    {
+        <RadzenBreadCrumb class="rz-mb-2">
+            <RadzenBreadCrumbItem Text="Product Catalog" Path="/catalog/products" />
+            <RadzenBreadCrumbItem Text="@_product.Name" />
+        </RadzenBreadCrumb>
+    }
+
+    @* ── Header bar ──────────────────────────────────────────────────────── *@
+    <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween"
+                 AlignItems="AlignItems.Center" class="rz-mb-2" Wrap="FlexWrap.Wrap" Gap="0.75rem">
+
+        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.75rem">
+            <RadzenIcon Icon="@(_product.Bundle is not null ? "inventory_2" : "package_2")" Style="font-size:2rem;color:var(--rz-primary);" />
+            <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
+                <RadzenText TextStyle="TextStyle.H5" class="rz-my-0">@_product.Name</RadzenText>
+                <RadzenBadge Text="@_product.LifecycleStatus" BadgeStyle="@LifecycleStyle(_product.LifecycleStatus)" />
+            </RadzenStack>
+        </RadzenStack>
+
+        <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" Wrap="FlexWrap.Wrap">
+            <RadzenButton Text="Edit" Icon="edit" ButtonStyle="ButtonStyle.Primary" Click="@OpenEdit" />
+            <RadzenButton Text="Clone" Icon="content_copy" ButtonStyle="ButtonStyle.Light" Click="@CloneAsync" />
+
+            @if (NextLifecycleOptions().Length > 0)
+            {
+                <RadzenSplitButton Text="@NextLifecycleOptions()[0]" ButtonStyle="ButtonStyle.Light"
+                                   Click="@(item => TransitionLifecycleAsync(item?.Value?.ToString() ?? NextLifecycleOptions()[0]))">
+                    <ChildContent>
+                        @foreach (var status in NextLifecycleOptions())
+                        {
+                            <RadzenSplitButtonItem Text="@status" Value="@status" />
+                        }
+                    </ChildContent>
+                </RadzenSplitButton>
+            }
+        </RadzenStack>
+    </RadzenStack>
+
+    <RadzenText TextStyle="TextStyle.Body2" class="rz-mb-1">
+        SKU: @(_product.ProductCode ?? "—") &nbsp;·&nbsp; Type: @(_product.Bundle is not null ? "Bundle" : "Standalone")
+        &nbsp;·&nbsp; Version @_product.Version
+    </RadzenText>
+
+    @if (!string.IsNullOrEmpty(_product.CategoryPath))
+    {
+        <RadzenText TextStyle="TextStyle.Caption" class="rz-mb-2">@_product.CategoryPath</RadzenText>
+    }
+
+    <RadzenStack Orientation="Orientation.Horizontal" Gap="0.35rem" Wrap="FlexWrap.Wrap" class="rz-mb-3" AlignItems="AlignItems.Center">
+        @if (_product.Tags is not null)
+        {
+            @foreach (var tag in _product.Tags)
+            {
+                <RadzenBadge BadgeStyle="BadgeStyle.Light" Text="@tag.Name" />
+                <RadzenButton Icon="close" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light"
+                              Click="@(() => RemoveTagAsync(tag.TagId))" Style="margin-left:-6px" />
+            }
+        }
+        <RadzenDropDownDataGrid TValue="Guid?" Data="@AvailableTagsToAdd()" TextProperty="Name" ValueProperty="TagId"
+                                 Placeholder="+ Add tag" AllowFiltering="true" Style="width:160px"
+                                 Change="@(v => AddTagAsync((Guid?)v))" />
+    </RadzenStack>
+
+    @* ── Info strip ──────────────────────────────────────────────────────── *@
+    <RadzenRow class="rz-mb-3" Gap="1rem">
+        <RadzenColumn Size="12" SizeMD="3"><InfoField Label="Product Family" Value="@FamilyName" /></RadzenColumn>
+        <RadzenColumn Size="12" SizeMD="3"><InfoField Label="Pricing Method" Value="@_product.PricingMethod" /></RadzenColumn>
+        <RadzenColumn Size="12" SizeMD="2"><InfoField Label="Currency" Value="@_product.CurrencyCode" /></RadzenColumn>
+        <RadzenColumn Size="12" SizeMD="2"><InfoField Label="Unit of Measure" Value="@_product.UnitOfMeasure" /></RadzenColumn>
+        <RadzenColumn Size="12" SizeMD="2"><InfoField Label="Warranty" Value="@(_product.WarrantyMonths.HasValue ? $"{_product.WarrantyMonths} months" : "—")" /></RadzenColumn>
+    </RadzenRow>
+
+    @* ── Bundle Lines ────────────────────────────────────────────────────── *@
+    @if (_product.Bundle is not null)
+    {
+        <RadzenCard class="rz-mb-3">
+            <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween"
+                         AlignItems="AlignItems.Center" class="rz-mb-2">
+                <RadzenText TextStyle="TextStyle.H6" class="rz-my-0">
+                    @_product.Bundle.Name — Components (@_product.Bundle.Components.Count)
+                </RadzenText>
+                <RadzenButton Text="+ Add Component" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small" Click="@OpenAddLine" />
+            </RadzenStack>
+
+            <RadzenText TextStyle="TextStyle.Caption" style="color:var(--rz-text-disabled-color)" class="rz-mb-2">
+                No concurrency token exists on this table today — two people editing simultaneously will silently overwrite each other. Known gap.
+            </RadzenText>
+
+            <RadzenDataGrid @ref="_componentGrid" TItem="ProductBundleComponentDto"
+                            Data="@SortedComponents()" EditMode="DataGridEditMode.Single" RowUpdate="@OnLineUpdateAsync"
+                            Density="Density.Compact">
+                <Columns>
+                    <RadzenDataGridColumn TItem="ProductBundleComponentDto" Property="ComponentProductName" Title="Product" Width="220px" />
+                    <RadzenDataGridColumn TItem="ProductBundleComponentDto" Property="DefaultQuantity" Title="Default Qty" Width="100px">
+                        <EditTemplate Context="line">
+                            <RadzenNumeric @bind-Value="line.DefaultQuantity" Min="1" Style="width:100%" />
+                        </EditTemplate>
+                    </RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="ProductBundleComponentDto" Property="IsRequired" Title="Required" Width="90px">
+                        <Template Context="line">
+                            <RadzenBadge BadgeStyle="@(line.IsRequired ? BadgeStyle.Success : BadgeStyle.Light)" Text="@(line.IsRequired ? "Yes" : "No")" />
+                        </Template>
+                        <EditTemplate Context="line">
+                            <input type="checkbox" @bind="line.IsRequired" />
+                        </EditTemplate>
+                    </RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="ProductBundleComponentDto" Property="IsPriceRolledUp" Title="Rolled-up" Width="90px">
+                        <Template Context="line">
+                            <RadzenBadge BadgeStyle="@(line.IsPriceRolledUp ? BadgeStyle.Info : BadgeStyle.Light)" Text="@(line.IsPriceRolledUp ? "Yes" : "No")" />
+                        </Template>
+                        <EditTemplate Context="line">
+                            <input type="checkbox" @bind="line.IsPriceRolledUp" />
+                        </EditTemplate>
+                    </RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="ProductBundleComponentDto" Context="line" Title="" Width="160px" Sortable="false" Filterable="false">
+                        <Template Context="line">
+                            <RadzenButton Icon="arrow_upward" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.ExtraSmall" Click="@(() => MoveAsync(line, -1))" />
+                            <RadzenButton Icon="arrow_downward" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.ExtraSmall" Click="@(() => MoveAsync(line, 1))" />
+                            <RadzenButton Icon="edit" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.ExtraSmall" Click="@(() => _componentGrid!.EditRow(line))" />
+                            <RadzenButton Icon="delete" ButtonStyle="ButtonStyle.Danger" Size="ButtonSize.ExtraSmall" Click="@(() => RemoveLineAsync(line))" />
+                        </Template>
+                        <EditTemplate Context="line">
+                            <RadzenButton Icon="check" ButtonStyle="ButtonStyle.Success" Size="ButtonSize.ExtraSmall" Click="@(() => _componentGrid!.UpdateRow(line))" />
+                            <RadzenButton Icon="close" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.ExtraSmall" Click="@(() => _componentGrid!.CancelEditRow(line))" />
+                        </EditTemplate>
+                    </RadzenDataGridColumn>
+                </Columns>
+            </RadzenDataGrid>
+
+            @if (_addLineExpanded)
+            {
+                <hr class="rz-my-3" />
+                <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" AlignItems="AlignItems.Center">
+                    <RadzenDropDownDataGrid @bind-Value="_newLineProductId" Data="@_buProducts" TextProperty="Name"
+                                             ValueProperty="ProductId" AllowFiltering="true" Placeholder="Search products..." Style="flex:2" />
+                    <RadzenNumeric @bind-Value="_newLineQty" Min="1" Style="width:80px" />
+                    <input type="checkbox" @bind="_newLineRequired" /> <span style="font-size:0.8rem">Req'd</span>
+                    <input type="checkbox" @bind="_newLineRolledUp" /> <span style="font-size:0.8rem">Rolled-up</span>
+                    <RadzenButton Text="Add" ButtonStyle="ButtonStyle.Primary" Size="ButtonSize.Small" IsBusy="@_saving" Click="@AddLineAsync" />
+                    <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small" Click="@(() => _addLineExpanded = false)" />
+                </RadzenStack>
+            }
+        </RadzenCard>
+    }
+
+    @* ── Tabs ────────────────────────────────────────────────────────────── *@
+    <RadzenTabs>
+        <Tabs>
+            <RadzenTabsItem Text="General">
+                <RadzenRow Gap="2rem">
+                    <RadzenColumn Size="12" SizeMD="6">
+                        <RadzenText TextStyle="TextStyle.Subtitle2">Attributes</RadzenText>
+                        <RadzenDataGrid TItem="ProductAttributeDto" Data="@_product.Attributes" AllowPaging="false" Density="Density.Compact">
+                            <Columns>
+                                <RadzenDataGridColumn TItem="ProductAttributeDto" Property="AttributeName" Title="Name" />
+                                <RadzenDataGridColumn TItem="ProductAttributeDto" Property="AttributeValue" Title="Value" />
+                            </Columns>
+                        </RadzenDataGrid>
+                        <RadzenText TextStyle="TextStyle.Caption" class="rz-mt-1">Read-only — no add/edit UI wired yet.</RadzenText>
+                    </RadzenColumn>
+                    <RadzenColumn Size="12" SizeMD="6">
+                        <RadzenText TextStyle="TextStyle.Subtitle2">Cost Tiers</RadzenText>
+                        <RadzenDataGrid TItem="ProductCostDto" Data="@_product.CostTiers" AllowPaging="false" Density="Density.Compact">
+                            <Columns>
+                                <RadzenDataGridColumn TItem="ProductCostDto" Property="MinQuantity" Title="Min Qty" />
+                                <RadzenDataGridColumn TItem="ProductCostDto" Property="UnitCost" Title="Unit Cost" FormatString="{0:C2}" />
+                            </Columns>
+                        </RadzenDataGrid>
+                        <RadzenText TextStyle="TextStyle.Caption" class="rz-mt-1">Read-only, same reason as above.</RadzenText>
+                    </RadzenColumn>
+                </RadzenRow>
+            </RadzenTabsItem>
+
+            <RadzenTabsItem Text="Price Lists">
+                <RadzenDataGrid TItem="ProductPriceBookEntryDto" Data="@_priceBookEntries" AllowPaging="false" Density="Density.Compact">
+                    <Columns>
+                        <RadzenDataGridColumn TItem="ProductPriceBookEntryDto" Property="PriceBookName" Title="Price List" Width="220px" />
+                        <RadzenDataGridColumn TItem="ProductPriceBookEntryDto" Property="UnitPrice" Title="Unit Price" FormatString="{0:C2}" />
+                        <RadzenDataGridColumn TItem="ProductPriceBookEntryDto" Property="CurrencyCode" Title="Currency" Width="90px" />
+                    </Columns>
+                </RadzenDataGrid>
+                <RadzenText TextStyle="TextStyle.Caption" class="rz-mt-1">Read-only cross-reference — no "add to price book" action from this screen.</RadzenText>
+            </RadzenTabsItem>
+
+            <RadzenTabsItem Text="Related Price Rules">
+                <RadzenDataGrid TItem="ProductPriceRuleDto" Data="@_priceRules" AllowPaging="false" Density="Density.Compact">
+                    <Columns>
+                        <RadzenDataGridColumn TItem="ProductPriceRuleDto" Property="Name" Title="Rule" Width="220px" />
+                        <RadzenDataGridColumn TItem="ProductPriceRuleDto" Property="DiscountPercent" Title="Discount %" Width="110px" />
+                        <RadzenDataGridColumn TItem="ProductPriceRuleDto" Property="IsActive" Title="Active" Width="80px" />
+                    </Columns>
+                </RadzenDataGrid>
+            </RadzenTabsItem>
+
+            <RadzenTabsItem Text="Audit History">
+                <RadzenDataGrid TItem="AuditEntrySummaryDto" Data="@_auditEntries" AllowPaging="true" PageSize="15" Density="Density.Compact">
+                    <Columns>
+                        <RadzenDataGridColumn TItem="AuditEntrySummaryDto" Property="OccurredAt" Title="When" Width="150px" FormatString="{0:dd MMM yy HH:mm}" />
+                        <RadzenDataGridColumn TItem="AuditEntrySummaryDto" Property="ActorDisplayName" Title="Who" Width="150px" />
+                        <RadzenDataGridColumn TItem="AuditEntrySummaryDto" Property="Action" Title="Action" Width="150px" />
+                        <RadzenDataGridColumn TItem="AuditEntrySummaryDto" Property="DetailsJson" Title="Detail" />
+                    </Columns>
+                </RadzenDataGrid>
+            </RadzenTabsItem>
+        </Tabs>
+    </RadzenTabs>
+
+    @* ── Edit panel (inline, matches SalesQuotes.razor's Create panel pattern) ── *@
+    @if (_showEdit)
+    {
+        <RadzenCard class="rz-mt-3">
+            <RadzenStack Gap="1rem">
+                <RadzenText TextStyle="TextStyle.H6">Edit Product</RadzenText>
+                <RadzenRow>
+                    <RadzenColumn Size="12" SizeMD="6">
+                        <RadzenLabel Text="Name *" />
+                        <RadzenTextBox @bind-Value="_editName" Style="width:100%" />
+                    </RadzenColumn>
+                    <RadzenColumn Size="12" SizeMD="6">
+                        <RadzenLabel Text="Product Code" />
+                        <RadzenTextBox @bind-Value="_editCode" Style="width:100%" />
+                    </RadzenColumn>
+                </RadzenRow>
+                <RadzenRow>
+                    <RadzenColumn Size="12" SizeMD="4">
+                        <RadzenLabel Text="Currency" />
+                        <RadzenDropDown @bind-Value="_editCurrency" Data="@_currencyOptions" Style="width:100%" />
+                    </RadzenColumn>
+                    <RadzenColumn Size="12" SizeMD="4">
+                        <RadzenLabel Text="Unit of Measure" />
+                        <RadzenTextBox @bind-Value="_editUom" Style="width:100%" />
+                    </RadzenColumn>
+                    <RadzenColumn Size="12" SizeMD="4">
+                        <RadzenLabel Text="Warranty (months)" />
+                        <RadzenNumeric @bind-Value="_editWarrantyMonths" Style="width:100%" />
+                    </RadzenColumn>
+                </RadzenRow>
+                @if (_product.IsPricingMethodEditable)
+                {
+                    <RadzenRow>
+                        <RadzenColumn Size="12" SizeMD="4">
+                            <RadzenLabel Text="Pricing Method" />
+                            <RadzenDropDown @bind-Value="_editPricingMethod" Data="@_pricingMethodOptions" Style="width:100%" />
+                        </RadzenColumn>
+                    </RadzenRow>
+                }
+                <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" JustifyContent="JustifyContent.End">
+                    <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Click="@(() => _showEdit = false)" />
+                    <RadzenButton Text="Save" ButtonStyle="ButtonStyle.Primary" IsBusy="@_saving" Click="@SaveEditAsync" />
+                </RadzenStack>
+            </RadzenStack>
+        </RadzenCard>
+    }
+}
+</div>
+
+@code {
+    [Parameter] public Guid ProductId { get; set; }
+    [Parameter] public bool ShowBreadcrumbAndBack { get; set; } = false;
+    [Parameter] public EventCallback<Guid> OnCloned { get; set; }
+
+    [Inject] private ApiClient Api { get; set; } = null!;
+    [Inject] private NotificationService NotificationService { get; set; } = null!;
+    [Inject] private DialogService DialogService { get; set; } = null!;
+
+    bool _loading = true;
+    bool _saving;
+    ProductDetailDto? _product;
+    RadzenDataGrid<ProductBundleComponentDto>? _componentGrid;
+
+    List<ProductFamilyDto> _families = [];
+    List<TagDto> _allTags = [];
+    List<ProductSummaryDto> _buProducts = [];
+    List<ProductPriceBookEntryDto> _priceBookEntries = [];
+    List<ProductPriceRuleDto> _priceRules = [];
+    List<AuditEntrySummaryDto> _auditEntries = [];
+
+    bool _showEdit, _addLineExpanded;
+    string _editName = string.Empty, _editCode = string.Empty, _editCurrency = "USD", _editUom = "Each", _editPricingMethod = "List";
+    int? _editWarrantyMonths;
+
+    Guid? _newLineProductId;
+    decimal _newLineQty = 1;
+    bool _newLineRequired = true;
+    bool _newLineRolledUp = true;
+
+    readonly string[] _currencyOptions = ["USD", "AED", "SAR", "BHD"];
+    readonly string[] _pricingMethodOptions = ["List", "Fixed", "PercentOfTotal", "Block", "Subscription"];
+
+    string FamilyName =>
+        _product?.ProductFamilyId is Guid fid ? _families.FirstOrDefault(f => f.ProductFamilyId == fid)?.Name ?? "—" : "—";
+
+    protected override async Task OnTenantLoadAsync()
+    {
+        _loading = true;
+        await LoadAsync();
+        _loading = false;
+    }
+
+    async Task LoadAsync()
+    {
+        _product = await Api.GetProductDetailAsync(ProductId, TenantId);
+        if (_product is null) return;
+
+        var familiesTask = Api.ListProductFamiliesAsync(TenantId);
+        var tagsTask = Api.ListTagsAsync(TenantId);
+        var buProductsTask = Api.ListProductsAsync(TenantId, BusinessUnitId);
+        var priceBooksTask = Api.GetPriceBooksForProductAsync(ProductId, TenantId);
+        var priceRulesTask = Api.GetPriceRulesForProductAsync(ProductId, TenantId);
+        var auditTask = Api.GetProductAuditEntriesAsync(ProductId, TenantId);
+        await Task.WhenAll(familiesTask, tagsTask, buProductsTask, priceBooksTask, priceRulesTask, auditTask);
+
+        _families = familiesTask.Result?.ToList() ?? [];
+        _allTags = tagsTask.Result?.ToList() ?? [];
+        _buProducts = buProductsTask.Result?.ToList() ?? [];
+        _priceBookEntries = priceBooksTask.Result?.ToList() ?? [];
+        _priceRules = priceRulesTask.Result?.ToList() ?? [];
+        _auditEntries = auditTask.Result?.ToList() ?? [];
+    }
+
+    List<ProductBundleComponentDto> SortedComponents() =>
+        _product?.Bundle?.Components.OrderBy(c => c.SortOrder).ToList() ?? [];
+
+    List<TagDto> AvailableTagsToAdd() =>
+        _allTags.Where(t => _product?.Tags?.Any(pt => pt.TagId == t.TagId) != true).ToList();
+
+    async Task OnLineUpdateAsync(ProductBundleComponentDto line)
+    {
+        try
+        {
+            await Api.UpdateBundleComponentAsync(line.ComponentId, new UpdateBundleComponentRequest(
+                TenantId, BusinessUnitId, UserContext.UserId, UserContext.DisplayName, UserContext.Email,
+                line.DefaultQuantity, line.MinQuantity, line.MaxQuantity, line.IsRequired, line.IsPriceRolledUp));
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            NotificationService.Notify(NotificationSeverity.Error, "Error", ex.Message);
+        }
+    }
+
+    async Task MoveAsync(ProductBundleComponentDto line, int direction)
+    {
+        await Api.MoveBundleComponentAsync(line.ComponentId, new MoveBundleComponentRequest(TenantId, BusinessUnitId, direction));
+        await LoadAsync();
+    }
+
+    async Task RemoveLineAsync(ProductBundleComponentDto line)
+    {
+        var confirmed = await DialogService.Confirm($"Remove {line.ComponentProductName} from this bundle?", "Confirm Removal");
+        if (confirmed != true) return;
+
+        await Api.RemoveBundleComponentAsync(line.ComponentId, TenantId, BusinessUnitId, UserContext.UserId, UserContext.DisplayName, UserContext.Email);
+        await LoadAsync();
+    }
+
+    void OpenAddLine()
+    {
+        _newLineProductId = null;
+        _newLineQty = 1;
+        _newLineRequired = true;
+        _newLineRolledUp = true;
+        _addLineExpanded = true;
+    }
+
+    async Task AddLineAsync()
+    {
+        if (!_newLineProductId.HasValue)
+        {
+            NotificationService.Notify(NotificationSeverity.Error, "Error", "Select a product.");
+            return;
+        }
+
+        _saving = true;
+        try
+        {
+            var component = new ProductBundleComponentInput(_newLineProductId.Value, _newLineQty, null, null, _newLineRequired, _newLineRolledUp);
+            await Api.AddBundleComponentAsync(_product!.ProductId, new AddBundleComponentRequest(
+                TenantId, BusinessUnitId, UserContext.UserId, UserContext.DisplayName, UserContext.Email, component));
+
+            _addLineExpanded = false;
+            await LoadAsync();
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    void OpenEdit()
+    {
+        _editName = _product!.Name;
+        _editCode = _product.ProductCode ?? string.Empty;
+        _editCurrency = _product.CurrencyCode;
+        _editUom = _product.UnitOfMeasure;
+        _editWarrantyMonths = _product.WarrantyMonths;
+        _editPricingMethod = _product.PricingMethod;
+        _showEdit = true;
+    }
+
+    async Task SaveEditAsync()
+    {
+        _saving = true;
+        try
+        {
+            await Api.UpdateProductAsync(_product!.ProductId, new UpdateProductRequest(
+                TenantId, BusinessUnitId, _editName.Trim(), _editCurrency, _editUom,
+                UserContext.UserId, UserContext.DisplayName, UserContext.Email,
+                string.IsNullOrWhiteSpace(_editCode) ? null : _editCode.Trim(),
+                _product.ProductFamilyId, _editWarrantyMonths,
+                _product.IsPricingMethodEditable ? _editPricingMethod : null));
+
+            _showEdit = false;
+            await LoadAsync();
+            NotificationService.Notify(NotificationSeverity.Success, "Product updated");
+        }
+        catch (Exception ex)
+        {
+            NotificationService.Notify(NotificationSeverity.Error, "Error", ex.Message);
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    async Task CloneAsync()
+    {
+        try
+        {
+            var newId = await Api.CloneProductAsync(_product!.ProductId, new CloneProductRequest(
+                TenantId, BusinessUnitId, UserContext.UserId, UserContext.DisplayName, UserContext.Email, null));
+            NotificationService.Notify(NotificationSeverity.Success, "Product cloned");
+            if (OnCloned.HasDelegate) await OnCloned.InvokeAsync(newId);
+        }
+        catch (Exception ex)
+        {
+            NotificationService.Notify(NotificationSeverity.Error, "Clone failed", ex.Message);
+        }
+    }
+
+    string[] NextLifecycleOptions() => _product?.LifecycleStatus switch
+    {
+        "Draft" => ["Active"],
+        "Active" => ["Deprecated", "Retired"],
+        "Deprecated" => ["Active", "Retired"],
+        _ => []
+    };
+
+    async Task TransitionLifecycleAsync(string next)
+    {
+        try
+        {
+            await Api.TransitionProductLifecycleAsync(_product!.ProductId, new TransitionProductLifecycleRequest(TenantId, BusinessUnitId, next));
+            await LoadAsync();
+            NotificationService.Notify(NotificationSeverity.Success, $"Moved to {next}");
+        }
+        catch (Exception ex)
+        {
+            NotificationService.Notify(NotificationSeverity.Error, "Error", ex.Message);
+        }
+    }
+
+    async Task AddTagAsync(Guid? tagId)
+    {
+        if (!tagId.HasValue) return;
+        await Api.AddProductTagAsync(_product!.ProductId, new AddProductTagRequest(TenantId, tagId.Value));
+        await LoadAsync();
+    }
+
+    async Task RemoveTagAsync(Guid tagId)
+    {
+        await Api.RemoveProductTagAsync(_product!.ProductId, tagId, TenantId);
+        await LoadAsync();
+    }
+
+    static BadgeStyle LifecycleStyle(string status) => status switch
+    {
+        "Active" => BadgeStyle.Success,
+        "Draft" => BadgeStyle.Secondary,
+        "Deprecated" => BadgeStyle.Warning,
+        "Retired" => BadgeStyle.Danger,
+        _ => BadgeStyle.Light
+    };
+}

@@ -234,6 +234,51 @@ internal sealed class GetSegmentMembersHandler(ICampaignSegmentRepository repo)
     }
 }
 
+// ── Email Template queries — Session 0's read side ────────────────────────────
+// FIXED: these two handlers never existed at all. CreateEmailTemplateHandler/
+// UpdateEmailTemplateHandler/ArchiveEmailTemplateHandler (write side) were all
+// implemented in CampaignCommandHandlers.cs, but nothing could ever list or
+// fetch a template — every call threw
+// "No service for type IRequestHandler<ListEmailTemplatesQuery,...>" because
+// the class simply didn't exist for MediatR's assembly scan to find. This is
+// the real reason the SendEmail template pickers on CreateSingleSendCampaign.razor
+// and CreateWorkflowCampaign.razor always came back empty — not a missing
+// screen, a 500 on every list call.
+
+internal sealed class ListEmailTemplatesHandler(IEmailTemplateRepository repo)
+    : IRequestHandler<ListEmailTemplatesQuery, IReadOnlyList<EmailTemplateDto>>
+{
+    public async Task<IReadOnlyList<EmailTemplateDto>> Handle(
+        ListEmailTemplatesQuery query, CancellationToken ct)
+    {
+        var tenantId = new TenantId(query.TenantId);
+        var templates = await repo.ListByBusinessUnitAsync(query.BusinessUnitId, tenantId, ct);
+
+        return templates
+            .Where(t => query.IncludeArchived || !t.IsArchived)
+            .Select(t => new EmailTemplateDto(t.Id.Value, t.Name, t.Subject, t.IsArchived, t.CreatedAt))
+            .OrderBy(t => t.Name)
+            .ToList();
+    }
+}
+
+internal sealed class GetEmailTemplateHandler(IEmailTemplateRepository repo)
+    : IRequestHandler<GetEmailTemplateQuery, EmailTemplateDetailDto?>
+{
+    public async Task<EmailTemplateDetailDto?> Handle(
+        GetEmailTemplateQuery query, CancellationToken ct)
+    {
+        var tenantId = new TenantId(query.TenantId);
+        var template = await repo.FindByIdAsync(new EmailTemplateId(query.TemplateId), tenantId, ct);
+
+        return template is null
+            ? null
+            : new EmailTemplateDetailDto(
+                template.Id.Value, template.Name, template.Subject, template.HtmlBody,
+                template.PlainTextFallback, template.IsArchived, template.CreatedAt);
+    }
+}
+
 // ── Send status — Session 2 (Send Engine) ─────────────────────────────────────
 // Reads directly via ICampaignSendAttemptRepository — no separate CQRS read
 // model needed for a simple status-counts projection.

@@ -1,5 +1,6 @@
 ﻿using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
+using IESEnterprise.SalesManagement.Domain.Aggregates;
 using IESEnterprise.SalesManagement.Domain.ValueObjects;
 
 namespace IESEnterprise.SalesManagement.Domain.DomainEvents;
@@ -41,3 +42,31 @@ public sealed record ProductBundleDeactivated(
 public sealed record ProductBundleComponentAdded(
     ProductBundleId ProductBundleId, TenantId TenantId, ProductId ComponentProductId,
     DateTimeOffset OccurredAt) : IDomainEvent;
+public sealed record ProductUpdated(
+    ProductId ProductId, TenantId TenantId, string Name, int Version, DateTimeOffset OccurredAt)
+    : IDomainEvent;
+
+public sealed record ProductCategoryCreated(
+    ProductCategoryId ProductCategoryId, TenantId TenantId, string Name,
+    ProductCategoryId? ParentCategoryId, DateTimeOffset OccurredAt) : IDomainEvent;
+
+public sealed record ProductCategoryRenamed(
+    ProductCategoryId ProductCategoryId, TenantId TenantId, string NewName, DateTimeOffset OccurredAt) : IDomainEvent;
+
+public sealed record ProductCategoryDeactivated(
+    ProductCategoryId ProductCategoryId, TenantId TenantId, DateTimeOffset OccurredAt) : IDomainEvent;
+
+public sealed record TagCreated(
+    TagId TagId, TenantId TenantId, string Name, DateTimeOffset OccurredAt) : IDomainEvent;
+
+public sealed record ProductTagged(
+    ProductTagId ProductTagId, TenantId TenantId, ProductId ProductId, TagId TagId, DateTimeOffset OccurredAt) : IDomainEvent;
+
+public sealed record ProductUntagged(
+    TenantId TenantId, ProductId ProductId, TagId TagId, DateTimeOffset OccurredAt) : IDomainEvent;
+
+public sealed record ProductLifecycleTransitioned(
+    ProductId ProductId, TenantId TenantId, ProductLifecycleStatus NewStatus, DateTimeOffset OccurredAt) : IDomainEvent;
+
+public sealed record ProductBundleComponentUpdated(
+    ProductBundleId ProductBundleId, TenantId TenantId, ProductBundleComponentId ComponentId, DateTimeOffset OccurredAt) : IDomainEvent;

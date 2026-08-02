@@ -1,0 +1,308 @@
+@page "/campaigns/templates"
+@attribute [Authorize]
+@inject IESEnterprise.Web.Services.ApiClient Api
+@inject IESEnterprise.Web.Auth.ICurrentUserContext UserContext
+@inject NotificationService Notifications
+
+<PageTitle>Email Templates</PageTitle>
+
+<RadzenStack Gap="1.5rem">
+    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center"
+                 JustifyContent="JustifyContent.SpaceBetween">
+        <RadzenText TextStyle="TextStyle.H4">Email Templates</RadzenText>
+        <RadzenButton Text="New Template" Icon="add" ButtonStyle="ButtonStyle.Primary"
+                      Size="ButtonSize.Small" Click="@OpenCreate" />
+    </RadzenStack>
+
+    @* ── Create / Edit form (shared — same fields, different submit target) ──── *@
+    @if (_showForm)
+    {
+        <RadzenCard>
+            <RadzenStack Gap="1rem">
+                <RadzenText TextStyle="TextStyle.H6">@(_editingId is null ? "Create Template" : "Edit Template")</RadzenText>
+
+                <RadzenFormField Text="Name" Variant="Variant.Outlined">
+                    <RadzenTextBox @bind-Value="_formName" Style="width:100%;" />
+                </RadzenFormField>
+
+                <RadzenFormField Text="Subject" Variant="Variant.Outlined">
+                    <RadzenTextBox @bind-Value="_formSubject" Style="width:100%;" />
+                </RadzenFormField>
+
+                <RadzenFormField Text="HTML Body" Variant="Variant.Outlined">
+                    <RadzenTextArea @bind-Value="_formHtmlBody" Rows="10" Style="width:100%; font-family:monospace;" />
+                </RadzenFormField>
+                <RadzenText TextStyle="TextStyle.Caption" style="color:var(--rz-text-secondary-color);">
+                    Raw HTML — sent as-is to recipients (no merge fields / personalization in Phase 1).
+                </RadzenText>
+
+                <RadzenFormField Text="Plain Text Fallback (optional)" Variant="Variant.Outlined">
+                    <RadzenTextArea @bind-Value="_formPlainTextFallback" Rows="4" Style="width:100%;" />
+                </RadzenFormField>
+
+                @if (!string.IsNullOrEmpty(_formError))
+                {
+                    <RadzenAlert AlertStyle="AlertStyle.Danger" ShowIcon="true" Variant="Variant.Flat">
+                        @_formError
+                    </RadzenAlert>
+                }
+
+                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
+                    <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Click="@CloseForm" />
+                    <RadzenButton Text="@(_editingId is null ? "Create" : "Save")" ButtonStyle="ButtonStyle.Primary"
+                                  IsBusy="_saving" Click="@SaveAsync" />
+                </RadzenStack>
+            </RadzenStack>
+        </RadzenCard>
+    }
+
+    <RadzenCard>
+        @if (_loading)
+        {
+            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" AlignItems="AlignItems.Center">
+                <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate"
+                                           Size="ProgressBarCircularSize.Small" />
+                <RadzenText>Loading templates...</RadzenText>
+            </RadzenStack>
+        }
+        else
+        {
+            <RadzenDataGrid Data="_templates" TItem="IESEnterprise.Web.Services.EmailTemplateDto"
+                            AllowPaging="true" PageSize="15" AllowSorting="true"
+                            EmptyText="No templates found — create one to use it in a Single Send or Workflow campaign.">
+                <Columns>
+
+                    <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.EmailTemplateDto"
+                                          Property="Name" Title="Name" Width="220px" />
+
+                    <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.EmailTemplateDto"
+                                          Property="Subject" Title="Subject" />
+
+                    <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.EmailTemplateDto"
+                                          Property="IsArchived" Title="Status" Width="110px">
+                        <Template Context="row">
+                            <RadzenBadge BadgeStyle="@(row.IsArchived ? BadgeStyle.Danger : BadgeStyle.Success)"
+                                         Text="@(row.IsArchived ? "Archived" : "Active")" />
+                        </Template>
+                    </RadzenDataGridColumn>
+
+                    <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.EmailTemplateDto"
+                                          Property="CreatedAt" Title="Created" Width="130px"
+                                          FormatString="{0:dd MMM yyyy}" />
+
+                    @* ── Actions column ──────────────────────────────────────── *@
+                    <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.EmailTemplateDto"
+                                          Title="" Width="220px" Sortable="false">
+                        <Template Context="row">
+                            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.35rem" AlignItems="AlignItems.Center">
+
+                                <RadzenButton Icon="edit" Text="Edit"
+                                              Size="ButtonSize.ExtraSmall"
+                                              ButtonStyle="ButtonStyle.Light"
+                                              Click="@(() => OpenEditAsync(row.Id))" />
+
+                                @if (!row.IsArchived)
+                                {
+                                    <RadzenButton Icon="archive" Text="Archive"
+                                                  Size="ButtonSize.ExtraSmall"
+                                                  ButtonStyle="ButtonStyle.Warning"
+                                                  IsBusy="@(_archivingId == row.Id)"
+                                                  Click="@(() => ArchiveAsync(row.Id))" />
+                                }
+                                else
+                                {
+                                    <RadzenButton Icon="unarchive" Text="Restore"
+                                                  Size="ButtonSize.ExtraSmall"
+                                                  ButtonStyle="ButtonStyle.Info"
+                                                  IsBusy="@(_archivingId == row.Id)"
+                                                  Click="@(() => UnarchiveAsync(row.Id))" />
+                                }
+
+                            </RadzenStack>
+                        </Template>
+                    </RadzenDataGridColumn>
+
+                </Columns>
+            </RadzenDataGrid>
+        }
+    </RadzenCard>
+</RadzenStack>
+
+@code {
+    [CascadingParameter(Name = "ActiveBusinessUnitId")]
+    private Guid ActiveBusinessUnitId { get; set; }
+
+    private Guid _loadedBuId;
+
+    private bool _loading;
+    private List<IESEnterprise.Web.Services.EmailTemplateDto> _templates = [];
+
+    // Create/Edit shared form state
+    private bool    _showForm;
+    private Guid?   _editingId;
+    private string  _formName               = string.Empty;
+    private string  _formSubject            = string.Empty;
+    private string  _formHtmlBody           = string.Empty;
+    private string? _formPlainTextFallback;
+    private string? _formError;
+    private bool    _saving;
+
+    private Guid _archivingId = Guid.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await ((IESEnterprise.Web.Auth.BlazorCurrentUserContext)UserContext)
+            .InitialiseAsync();                                   // rule 5.20
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (ActiveBusinessUnitId == Guid.Empty || ActiveBusinessUnitId == _loadedBuId) return;
+        if (!RendererInfo.IsInteractive) return;
+
+        _loadedBuId = ActiveBusinessUnitId;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            var result = await Api.ListEmailTemplatesAsync(UserContext.TenantId.Value, ActiveBusinessUnitId); _templates = result?.ToList() ?? [];
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Error loading templates", ex.Message);
+        }
+        finally { _loading = false; }
+    }
+
+    // ── Create ───────────────────────────────────────────────────────────────
+
+    private void OpenCreate()
+    {
+        _editingId              = null;
+        _formName               = string.Empty;
+        _formSubject            = string.Empty;
+        _formHtmlBody           = string.Empty;
+        _formPlainTextFallback  = null;
+        _formError              = null;
+        _showForm               = true;
+    }
+
+    // ── Edit ─────────────────────────────────────────────────────────────────
+
+    private async Task OpenEditAsync(Guid templateId)
+    {
+        _formError = null;
+        try
+        {
+            var detail = await Api.GetEmailTemplateAsync(UserContext.TenantId.Value, templateId);
+            if (detail is null)
+            {
+                Notifications.Notify(NotificationSeverity.Error, "Error", "Template not found.");
+                return;
+            }
+
+            _editingId             = detail.Id;
+            _formName              = detail.Name;
+            _formSubject            = detail.Subject;
+            _formHtmlBody           = detail.HtmlBody;
+            _formPlainTextFallback  = detail.PlainTextFallback;
+            _showForm               = true;
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Error loading template", ex.Message);
+        }
+    }
+
+    private void CloseForm() => _showForm = false;
+
+    // ── Save (Create or Update) ─────────────────────────────────────────────
+
+    private async Task SaveAsync()
+    {
+        _formError = null;
+
+        if (string.IsNullOrWhiteSpace(_formName))
+        {
+            _formError = "Name is required.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_formSubject))
+        {
+            _formError = "Subject is required.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_formHtmlBody))
+        {
+            _formError = "HTML Body cannot be empty.";
+            return;
+        }
+
+        _saving = true;
+        try
+        {
+            if (_editingId is null)
+            {
+                await Api.CreateEmailTemplateAsync(new IESEnterprise.Web.Services.CreateEmailTemplateRequest(
+                    UserContext.TenantId.Value, ActiveBusinessUnitId,
+                    _formName, _formSubject, _formHtmlBody, _formPlainTextFallback));
+
+                Notifications.Notify(NotificationSeverity.Success, "Created", "Template created.");
+            }
+            else
+            {
+                await Api.UpdateEmailTemplateAsync(_editingId.Value, new IESEnterprise.Web.Services.UpdateEmailTemplateRequest(
+                    UserContext.TenantId.Value, ActiveBusinessUnitId,
+                    _formName, _formSubject, _formHtmlBody, _formPlainTextFallback));
+
+                Notifications.Notify(NotificationSeverity.Success, "Saved", "Template updated.");
+            }
+
+            _showForm = false;
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            _formError = ex.Message;
+        }
+        finally { _saving = false; }
+    }
+
+    // ── Archive / Unarchive ──────────────────────────────────────────────────
+
+    private async Task ArchiveAsync(Guid templateId)
+    {
+        _archivingId = templateId;
+        try
+        {
+            await Api.ArchiveEmailTemplateAsync(templateId,
+                new IESEnterprise.Web.Services.SimpleCampaignRequest(UserContext.TenantId.Value, ActiveBusinessUnitId));
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message);
+        }
+        finally { _archivingId = Guid.Empty; }
+    }
+
+    private async Task UnarchiveAsync(Guid templateId)
+    {
+        _archivingId = templateId;
+        try
+        {
+            await Api.UnarchiveEmailTemplateAsync(templateId,
+                new IESEnterprise.Web.Services.SimpleCampaignRequest(UserContext.TenantId.Value, ActiveBusinessUnitId));
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message);
+        }
+        finally { _archivingId = Guid.Empty; }
+    }
+}

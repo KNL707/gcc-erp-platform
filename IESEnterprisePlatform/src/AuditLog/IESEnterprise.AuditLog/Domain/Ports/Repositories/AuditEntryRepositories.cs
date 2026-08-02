@@ -18,4 +18,7 @@ public interface IAuditEntryRepository
         TenantId tenantId, string tenantSlug, Guid? businessUnitId, string? sourceContext,
         DateTimeOffset? from, DateTimeOffset? to,
         int page, int pageSize, CancellationToken ct = default);
+
+    Task<IReadOnlyList<AuditEntry>> GetByEntityAsync(
+        TenantId tenantId, string tenantSlug, string entityType, Guid entityId, CancellationToken ct = default);
 }

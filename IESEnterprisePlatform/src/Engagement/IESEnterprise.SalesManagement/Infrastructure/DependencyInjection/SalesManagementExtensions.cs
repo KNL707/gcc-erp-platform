@@ -72,6 +72,11 @@ public static class SalesManagementExtensions
         services.AddScoped<IPricingStrategy, AttributeBasedStrategy>();
         services.AddScoped<PricingEngine>();
 
+        services.AddScoped<IProductCategoryRepository, SqlServerProductCategoryRepository>();
+        services.AddScoped<ITagRepository, SqlServerTagRepository>();
+        services.AddScoped<IProductTagRepository, SqlServerProductTagRepository>();
+        services.AddScoped<IProductBundleLookupRepository, SqlServerProductBundleLookupRepository>();
+
         return services;
     }
 

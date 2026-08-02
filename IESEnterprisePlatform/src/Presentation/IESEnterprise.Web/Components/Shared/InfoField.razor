@@ -1,0 +1,12 @@
+﻿@using Radzen
+@using Radzen.Blazor
+
+<RadzenStack Gap="0.25rem">
+    <RadzenText TextStyle="TextStyle.Caption" Style="color: var(--rz-text-secondary-color);">@Label</RadzenText>
+    <RadzenText TextStyle="TextStyle.Body1" class="rz-m-0" style="font-weight: 600;">@Value</RadzenText>
+</RadzenStack>
+
+@code {
+    [Parameter] public string Label { get; set; } = string.Empty;
+    [Parameter] public string Value { get; set; } = string.Empty;
+}

@@ -3,8 +3,18 @@ using IESEnterprise.AuditLog.Domain.ValueObjects;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace IESEnterprise.AuditLog.Infrastructure.Persistence.Configurations;
+
+internal static class AuditLogValueConverters
+{
+    public static readonly ValueConverter<AuditEntryId, Guid> AuditEntryIdConverter =
+        new(id => id.Value, v => new AuditEntryId(v));
+
+    public static readonly ValueConverter<TenantId, Guid> TenantIdConverter =
+        new(id => id.Value, v => new TenantId(v));
+}
 
 public sealed class AuditEntryConfiguration : IEntityTypeConfiguration<AuditEntry>
 {
@@ -14,11 +24,11 @@ public sealed class AuditEntryConfiguration : IEntityTypeConfiguration<AuditEntr
         builder.HasKey(x => x.Id);
 
         builder.Property(x => x.Id)
-            .HasConversion(id => id.Value, v => new AuditEntryId(v))
+            .HasConversion(AuditLogValueConverters.AuditEntryIdConverter)
             .HasColumnName("AuditEntryId");
 
         builder.Property(x => x.TenantId)
-            .HasConversion(id => id.Value, v => new TenantId(v))
+            .HasConversion(AuditLogValueConverters.TenantIdConverter)
             .IsRequired();
         builder.HasIndex(x => x.TenantId);
 

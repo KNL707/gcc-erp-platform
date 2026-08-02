@@ -25,7 +25,11 @@ public sealed class SalesDbContext : DbContext
     public DbSet<PriceBook> PriceBooks => Set<PriceBook>();
     public DbSet<PriceRule> PriceRules => Set<PriceRule>();
     public DbSet<DiscountSchedule> DiscountSchedules => Set<DiscountSchedule>();
-
+    // NEW — Product Category / Tag additions
+    public DbSet<ProductCategory> ProductCategories => Set<ProductCategory>();
+    public DbSet<Tag> Tags => Set<Tag>();
+    public DbSet<ProductTag> ProductTags => Set<ProductTag>();
+    
     public SalesDbContext(
         DbContextOptions<SalesDbContext> options,
         ITenantSchemaResolver schemaResolver)
@@ -54,6 +58,10 @@ public sealed class SalesDbContext : DbContext
         modelBuilder.ApplyConfiguration(new ProductBundleComponentConfiguration());
         modelBuilder.ApplyConfiguration(new PriceRuleConfiguration());
         modelBuilder.ApplyConfiguration(new DiscountScheduleConfiguration());
+        // NEW — Product Category / Tag additions
+        modelBuilder.ApplyConfiguration(new ProductCategoryConfiguration());
+        modelBuilder.ApplyConfiguration(new TagConfiguration());
+        modelBuilder.ApplyConfiguration(new ProductTagConfiguration());
 
         // No global query filters — removed to prevent IConvertible / Sanitize
         // crash in EF Core 10 when TenantId VO passes through ValueConverter.

@@ -37,10 +37,10 @@
                         Dynamic CRM (criteria-based membership) is coming soon. Use Static List
                         for now and manage members manually via the "Members" action after creating.
                     </RadzenText>
+                    <RadzenFormField Text="External Reference ID" Variant="Variant.Outlined">
+                        <RadzenTextBox @bind-Value="_newExternalRef" Style="width:100%;" />
+                    </RadzenFormField>
                 }
-                <RadzenFormField Text="External Reference ID" Variant="Variant.Outlined">
-                    <RadzenTextBox @bind-Value="_newExternalRef" Style="width:100%;" />
-                </RadzenFormField>
                 <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
                     <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
                                   Click="@CancelCreate" />

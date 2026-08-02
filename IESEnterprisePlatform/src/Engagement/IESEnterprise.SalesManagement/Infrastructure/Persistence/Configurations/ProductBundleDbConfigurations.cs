@@ -29,7 +29,15 @@ public sealed class ProductBundleConfiguration : IEntityTypeConfiguration<Produc
         builder.Property(x => x.ParentProductId)
             .IsRequired()
             .HasConversion(SalesValueConverters.ProductIdConverter);
-        builder.HasIndex(x => x.ParentProductId);
+
+        // UNIQUE (Session 1 follow-up, confirmed decision): a ProductBundle
+        // represents THE composition for its parent product — one product,
+        // one bundle definition. Previously just a lookup index with no
+        // uniqueness, which allowed two ProductBundle rows to silently claim
+        // the same ParentProductId. CloneProductCommand relies on this being
+        // enforced (SingleOrDefault, not FirstOrDefault) — do not remove
+        // without updating the clone handler to handle multiplicity again.
+        builder.HasIndex(x => x.ParentProductId).IsUnique();
 
         builder.Property(x => x.Name).IsRequired().HasMaxLength(255);
         builder.Property(x => x.IsActive).IsRequired();

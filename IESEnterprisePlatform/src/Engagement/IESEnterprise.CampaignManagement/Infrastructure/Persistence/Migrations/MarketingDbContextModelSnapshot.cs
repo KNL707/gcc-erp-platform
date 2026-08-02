@@ -432,7 +432,6 @@ namespace IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations
                                 .HasColumnType("uniqueidentifier");
 
                             b1.Property<string>("ExternalReferenceId")
-                                .IsRequired()
                                 .HasMaxLength(500)
                                 .HasColumnType("nvarchar(500)")
                                 .HasColumnName("ExternalReferenceId");

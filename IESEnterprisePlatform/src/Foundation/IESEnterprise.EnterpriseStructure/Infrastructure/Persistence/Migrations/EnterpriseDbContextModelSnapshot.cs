@@ -17,7 +17,7 @@ namespace IESEnterprise.EnterpriseStructure.Infrastructure.Persistence.Migration
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.7")
+                .HasAnnotation("ProductVersion", "10.0.10")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -221,6 +221,64 @@ namespace IESEnterprise.EnterpriseStructure.Infrastructure.Persistence.Migration
                         .HasDatabaseName("IX_Divisions_TenantId_ParentDivisionId");
 
                     b.ToTable("Divisions", "enterprise");
+                });
+
+            modelBuilder.Entity("IESEnterprise.EnterpriseStructure.Domain.Aggregates.DocumentNumberingConfig", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("DocumentNumberingConfigId");
+
+                    b.Property<string>("Delimiter")
+                        .IsRequired()
+                        .HasMaxLength(5)
+                        .HasColumnType("nvarchar(5)")
+                        .HasColumnName("Delimiter");
+
+                    b.Property<string>("DocumentType")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)")
+                        .HasColumnName("DocumentType");
+
+                    b.Property<long>("NextSequenceValue")
+                        .HasColumnType("bigint")
+                        .HasColumnName("NextSequenceValue");
+
+                    b.Property<int>("PaddingDigits")
+                        .HasColumnType("int")
+                        .HasColumnName("PaddingDigits");
+
+                    b.Property<string>("PatternTokensCsv")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)")
+                        .HasColumnName("PatternTokens");
+
+                    b.Property<string>("Prefix")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasColumnName("Prefix");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion")
+                        .HasColumnName("RowVersion");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("TenantId");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "DocumentType")
+                        .IsUnique()
+                        .HasDatabaseName("IX_DocumentNumberingConfigs_TenantId_DocumentType");
+
+                    b.ToTable("DocumentNumberingConfigs", "enterprise");
                 });
 
             modelBuilder.Entity("IESEnterprise.EnterpriseStructure.Domain.Aggregates.Enterprise", b =>

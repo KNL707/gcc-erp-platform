@@ -19,7 +19,6 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Repositories;
 // not a generic dispatcher.
 
 // ── SalesMethod ───────────────────────────────────────────────────────────────
-
 internal sealed class SqlServerSalesMethodRepository(SalesDbContext db) : ISalesMethodRepository
 {
     public async Task<SalesMethod?> FindByIdAsync(
@@ -136,8 +135,24 @@ internal sealed class SqlServerQuoteRepository(SalesDbContext db) : IQuoteReposi
 
     public async Task AddAsync(Quote quote, CancellationToken ct = default)
     {
-        await db.Quotes.AddAsync(quote, ct);
-        await db.SaveChangesAsync(ct);
+        // Retry-on-duplicate-key: QuoteNumber is currently supplied by the
+        // caller and can collide under rapid/duplicate submission (double
+        // 500 seen in prod logs — see N5). This is a safety net, not the
+        // root-cause fix; the real fix moves numbering server-side/atomic.
+        for (var attempt = 1; attempt <= 3; attempt++)
+        {
+            try
+            {
+                await db.Quotes.AddAsync(quote, ct);
+                await db.SaveChangesAsync(ct);
+                return;
+            }
+            catch (DbUpdateException ex) when (IsDuplicateQuoteNumber(ex) && attempt < 3)
+            {
+                db.Entry(quote).State = EntityState.Detached;
+                quote.ForceRenumberOnConflict($"-DUP{attempt}");   
+            }
+        }
     }
 
     public async Task UpdateAsync(Quote quote, CancellationToken ct = default)
@@ -145,6 +160,9 @@ internal sealed class SqlServerQuoteRepository(SalesDbContext db) : IQuoteReposi
         db.Quotes.Update(quote);
         await db.SaveChangesAsync(ct);
     }
+
+    private static bool IsDuplicateQuoteNumber(DbUpdateException ex) =>
+        ex.InnerException is Microsoft.Data.SqlClient.SqlException { Number: 2601 or 2627 };
 }
 
 // ── PriceBook ─────────────────────────────────────────────────────────────────

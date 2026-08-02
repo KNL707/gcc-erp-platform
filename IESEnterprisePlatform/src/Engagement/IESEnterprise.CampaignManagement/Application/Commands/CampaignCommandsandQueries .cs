@@ -106,7 +106,7 @@ public sealed record CampaignSegmentDto(
     string Name,
     string Description,
     string SourceType,
-    string ExternalReferenceId,
+    string? ExternalReferenceId,
     bool IsArchived,
     DateTimeOffset CreatedAt);
 

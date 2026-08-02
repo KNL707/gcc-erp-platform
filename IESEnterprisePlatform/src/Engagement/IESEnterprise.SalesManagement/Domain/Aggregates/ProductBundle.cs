@@ -103,6 +103,65 @@ public sealed class ProductBundle : AggregateRoot<ProductBundleId>
 
         _components.Remove(component);
     }
+
+    /// <summary>
+    /// NEW — post-creation edit of an existing component's quantity
+    /// constraints and Required/RolledUp flags. This did not exist before;
+    /// only AddComponent/RemoveComponent had any Application/API wiring
+    /// (both only reachable at bundle-creation time via CreateProductBundle).
+    /// Same "last required component" guard as RemoveComponent — you can't
+    /// un-require the last required line either.
+    /// </summary>
+    public void UpdateComponent(
+        ProductBundleComponentId componentId,
+        decimal defaultQuantity,
+        decimal? minQuantity,
+        decimal? maxQuantity,
+        bool isRequired,
+        bool isPriceRolledUp)
+    {
+        var component = _components.FirstOrDefault(c => c.Id == componentId)
+            ?? throw new SalesDomainException(
+                $"Bundle component {componentId.Value} was not found on bundle {Id.Value}.");
+
+        if (!isRequired && component.IsRequired && _components.Count(c => c.IsRequired) == 1)
+            throw new SalesDomainException(
+                "Cannot unmark the last required component as optional. " +
+                "Mark another component required first, or deactivate the bundle instead.");
+
+        component.UpdateQuantityConstraints(defaultQuantity, minQuantity, maxQuantity);
+        component.UpdateRequirementFlags(isRequired, isPriceRolledUp);
+
+        RaiseDomainEvent(new ProductBundleComponentUpdated(Id, TenantId, componentId, DateTimeOffset.UtcNow));
+    }
+
+    /// <summary>
+    /// NEW — adjacent-swap reorder, matching the UI's up/down arrow buttons
+    /// rather than free drag-drop (Radzen free-tier drag-reorder support was
+    /// unconfirmed at design time — see conversation history). direction:
+    /// -1 = move earlier, +1 = move later. A no-op (not an error) if already
+    /// at that edge. No domain event raised — display ordering only, same
+    /// treatment as Opportunity.UpdateValue()/Lead.SetQualificationDetails()
+    /// elsewhere in this codebase (informational, not a lifecycle change).
+    /// </summary>
+    public void MoveComponent(ProductBundleComponentId componentId, int direction)
+    {
+        if (direction != -1 && direction != 1)
+            throw new SalesDomainException("MoveComponent direction must be -1 or +1.");
+
+        var ordered = _components.OrderBy(c => c.SortOrder).ToList();
+        var index = ordered.FindIndex(c => c.Id == componentId);
+        if (index < 0)
+            throw new SalesDomainException(
+                $"Bundle component {componentId.Value} was not found on bundle {Id.Value}.");
+
+        var swapIndex = index + direction;
+        if (swapIndex < 0 || swapIndex >= ordered.Count) return;
+
+        (ordered[index], ordered[swapIndex]) = (ordered[swapIndex], ordered[index]);
+        for (var i = 0; i < ordered.Count; i++)
+            ordered[i].SetSortOrder(i);
+    }
 }
 
 public sealed class ProductBundleComponent : Entity<ProductBundleComponentId>
@@ -157,4 +216,17 @@ public sealed class ProductBundleComponent : Entity<ProductBundleComponentId>
         MinQuantity = minQuantity;
         MaxQuantity = maxQuantity;
     }
+
+    // NEW — used by ProductBundle.UpdateComponent() above.
+    public void UpdateRequirementFlags(bool isRequired, bool isPriceRolledUp)
+    {
+        IsRequired = isRequired;
+        IsPriceRolledUp = isPriceRolledUp;
+    }
+
+    // NEW, internal — used only by ProductBundle.MoveComponent() above; not
+    // exposed publicly because sort order only makes sense set in bulk
+    // relative to siblings, never in isolation by a caller outside the
+    // owning aggregate.
+    internal void SetSortOrder(int sortOrder) => SortOrder = sortOrder;
 }

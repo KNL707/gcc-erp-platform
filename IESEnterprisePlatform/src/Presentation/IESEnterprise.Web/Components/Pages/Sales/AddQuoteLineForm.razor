@@ -1,0 +1,68 @@
+@using IESEnterprise.Web.Services
+@using IESEnterprise.Web.Models
+
+<RadzenStack Gap="0.75rem">
+    <RadzenRow>
+        <RadzenColumn Size="12">
+            <RadzenLabel Text="Product" />
+            <RadzenDropDown TValue="Guid?" @bind-Value="_productId"
+                            Data="@ValidProducts" TextProperty="Name" ValueProperty="ProductId"
+                            Style="width:40%" Placeholder="Select a product..." />
+        </RadzenColumn>
+        <RadzenColumn Size="12">
+            <RadzenLabel Text="Description" />
+            <RadzenTextBox @bind-Value="_description" Style="width:30%" Placeholder="Optional override" />
+        </RadzenColumn>
+        <RadzenColumn Size="12">
+            <RadzenLabel Text="Qty" />
+            <RadzenNumeric TValue="int" @bind-Value="_quantity" Min="1" Style="width:100px" />
+        </RadzenColumn>
+    </RadzenRow>
+
+    @if (!string.IsNullOrEmpty(_error))
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Danger" AllowClose="true" Size="AlertSize.Small">@_error</RadzenAlert>
+    }
+
+    <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem">
+        <RadzenButton Text="Add" Icon="add" ButtonStyle="ButtonStyle.Primary" Click="@Submit" />
+        <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
+                      Click="@(() => OnCancel.InvokeAsync())" />
+    </RadzenStack>
+</RadzenStack>
+
+@code {
+    [Parameter] public IReadOnlyList<ProductSummaryDto> Products { get; set; } = [];
+    [Parameter] public EventCallback<AddQuoteLineFormResult> OnAdd { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
+
+    private Guid? _productId;
+    private string _description = "";
+    private int _quantity = 1;
+    private string? _error;
+
+    private IEnumerable<ProductSummaryDto> ValidProducts =>
+        (Products ?? []).Where(p => p.ProductId != Guid.Empty).DistinctBy(p => p.ProductId);
+
+    private async Task Submit()
+    {
+        _error = null;
+        if (_productId is null)
+        {
+            _error = "Please select a product.";
+            return;
+        }
+
+        var result = new AddQuoteLineFormResult(
+            Description: _description,
+            Quantity: _quantity,
+            UnitPrice: 0m,
+            ProductId: _productId
+        );
+
+        await OnAdd.InvokeAsync(result);
+        _productId = null;
+        _description = "";
+        _quantity = 1;
+    }
+}

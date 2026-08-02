@@ -81,3 +81,28 @@ public enum BusinessFunction
     Requisitioning = 14,
     Sales = 15,
 }
+
+// ── Document Numbering ────────────────────────────────────────────────────────
+
+public enum DocumentType
+{
+    Quotation = 1,
+    SalesOrder = 2,
+    Invoice = 3
+}
+
+/// <summary>
+/// Ordered tokens a tenant can compose into a document numbering pattern.
+/// Revision, if present, MUST be the last token — enforced in
+/// DocumentNumberingConfig.SetPattern — because Quote.CloneFrom relies on
+/// everything before it being a stable "NumberBase" it can reuse verbatim.
+/// </summary>
+public enum DocumentNumberToken
+{
+    Type = 1,
+    ClientCode = 2,
+    Year = 3,
+    Month = 4,
+    Sequence = 5,
+    Revision = 6
+}

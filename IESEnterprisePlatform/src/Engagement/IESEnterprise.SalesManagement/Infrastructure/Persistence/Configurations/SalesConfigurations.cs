@@ -100,6 +100,10 @@ internal static class SalesValueConverters
     public static readonly ValueConverter<ProductBundleComponentId, Guid> ProductBundleComponentIdConverter =
         new(id => id.Value, v => new ProductBundleComponentId(v));
 
+    public static readonly ValueConverter<TagId?, Guid?>  TagIdConverter =
+        new(id => id == null ? (Guid?)null : id.Value,
+            v => v == null ? null : new TagId(v.Value));
+
     public static readonly ValueConverter<PricingMethod, string> PricingMethodConverter =
         new(v => v.ToString(), v => Enum.Parse<PricingMethod>(v));
 
@@ -137,6 +141,11 @@ internal static class SalesValueConverters
 
     public static readonly ValueConverter<ProductAttributeType, string> ProductAttributeTypeConverter =
         new(v => v.ToString(), v => Enum.Parse<ProductAttributeType>(v));
+
+    public static readonly ValueConverter<ProductCategoryId?, Guid?> NullableProductCategoryIdConverter =
+    new(id => id == null ? (Guid?)null : id.Value,
+        v => v == null ? null : new ProductCategoryId(v.Value));
+
 }
 
 // ── SalesMethod ───────────────────────────────────────────────────────────────
@@ -260,7 +269,9 @@ internal sealed class QuoteConfiguration : IEntityTypeConfiguration<Quote>
         builder.Property(x => x.BusinessUnitId).IsRequired();
         builder.HasIndex(x => new { x.TenantId, x.BusinessUnitId });
 
-        builder.Property(x => x.OpportunityId).IsRequired();
+        // Nullable — standalone quotes (no linked Opportunity) are now
+        // allowed. Migration required: AddQuoteOpportunityIdNullable.
+        builder.Property(x => x.OpportunityId);
 
         builder.Property(x => x.QuoteNumber).IsRequired().HasMaxLength(100);
         builder.HasIndex(x => new { x.TenantId, x.QuoteNumber }).IsUnique();
@@ -304,11 +315,29 @@ internal sealed class QuoteConfiguration : IEntityTypeConfiguration<Quote>
             line.Property(l => l.AppliedPricingMethod).HasMaxLength(50);
             line.Property(l => l.PriceBookEntryId);
             line.Property(l => l.ListUnitPrice).HasPrecision(18, 4);
+
+            line.Property(l => l.ParentQuoteLineId);
+            line.Property(l => l.QuoteLineGroupId);
+
         });
 
         builder.Ignore(x => x.TotalAmount);
 
         builder.Metadata.FindNavigation(nameof(Quote.Lines))!
+            .SetPropertyAccessMode(PropertyAccessMode.Field);
+        builder.OwnsMany(x => x.Groups, group =>
+        {
+            group.ToTable("QuoteLineGroups");
+            group.WithOwner().HasForeignKey("QuoteId");
+
+            group.HasKey(g => g.Id);
+            group.Property(g => g.Id).ValueGeneratedNever();
+
+            group.Property(g => g.Name).IsRequired().HasMaxLength(200);
+            group.Property(g => g.SortOrder).IsRequired();
+        });
+
+        builder.Metadata.FindNavigation(nameof(Quote.Groups))!
             .SetPropertyAccessMode(PropertyAccessMode.Field);
 
         builder.OwnsOne(x => x.ApprovalAudit, audit =>

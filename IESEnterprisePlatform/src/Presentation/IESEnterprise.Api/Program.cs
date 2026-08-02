@@ -395,6 +395,7 @@ app.MapProvisioningEndpoints();
 app.MapCampaignEndpoints();
 app.MapCrmEndpoints();
 app.MapSalesEndpoints();
+app.MapProductCatalogEndpoints();
 app.MapSecurityEndpoints();
 app.MapWorkspaceLookupEndpoints();
 

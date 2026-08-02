@@ -57,8 +57,27 @@
                                     ValueProperty="Id"
                                     Placeholder="Select a segment..."
                                     Style="width:100%;"
+                                    Change="@OnSegmentChangedAsync"
                                     Disabled="@(_segments.Count == 0 || _loadingSegments)" />
                 </RadzenFormField>
+
+                @if (_segmentId != Guid.Empty)
+                {
+                    <RadzenText TextStyle="TextStyle.Caption" style="color:var(--rz-text-secondary-color);">
+                        @if (_loadingSegmentMemberCount)
+                        {
+                            <text>Checking segment size...</text>
+                        }
+                        else if (_segmentMemberCount == 0)
+                        {
+                            <RadzenText Text="This segment has no members yet — enrollments will have nobody to enroll." style="color:var(--rz-warning);" />
+                        }
+                        else
+                        {
+                            <text>@_segmentMemberCount recipient@(_segmentMemberCount == 1 ? "" : "s") in this segment</text>
+                        }
+                    </RadzenText>
+                }
 
                 @if (_segments.Count == 0 && !_loadingSegments)
                 {
@@ -346,6 +365,14 @@
     [CascadingParameter(Name = "ActiveBusinessUnitId")]
     private Guid ActiveBusinessUnitId { get; set; }
 
+    // FIXED — rule 5.20 (BU-reactive screens): this field was missing
+    // entirely, and data loads were happening in OnInitializedAsync before
+    // the ActiveBusinessUnitId cascade had necessarily delivered a real
+    // value — meaning segments/templates were fetched scoped to Guid.Empty,
+    // returning nothing. This is what "can't attach segment" and "Create &
+    // Add Steps not working" both actually were — the same root cause.
+    private Guid _loadedBuId;
+
     // ── Phase enum ───────────────────────────────────────────────────────────
     private enum Phase { Shell, Steps, Transitions, Review }
     private Phase _phase = Phase.Shell;
@@ -359,6 +386,25 @@
     private Guid   _createdCampaignId = Guid.Empty;  // set after Phase 1 POST
 
     private List<IESEnterprise.Web.Services.CampaignSegmentDto> _segments = [];
+
+    // NEW — audience-size visibility, same pattern as CreateSingleSendCampaign.razor.
+    private int  _segmentMemberCount;
+    private bool _loadingSegmentMemberCount;
+
+    private async Task OnSegmentChangedAsync(object value)
+    {
+        _segmentMemberCount = 0;
+        if (_segmentId == Guid.Empty) return;
+
+        _loadingSegmentMemberCount = true;
+        try
+        {
+            var members = await Api.GetSegmentMembersAsync(UserContext.TenantId.Value, _segmentId);
+            _segmentMemberCount = members?.Count ?? 0;
+        }
+        catch (HttpRequestException) { _segmentMemberCount = 0; }
+        finally { _loadingSegmentMemberCount = false; }
+    }
 
     // ── Phase 2 fields ───────────────────────────────────────────────────────
     private int    _newStepOrder      = 1;
@@ -425,6 +471,15 @@
     {
         await ((IESEnterprise.Web.Auth.BlazorCurrentUserContext)UserContext)
             .InitialiseAsync();                                   // rule 5.20
+        // Data loading moved to OnParametersSetAsync below — do NOT load
+        // here, ActiveBusinessUnitId is not guaranteed populated yet.
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (ActiveBusinessUnitId == Guid.Empty || ActiveBusinessUnitId == _loadedBuId) return;
+        if (!RendererInfo.IsInteractive) return;
+        _loadedBuId = ActiveBusinessUnitId;
         await LoadSegmentsAsync();
         await LoadTemplatesAsync();
     }

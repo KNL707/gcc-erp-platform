@@ -107,3 +107,4 @@ public sealed record PriceListCreated(
     Guid BusinessUnitId,
     string Name,
     DateTimeOffset OccurredAt) : IDomainEvent;
+

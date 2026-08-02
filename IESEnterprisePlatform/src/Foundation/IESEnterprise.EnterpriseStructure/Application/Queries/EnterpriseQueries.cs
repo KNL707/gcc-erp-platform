@@ -1,4 +1,9 @@
+using IESEnterprise.EnterpriseStructure.Domain.Aggregates;
+using IESEnterprise.EnterpriseStructure.Domain.Ports.Repositories;
+using IESEnterprise.EnterpriseStructure.Domain.ValueObjects;
 using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
+using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
+using MediatR;
 
 namespace IESEnterprise.EnterpriseStructure.Application.Queries;
 
@@ -52,6 +57,117 @@ public sealed record GetDepartmentsByEnterpriseQuery(
 public sealed record GetDepartmentsByBusinessUnitQuery(
     Guid TenantId,
     Guid BusinessUnitId) : IQuery<IReadOnlyList<DepartmentDto>>;
+
+// ── Save (create-or-update) config — Setup screen ─────────────────────────────
+
+[Permission("DocumentNumbering:Manage")]
+public sealed record SaveDocumentNumberingConfigCommand(
+    Guid TenantId,
+    string DocumentType,
+    string Prefix,
+    IReadOnlyList<string> PatternTokens,
+    string Delimiter,
+    int PaddingDigits,
+    long StartingNumber) : ICommand<Guid>;
+
+internal sealed class SaveDocumentNumberingConfigHandler(
+    IDocumentNumberingConfigRepository repository)
+    : IRequestHandler<SaveDocumentNumberingConfigCommand, Guid>
+{
+    public async Task<Guid> Handle(SaveDocumentNumberingConfigCommand command, CancellationToken ct)
+    {
+        var tenantId = new TenantId(command.TenantId);
+
+        if (!Enum.TryParse<DocumentType>(command.DocumentType, ignoreCase: true, out var documentType))
+            throw new ArgumentException($"Unknown DocumentType '{command.DocumentType}'.");
+
+        var tokens = command.PatternTokens
+            .Select(t => Enum.Parse<DocumentNumberToken>(t, ignoreCase: true))
+            .ToList();
+
+        var existing = await repository.FindByTenantAndTypeAsync(tenantId, documentType, ct);
+
+        if (existing is null)
+        {
+            var config = DocumentNumberingConfig.Create(
+                tenantId, documentType, command.Prefix, tokens,
+                command.Delimiter, command.PaddingDigits, command.StartingNumber);
+            await repository.AddAsync(config, ct);
+            return config.Id.Value;
+        }
+
+        return await repository.UpdateWithRetryAsync(tenantId, documentType, cfg =>
+        {
+            cfg.UpdateSettings(command.Prefix, tokens, command.Delimiter, command.PaddingDigits);
+            return cfg.Id.Value;
+        }, ct);
+    }
+}
+
+// ── Get config — Setup screen load ─────────────────────────────────────────────
+
+public sealed record GetDocumentNumberingConfigQuery(
+    Guid TenantId, string DocumentType) : IRequest<DocumentNumberingConfigResponse?>;
+
+public sealed record DocumentNumberingConfigResponse(
+    Guid Id, string DocumentType, string Prefix,
+    IReadOnlyList<string> PatternTokens, string Delimiter,
+    int PaddingDigits, long NextSequenceValue);
+
+internal sealed class GetDocumentNumberingConfigHandler(
+    IDocumentNumberingConfigRepository repository)
+    : IRequestHandler<GetDocumentNumberingConfigQuery, DocumentNumberingConfigResponse?>
+{
+    public async Task<DocumentNumberingConfigResponse?> Handle(
+        GetDocumentNumberingConfigQuery query, CancellationToken ct)
+    {
+        var tenantId = new TenantId(query.TenantId);
+        if (!Enum.TryParse<DocumentType>(query.DocumentType, ignoreCase: true, out var documentType))
+            throw new ArgumentException($"Unknown DocumentType '{query.DocumentType}'.");
+
+        var config = await repository.FindByTenantAndTypeAsync(tenantId, documentType, ct);
+        if (config is null) return null;
+
+        return new DocumentNumberingConfigResponse(
+            config.Id.Value, config.DocumentType.ToString(), config.Prefix,
+            config.Pattern.Select(t => t.ToString()).ToList(),
+            config.Delimiter, config.PaddingDigits, config.NextSequenceValue);
+    }
+}
+
+// ── Generate next number — called by Sales' New Quote panel (and, later, SO/Invoice) ──
+
+[Permission("DocumentNumbering:Generate")]
+public sealed record GenerateDocumentNumberCommand(
+    Guid TenantId, Guid BusinessUnitId, string DocumentType)
+    : ICommand<GenerateDocumentNumberResult>, IBusinessUnitScoped
+{
+    Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
+}
+
+public sealed record GenerateDocumentNumberResult(
+    string FullNumber, string NumberBase, string RevisionLabel);
+
+internal sealed class GenerateDocumentNumberHandler(
+    IDocumentNumberingConfigRepository repository)
+    : IRequestHandler<GenerateDocumentNumberCommand, GenerateDocumentNumberResult>
+{
+    public async Task<GenerateDocumentNumberResult> Handle(
+        GenerateDocumentNumberCommand command, CancellationToken ct)
+    {
+        var tenantId = new TenantId(command.TenantId);
+        if (!Enum.TryParse<DocumentType>(command.DocumentType, ignoreCase: true, out var documentType))
+            throw new ArgumentException($"Unknown DocumentType '{command.DocumentType}'.");
+
+        var costCenterCode = await repository.FindCostCenterCodeForBusinessUnitAsync(
+            command.BusinessUnitId, tenantId, ct);
+
+        var (numberBase, revisionLabel, fullNumber) = await repository.UpdateWithRetryAsync(
+            tenantId, documentType, cfg => cfg.ReserveNext(costCenterCode), ct);
+
+        return new GenerateDocumentNumberResult(fullNumber, numberBase, revisionLabel);
+    }
+}
 
 // =============================================================================
 // DTOs — output only, never expose aggregates outward

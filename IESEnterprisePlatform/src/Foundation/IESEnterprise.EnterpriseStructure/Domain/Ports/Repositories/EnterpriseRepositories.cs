@@ -64,3 +64,36 @@ public interface IDepartmentRepository
     Task AddAsync(Department department, CancellationToken ct);
     Task UpdateAsync(Department department, CancellationToken ct);
 }
+
+public interface IDocumentNumberingConfigRepository
+{
+    Task<DocumentNumberingConfig?> FindByTenantAndTypeAsync(
+        TenantId tenantId, DocumentType documentType, CancellationToken ct = default);
+
+    Task AddAsync(DocumentNumberingConfig config, CancellationToken ct = default);
+
+    /// <summary>
+    /// Loads, applies <paramref name="mutate"/>, saves — retrying on
+    /// DbUpdateConcurrencyException (RowVersion clash) up to 5 times. The
+    /// delegate must be safe to re-run against a freshly reloaded aggregate;
+    /// used specifically for ReserveNext(), which is why this isn't a plain
+    /// Update(entity) call.
+    /// </summary>
+    Task<TResult> UpdateWithRetryAsync<TResult>(
+        TenantId tenantId,
+        DocumentType documentType,
+        Func<DocumentNumberingConfig, TResult> mutate,
+        CancellationToken ct = default);
+
+    /// <summary>
+    /// Raw SQL by design — the standard cross-table join here goes through
+    /// DepartmentAssignment.AssignedBusinessUnitId (plain, unconstrained
+    /// Guid column, confirmed via DepartmentAssignmentConfiguration) joined
+    /// to Department.CostCenterCode (a VO-mapped column). Sales has twice
+    /// hit IConvertible crashes attempting comparable joins via LINQ this
+    /// session — defaulting to raw SQL here rather than risking a third.
+    /// Returns null if no active assignment/department is found.
+    /// </summary>
+    Task<string?> FindCostCenterCodeForBusinessUnitAsync(
+        Guid businessUnitId, TenantId tenantId, CancellationToken ct = default);
+}

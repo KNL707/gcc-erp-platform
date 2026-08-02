@@ -52,4 +52,25 @@ public sealed class SqlServerAuditEntryRepository(
             .Take(pageSize)
             .ToListAsync(ct);
     }
+    public async Task<IReadOnlyList<AuditEntry>> GetByEntityAsync(
+    TenantId tenantId, string tenantSlug, string entityType, Guid entityId, CancellationToken ct = default)
+    {
+        await using var db = await dbResolver.CreateFor(tenantSlug, ct);
+        var entityIdString = entityId.ToString();
+
+        // FromSqlInterpolated on the DbSet (NOT Database.SqlQuery<T>, which
+        // builds an ad-hoc model via AdHocMapper and doesn't know AuditEntryId's
+        // HasConversion — that's what's throwing above). FromSqlInterpolated
+        // composes against the real, already-configured model.
+        return await db.AuditEntries
+            .FromSqlInterpolated($"""
+            SELECT * FROM audit.AuditEntries
+            WHERE TenantId = {tenantId.Value}
+              AND EntityType = {entityType}
+              AND EntityId = {entityIdString}
+            """)
+            .AsNoTracking()
+            .OrderByDescending(e => e.OccurredAt)
+            .ToListAsync(ct);
+    }
 }

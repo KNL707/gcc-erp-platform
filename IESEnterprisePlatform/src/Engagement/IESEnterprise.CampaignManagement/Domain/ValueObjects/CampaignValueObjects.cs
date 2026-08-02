@@ -49,21 +49,23 @@ public sealed record CampaignSendAttemptId(Guid Value)
 public sealed class SegmentSource : ValueObject
 {
     public SegmentSourceType SourceType { get; }
-    public string ExternalReferenceId { get; }
+    public string? ExternalReferenceId { get; }
 
-    public SegmentSource(SegmentSourceType sourceType, string externalReferenceId)
+    public SegmentSource(SegmentSourceType sourceType, string? externalReferenceId)
     {
-        if (string.IsNullOrWhiteSpace(externalReferenceId))
-            throw new ArgumentException("ExternalReferenceId is required.", nameof(externalReferenceId));
+        if (sourceType == SegmentSourceType.DynamicCrm && string.IsNullOrWhiteSpace(externalReferenceId))
+            throw new ArgumentException(
+                "ExternalReferenceId is required for DynamicCrm segments.", nameof(externalReferenceId));
 
+        // StaticList: ExternalReferenceId has no meaning — membership is manual via SegmentMember.
         SourceType = sourceType;
-        ExternalReferenceId = externalReferenceId;
+        ExternalReferenceId = sourceType == SegmentSourceType.StaticList ? null : externalReferenceId;
     }
 
     protected override IEnumerable<object> GetEqualityComponents()
     {
         yield return SourceType;
-        yield return ExternalReferenceId;
+        yield return ExternalReferenceId ?? string.Empty;
     }
 }
 

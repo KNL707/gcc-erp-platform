@@ -91,3 +91,18 @@ public sealed record ProductCostId(Guid Value)
 {
     public static ProductCostId New() => new(Guid.NewGuid());
 }
+
+public sealed record ProductCategoryId(Guid Value)
+{
+    public static ProductCategoryId New() => new(Guid.NewGuid());
+}
+
+public sealed record TagId(Guid Value)
+{
+    public static TagId New() => new(Guid.NewGuid());
+}
+
+public sealed record ProductTagId(Guid Value)
+{
+    public static ProductTagId New() => new(Guid.NewGuid());
+}

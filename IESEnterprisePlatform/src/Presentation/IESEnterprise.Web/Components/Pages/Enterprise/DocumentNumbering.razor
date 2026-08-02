@@ -1,0 +1,229 @@
+﻿@page "/enterprise/document-numbering"
+@inherits IESEnterprise.Web.Components.TenantAwareComponentBase
+@inject IESEnterprise.Web.Services.ApiClient Api
+@inject NotificationService Notifications
+@using IESEnterprise.Web.Services
+
+<PageTitle>Document Numbering</PageTitle>
+
+<RadzenText TextStyle="TextStyle.H3">Document Numbering</RadzenText>
+<RadzenText TextStyle="TextStyle.Body1" class="rz-text-secondary" Style="margin-bottom:1.5rem;">
+    Configure how document numbers (Quotes, Sales Orders, Invoices) are generated for this tenant.
+</RadzenText>
+
+<RadzenCard Style="max-width: 720px;">
+    <RadzenStack Gap="1rem">
+
+        <RadzenFormField Text="Document Type" Style="width:100%;">
+            <RadzenDropDown TValue="string" @bind-Value="_documentType"
+                            Data="@_documentTypes" Style="width:100%"
+                            Change="@(async () => await LoadConfigAsync())" />
+        </RadzenFormField>
+
+        @if (_loading)
+        {
+            <RadzenText>Loading...</RadzenText>
+        }
+        else
+        {
+            <RadzenRow Gap="1rem">
+                <RadzenColumn Size="6">
+                    <RadzenFormField Text="Prefix / Document Type Identifier" Style="width:100%;">
+                        <RadzenTextBox @bind-Value="_prefix" Style="width:100%" MaxLength="20" />
+                    </RadzenFormField>
+                </RadzenColumn>
+                <RadzenColumn Size="6">
+                    <RadzenFormField Text="Minimum Sequence Digits (Padding)" Style="width:100%;">
+                        <RadzenNumeric TValue="int" @bind-Value="_paddingDigits" Min="1" Max="10" Style="width:100%" />
+                    </RadzenFormField>
+                </RadzenColumn>
+            </RadzenRow>
+
+            <RadzenText TextStyle="TextStyle.Subtitle2" Style="margin-top:0.5rem;">Sequence Pattern Builder</RadzenText>
+            <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary">
+                Choose tokens in order. Revision (O / C1 / C2...) tracks Clone lineage and, if used, must be last.
+            </RadzenText>
+
+            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" Wrap="FlexWrap.Wrap">
+                @foreach (var token in _availableTokens)
+                {
+                    var isSelected = _selectedTokens.Contains(token);
+                    <RadzenButton Text="@token" Size="ButtonSize.Small"
+                                  ButtonStyle="@(isSelected ? ButtonStyle.Primary : ButtonStyle.Light)"
+                                  Click="@(() => ToggleToken(token))" />
+                }
+            </RadzenStack>
+
+            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.25rem" Style="margin-top:0.5rem;" Wrap="FlexWrap.Wrap">
+                @for (var i = 0; i < _selectedTokens.Count; i++)
+                {
+                    var idx = i;
+                    <RadzenBadge BadgeStyle="BadgeStyle.Info" Text="@_selectedTokens[idx]" />
+                    @if (i < _selectedTokens.Count - 1)
+                    {
+                        <RadzenText Style="margin:0 0.25rem;">@_delimiter</RadzenText>
+                    }
+                }
+                @if (_selectedTokens.Count > 0)
+                {
+                    <RadzenButton Icon="close" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light"
+                                  Click="@(() => { _selectedTokens.Clear(); UpdatePreview(); })" />
+                }
+            </RadzenStack>
+
+            <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary" Style="margin-top:0.5rem;">
+                Live Preview
+            </RadzenText>
+            <RadzenText TextStyle="TextStyle.H6">@_preview</RadzenText>
+
+            <RadzenRow Gap="1rem" Style="margin-top:1rem;">
+                <RadzenColumn Size="6">
+                    <RadzenFormField Text="Component Delimiter" Style="width:100%;">
+                        <RadzenDropDown TValue="string" @bind-Value="_delimiter"
+                                        Data="@_delimiterOptions" Style="width:100%"
+                                        Change="@UpdatePreview" />
+                    </RadzenFormField>
+                </RadzenColumn>
+                <RadzenColumn Size="6">
+                    @if (!_configExists)
+                    {
+                        <RadzenFormField Text="Sequence Starting Number" Style="width:100%;">
+                            <RadzenNumeric TValue="long" @bind-Value="_startingNumber" Min="0" Style="width:100%" />
+                        </RadzenFormField>
+                    }
+                    else
+                    {
+                        <RadzenFormField Text="Next Sequence Value" Style="width:100%;">
+                            <RadzenTextBox Value="@_nextSequenceValue.ToString()" Disabled="true" Style="width:100%" />
+                        </RadzenFormField>
+                        <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary">
+                            Cannot be changed once documents have been issued.
+                        </RadzenText>
+                    }
+                </RadzenColumn>
+            </RadzenRow>
+
+            @if (!string.IsNullOrEmpty(_error))
+            {
+                <RadzenAlert AlertStyle="AlertStyle.Danger" Size="AlertSize.Small">@_error</RadzenAlert>
+            }
+
+            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" Style="margin-top:1rem;">
+                <RadzenButton Text="Save Setup" ButtonStyle="ButtonStyle.Primary"
+                              Click="@SaveAsync" Disabled="@(_selectedTokens.Count == 0)" />
+            </RadzenStack>
+        }
+    </RadzenStack>
+</RadzenCard>
+
+@code {
+    private readonly List<string> _documentTypes = ["Quotation", "SalesOrder", "Invoice"];
+    private readonly List<string> _availableTokens = ["Type", "ClientCode", "Year", "Month", "Sequence", "Revision"];
+    private readonly List<string> _delimiterOptions = ["-", "_", "/", ""];
+
+    private string _documentType = "Quotation";
+    private string _prefix = "QT";
+    private int _paddingDigits = 5;
+    private long _startingNumber = 10001;
+    private long _nextSequenceValue;
+    private string _delimiter = "-";
+    private List<string> _selectedTokens = [];
+    private string _preview = "";
+    private bool _loading = true;
+    private bool _configExists;
+    private string? _error;
+
+    protected override async Task OnTenantLoadAsync() => await LoadConfigAsync();
+
+    private async Task LoadConfigAsync()
+    {
+        _loading = true;
+        _error = null;
+        try
+        {
+            var config = await Api.GetDocumentNumberingConfigAsync(TenantId, _documentType);
+            if (config is not null)
+            {
+                _configExists = true;
+                _prefix = config.Prefix;
+                _paddingDigits = config.PaddingDigits;
+                _delimiter = config.Delimiter;
+                _selectedTokens = config.PatternTokens.ToList();
+                _nextSequenceValue = config.NextSequenceValue;
+            }
+            else
+            {
+                _configExists = false;
+                _prefix = _documentType == "Quotation" ? "QT" : _documentType == "SalesOrder" ? "SO" : "INV";
+                _paddingDigits = 5;
+                _delimiter = "-";
+                _startingNumber = 10001;
+                _selectedTokens = ["Type", "ClientCode", "Sequence", "Revision"];
+            }
+        }
+        catch (Exception ex)
+        {
+            _error = $"Couldn't load configuration: {ex.Message}";
+        }
+        finally
+        {
+            _loading = false;
+            UpdatePreview();
+        }
+    }
+
+    private void ToggleToken(string token)
+    {
+        if (_selectedTokens.Contains(token))
+            _selectedTokens.Remove(token);
+        else
+            _selectedTokens.Add(token);
+        UpdatePreview();
+    }
+
+    private void UpdatePreview()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var parts = _selectedTokens.Select(t => t switch
+        {
+            "Type" => _prefix,
+            "ClientCode" => "ACME",
+            "Year" => now.Year.ToString("0000"),
+            "Month" => now.Month.ToString("00"),
+            "Sequence" => (_configExists ? _nextSequenceValue : _startingNumber).ToString(new string('0', Math.Max(_paddingDigits, 1))),
+            "Revision" => "O",
+            _ => t
+        });
+        _preview = string.Join(_delimiter, parts);
+        StateHasChanged();
+    }
+
+    private async Task SaveAsync()
+    {
+        _error = null;
+        if (_selectedTokens.Count == 0) { _error = "Select at least one pattern token."; return; }
+        if (!_selectedTokens.Contains("Sequence")) { _error = "Pattern must include a Sequence token."; return; }
+
+        var revIndex = _selectedTokens.IndexOf("Revision");
+        if (revIndex >= 0 && revIndex != _selectedTokens.Count - 1)
+        {
+            _error = "Revision, if used, must be the last token.";
+            return;
+        }
+
+        try
+        {
+            await Api.SaveDocumentNumberingConfigAsync(new SaveDocumentNumberingConfigRequest(
+                TenantId, _documentType, _prefix, _selectedTokens, _delimiter, _paddingDigits,
+                _configExists ? _nextSequenceValue : _startingNumber));
+
+            Notifications.Notify(NotificationSeverity.Success, "Numbering configuration saved.");
+
+            await LoadConfigAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = $"Couldn't save: {ex.Message}";
+        }
+    }
+}

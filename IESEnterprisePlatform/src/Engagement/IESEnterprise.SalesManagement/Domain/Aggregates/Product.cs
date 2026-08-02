@@ -6,6 +6,20 @@ using IESEnterprise.SalesManagement.Domain.ValueObjects;
 
 namespace IESEnterprise.SalesManagement.Domain.Aggregates;
 
+// NEW — placed here rather than a dedicated enums file because I don't have
+// visibility into SalesManagement's ValueObjects/Enums file to append to
+// safely (same lesson as the ApiClient.cs shadow-DTO bug: don't guess-edit a
+// file you haven't seen). Move this into wherever PricingMethod/ChargeType/
+// etc. actually live if that file exists — purely a file-location cleanup,
+// no behavior change.
+public enum ProductLifecycleStatus
+{
+    Draft,
+    Active,
+    Deprecated,
+    Retired
+}
+
 public sealed class Product : AggregateRoot<ProductId>
 {
     // ── Identity & scope ────────────────────────────────────────────────────
@@ -15,9 +29,21 @@ public sealed class Product : AggregateRoot<ProductId>
     // ── 1.2 Core Identity & Basic Information ──────────────────────────────
     public string Name { get; private set; } = null!;
     public bool IsActive { get; private set; }
+    // NEW — richer state machine layered on top of IsActive. IsActive is kept
+    // in sync as a derived value on every transition (see TransitionLifecycle
+    // below) specifically so every existing query/grid that filters on
+    // IsActive keeps working unmodified. Defaults to Active at Create() to
+    // preserve today's behavior (products are usable immediately on
+    // creation) — a genuine Draft-first workflow would need Create() itself
+    // to accept a starting status, which I have NOT changed, since that's a
+    // real behavior change to existing callers, not an additive one.
+    public ProductLifecycleStatus LifecycleStatus { get; private set; }
     public string? ProductCode { get; private set; }
     public Guid? PictureAssetId { get; private set; }
     public ProductFamilyId? ProductFamilyId { get; private set; }
+    // NEW — tenant-global hierarchical category (see ProductCategory.cs).
+    // Nullable/optional, same rationale as ProductFamilyId being optional.
+    public ProductCategoryId? ProductCategoryId { get; private set; }
     public HardwareTypeId? HardwareTypeId { get; private set; }
     public CurrencyCode CurrencyCode { get; private set; } = null!;
     public CpuSpecificationId? CpuSpecificationId { get; private set; }
@@ -70,6 +96,20 @@ public sealed class Product : AggregateRoot<ProductId>
     public BillingType? BillingType { get; private set; }
     public string? TaxCode { get; private set; }
 
+    // ── 1.7 Catalog Display (Session 1 follow-up) ───────────────────────────
+    /// <summary>Unit of measure shown on the catalog/detail screen, e.g. "Each", "Hour", "License".</summary>
+    public string UnitOfMeasure { get; private set; } = null!;
+    /// <summary>Warranty term in months. Null = no warranty tracked for this product.</summary>
+    public int? WarrantyMonths { get; private set; }
+
+    // ── 1.8 Audit (Session 1 follow-up) ─────────────────────────────────────
+    /// <summary>Optimistic-ish revision counter, incremented on every UpdateDetails call. Not used for EF concurrency tokens — purely a display/audit counter.</summary>
+    public int Version { get; private set; }
+    public Guid CreatedByUserId { get; private set; }
+    public DateTimeOffset CreatedAt { get; private set; }
+    public Guid? LastModifiedByUserId { get; private set; }
+    public DateTimeOffset? LastModifiedAt { get; private set; }
+
     // ── Child collections ─────────────────────────────────────────────────
     private readonly List<ProductAttribute> _attributes = [];
     public IReadOnlyList<ProductAttribute> Attributes => _attributes.AsReadOnly();
@@ -90,9 +130,13 @@ public sealed class Product : AggregateRoot<ProductId>
         Guid businessUnitId,
         string name,
         CurrencyCode currencyCode,
+        Guid createdByUserId,
+        string unitOfMeasure = "Each",
+        int? warrantyMonths = null,
         string? productCode = null,
         Guid? pictureAssetId = null,
         ProductFamilyId? productFamilyId = null,
+        ProductCategoryId? productCategoryId = null,
         HardwareTypeId? hardwareTypeId = null,
         CpuSpecificationId? cpuSpecificationId = null,
         RegionId? regionId = null,
@@ -138,16 +182,32 @@ public sealed class Product : AggregateRoot<ProductId>
     {
         if (string.IsNullOrWhiteSpace(name))
             throw new SalesDomainException("Product name is required.");
+        if (string.IsNullOrWhiteSpace(unitOfMeasure))
+            throw new SalesDomainException("Product UnitOfMeasure is required.");
+        if (warrantyMonths is < 0)
+            throw new SalesDomainException("WarrantyMonths cannot be negative.");
+        if (createdByUserId == Guid.Empty)
+            throw new SalesDomainException("CreatedByUserId is required — resolve from ICurrentUserContext, never pass Guid.Empty.");
 
+        var now = DateTimeOffset.UtcNow;
         var product = new Product
         {
             TenantId = tenantId,
             BusinessUnitId = businessUnitId,
             Name = name.Trim(),
             IsActive = true,
+            UnitOfMeasure = unitOfMeasure.Trim(),
+            WarrantyMonths = warrantyMonths,
+            Version = 1,
+            CreatedByUserId = createdByUserId,
+            CreatedAt = now,
+            LastModifiedByUserId = null,
+            LastModifiedAt = null,
             ProductCode = string.IsNullOrWhiteSpace(productCode) ? null : productCode.Trim(),
             PictureAssetId = pictureAssetId,
             ProductFamilyId = productFamilyId,
+            ProductCategoryId = productCategoryId,
+            LifecycleStatus = ProductLifecycleStatus.Active,
             HardwareTypeId = hardwareTypeId,
             CurrencyCode = currencyCode,
             CpuSpecificationId = cpuSpecificationId,
@@ -212,6 +272,183 @@ public sealed class Product : AggregateRoot<ProductId>
         if (!IsActive) return;
         IsActive = false;
         RaiseDomainEvent(new ProductDeactivated(Id, TenantId, DateTimeOffset.UtcNow));
+    }
+
+    /// <summary>
+    /// NEW — the multi-state lifecycle machine. Deliberately independent of
+    /// Activate()/Deactivate() above rather than rewritten to share code with
+    /// them — those two methods are simple, already-shipped, and used
+    /// elsewhere; changing their internals to route through here risks
+    /// behavior nobody asked to touch. The one connection point is IsActive,
+    /// which this method keeps in sync so grids filtering IsActive == true
+    /// don't need to know LifecycleStatus exists at all.
+    ///
+    /// KNOWN GAP, called out rather than hidden: if something calls the OLD
+    /// Deactivate() directly while LifecycleStatus is "Active", IsActive
+    /// becomes false but LifecycleStatus stays "Active" — the UI would show
+    /// a contradictory state (Active badge, but filtered out of active-only
+    /// lists). Decide whether Activate()/Deactivate() should be deprecated
+    /// in favor of this method exclusively; I have not made that call for you.
+    /// </summary>
+    public void TransitionLifecycle(ProductLifecycleStatus next)
+    {
+        var allowed = LifecycleStatus switch
+        {
+            ProductLifecycleStatus.Draft => next == ProductLifecycleStatus.Active,
+            ProductLifecycleStatus.Active => next is ProductLifecycleStatus.Deprecated or ProductLifecycleStatus.Retired,
+            ProductLifecycleStatus.Deprecated => next is ProductLifecycleStatus.Active or ProductLifecycleStatus.Retired,
+            ProductLifecycleStatus.Retired => false,
+            _ => false
+        };
+
+        if (!allowed)
+            throw new SalesDomainException(
+                $"Cannot transition product '{Id.Value}' from {LifecycleStatus} to {next}.");
+
+        LifecycleStatus = next;
+        IsActive = next == ProductLifecycleStatus.Active;
+
+        RaiseDomainEvent(new ProductLifecycleTransitioned(Id, TenantId, next, DateTimeOffset.UtcNow));
+    }
+
+    /// <summary>
+    /// General-purpose edit for the fields a "Edit Product" screen would
+    /// reasonably expose. Scope note (explicit, not silent): this covers the
+    /// core catalog/display fields plus the two governance-guarded fields
+    /// most commonly revised post-creation (PricingMethod, DefaultQuantity).
+    /// The ~20 remaining niche pricing/discount/billing configuration fields
+    /// (PercentOfTotal*, Asset*, Subscription*, Discount*, Billing*) are
+    /// intentionally NOT included here — they were set once at creation via
+    /// the CPQ configuration wizard and have no confirmed edit-after-create
+    /// use case yet. Add them individually, with their own guard checks, the
+    /// day an actual screen needs to change one — don't build a 30-field mega
+    /// form for edits nobody has asked for.
+    /// </summary>
+    public void UpdateDetails(
+        string name,
+        string? productCode,
+        ProductFamilyId? productFamilyId,
+        CurrencyCode currencyCode,
+        string unitOfMeasure,
+        int? warrantyMonths,
+        Guid modifiedByUserId,
+        PricingMethod? pricingMethod = null,
+        decimal? defaultQuantity = null)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            throw new SalesDomainException("Product name is required.");
+        if (string.IsNullOrWhiteSpace(unitOfMeasure))
+            throw new SalesDomainException("Product UnitOfMeasure is required.");
+        if (warrantyMonths is < 0)
+            throw new SalesDomainException("WarrantyMonths cannot be negative.");
+        if (modifiedByUserId == Guid.Empty)
+            throw new SalesDomainException("ModifiedByUserId is required — resolve from ICurrentUserContext.");
+
+        Name = name.Trim();
+        ProductCode = string.IsNullOrWhiteSpace(productCode) ? null : productCode.Trim();
+        ProductFamilyId = productFamilyId;
+        CurrencyCode = currencyCode;
+        UnitOfMeasure = unitOfMeasure.Trim();
+        WarrantyMonths = warrantyMonths;
+
+        // Guarded fields: only applied if the corresponding *Editable flag
+        // allows it — same discipline as the standalone UpdatePricingMethod
+        // below (ADR-015). Silently ignored (not thrown) if the caller sent
+        // a value but editing isn't allowed, so a generic "save all" form
+        // doesn't hard-fail on fields it happens to also be holding.
+        if (pricingMethod.HasValue && IsPricingMethodEditable)
+            PricingMethod = pricingMethod.Value;
+        if (defaultQuantity.HasValue && IsQuantityEditable)
+            DefaultQuantity = defaultQuantity.Value;
+
+        Version++;
+        LastModifiedByUserId = modifiedByUserId;
+        LastModifiedAt = DateTimeOffset.UtcNow;
+
+        RaiseDomainEvent(new ProductUpdated(Id, TenantId, Name, Version, DateTimeOffset.UtcNow));
+    }
+
+    /// <summary>
+    /// Deep-ish clone of this product's own header fields, Attributes, and
+    /// CostTiers into a brand-new Product with a new Id. Deliberately does
+    /// NOT touch ProductBundle — that's a separate aggregate root by design
+    /// (see ProductBundle.cs) and must be cloned independently, through its
+    /// own repository, by the calling handler (CloneProductCommand) — never
+    /// reached into from here.
+    /// </summary>
+    public static Product CloneFrom(Product source, Guid createdByUserId, string? newName = null)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+
+        var clone = Create(
+            source.TenantId, source.BusinessUnitId,
+            newName ?? $"{source.Name} (Copy)",
+            source.CurrencyCode, createdByUserId,
+            source.UnitOfMeasure, source.WarrantyMonths,
+            productCode: null, // ProductCode is unique per BU — never copy verbatim, force the user to set a new one
+            pictureAssetId: source.PictureAssetId,
+            productFamilyId: source.ProductFamilyId,
+            productCategoryId: source.ProductCategoryId,
+            hardwareTypeId: source.HardwareTypeId,
+            cpuSpecificationId: source.CpuSpecificationId,
+            regionId: source.RegionId,
+            isQuantityEditable: source.IsQuantityEditable,
+            quantityScale: source.QuantityScale,
+            defaultQuantity: source.DefaultQuantity,
+            batchQuantity: source.BatchQuantity,
+            pricingMethod: source.PricingMethod,
+            isPricingMethodEditable: source.IsPricingMethodEditable,
+            isPriceEditable: source.IsPriceEditable,
+            subscriptionPricingType: source.SubscriptionPricingType,
+            subscriptionTermMonths: source.SubscriptionTermMonths,
+            defaultPricingTableId: source.DefaultPricingTableId,
+            blockPricingDimension: source.BlockPricingDimension,
+            isCostEditable: source.IsCostEditable,
+            costScheduleId: source.CostScheduleId,
+            isOptional: source.IsOptional,
+            isPriceHiddenInSearch: source.IsPriceHiddenInSearch,
+            percentOfTotalRate: source.PercentOfTotalRate,
+            percentOfTotalBase: source.PercentOfTotalBase,
+            percentOfTotalCategory: source.PercentOfTotalCategory,
+            percentOfTotalConstraint: source.PercentOfTotalConstraint,
+            percentOfTotalTargetId: source.PercentOfTotalTargetId,
+            isIncludedInPercentOfTotal: source.IsIncludedInPercentOfTotal,
+            excludedFromPercentOfTotalCategory: source.ExcludedFromPercentOfTotalCategory,
+            isNonDiscountable: source.IsNonDiscountable,
+            isNonPartnerDiscountable: source.IsNonPartnerDiscountable,
+            discountScheduleId: source.DiscountScheduleId,
+            discountCategory: source.DiscountCategory,
+            termDiscountScheduleId: source.TermDiscountScheduleId,
+            compoundDiscountRate: source.CompoundDiscountRate,
+            termDiscountLevel: source.TermDiscountLevel,
+            isExcludedFromOpportunity: source.IsExcludedFromOpportunity,
+            isHidden: source.IsHidden,
+            generatesContractedPrice: source.GeneratesContractedPrice,
+            assetConversionBehavior: source.AssetConversionBehavior,
+            assetAmendmentBehavior: source.AssetAmendmentBehavior,
+            subscriptionType: source.SubscriptionType,
+            chargeType: source.ChargeType,
+            isTaxable: source.IsTaxable,
+            billingType: source.BillingType,
+            taxCode: source.TaxCode);
+
+        foreach (var attr in source.Attributes)
+        {
+            var newAttr = clone.AddAttribute(
+                attr.AttributeName, attr.AttributeType, attr.IsPricingDimension,
+                attr.IsRequired, attr.DefaultValue, attr.AllowedValues, attr.SortOrder);
+            // AttributeValue isn't a Create()/AddAttribute() param — it's set
+            // post-creation via UpdateValue (see ProductAttribute below).
+            if (attr.AttributeValue is not null)
+                newAttr.UpdateValue(attr.AttributeValue);
+        }
+
+        foreach (var cost in source.CostTiers)
+            clone.AddCostTier(
+                cost.MinQuantity, cost.MaxQuantity, cost.UnitCost,
+                cost.EffectiveFrom, cost.EffectiveTo, cost.SortOrder);
+
+        return clone;
     }
 
     // ── Pricing/discount governance (ADR-015 enforced again at handler level) ──

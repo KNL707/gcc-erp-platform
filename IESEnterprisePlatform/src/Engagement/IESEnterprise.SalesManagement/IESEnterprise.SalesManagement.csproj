@@ -28,9 +28,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\Foundation\IESEnterprise.EnterpriseStructure\IESEnterprise.EnterpriseStructure.csproj" />
     <ProjectReference Include="..\..\Platform\IESEnterprise.Platform.SharedKernel\IESEnterprise.Platform.SharedKernel.csproj" />
     <ProjectReference Include="..\..\Platform\IESEnterprise.Platform.Multitenancy\IESEnterprise.Platform.Multitenancy.csproj" />
     <ProjectReference Include="..\IESEnterprise.CustomerRelationship\IESEnterprise.CustomerRelationship.csproj" />
+	<ProjectReference Include="..\..\AuditLog\IESEnterprise.AuditLog\IESEnterprise.AuditLog.csproj" />
   </ItemGroup>
 
   <ItemGroup>
@@ -38,6 +40,5 @@
     <Folder Include="Application\DTOs\" />
     <Folder Include="Application\Ports\" />
     <Folder Include="Domain\Entities\" />
-    <Folder Include="Infrastructure\Persistence\Migrations\" />
   </ItemGroup>
 </Project>

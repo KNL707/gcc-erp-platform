@@ -18,6 +18,17 @@
             @* ═══════════════════════════════════════════════════════════════ *@
             <RadzenTabsItem Text="Price Rules">
                 <RadzenStack Gap="1.5rem">
+                    <RadzenAlert AlertStyle="AlertStyle.Info" ShowIcon="true" Variant="Variant.Flat">
+                        <b>How this works:</b> when a rep adds a product to a quote, every active rule
+                        (tenant-wide, or matching the quote's Business Unit) is checked against that
+                        one product + quote — not against CRM/Account data. Conditions can only test
+                        these 5 fields today: <code>Product.Id</code>, <code>Product.FamilyId</code>,
+                        <code>Product.PricingMethod</code>, <code>Quote.OpportunityId</code>,
+                        <code>Quote.BusinessUnitId</code>. A rule with no conditions always matches.
+                        Matching rules apply their Discount % on top of whatever the Price Book entry
+                        already priced the line at.
+                    </RadzenAlert>
+
                     <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End">
                         <RadzenButton Text="New Price Rule" Icon="add" ButtonStyle="ButtonStyle.Primary"
                                       Size="ButtonSize.Small" Click="@(() => _showCreateRule = true)" />
@@ -34,15 +45,18 @@
                                 </RadzenFormField>
 
                                 <RadzenStack Orientation="Orientation.Horizontal" Gap="1rem">
-                                    <RadzenFormField Text="Discount %" Variant="Variant.Outlined">
+                                    <RadzenFormField Text="Discount %" Variant="Variant.Outlined"
+                                                     Title="How much to discount the line by, once this rule's conditions all match.">
                                         <RadzenNumeric TValue="decimal" @bind-Value="_newRuleDiscountPercent" Min="0" Max="100" />
                                     </RadzenFormField>
-                                    <RadzenFormField Text="Priority" Variant="Variant.Outlined">
+                                    <RadzenFormField Text="Priority" Variant="Variant.Outlined"
+                                                     Title="Lower runs first. If multiple rules match the same line, the lowest-priority match wins.">
                                         <RadzenNumeric TValue="int" @bind-Value="_newRulePriority" Min="0" />
                                     </RadzenFormField>
                                 </RadzenStack>
 
-                                <RadzenFormField Text="Restrict to current Business Unit" Variant="Variant.Outlined">
+                                <RadzenFormField Text="Restrict to current Business Unit" Variant="Variant.Outlined"
+                                                 Title="Off = applies tenant-wide, to every Business Unit. On = only applies to quotes in the BU you're currently working in.">
                                     <RadzenSwitch @bind-Value="_newRuleRestrictToBu" />
                                 </RadzenFormField>
 
@@ -65,17 +79,27 @@
                                                   Click="@(() => _addingConditionTo = null)" />
                                 </RadzenStack>
 
-                                <RadzenFormField Text="Field Name" Variant="Variant.Outlined">
+                                <RadzenText TextStyle="TextStyle.Caption">
+                                    Must be exactly one of: <code>Product.Id</code>, <code>Product.FamilyId</code>,
+                                    <code>Product.PricingMethod</code>, <code>Quote.OpportunityId</code>,
+                                    <code>Quote.BusinessUnitId</code>. Anything else will never match —
+                                    these are the only 5 fields the pricing engine currently checks.
+                                </RadzenText>
+
+                                <RadzenFormField Text="Field Name" Variant="Variant.Outlined"
+                                                 Title="One of the 5 supported field names — see note above.">
                                     <RadzenTextBox @bind-Value="_conditionFieldName" Style="width:100%;"
                                                    Placeholder="e.g. Product.PricingMethod" />
                                 </RadzenFormField>
 
                                 <RadzenStack Orientation="Orientation.Horizontal" Gap="1rem">
-                                    <RadzenFormField Text="Operator" Variant="Variant.Outlined">
+                                    <RadzenFormField Text="Operator" Variant="Variant.Outlined"
+                                                     Title="How the field's actual value is compared against Value below.">
                                         <RadzenDropDown TValue="string" @bind-Value="_conditionOperator"
                                                         Data="_operatorOptions" />
                                     </RadzenFormField>
-                                    <RadzenFormField Text="Value" Variant="Variant.Outlined">
+                                    <RadzenFormField Text="Value" Variant="Variant.Outlined"
+                                                     Title="What to compare the field against — e.g. a PricingMethod name, or a GUID for Product.Id / Quote.OpportunityId etc.">
                                         <RadzenTextBox @bind-Value="_conditionValue" />
                                     </RadzenFormField>
                                 </RadzenStack>
@@ -118,8 +142,17 @@
                                     <RadzenDataGridColumn TItem="IESEnterprise.SalesManagement.Application.Queries.PriceRuleSummaryDto"
                                                           Property="DiscountPercent" Title="Discount %" Width="100px" />
                                     <RadzenDataGridColumn TItem="IESEnterprise.SalesManagement.Application.Queries.PriceRuleSummaryDto"
-                                                          Title="Conditions" Width="100px">
-                                        <Template Context="row">@row.Conditions.Count</Template>
+                                                          Title="Conditions" Width="280px">
+                                        <Template Context="row">
+                                            @if (row.Conditions.Count == 0)
+                                            {
+                                                <RadzenText TextStyle="TextStyle.Caption">Always matches (no conditions)</RadzenText>
+                                            }
+                                            else
+                                            {
+                                                <div title="@FormatConditions(row)">@FormatConditions(row)</div>
+                                            }
+                                        </Template>
                                     </RadzenDataGridColumn>
                                     <RadzenDataGridColumn TItem="IESEnterprise.SalesManagement.Application.Queries.PriceRuleSummaryDto"
                                                           Property="IsActive" Title="Status" Width="100px">
@@ -149,6 +182,13 @@
             @* ═══════════════════════════════════════════════════════════════ *@
             <RadzenTabsItem Text="Discount Schedules">
                 <RadzenStack Gap="1.5rem">
+                    <RadzenAlert AlertStyle="AlertStyle.Warning" ShowIcon="true" Variant="Variant.Flat">
+                        <b>Not connected to pricing yet.</b> You can build and manage discount schedules
+                        here, but as of Session 3 the pricing engine doesn't read them when a rep adds a
+                        line to a quote — unlike Price Rules (left tab), which do apply automatically.
+                        Volume-tier discounts you create here are data-only until that wiring is built.
+                    </RadzenAlert>
+
                     <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End">
                         <RadzenButton Text="New Discount Schedule" Icon="add" ButtonStyle="ButtonStyle.Primary"
                                       Size="ButtonSize.Small" Click="@(() => _showCreateSchedule = true)" />
@@ -165,17 +205,20 @@
                                 </RadzenFormField>
 
                                 <RadzenStack Orientation="Orientation.Horizontal" Gap="1rem">
-                                    <RadzenFormField Text="Effective From (optional)" Variant="Variant.Outlined">
+                                    <RadzenFormField Text="Effective From (optional)" Variant="Variant.Outlined"
+                                                     Title="Leave blank for no start date — the schedule is considered effective from the beginning.">
                                         <RadzenDatePicker TValue="DateTime?" @bind-Value="_newScheduleEffectiveFrom"
                                                           DateFormat="dd MMM yyyy" />
                                     </RadzenFormField>
-                                    <RadzenFormField Text="Effective To (optional)" Variant="Variant.Outlined">
+                                    <RadzenFormField Text="Effective To (optional)" Variant="Variant.Outlined"
+                                                     Title="Leave blank for no end date.">
                                         <RadzenDatePicker TValue="DateTime?" @bind-Value="_newScheduleEffectiveTo"
                                                           DateFormat="dd MMM yyyy" />
                                     </RadzenFormField>
                                 </RadzenStack>
 
-                                <RadzenFormField Text="Restrict to current Business Unit" Variant="Variant.Outlined">
+                                <RadzenFormField Text="Restrict to current Business Unit" Variant="Variant.Outlined"
+                                                 Title="Off = tenant-wide, applies to every Business Unit. On = only this BU.">
                                     <RadzenSwitch @bind-Value="_newScheduleRestrictToBu" />
                                 </RadzenFormField>
 
@@ -198,11 +241,18 @@
                                                   Click="@(() => _addingTierTo = null)" />
                                 </RadzenStack>
 
+                                <RadzenText TextStyle="TextStyle.Caption">
+                                    A quantity band — e.g. Min 10, Max 49, Discount 5% means ordering
+                                    10–49 units gets a 5% discount at that tier. Leave Max blank for
+                                    "10 and above, no upper limit."
+                                </RadzenText>
+
                                 <RadzenStack Orientation="Orientation.Horizontal" Gap="1rem">
                                     <RadzenFormField Text="Min Quantity" Variant="Variant.Outlined">
                                         <RadzenNumeric TValue="decimal" @bind-Value="_tierMinQuantity" Min="0" />
                                     </RadzenFormField>
-                                    <RadzenFormField Text="Max Quantity (optional)" Variant="Variant.Outlined">
+                                    <RadzenFormField Text="Max Quantity (optional)" Variant="Variant.Outlined"
+                                                     Title="Blank = no upper limit on this tier.">
                                         <RadzenNumeric TValue="decimal?" @bind-Value="_tierMaxQuantity" Min="0" />
                                     </RadzenFormField>
                                     <RadzenFormField Text="Discount %" Variant="Variant.Outlined">
@@ -248,8 +298,17 @@
                                                           Property="EffectiveTo" Title="To" Width="120px"
                                                           FormatString="{0:dd MMM yyyy}" />
                                     <RadzenDataGridColumn TItem="IESEnterprise.SalesManagement.Application.Queries.DiscountScheduleSummaryDto"
-                                                          Title="Tiers" Width="90px">
-                                        <Template Context="row">@row.Tiers.Count</Template>
+                                                          Title="Tiers" Width="260px">
+                                        <Template Context="row">
+                                            @if (row.Tiers.Count == 0)
+                                            {
+                                                <RadzenText TextStyle="TextStyle.Caption">No tiers yet</RadzenText>
+                                            }
+                                            else
+                                            {
+                                                <div title="@FormatTiers(row)">@FormatTiers(row)</div>
+                                            }
+                                        </Template>
                                     </RadzenDataGridColumn>
                                     <RadzenDataGridColumn TItem="IESEnterprise.SalesManagement.Application.Queries.DiscountScheduleSummaryDto"
                                                           Property="IsActive" Title="Status" Width="100px">
@@ -322,6 +381,16 @@
 
     private string ResolveBuName(Guid businessUnitId) =>
         _buNames.TryGetValue(businessUnitId, out var name) ? name : businessUnitId.ToString()[..8];
+
+    private static string FormatConditions(
+        IESEnterprise.SalesManagement.Application.Queries.PriceRuleSummaryDto rule) =>
+        string.Join(" AND ", rule.Conditions.Select(c => $"{c.FieldName} {c.Operator} {c.Value}"));
+
+    private static string FormatTiers(
+        IESEnterprise.SalesManagement.Application.Queries.DiscountScheduleSummaryDto schedule) =>
+        string.Join(" | ", schedule.Tiers
+            .OrderBy(t => t.MinQuantity)
+            .Select(t => $"{t.MinQuantity}–{(t.MaxQuantity.HasValue ? t.MaxQuantity.Value.ToString() : "+")}: {t.DiscountPercent}%"));
 
     // ═══════════════════════════════════════════════════════════════════════
     // Price Rules
