@@ -102,6 +102,8 @@ public sealed class Product : AggregateRoot<ProductId>
     /// <summary>Warranty term in months. Null = no warranty tracked for this product.</summary>
     public int? WarrantyMonths { get; private set; }
 
+    public bool IsBundle { get; private set; }
+
     // ── 1.8 Audit (Session 1 follow-up) ─────────────────────────────────────
     /// <summary>Optimistic-ish revision counter, incremented on every UpdateDetails call. Not used for EF concurrency tokens — purely a display/audit counter.</summary>
     public int Version { get; private set; }
@@ -110,12 +112,16 @@ public sealed class Product : AggregateRoot<ProductId>
     public Guid? LastModifiedByUserId { get; private set; }
     public DateTimeOffset? LastModifiedAt { get; private set; }
 
+    // Additive alongside the existing UnitOfMeasure string
+    public UnitOfMeasureId? UnitOfMeasureId { get; private set; }
+
     // ── Child collections ─────────────────────────────────────────────────
     private readonly List<ProductAttribute> _attributes = [];
     public IReadOnlyList<ProductAttribute> Attributes => _attributes.AsReadOnly();
 
     private readonly List<ProductCost> _costTiers = [];
     public IReadOnlyList<ProductCost> CostTiers => _costTiers.AsReadOnly();
+
 
     // Rule 5.12 — EF constructor, always a NEW Guid, never Guid.Empty.
     private Product() : base(ProductId.New()) { }
@@ -178,7 +184,8 @@ public sealed class Product : AggregateRoot<ProductId>
         ChargeType chargeType = ChargeType.OneTime,
         bool isTaxable = true,
         BillingType? billingType = null,
-        string? taxCode = null)
+        string? taxCode = null,
+         UnitOfMeasureId? unitOfMeasureId = null)
     {
         if (string.IsNullOrWhiteSpace(name))
             throw new SalesDomainException("Product name is required.");
@@ -196,6 +203,7 @@ public sealed class Product : AggregateRoot<ProductId>
             BusinessUnitId = businessUnitId,
             Name = name.Trim(),
             IsActive = true,
+            IsBundle = false,
             UnitOfMeasure = unitOfMeasure.Trim(),
             WarrantyMonths = warrantyMonths,
             Version = 1,
@@ -207,6 +215,7 @@ public sealed class Product : AggregateRoot<ProductId>
             PictureAssetId = pictureAssetId,
             ProductFamilyId = productFamilyId,
             ProductCategoryId = productCategoryId,
+            UnitOfMeasureId = unitOfMeasureId,
             LifecycleStatus = ProductLifecycleStatus.Active,
             HardwareTypeId = hardwareTypeId,
             CurrencyCode = currencyCode,
@@ -273,7 +282,15 @@ public sealed class Product : AggregateRoot<ProductId>
         IsActive = false;
         RaiseDomainEvent(new ProductDeactivated(Id, TenantId, DateTimeOffset.UtcNow));
     }
-
+    /// <summary>
+    /// Set once a ProductBundle is created for this product
+    /// (CreateProductBundleHandler). Persisted denormalization of "does a
+    /// ProductBundle row exist with this as ParentProductId" — previously
+    /// computed per-query via raw SQL (Session 1); promoted to a real column
+    /// so the ListProducts* handlers no longer need the extra round-trip.
+    /// No domain event — informational flag, not a lifecycle transition.
+    /// </summary>
+    public void MarkAsBundle() => IsBundle = true;
     /// <summary>
     /// NEW — the multi-state lifecycle machine. Deliberately independent of
     /// Activate()/Deactivate() above rather than rewritten to share code with
@@ -333,12 +350,16 @@ public sealed class Product : AggregateRoot<ProductId>
         int? warrantyMonths,
         Guid modifiedByUserId,
         PricingMethod? pricingMethod = null,
-        decimal? defaultQuantity = null)
+        decimal? defaultQuantity = null,
+        ProductCategoryId? productCategoryId = null,
+        UnitOfMeasureId? unitOfMeasureId = null)
     {
         if (string.IsNullOrWhiteSpace(name))
             throw new SalesDomainException("Product name is required.");
         if (string.IsNullOrWhiteSpace(unitOfMeasure))
             throw new SalesDomainException("Product UnitOfMeasure is required.");
+        if (unitOfMeasureId == null)
+            throw new SalesDomainException("Product UnitOfMeasureId is required.");
         if (warrantyMonths is < 0)
             throw new SalesDomainException("WarrantyMonths cannot be negative.");
         if (modifiedByUserId == Guid.Empty)
@@ -350,6 +371,10 @@ public sealed class Product : AggregateRoot<ProductId>
         CurrencyCode = currencyCode;
         UnitOfMeasure = unitOfMeasure.Trim();
         WarrantyMonths = warrantyMonths;
+        ProductFamilyId = productFamilyId;
+        ProductCategoryId = productCategoryId;
+        UnitOfMeasureId = unitOfMeasureId;
+        CurrencyCode = currencyCode;
 
         // Guarded fields: only applied if the corresponding *Editable flag
         // allows it — same discipline as the standalone UpdatePricingMethod
@@ -389,6 +414,7 @@ public sealed class Product : AggregateRoot<ProductId>
             pictureAssetId: source.PictureAssetId,
             productFamilyId: source.ProductFamilyId,
             productCategoryId: source.ProductCategoryId,
+            unitOfMeasureId: source.UnitOfMeasureId,
             hardwareTypeId: source.HardwareTypeId,
             cpuSpecificationId: source.CpuSpecificationId,
             regionId: source.RegionId,

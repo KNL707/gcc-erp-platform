@@ -88,18 +88,10 @@ public sealed record PriceBookSummaryDto(
     int EntryCount);
 
 public sealed record ProductSummaryDto(
-    Guid Id,
-    string Name,
-    string? ProductCode,
-    bool IsActive,
-    string PricingMethod,
-    Guid? ProductFamilyId,
-    // NEW — trailing, defaulted: true when this product is itself the
-    // parent of a ProductBundle. PriceBooks.razor's Add Entry picker
-    // excludes these (bundles are priced via their components, not
-    // individually). Defaulted false so every existing positional
-    // construction of this record elsewhere keeps compiling unchanged.
-    bool IsBundleParent = false);
+    Guid ProductId, string Name, string? ProductCode, bool IsActive,
+    string PricingMethod, Guid? ProductFamilyId, bool IsBundleParent = false,    
+    string LifecycleStatus = "Active",
+    string? CategoryPath = null);
 
 public sealed record ProductFamilyDto(
     Guid ProductFamilyId,
@@ -107,8 +99,6 @@ public sealed record ProductFamilyDto(
     string? Description,
     bool IsActive,
     int SortOrder);
-
-
 
 public sealed record PriceRuleConditionDto(
     Guid ConditionId, string FieldName, string Operator, string Value);
@@ -486,7 +476,9 @@ internal sealed class ListPriceBooksQueryHandler(IPriceBookRepository priceBookR
     }
 }
 
-internal sealed class ListProductsQueryHandler(IProductRepository productRepository)
+internal sealed class ListProductsQueryHandler(
+    IProductRepository productRepository,
+    IProductCategoryRepository productCategoryRepository)   // NEW
     : IRequestHandler<ListProductsQuery, IReadOnlyList<ProductSummaryDto>>
 {
     public async Task<IReadOnlyList<ProductSummaryDto>> Handle(
@@ -496,10 +488,19 @@ internal sealed class ListProductsQueryHandler(IProductRepository productReposit
         var products = await productRepository.FindByBusinessUnitAsync(
             query.BusinessUnitId, tenantId, ct);
 
+        // NEW — one batched category fetch instead of a per-product lookup.
+        var categories = await productCategoryRepository.FindByTenantAsync(tenantId, ct);
+        var categoryPaths = categories.ToDictionary(c => c.Id.Value, c => c.Path);
+
         return products
             .Select(p => new ProductSummaryDto(
                 p.Id.Value, p.Name, p.ProductCode, p.IsActive,
-                p.PricingMethod.ToString(), p.ProductFamilyId?.Value))
+                p.PricingMethod.ToString(), p.ProductFamilyId?.Value,
+                p.IsBundle,
+                p.LifecycleStatus.ToString(),
+                p.ProductCategoryId is not null && categoryPaths.TryGetValue(p.ProductCategoryId.Value, out var path)
+                ? path
+                : null))
             .ToList()
             .AsReadOnly();
     }
@@ -525,17 +526,22 @@ internal sealed class ListProductsByTenantQueryHandler(IProductRepository produc
             .ToHashSet();
 
         return products
-            .Select(p => new ProductSummaryDto(
-                p.Id.Value, p.Name, p.ProductCode, p.IsActive,
-                p.PricingMethod.ToString(), p.ProductFamilyId?.Value,
-                bundleParentIds.Contains(p.Id.Value)))
-            .ToList()
-            .AsReadOnly();
+                .Select(p => new ProductSummaryDto(
+                    ProductId: p.Id.Value,
+                    Name: p.Name,
+                    ProductCode: p.ProductCode,
+                    IsActive: p.IsActive,
+                    PricingMethod: p.PricingMethod.ToString(),
+                    ProductFamilyId: p.ProductFamilyId?.Value,
+                    IsBundleParent: p.IsBundle))
+                .ToList()
+                .AsReadOnly();
     }
 }
 internal sealed class ListProductsForPriceBookQueryHandler(
     IPriceBookRepository priceBookRepository,
-    IProductRepository productRepository)
+    IProductRepository productRepository,
+    SalesDbContext db)
     : IRequestHandler<ListProductsForPriceBookQuery, IReadOnlyList<ProductSummaryDto>>
 {
     public async Task<IReadOnlyList<ProductSummaryDto>> Handle(
@@ -547,6 +553,16 @@ internal sealed class ListProductsForPriceBookQueryHandler(
         var priceBook = await priceBookRepository.FindByIdAsync(priceBookId, tenantId, ct)
             ?? throw new SalesDomainException($"PriceBook '{query.PriceBookId}' was not found.");
 
+        // Bundle-parent detection via raw SQL — same fix as
+        // ListProductsByTenantQueryHandler/ListProductsQueryHandler above.
+        // Computed once outside the loop below, not per-entry.
+        var schema = db.Model.GetDefaultSchema() ?? "sales";
+        var bundleParentSql = $"SELECT DISTINCT [ParentProductId] FROM [{schema}].[ProductBundles]";
+        var bundleParentIds = (await db.Database
+            .SqlQueryRaw<Guid>(bundleParentSql)
+            .ToListAsync(ct))
+            .ToHashSet();
+
         var results = new List<ProductSummaryDto>();
         foreach (var entry in priceBook.Entries)
         {
@@ -554,8 +570,13 @@ internal sealed class ListProductsForPriceBookQueryHandler(
             if (product is not null)
             {
                 results.Add(new ProductSummaryDto(
-                    product.Id.Value, product.Name, product.ProductCode, product.IsActive,
-                    product.PricingMethod.ToString(), product.ProductFamilyId?.Value));
+                    ProductId: product.Id.Value,
+                    Name: product.Name,
+                    ProductCode: product.ProductCode,
+                    IsActive: product.IsActive,
+                    PricingMethod: product.PricingMethod.ToString(),
+                    ProductFamilyId: product.ProductFamilyId?.Value,
+                    IsBundleParent: product.IsBundle));
             }
         }
         return results.AsReadOnly();
@@ -728,7 +749,11 @@ public sealed record ProductDetailDto(
     int Version, Guid CreatedByUserId, DateTimeOffset CreatedAt,
     Guid? LastModifiedByUserId, DateTimeOffset? LastModifiedAt,
     IReadOnlyList<ProductAttributeDto> Attributes, IReadOnlyList<ProductCostDto> CostTiers,
-    ProductBundleDetailDto? Bundle);
+    ProductBundleDetailDto? Bundle,
+    string LifecycleStatus = "Active",
+    IReadOnlyList<TagDto>? Tags = null,
+    Guid? ProductCategoryId = null,
+    string? CategoryPath = null);
 
 public sealed record ProductAttributeDto(
     Guid AttributeId, string AttributeName, string AttributeType, string? AttributeValue,
@@ -751,7 +776,10 @@ public sealed record GetProductDetailQuery(Guid TenantId, Guid ProductId)
 
 internal sealed class GetProductDetailHandler(
     IProductRepository productRepository,
-    IProductBundleRepository productBundleRepository)
+    IProductBundleRepository productBundleRepository,
+    IProductCategoryRepository productCategoryRepository,
+    IProductTagRepository productTagRepository,
+    ITagRepository tagRepository)
     : IRequestHandler<GetProductDetailQuery, ProductDetailDto?>
 {
     public async Task<ProductDetailDto?> Handle(GetProductDetailQuery query, CancellationToken ct)
@@ -768,11 +796,6 @@ internal sealed class GetProductDetailHandler(
         ProductBundleDetailDto? bundleDto = null;
         if (bundle is not null)
         {
-            // Component product names resolved one-by-one via the same
-            // repository — small N, no cross-context EF join (ADR-004).
-            // If a bundle grows to have many components this should become
-            // a single batched lookup instead; deferred until it's a real
-            // performance problem, not a hypothetical one.
             var componentDtos = new List<ProductBundleComponentDto>();
             foreach (var c in bundle.Components)
             {
@@ -788,6 +811,29 @@ internal sealed class GetProductDetailHandler(
                 bundle.Id.Value, bundle.Name, bundle.RollUpPricingBehavior.ToString(), componentDtos);
         }
 
+        // NEW — CategoryPath. ProductCategory stores a precomputed Path
+        // directly on the aggregate (see ListProductCategoriesHandler above),
+        // so this is a single lookup, not a hierarchy walk.
+        string? categoryPath = null;
+        if (product.ProductCategoryId is not null)
+        {
+            var category = await productCategoryRepository.FindByIdAsync(
+                product.ProductCategoryId, tenantId, ct);
+            categoryPath = category?.Path;
+        }
+
+        // NEW — Tags. Join ProductTag associations against Tag for display
+        // names. Small N per product — same "no cross-context EF join"
+        // reasoning already used for bundle component names above.
+        var productTags = await productTagRepository.GetByProductIdAsync(product.Id, tenantId, ct);
+        var tagDtos = new List<TagDto>();
+        foreach (var pt in productTags)
+        {
+            var tag = await tagRepository.FindByIdAsync(pt.TagId, tenantId, ct);
+            if (tag is not null)
+                tagDtos.Add(new TagDto(tag.Id.Value, tag.Name));
+        }
+
         return new ProductDetailDto(
             product.Id.Value, product.Name, product.ProductCode, product.IsActive,
             product.PricingMethod.ToString(), product.IsPricingMethodEditable,
@@ -800,7 +846,11 @@ internal sealed class GetProductDetailHandler(
                 a.IsPricingDimension, a.IsRequired, a.SortOrder)).ToList(),
             product.CostTiers.Select(c => new ProductCostDto(
                 c.Id.Value, c.MinQuantity, c.MaxQuantity, c.UnitCost, c.SortOrder)).ToList(),
-            bundleDto);
+            bundleDto,
+            product.LifecycleStatus.ToString(),
+            tagDtos.AsReadOnly(),
+            product.ProductCategoryId?.Value,
+            categoryPath);
     }
 }
 

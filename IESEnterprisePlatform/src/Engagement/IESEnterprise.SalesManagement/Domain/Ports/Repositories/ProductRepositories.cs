@@ -1,6 +1,7 @@
 ﻿using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using IESEnterprise.SalesManagement.Domain.Aggregates;
 using IESEnterprise.SalesManagement.Domain.ValueObjects;
+using IESEnterprise.SalesManagement.Infrastructure.Persistence.Repositories;
 
 namespace IESEnterprise.SalesManagement.Domain.Ports.Repositories;
 
@@ -105,4 +106,12 @@ public interface IProductBundleLookupRepository
     Task<ProductBundle?> FindByParentProductIdAsync(ProductId parentProductId, TenantId tenantId, CancellationToken ct = default);
     Task<ProductBundle?> FindByComponentIdAsync(ProductBundleComponentId componentId, TenantId tenantId, CancellationToken ct = default);
     Task UpdateAsync(ProductBundle bundle, CancellationToken ct = default);
+}
+
+public interface IUnitOfMeasureRepository
+{
+    Task<UnitOfMeasure?> FindByIdAsync(UnitOfMeasureId id, TenantId tenantId, CancellationToken ct = default);
+    Task<IReadOnlyList<UnitOfMeasure>> FindByTenantAsync(TenantId tenantId, CancellationToken ct = default);
+    Task AddAsync(UnitOfMeasure entity, CancellationToken ct = default);
+    Task UpdateAsync(UnitOfMeasure entity, CancellationToken ct = default);
 }

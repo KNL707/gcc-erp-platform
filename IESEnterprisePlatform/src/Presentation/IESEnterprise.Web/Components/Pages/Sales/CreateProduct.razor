@@ -1,0 +1,392 @@
+@*
+    Relocated from ProductCatalog.razor's inline _showCreate panel — Product
+    Catalog Completion Plan follow-up. Same reasoning as every other "give it
+    its own screen" decision in this codebase: the inline panel rendered
+    below the grid, requiring a scroll past a potentially long product list
+    to even see it. All field logic (category/family/tag/UOM inline-create,
+    bundle component lines) is unchanged — this is a pure relocation.
+*@
+@page "/sales/products/create"
+@using IESEnterprise.Web.Services
+@inject IESEnterprise.Web.Services.ApiClient Api
+@inject IESEnterprise.Web.Auth.ICurrentUserContext UserContext
+@inject NavigationManager Nav
+@inject NotificationService Notifications
+
+<RadzenStack Gap="1rem">
+    <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center">
+        <RadzenText TextStyle="TextStyle.H4">Create Product</RadzenText>
+        <RadzenButton Text="Back to Catalog" ButtonStyle="ButtonStyle.Light" Icon="arrow_back"
+                      Click="@(() => Nav.NavigateTo("/sales/products"))" />
+    </RadzenStack>
+
+    @if (_loading)
+    {
+        <RadzenText>Loading...</RadzenText>
+    }
+    else
+    {
+        <RadzenCard>
+            <RadzenStack Gap="1rem">
+                <RadzenRow>
+                    <RadzenColumn Size="12" SizeMD="6">
+                        <RadzenLabel Text="Name *" />
+                        <RadzenTextBox @bind-Value="_createName" Style="width:100%" />
+                    </RadzenColumn>
+                    <RadzenColumn Size="12" SizeMD="6">
+                        <RadzenLabel Text="Product Code" />
+                        <RadzenTextBox @bind-Value="_createCode" Style="width:100%" />
+                    </RadzenColumn>
+                </RadzenRow>
+
+                <RadzenRow>
+                    <RadzenColumn Size="12" SizeMD="4">
+                        <RadzenLabel Text="Currency" />
+                        <RadzenDropDown @bind-Value="_createCurrency" Data="@_currencyOptions" Style="width:100%" />
+                    </RadzenColumn>
+                    <RadzenColumn Size="12" SizeMD="4">
+                        <RadzenLabel Text="Category" />
+                        <RadzenDropDownDataGrid @bind-Value="_createCategoryId" Data="@_categories" TextProperty="Path"
+                                                ValueProperty="ProductCategoryId" AllowFiltering="true" AllowClear="true"
+                                                Style="width:100%" Placeholder="Search categories..." />
+                        @if (!_addCategoryExpanded)
+                        {
+                            <RadzenButton Text="+ New Category" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                                          Click="@(() => _addCategoryExpanded = true)" class="rz-mt-1" />
+                        }
+                        else
+                        {
+                            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" class="rz-mt-1">
+                                <RadzenTextBox @bind-Value="_newCategoryName" Placeholder="Category name" Style="flex:1" />
+                                <RadzenButton Text="Add" ButtonStyle="ButtonStyle.Primary" Size="ButtonSize.Small" Click="@AddCategoryAsync" />
+                                <RadzenButton Text="✕" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                                              Click="@(() => _addCategoryExpanded = false)" />
+                            </RadzenStack>
+                        }
+                    </RadzenColumn>
+                    <RadzenColumn Size="12" SizeMD="4">
+                        <RadzenLabel Text="Product Family" />
+                        <RadzenDropDown @bind-Value="_createFamilyId" Data="@_families" TextProperty="Name"
+                                        ValueProperty="ProductFamilyId" AllowClear="true" Style="width:100%" />
+                        @if (!_addFamilyExpanded)
+                        {
+                            <RadzenButton Text="+ New Family" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                                          Click="@(() => _addFamilyExpanded = true)" class="rz-mt-1" />
+                        }
+                        else
+                        {
+                            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" class="rz-mt-1">
+                                <RadzenTextBox @bind-Value="_newFamilyName" Placeholder="Family name" Style="flex:1" />
+                                <RadzenButton Text="Add" ButtonStyle="ButtonStyle.Primary" Size="ButtonSize.Small" Click="@AddFamilyAsync" />
+                                <RadzenButton Text="✕" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                                              Click="@(() => _addFamilyExpanded = false)" />
+                            </RadzenStack>
+                        }
+                    </RadzenColumn>
+                </RadzenRow>
+
+                <RadzenRow>
+                    <RadzenColumn Size="12">
+                        <RadzenLabel Text="Tags" />
+                        <RadzenDropDownDataGrid @bind-Value="_createTagIds" Data="@_tags" TextProperty="Name" ValueProperty="TagId"
+                                                 Multiple="true" AllowFiltering="true" Style="width:100%" Placeholder="Add tags..." />
+                        @if (!_addTagExpanded)
+                        {
+                            <RadzenButton Text="+ New Tag" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                                          Click="@(() => _addTagExpanded = true)" class="rz-mt-1" />
+                        }
+                        else
+                        {
+                            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" class="rz-mt-1">
+                                <RadzenTextBox @bind-Value="_newTagName" Placeholder="Tag name" Style="flex:1" />
+                                <RadzenButton Text="Add" ButtonStyle="ButtonStyle.Primary" Size="ButtonSize.Small" Click="@AddTagAsync" />
+                                <RadzenButton Text="✕" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                                              Click="@(() => _addTagExpanded = false)" />
+                            </RadzenStack>
+                        }
+                    </RadzenColumn>
+                </RadzenRow>
+
+                <RadzenRow>
+                    <RadzenColumn Size="12" SizeMD="6">
+                        <RadzenLabel Text="Pricing Method" />
+                        <RadzenDropDown @bind-Value="_createPricingMethod" Data="@_pricingMethodOptions" Style="width:100%" />
+                    </RadzenColumn>
+                    <RadzenColumn Size="12" SizeMD="6">
+                        <RadzenLabel Text="Unit of Measure" />
+                        <RadzenDropDown @bind-Value="_createUnitOfMeasureId" Data="@_unitsOfMeasure" TextProperty="Name"
+                                        ValueProperty="UnitOfMeasureId" AllowClear="true" Style="width:100%" />
+                        @if (!_addUomExpanded)
+                        {
+                            <RadzenButton Text="+ New Unit" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                                          Click="@(() => _addUomExpanded = true)" class="rz-mt-1" />
+                        }
+                        else
+                        {
+                            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" class="rz-mt-1">
+                                <RadzenTextBox @bind-Value="_newUomName" Placeholder="e.g. Each, Hour, License" Style="flex:1" />
+                                <RadzenButton Text="Add" ButtonStyle="ButtonStyle.Primary" Size="ButtonSize.Small" Click="@AddUomAsync" />
+                                <RadzenButton Text="✕" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                                              Click="@(() => _addUomExpanded = false)" />
+                            </RadzenStack>
+                        }
+                    </RadzenColumn>
+                </RadzenRow>
+
+                <RadzenStack Orientation="Orientation.Horizontal" Gap="1.5rem" AlignItems="AlignItems.Center">
+                    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
+                        <input type="checkbox" id="isOptional" @bind="_createIsOptional" />
+                        <label for="isOptional" style="cursor:pointer;user-select:none">Optional line item</label>
+                    </RadzenStack>
+                    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
+                        <input type="checkbox" id="isTaxable" @bind="_createIsTaxable" />
+                        <label for="isTaxable" style="cursor:pointer;user-select:none">Taxable</label>
+                    </RadzenStack>
+                </RadzenStack>
+
+                <hr class="rz-my-1" />
+
+                <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
+                    <input type="checkbox" id="isBundle" @bind="_createIsBundle" @bind:after="OnBundleToggle" />
+                    <label for="isBundle" style="cursor:pointer;user-select:none">This is a bundle</label>
+                </RadzenStack>
+
+                @if (_createIsBundle)
+                {
+                    <RadzenCard Variant="Variant.Outlined">
+                        @foreach (var line in _bundleLines)
+                        {
+                            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" AlignItems="AlignItems.Center" class="rz-mb-2">
+                                <RadzenDropDownDataGrid Data="@_buProducts" TextProperty="Name" ValueProperty="ProductId"
+                                                         @bind-Value="line.ComponentProductId" AllowFiltering="true"
+                                                         Placeholder="Search products in this BU..." Style="flex:2" />
+                                <RadzenNumeric @bind-Value="line.DefaultQuantity" Min="1" Style="width:80px" />
+                                <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.25rem">
+                                    <input type="checkbox" @bind="line.IsRequired" /><span style="font-size:0.8rem">Req'd</span>
+                                </RadzenStack>
+                                <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.25rem">
+                                    <input type="checkbox" @bind="line.IsPriceRolledUp" /><span style="font-size:0.8rem">Rolled-up</span>
+                                </RadzenStack>
+                                <RadzenButton Icon="delete" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light"
+                                              Click="@(() => _bundleLines.Remove(line))" />
+                            </RadzenStack>
+                        }
+                        <RadzenButton Text="Add Component Line" Icon="add" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light"
+                                      Click="@(() => _bundleLines.Add(new BundleLineDraft()))" />
+                    </RadzenCard>
+                }
+
+                @if (_formError is not null)
+                {
+                    <RadzenAlert AlertStyle="AlertStyle.Danger" AllowClose="false">@_formError</RadzenAlert>
+                }
+
+                <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" JustifyContent="JustifyContent.End">
+                    <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Click="@(() => Nav.NavigateTo("/sales/products"))" />
+                    <RadzenButton Text="Create" ButtonStyle="ButtonStyle.Primary" IsBusy="@_creating" Click="@CreateAsync" />
+                </RadzenStack>
+            </RadzenStack>
+        </RadzenCard>
+    }
+</RadzenStack>
+
+@code {
+    [CascadingParameter(Name = "ActiveBusinessUnitId")]
+    private Guid ActiveBusinessUnitId { get; set; }
+    private Guid _loadedBuId;
+
+    bool _loading = true;
+    List<ProductCategoryDto> _categories = [];
+    List<ProductFamilyDto> _families = [];
+    List<TagDto> _tags = [];
+    List<UnitOfMeasureDto> _unitsOfMeasure = [];
+    List<ProductSummaryDto> _buProducts = [];
+
+    bool _creating;
+    string? _formError;
+
+    string _createName = string.Empty;
+    string _createCode = string.Empty;
+    string _createCurrency = "USD";
+    Guid? _createCategoryId;
+    Guid? _createFamilyId;
+    IEnumerable<Guid>? _createTagIds;
+    string _createPricingMethod = "List";
+    Guid? _createUnitOfMeasureId;
+    bool _createIsOptional;
+    bool _createIsTaxable = true;
+    bool _createIsBundle;
+    List<BundleLineDraft> _bundleLines = [];
+
+    readonly string[] _currencyOptions = ["USD", "AED", "SAR", "BHD"];
+    readonly string[] _pricingMethodOptions = ["List", "Fixed", "PercentOfTotal", "Block", "Subscription"];
+
+    protected override async Task OnInitializedAsync()
+    {
+        await ((IESEnterprise.Web.Auth.BlazorCurrentUserContext)UserContext).InitialiseAsync();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (ActiveBusinessUnitId == Guid.Empty || ActiveBusinessUnitId == _loadedBuId) return;
+        if (!RendererInfo.IsInteractive) return;
+        _loadedBuId = ActiveBusinessUnitId;
+        await LoadAsync();
+    }
+
+    async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            var productsTask = Api.ListProductsAsync(UserContext.TenantId.Value, ActiveBusinessUnitId);
+            var categoriesTask = Api.ListProductCategoriesAsync(UserContext.TenantId.Value);
+            var familiesTask = Api.ListProductFamiliesAsync(UserContext.TenantId.Value);
+            var tagsTask = Api.ListTagsAsync(UserContext.TenantId.Value);
+            var uomTask = Api.ListUnitOfMeasuresAsync(UserContext.TenantId.Value);
+            await Task.WhenAll(productsTask, categoriesTask, familiesTask, tagsTask, uomTask);
+
+            _buProducts = productsTask.Result?.ToList() ?? [];
+            _categories = categoriesTask.Result?.ToList() ?? [];
+            _families = familiesTask.Result?.ToList() ?? [];
+            _tags = tagsTask.Result?.ToList() ?? [];
+            _unitsOfMeasure = uomTask.Result?.ToList() ?? [];
+        }
+        catch (Exception ex)
+        {
+            _formError = $"Couldn't load form data: {ex.Message}";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    void OnBundleToggle()
+    {
+        if (_createIsBundle && _bundleLines.Count == 0)
+            _bundleLines.Add(new BundleLineDraft());
+    }
+
+    async Task CreateAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_createName))
+        {
+            _formError = "Name is required.";
+            return;
+        }
+        if (_createIsBundle && !_bundleLines.Any(l => l.ComponentProductId.HasValue))
+        {
+            _formError = "A bundle needs at least one component with a product selected.";
+            return;
+        }
+
+        _formError = null;
+        _creating = true;
+        try
+        {
+            var tenantId = UserContext.TenantId.Value;
+
+            var resolvedUomName = _unitsOfMeasure
+                .FirstOrDefault(u => u.UnitOfMeasureId == _createUnitOfMeasureId)?.Name ?? "Each";
+
+            var productId = await Api.CreateProductAsync(new CreateProductRequest(
+                tenantId, ActiveBusinessUnitId, _createName.Trim(), _createCurrency,
+                UserContext.UserId, UserContext.DisplayName, UserContext.Email,
+                string.IsNullOrWhiteSpace(_createCode) ? null : _createCode.Trim(),
+                _createFamilyId, _createPricingMethod, _createIsOptional, _createIsTaxable,
+                resolvedUomName, null, _createCategoryId));
+
+            if (_createTagIds is not null)
+            {
+                foreach (var tagId in _createTagIds)
+                    await Api.AddProductTagAsync(productId, new AddProductTagRequest(tenantId, tagId));
+            }
+
+            if (_createIsBundle)
+            {
+                var components = _bundleLines.Where(l => l.ComponentProductId.HasValue)
+                    .Select(l => new ProductBundleComponentInput(l.ComponentProductId!.Value, l.DefaultQuantity, null, null, l.IsRequired, l.IsPriceRolledUp))
+                    .ToList();
+
+                await Api.CreateProductBundleAsync(productId, new CreateProductBundleRequest(
+                    tenantId, ActiveBusinessUnitId, $"{_createName.Trim()} Bundle",
+                    UserContext.UserId, UserContext.DisplayName, UserContext.Email, components));
+            }
+
+            Notifications.Notify(NotificationSeverity.Success, "Product created");
+            Nav.NavigateTo($"/sales/products/{productId}");
+        }
+        catch (Exception ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _creating = false;
+        }
+    }
+
+    bool _addCategoryExpanded;
+    string _newCategoryName = string.Empty;
+
+    async Task AddCategoryAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_newCategoryName)) return;
+        var id = await Api.CreateProductCategoryAsync(new CreateProductCategoryRequest(
+            UserContext.TenantId.Value, _newCategoryName.Trim(), null, 0));
+        _categories = (await Api.ListProductCategoriesAsync(UserContext.TenantId.Value))?.ToList() ?? [];
+        _createCategoryId = id;
+        _newCategoryName = string.Empty;
+        _addCategoryExpanded = false;
+    }
+
+    bool _addFamilyExpanded;
+    string _newFamilyName = string.Empty;
+
+    async Task AddFamilyAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_newFamilyName)) return;
+        var id = await Api.CreateProductFamilyAsync(new CreateProductFamilyRequest(
+            UserContext.TenantId.Value, _newFamilyName.Trim()));
+        _families = (await Api.ListProductFamiliesAsync(UserContext.TenantId.Value))?.ToList() ?? [];
+        _createFamilyId = id;
+        _newFamilyName = string.Empty;
+        _addFamilyExpanded = false;
+    }
+
+    bool _addTagExpanded;
+    string _newTagName = string.Empty;
+
+    async Task AddTagAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_newTagName)) return;
+        var id = await Api.CreateTagAsync(new CreateTagRequest(UserContext.TenantId.Value, _newTagName.Trim()));
+        _tags = (await Api.ListTagsAsync(UserContext.TenantId.Value))?.ToList() ?? [];
+        _createTagIds = (_createTagIds ?? []).Append(id).ToList();
+        _newTagName = string.Empty;
+        _addTagExpanded = false;
+    }
+
+    bool _addUomExpanded;
+    string _newUomName = string.Empty;
+
+    async Task AddUomAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_newUomName)) return;
+        var id = await Api.CreateUnitOfMeasureAsync(new CreateUnitOfMeasureRequest(
+            UserContext.TenantId.Value, _newUomName.Trim(), null, 0));
+        _unitsOfMeasure = (await Api.ListUnitOfMeasuresAsync(UserContext.TenantId.Value))?.ToList() ?? [];
+        _createUnitOfMeasureId = id;
+        _newUomName = string.Empty;
+        _addUomExpanded = false;
+    }
+
+    class BundleLineDraft
+    {
+        public Guid? ComponentProductId { get; set; }
+        public decimal DefaultQuantity { get; set; } = 1;
+        public bool IsRequired { get; set; } = true;
+        public bool IsPriceRolledUp { get; set; } = true;
+    }
+}

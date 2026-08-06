@@ -132,6 +132,7 @@ public static class SalesEndpoints
 
 
         // ── ADD new route for header updates ──────────────────────────────────────
+
         group.MapPut("/quotes/{quoteId:guid}/header", async (
              Guid quoteId,
              UpdateQuoteHeaderApiRequest req,
@@ -299,7 +300,7 @@ public static class SalesEndpoints
                 ProductCode: req.ProductCode, ProductFamilyId: req.ProductFamilyId,
                 PricingMethod: req.PricingMethod, IsOptional: req.IsOptional,
                 IsTaxable: req.IsTaxable, UnitOfMeasure: req.UnitOfMeasure,
-                WarrantyMonths: req.WarrantyMonths), ct);
+                WarrantyMonths: req.WarrantyMonths, ProductCategoryId: req.ProductCategoryId), ct);
             return Results.Ok(id);
         });
 
@@ -322,7 +323,7 @@ public static class SalesEndpoints
                 ActorEmail: req.ActorEmail,
                 ProductCode: req.ProductCode, ProductFamilyId: req.ProductFamilyId,
                 WarrantyMonths: req.WarrantyMonths, PricingMethod: req.PricingMethod,
-                DefaultQuantity: req.DefaultQuantity), ct);
+                DefaultQuantity: req.DefaultQuantity, ProductCategoryId: req.ProductCategoryId), ct);
             return Results.Ok();
         });
 
@@ -447,7 +448,7 @@ public static class SalesEndpoints
             var result = await mediator.Send(new ListProductsByTenantQuery(tenantId), ct);
             return Results.Ok(result);
         });
-
+                
         // ── Product Families ─────────────────────────────────────────────────
 
         group.MapGet("/product-families", async (
@@ -701,7 +702,8 @@ public sealed record CreateProductApiRequest(
     bool IsOptional = false,
     bool IsTaxable = true,
     string UnitOfMeasure = "Each",
-    int? WarrantyMonths = null);
+    int? WarrantyMonths = null,
+    Guid? ProductCategoryId = null);
 
 public sealed record UpdateProductApiRequest(
     Guid TenantId,
@@ -716,7 +718,8 @@ public sealed record UpdateProductApiRequest(
     Guid? ProductFamilyId = null,
     int? WarrantyMonths = null,
     string? PricingMethod = null,
-    decimal? DefaultQuantity = null);
+    decimal? DefaultQuantity = null,
+    Guid? ProductCategoryId = null);
 
 public sealed record CloneProductApiRequest(
     Guid TenantId,

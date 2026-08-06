@@ -801,7 +801,8 @@ public sealed record CreateProductCommand(
     bool IsOptional = false,
     bool IsTaxable = true,
     string UnitOfMeasure = "Each",
-    int? WarrantyMonths = null) : ICommand<Guid>, IBusinessUnitScoped
+    int? WarrantyMonths = null,
+    Guid? ProductCategoryId = null) : ICommand<Guid>, IBusinessUnitScoped
 {
     Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
 }
@@ -840,7 +841,9 @@ internal sealed class CreateProductHandler(
                 : null,
             pricingMethod: pricingMethod,
             isOptional: command.IsOptional,
-            isTaxable: command.IsTaxable);
+            isTaxable: command.IsTaxable,
+            productCategoryId: command.ProductCategoryId.HasValue 
+            ? new ProductCategoryId(command.ProductCategoryId.Value) : null);
 
         await productRepository.AddAsync(product, ct);
 
@@ -876,7 +879,8 @@ public sealed record UpdateProductCommand(
     Guid? ProductFamilyId = null,
     int? WarrantyMonths = null,
     string? PricingMethod = null,
-    decimal? DefaultQuantity = null) : ICommand, IBusinessUnitScoped
+    decimal? DefaultQuantity = null,
+    Guid? ProductCategoryId = null) : ICommand, IBusinessUnitScoped
 {
     Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
 }
@@ -909,7 +913,9 @@ internal sealed class UpdateProductHandler(
             command.WarrantyMonths,
             modifiedByUserId: command.ActorUserId,
             pricingMethod: pricingMethod,
-            defaultQuantity: command.DefaultQuantity);
+            defaultQuantity: command.DefaultQuantity,
+            productCategoryId: command.ProductCategoryId.HasValue 
+            ? new ProductCategoryId(command.ProductCategoryId.Value) : null);
 
         await productRepository.UpdateAsync(product, ct);
 
@@ -1036,6 +1042,7 @@ public sealed record CreateProductBundleCommand(
 
 internal sealed class CreateProductBundleHandler(
     IProductBundleRepository productBundleRepository,
+    IProductRepository productRepository,     
     ITenantContext tenantContext,
     IMediator mediator) : IRequestHandler<CreateProductBundleCommand, Guid>
 {
@@ -1048,11 +1055,6 @@ internal sealed class CreateProductBundleHandler(
             throw new SalesDomainException(
                 $"Unknown RollUpPricingBehavior '{command.RollUpPricingBehavior}'.");
 
-        // Relies on the Session 1 unique-ParentProductId index — a second
-        // create attempt for a product that already has a bundle will fail
-        // at the database with a unique-constraint violation. Deliberately
-        // not pre-checked here first (would be a race anyway); let the DB
-        // enforce it and surface that as an error to the caller.
         var bundle = ProductBundle.Create(
             tenantId, command.BusinessUnitId, new ProductId(command.ParentProductId),
             command.Name, rollUp);
@@ -1070,6 +1072,15 @@ internal sealed class CreateProductBundleHandler(
         }
 
         await productBundleRepository.AddAsync(bundle, ct);
+
+        // NEW — promote the parent Product to IsBundle=true.
+        var parentProduct = await productRepository.FindByIdAsync(
+            new ProductId(command.ParentProductId), tenantId, ct);
+        if (parentProduct is not null && !parentProduct.IsBundle)
+        {
+            parentProduct.MarkAsBundle();
+            await productRepository.UpdateAsync(parentProduct, ct);
+        }
 
         await mediator.Send(new RecordAuditEntryCommand(
             command.TenantId, tenantContext.CurrentTenantSlug, command.BusinessUnitId,

@@ -1,6 +1,7 @@
 ﻿using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using IESEnterprise.SalesManagement.Domain.Aggregates;
 using IESEnterprise.SalesManagement.Domain.ValueObjects;
+using IESEnterprise.SalesManagement.Infrastructure.Persistence.Repositories;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -34,6 +35,7 @@ public sealed class ProductConfiguration : IEntityTypeConfiguration<Product>
 
         builder.Property(x => x.Name).IsRequired().HasMaxLength(255);
         builder.Property(x => x.IsActive).IsRequired();
+        builder.Property(x => x.IsBundle).IsRequired().HasDefaultValue(false);
         builder.Property(x => x.ProductCode).HasMaxLength(100);
 
         // Decision: Products are BU-linked — product code is unique PER BU,
@@ -52,6 +54,9 @@ public sealed class ProductConfiguration : IEntityTypeConfiguration<Product>
             .HasConversion(SalesValueConverters.NullableCpuSpecificationIdConverter);
         builder.Property(x => x.RegionId)
             .HasConversion(SalesValueConverters.NullableRegionIdConverter);
+        
+        builder.Property(x => x.UnitOfMeasureId)
+            .HasConversion(SalesValueConverters.NullableUnitOfMeasureIdConverter);
 
         builder.Property(x => x.CurrencyCode)
             .IsRequired()
@@ -188,6 +193,7 @@ public sealed class ProductConfiguration : IEntityTypeConfiguration<Product>
         builder.Navigation(x => x.CostTiers).UsePropertyAccessMode(PropertyAccessMode.Field);
 
         builder.Ignore(x => x.DomainEvents);
+        builder.Property(x => x.IsBundle).IsRequired().HasDefaultValue(false);
     }
 }
 

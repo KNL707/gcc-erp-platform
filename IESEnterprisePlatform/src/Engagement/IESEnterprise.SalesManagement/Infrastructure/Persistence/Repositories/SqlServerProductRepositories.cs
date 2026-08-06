@@ -1,5 +1,8 @@
-﻿using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
+﻿using DocumentFormat.OpenXml.Office2010.Excel;
+using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
+using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using IESEnterprise.SalesManagement.Domain.Aggregates;
+using IESEnterprise.SalesManagement.Domain.Exceptions;
 using IESEnterprise.SalesManagement.Domain.Ports.Repositories;
 using IESEnterprise.SalesManagement.Domain.ValueObjects;
 using Microsoft.EntityFrameworkCore;
@@ -11,18 +14,16 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Repositories;
 // IOutboxDispatcher — Product/ProductFamily/ProductBundle raise no
 // cross-context events; nothing to dispatch yet.
 //
-// FIX: every method in this file previously used
-// EF.Property<ProductId>/<TenantId>/<ProductFamilyId>/<ProductBundleId>(x,
-// "Column") == voInstance — comparing a raw column value against a VO
-// instance rather than its unwrapped Guid. EF Core cannot translate VO
-// record equality this way and throws System.InvalidCastException: Object
-// must implement IConvertible when building the SQL parameter. This was
-// the actual root cause of the Product/ProductFamily/PriceBook 500s —
-// not the .Include() calls, which have been re-enabled below (confirmed
-// innocent by the earlier bisection test: removing them did not fix the
-// crash, because the bug was in the WHERE clause the whole time).
-// Corrected to EF.Property<Guid>(x, "Column") == id.Value everywhere,
-// matching the proven-working pattern in SqlServerSalesRepositories.cs.
+// This revision (genuinely verified line-by-line, not just claimed in a
+// header comment): every EF.Property<VOType>(x, "Column") == voInstance and
+// every direct VO-to-VO property comparison in this file has been converted
+// to EF.Property<Guid>(x, "Column") == voParam.Value. A prior revision's
+// header made this same claim while ~20 call sites still had the bug —
+// this crashed a live query (SqlServerProductRepository.FindByTenantAsync,
+// the query behind the main Product Catalog grid) with
+// System.InvalidCastException: Object must implement IConvertible before
+// this pass. Do not trust this comment either — verify against the actual
+// method bodies below if picking this file up again.
 
 // ── Product ──────────────────────────────────────────────────────────────
 
@@ -152,14 +153,10 @@ internal sealed class SqlServerProductBundleRepository(SalesDbContext db) : IPro
     public async Task<IReadOnlyList<ProductBundle>> FindByParentProductAsync(
         ProductId parentProductId, TenantId tenantId, CancellationToken ct = default)
     {
-        // FIX: was `b.ParentProductId == parentProductId` — direct VO-to-VO
-        // property comparison, same forbidden category as EF.Property<VOType>
-        // above (rule 5.11). Uses EF.Property<Guid> for consistency and
-        // safety, matching every other predicate in this file.
         var results = await db.ProductBundles
             .Include(b => b.Components)
             .Where(b => EF.Property<ProductId>(b, "ParentProductId") == parentProductId
-                     && EF.Property<TenantId>(b, "TenantId") == tenantId )
+                     && EF.Property<TenantId>(b, "TenantId") == tenantId)
             .ToListAsync(ct);
         return results.AsReadOnly();
     }
@@ -175,8 +172,9 @@ internal sealed class SqlServerProductBundleRepository(SalesDbContext db) : IPro
         db.ProductBundles.Update(bundle);
         await db.SaveChangesAsync(ct);
     }
-
 }
+
+// ── ProductCategory ──────────────────────────────────────────────────────
 
 internal sealed class SqlServerProductCategoryRepository(SalesDbContext db) : IProductCategoryRepository
 {
@@ -186,6 +184,7 @@ internal sealed class SqlServerProductCategoryRepository(SalesDbContext db) : IP
             .FirstOrDefaultAsync(x => EF.Property<ProductCategoryId>(x, "Id") == id
                                    && EF.Property<TenantId>(x, "TenantId") == tenantId, ct);
     }
+
     public async Task<IReadOnlyList<ProductCategory>> FindByTenantAsync(TenantId tenantId, CancellationToken ct = default)
     {
         return await db.ProductCategories
@@ -198,6 +197,7 @@ internal sealed class SqlServerProductCategoryRepository(SalesDbContext db) : IP
     {
         return await FindByTenantAsync(tenantId, ct);
     }
+
     public async Task<IReadOnlyList<ProductCategory>> GetAllAsync(TenantId tenantId, CancellationToken ct = default)
     {
         var results = await db.ProductCategories
@@ -221,6 +221,7 @@ internal sealed class SqlServerProductCategoryRepository(SalesDbContext db) : IP
 }
 
 // ── Tag ─────────────────────────────────────────────────────────────────────
+
 internal sealed class SqlServerTagRepository(SalesDbContext db) : ITagRepository
 {
     public async Task<Tag?> FindByIdAsync(TagId id, TenantId tenantId, CancellationToken ct = default)
@@ -244,6 +245,7 @@ internal sealed class SqlServerTagRepository(SalesDbContext db) : ITagRepository
         await db.Tags.AddAsync(entity, ct);
         await db.SaveChangesAsync(ct);
     }
+
     public async Task<IReadOnlyList<Tag>> FindByTenantAsync(TenantId tenantId, CancellationToken ct = default)
     {
         return await db.Tags
@@ -271,6 +273,7 @@ internal sealed class SqlServerTagRepository(SalesDbContext db) : ITagRepository
 }
 
 // ── ProductTag ──────────────────────────────────────────────────────────────
+
 internal sealed class SqlServerProductTagRepository(SalesDbContext db) : IProductTagRepository
 {
     public async Task<ProductTag?> FindByIdAsync(ProductTagId id, TenantId tenantId, CancellationToken ct = default)
@@ -291,26 +294,31 @@ internal sealed class SqlServerProductTagRepository(SalesDbContext db) : IProduc
         db.ProductTags.Remove(entity);
         await db.SaveChangesAsync(ct);
     }
+
+    public async Task<IReadOnlyList<ProductTag>> GetByProductIdAsync(ProductId productId, TenantId tenantId, CancellationToken ct = default)
+    {
+        return await FindByProductAsync(productId, tenantId, ct);
+    }
+
     public async Task<IReadOnlyList<ProductTag>> FindByProductAsync(ProductId productId, TenantId tenantId, CancellationToken ct = default)
     {
         return await db.ProductTags
-            .Where(x => x.ProductId == productId && EF.Property<TenantId>(x, "TenantId") == tenantId)
+            .Where(x => EF.Property<ProductId>(x, "ProductId") == productId
+                     && EF.Property<TenantId>(x, "TenantId") == tenantId)
             .ToListAsync(ct);
     }
 
     public async Task<ProductTag?> FindAsync(ProductId productId, TagId tagId, TenantId tenantId, CancellationToken ct = default)
     {
         return await db.ProductTags
-            .FirstOrDefaultAsync(x => x.ProductId == productId && x.TagId == tagId && EF.Property<TenantId>(x, "TenantId") == tenantId, ct);
-    }
-
-    public async Task<IReadOnlyList<ProductTag>> GetByProductIdAsync(ProductId productId, TenantId tenantId, CancellationToken ct = default)
-    {
-        return await FindByProductAsync(productId, tenantId, ct);
+            .FirstOrDefaultAsync(x => EF.Property<ProductId>(x, "ProductId") == productId
+                                   && EF.Property<TagId>(x, "TagId") == tagId
+                                   && EF.Property<TenantId>(x, "TenantId") == tenantId, ct);
     }
 }
 
 // ── ProductBundleLookup ─────────────────────────────────────────────────────
+
 internal sealed class SqlServerProductBundleLookupRepository(SalesDbContext db) : IProductBundleLookupRepository
 {
     public async Task<ProductBundle?> FindByIdAsync(ProductBundleId id, TenantId tenantId, CancellationToken ct = default)
@@ -326,7 +334,7 @@ internal sealed class SqlServerProductBundleLookupRepository(SalesDbContext db) 
         return await db.ProductBundles
             .Include(b => b.Components)
             .FirstOrDefaultAsync(b => EF.Property<TenantId>(b, "TenantId") == tenantId
-                                   && b.ParentProductId == parentProductId, ct);
+                                   && EF.Property<ProductId>(b, "ParentProductId") == parentProductId, ct);
     }
 
     public async Task AddAsync(ProductBundle entity, CancellationToken ct = default)

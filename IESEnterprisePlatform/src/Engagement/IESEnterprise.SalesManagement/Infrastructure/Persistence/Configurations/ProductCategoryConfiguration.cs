@@ -1,5 +1,6 @@
 ﻿using IESEnterprise.SalesManagement.Domain.Aggregates;
 using IESEnterprise.SalesManagement.Domain.ValueObjects;
+using IESEnterprise.SalesManagement.Infrastructure.Persistence.Repositories;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -18,7 +19,7 @@ public sealed class ProductCategoryConfiguration : IEntityTypeConfiguration<Prod
             .HasConversion(SalesValueConverters.TenantIdConverter)
             .IsRequired();
         builder.Property(x => x.ParentCategoryId)
-            .HasConversion(id => id == null ? (Guid?)null : id.Value, v => v == null ? null : new ProductCategoryId(v.Value));
+            .HasConversion(SalesValueConverters.NullableProductCategoryIdConverter);
         builder.Property(x => x.Name).HasMaxLength(200).IsRequired();
         builder.Property(x => x.Path).HasMaxLength(1000).IsRequired();
         builder.Property(x => x.Depth).IsRequired();
@@ -75,12 +76,30 @@ public sealed class ProductTagConfiguration : IEntityTypeConfiguration<ProductTa
             .HasConversion(SalesValueConverters.ProductIdConverter)
             .IsRequired();
         builder.Property(x => x.TagId)
-            .HasConversion(id => id.Value, v => new TagId(v))
+            .HasConversion(SalesValueConverters.NullableTagIdConverter)
             .IsRequired();
+    }
+}
 
-        // No navigation properties to Product/Tag declared here — same
-        // reasoning as OpportunityStageAttachment not being eagerly joined
-        // to Opportunity. Prevents duplicate tagging of the same product.
-        builder.HasIndex(x => new { x.ProductId, x.TagId }).IsUnique();
+public sealed class UnitOfMeasureConfiguration : IEntityTypeConfiguration<UnitOfMeasure>
+{
+    public void Configure(EntityTypeBuilder<UnitOfMeasure> builder)
+    {
+        builder.ToTable("UnitsOfMeasure");   // matches the DbSet name already in SalesDbContext
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id)
+            .HasConversion(id => id.Value, v => new UnitOfMeasureId(v))            
+            .HasColumnName("Id");
+        builder.Property(x => x.TenantId)
+            .HasConversion(SalesValueConverters.TenantIdConverter)
+            .IsRequired();
+        builder.Property(x => x.Name).HasMaxLength(100).IsRequired();
+        builder.Property(x => x.Description).HasMaxLength(500);
+        builder.Property(x => x.IsActive).IsRequired();
+        builder.Property(x => x.SortOrder).IsRequired();
+
+        // Same rationale as TagConfiguration's own unique index — prevents
+        // duplicate "Each"/"Each " entries per tenant.
+        builder.HasIndex(x => new { x.TenantId, x.Name }).IsUnique();
     }
 }

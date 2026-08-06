@@ -23,7 +23,7 @@ else
     @if (ShowBreadcrumbAndBack)
     {
         <RadzenBreadCrumb class="rz-mb-2">
-            <RadzenBreadCrumbItem Text="Product Catalog" Path="/catalog/products" />
+            <RadzenBreadCrumbItem Text="Product Catalog" Path="/sales/products" />
             <RadzenBreadCrumbItem Text="@_product.Name" />
         </RadzenBreadCrumb>
     }
@@ -206,10 +206,56 @@ else
             </RadzenTabsItem>
 
             <RadzenTabsItem Text="Related Price Rules">
-                <RadzenDataGrid TItem="ProductPriceRuleDto" Data="@_priceRules" AllowPaging="false" Density="Density.Compact">
+                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" class="rz-mb-2">
+                    <RadzenButton Text="New Rule" Icon="add" ButtonStyle="ButtonStyle.Primary"
+                                    Size="ButtonSize.Small" Click="@(() => _showCreateRule = true)" />
+                </RadzenStack>
+
+                @if (_showCreateRule)
+                {
+                    <RadzenCard class="rz-mb-3">
+                        <RadzenStack Gap="1rem">
+                            <RadzenText TextStyle="TextStyle.H6">New Price Rule for this Product</RadzenText>
+                            <RadzenText TextStyle="TextStyle.Caption">
+                                A <code>Product.Id</code> condition scoping this rule to the current product is added
+                                automatically — no need to type it in. Add further conditions later from
+                                <a href="/sales/pricing-rules">Pricing Rules &amp; Discount Schedules</a> if this rule
+                                needs to be narrowed further.
+                            </RadzenText>
+
+                            <RadzenFormField Text="Name" Variant="Variant.Outlined">
+                                <RadzenTextBox @bind-Value="_newRuleName" Style="width:100%;" />
+                            </RadzenFormField>
+
+                            <RadzenStack Orientation="Orientation.Horizontal" Gap="1rem">
+                                <RadzenFormField Text="Discount %" Variant="Variant.Outlined">
+                                    <RadzenNumeric TValue="decimal" @bind-Value="_newRuleDiscountPercent" Min="0" Max="100" />
+                                </RadzenFormField>
+                                <RadzenFormField Text="Priority" Variant="Variant.Outlined"
+                                                    Title="Lower runs first. If multiple rules match the same line, the lowest-priority match wins.">
+                                    <RadzenNumeric TValue="int" @bind-Value="_newRulePriority" Min="0" />
+                                </RadzenFormField>
+                            </RadzenStack>
+
+                            <RadzenFormField Text="Restrict to current Business Unit" Variant="Variant.Outlined">
+                                <RadzenSwitch @bind-Value="_newRuleRestrictToBu" />
+                            </RadzenFormField>
+
+                            <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
+                                <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
+                                                Click="@(() => _showCreateRule = false)" />
+                                <RadzenButton Text="Create" ButtonStyle="ButtonStyle.Primary"
+                                                IsBusy="@_savingRule" Click="@CreateRuleForProductAsync" />
+                            </RadzenStack>
+                        </RadzenStack>
+                    </RadzenCard>
+                }
+                <RadzenDataGrid TItem="ProductPriceRuleDto" Data="@_priceRules" AllowPaging="false" Density="Density.Compact"
+                                EmptyText="No price rules scoped to this product yet.">
                     <Columns>
                         <RadzenDataGridColumn TItem="ProductPriceRuleDto" Property="Name" Title="Rule" Width="220px" />
                         <RadzenDataGridColumn TItem="ProductPriceRuleDto" Property="DiscountPercent" Title="Discount %" Width="110px" />
+                        <RadzenDataGridColumn TItem="ProductPriceRuleDto" Property="Priority" Title="Priority" Width="90px" />
                         <RadzenDataGridColumn TItem="ProductPriceRuleDto" Property="IsActive" Title="Active" Width="80px" />
                     </Columns>
                 </RadzenDataGrid>
@@ -251,11 +297,69 @@ else
                     </RadzenColumn>
                     <RadzenColumn Size="12" SizeMD="4">
                         <RadzenLabel Text="Unit of Measure" />
-                        <RadzenTextBox @bind-Value="_editUom" Style="width:100%" />
+                        <RadzenDropDown @bind-Value="_editUnitOfMeasureId" Data="@_unitsOfMeasure" TextProperty="Name"
+                                        ValueProperty="UnitOfMeasureId" AllowClear="true" Style="width:100%" />
+                        @if (!_addUomExpanded)
+                        {
+                            <RadzenButton Text="+ New Unit" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                                            Click="@(() => _addUomExpanded = true)" class="rz-mt-1" />
+                        }
+                        else
+                        {
+                            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" class="rz-mt-1">
+                                <RadzenTextBox @bind-Value="_newUomName" Placeholder="e.g. Each, Hour, License" Style="flex:1" />
+                                <RadzenButton Text="Add" ButtonStyle="ButtonStyle.Primary" Size="ButtonSize.Small" Click="@AddUomAsync" />
+                                <RadzenButton Text="✕" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                                                Click="@(() => _addUomExpanded = false)" />
+                            </RadzenStack>
+                        }
                     </RadzenColumn>
                     <RadzenColumn Size="12" SizeMD="4">
                         <RadzenLabel Text="Warranty (months)" />
                         <RadzenNumeric @bind-Value="_editWarrantyMonths" Style="width:100%" />
+                    </RadzenColumn>
+                </RadzenRow>
+                <RadzenRow>
+                    <RadzenColumn Size="12" SizeMD="4">
+                        <RadzenLabel Text="Category" />
+                        <RadzenDropDown @bind-Value="_editCategoryId" Data="@_categories" Style="width:100%" />
+                    </RadzenColumn>
+                        <RadzenColumn Size="12" SizeMD="6" class="rz-mt-4">
+                            @if (!_addCategoryExpanded)
+                            {
+                                <RadzenButton Text="+ New Category" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                                              Click="@(() => _addCategoryExpanded = true)" />
+                            }
+                            else
+                            {
+                                <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem">
+                                    <RadzenTextBox @bind-Value="_newCategoryName" Placeholder="Category name" Style="flex:1" />
+                                    <RadzenButton Text="Add" ButtonStyle="ButtonStyle.Primary" Size="ButtonSize.Small" Click="@AddCategoryAsync" />
+                                    <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                                                  Click="@(() => _addCategoryExpanded = false)" />
+                                </RadzenStack>
+                            }
+                        </RadzenColumn>
+                </RadzenRow>
+                <RadzenRow>
+                    <RadzenColumn Size="12" SizeMD="6">
+                        <RadzenLabel Text="Product Family" />
+                        <RadzenDropDown @bind-Value="_editFamilyId" Data="@_families" TextProperty="Name"
+                                        ValueProperty="ProductFamilyId" AllowClear="true" Style="width:100%" />
+                        @if (!_addFamilyExpanded)
+                        {
+                            <RadzenButton Text="+ New Family" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                                            Click="@(() => _addFamilyExpanded = true)" class="rz-mt-1" />
+                        }
+                        else
+                        {
+                            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" class="rz-mt-1">
+                                <RadzenTextBox @bind-Value="_newFamilyName" Placeholder="Family name" Style="flex:1" />
+                                <RadzenButton Text="Add" ButtonStyle="ButtonStyle.Primary" Size="ButtonSize.Small" Click="@AddFamilyAsync" />
+                                <RadzenButton Text="✕" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                                                Click="@(() => _addFamilyExpanded = false)" />
+                            </RadzenStack>
+                        }
                     </RadzenColumn>
                 </RadzenRow>
                 @if (_product.IsPricingMethodEditable)
@@ -297,10 +401,20 @@ else
     List<ProductPriceBookEntryDto> _priceBookEntries = [];
     List<ProductPriceRuleDto> _priceRules = [];
     List<AuditEntrySummaryDto> _auditEntries = [];
+    bool _showCreateRule;
+    bool _savingRule;
+    string _newRuleName = string.Empty;
+    decimal _newRuleDiscountPercent;
+    int _newRulePriority;
+    bool _newRuleRestrictToBu;
 
     bool _showEdit, _addLineExpanded;
     string _editName = string.Empty, _editCode = string.Empty, _editCurrency = "USD", _editUom = "Each", _editPricingMethod = "List";
     int? _editWarrantyMonths;
+    Guid? _editCategoryId;                                    
+    List<ProductCategoryDto> _categories = [];                
+    bool _addCategoryExpanded;                                
+    string _newCategoryName = string.Empty;
 
     Guid? _newLineProductId;
     decimal _newLineQty = 1;
@@ -326,19 +440,25 @@ else
         if (_product is null) return;
 
         var familiesTask = Api.ListProductFamiliesAsync(TenantId);
+        var categoriesTask = Api.ListProductCategoriesAsync(TenantId);
         var tagsTask = Api.ListTagsAsync(TenantId);
         var buProductsTask = Api.ListProductsAsync(TenantId, BusinessUnitId);
         var priceBooksTask = Api.GetPriceBooksForProductAsync(ProductId, TenantId);
         var priceRulesTask = Api.GetPriceRulesForProductAsync(ProductId, TenantId);
         var auditTask = Api.GetProductAuditEntriesAsync(ProductId, TenantId);
-        await Task.WhenAll(familiesTask, tagsTask, buProductsTask, priceBooksTask, priceRulesTask, auditTask);
+        var uomTask = Api.ListUnitOfMeasuresAsync(TenantId);
+
+        
+        await Task.WhenAll(familiesTask, categoriesTask, tagsTask, buProductsTask, priceBooksTask, priceRulesTask, auditTask, uomTask);
 
         _families = familiesTask.Result?.ToList() ?? [];
+        _categories = categoriesTask.Result?.ToList() ?? [];
         _allTags = tagsTask.Result?.ToList() ?? [];
         _buProducts = buProductsTask.Result?.ToList() ?? [];
         _priceBookEntries = priceBooksTask.Result?.ToList() ?? [];
         _priceRules = priceRulesTask.Result?.ToList() ?? [];
         _auditEntries = auditTask.Result?.ToList() ?? [];
+        _unitsOfMeasure = uomTask.Result?.ToList() ?? [];
     }
 
     List<ProductBundleComponentDto> SortedComponents() =>
@@ -410,11 +530,22 @@ else
         }
     }
 
+    Guid? _editFamilyId;
+    bool _addFamilyExpanded;
+    string _newFamilyName = string.Empty;
+
+    List<UnitOfMeasureDto> _unitsOfMeasure = [];
+    Guid? _editUnitOfMeasureId;
+    bool _addUomExpanded;
+    string _newUomName = string.Empty;
+
     void OpenEdit()
     {
         _editName = _product!.Name;
         _editCode = _product.ProductCode ?? string.Empty;
         _editCurrency = _product.CurrencyCode;
+        _editCategoryId = _product.ProductCategoryId;
+        _editFamilyId = _product.ProductFamilyId;
         _editUom = _product.UnitOfMeasure;
         _editWarrantyMonths = _product.WarrantyMonths;
         _editPricingMethod = _product.PricingMethod;
@@ -426,12 +557,15 @@ else
         _saving = true;
         try
         {
+            var resolvedUomName = _unitsOfMeasure.FirstOrDefault(u => u.UnitOfMeasureId == _editUnitOfMeasureId)?.Name 
+            ?? _editUom;
+
             await Api.UpdateProductAsync(_product!.ProductId, new UpdateProductRequest(
-                TenantId, BusinessUnitId, _editName.Trim(), _editCurrency, _editUom,
+                TenantId, BusinessUnitId, _editName.Trim(), _editCurrency, resolvedUomName,
                 UserContext.UserId, UserContext.DisplayName, UserContext.Email,
                 string.IsNullOrWhiteSpace(_editCode) ? null : _editCode.Trim(),
-                _product.ProductFamilyId, _editWarrantyMonths,
-                _product.IsPricingMethodEditable ? _editPricingMethod : null));
+                _editFamilyId, _editWarrantyMonths,
+                _product.IsPricingMethodEditable ? _editPricingMethod : null, null, _editCategoryId));
 
             _showEdit = false;
             await LoadAsync();
@@ -484,6 +618,27 @@ else
         }
     }
 
+    async Task AddCategoryAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_newCategoryName)) return;
+        var id = await Api.CreateProductCategoryAsync(new CreateProductCategoryRequest(
+            TenantId, _newCategoryName.Trim(), null, 0));
+        _categories = (await Api.ListProductCategoriesAsync(TenantId))?.ToList() ?? [];
+        _editCategoryId = id;
+        _newCategoryName = string.Empty;
+        _addCategoryExpanded = false;
+    }
+
+    async Task AddFamilyAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_newFamilyName)) return;
+        var id = await Api.CreateProductFamilyAsync(new CreateProductFamilyRequest(TenantId, _newFamilyName.Trim()));
+        _families = (await Api.ListProductFamiliesAsync(TenantId))?.ToList() ?? [];
+        _editFamilyId = id;
+        _newFamilyName = string.Empty;
+        _addFamilyExpanded = false;
+    }
+
     async Task AddTagAsync(Guid? tagId)
     {
         if (!tagId.HasValue) return;
@@ -491,10 +646,71 @@ else
         await LoadAsync();
     }
 
+    async Task CreateRuleForProductAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_newRuleName))
+        {
+            NotificationService.Notify(NotificationSeverity.Warning, "Validation", "Name is required.");
+            return;
+        }
+
+        _savingRule = true;
+        try
+        {
+            var ruleId = await Api.CreatePriceRuleAsync(new CreatePriceRuleRequest(
+                TenantId, _newRuleName, _newRuleDiscountPercent,
+                _newRuleRestrictToBu ? BusinessUnitId : null, _newRulePriority));
+
+            // Pre-fill exactly one condition scoping the new rule to this product —
+            // the entire reason to create it from this tab instead of navigating to
+            // the standalone Pricing Rules screen. Operator name resolved from the
+            // real PriceRuleOperator enum at runtime rather than hardcoding a
+            // guessed member name (e.g. "Equals" vs "Eq") — same defensive pattern
+            // PricingRules.razor itself uses to populate its operator dropdown.
+            var equalityOperator =
+                Enum.GetValues<IESEnterprise.SalesManagement.Domain.ValueObjects.PriceRuleOperator>()
+                    .Select(v => v.ToString())
+                    .FirstOrDefault(o => o.Contains("Equal", StringComparison.OrdinalIgnoreCase))
+                ?? Enum.GetValues<IESEnterprise.SalesManagement.Domain.ValueObjects.PriceRuleOperator>()
+                    .Select(v => v.ToString())
+                    .First();
+
+            await Api.AddPriceRuleConditionAsync(ruleId, new AddPriceRuleConditionRequest(
+                TenantId, "Product.Id", equalityOperator, ProductId.ToString()));
+
+            NotificationService.Notify(NotificationSeverity.Success, "Created",
+                "Price rule created and scoped to this product.");
+
+            _showCreateRule = false;
+            _newRuleName = string.Empty;
+            _newRuleDiscountPercent = 0;
+            _newRulePriority = 0;
+            _newRuleRestrictToBu = false;
+
+            var result = await Api.GetPriceRulesForProductAsync(ProductId, TenantId);
+            _priceRules = result?.ToList() ?? [];
+        }
+        catch (Exception ex)
+        {
+            NotificationService.Notify(NotificationSeverity.Error, "Error", ex.Message);
+        }
+        finally { _savingRule = false; }
+    }
+
     async Task RemoveTagAsync(Guid tagId)
     {
         await Api.RemoveProductTagAsync(_product!.ProductId, tagId, TenantId);
         await LoadAsync();
+    }
+
+    async Task AddUomAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_newUomName)) return;
+        var id = await Api.CreateUnitOfMeasureAsync(new CreateUnitOfMeasureRequest(TenantId, _newUomName.Trim(), null, 0));
+        _unitsOfMeasure = (await Api.ListUnitOfMeasuresAsync(TenantId))?.ToList() ?? [];
+        _editUnitOfMeasureId = id;
+        _newUomName = string.Empty;
+        _addUomExpanded = false;
     }
 
     static BadgeStyle LifecycleStyle(string status) => status switch

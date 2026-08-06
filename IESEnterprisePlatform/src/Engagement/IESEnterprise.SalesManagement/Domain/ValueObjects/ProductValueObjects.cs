@@ -106,3 +106,8 @@ public sealed record ProductTagId(Guid Value)
 {
     public static ProductTagId New() => new(Guid.NewGuid());
 }
+
+public sealed record UnitOfMeasureId(Guid Value)
+{
+    public static UnitOfMeasureId New() => new(Guid.NewGuid());
+}

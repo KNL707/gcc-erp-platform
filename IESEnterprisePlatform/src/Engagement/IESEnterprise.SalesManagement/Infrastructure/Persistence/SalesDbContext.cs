@@ -1,6 +1,7 @@
 using IESEnterprise.Platform.Multitenancy;
 using IESEnterprise.SalesManagement.Domain.Aggregates;
 using IESEnterprise.SalesManagement.Infrastructure.Persistence.Configurations;
+using IESEnterprise.SalesManagement.Infrastructure.Persistence.Repositories;
 using Microsoft.EntityFrameworkCore;
 
 namespace IESEnterprise.SalesManagement.Infrastructure.Persistence;
@@ -29,7 +30,10 @@ public sealed class SalesDbContext : DbContext
     public DbSet<ProductCategory> ProductCategories => Set<ProductCategory>();
     public DbSet<Tag> Tags => Set<Tag>();
     public DbSet<ProductTag> ProductTags => Set<ProductTag>();
-    
+    public DbSet<UnitOfMeasure> UnitsOfMeasure => Set<UnitOfMeasure>();
+    public DbSet<ProductAttribute> ProductAttributes => Set<ProductAttribute>();
+
+
     public SalesDbContext(
         DbContextOptions<SalesDbContext> options,
         ITenantSchemaResolver schemaResolver)
@@ -62,7 +66,7 @@ public sealed class SalesDbContext : DbContext
         modelBuilder.ApplyConfiguration(new ProductCategoryConfiguration());
         modelBuilder.ApplyConfiguration(new TagConfiguration());
         modelBuilder.ApplyConfiguration(new ProductTagConfiguration());
-
+        modelBuilder.ApplyConfiguration(new UnitOfMeasureConfiguration());
         // No global query filters — removed to prevent IConvertible / Sanitize
         // crash in EF Core 10 when TenantId VO passes through ValueConverter.
         // Every repository method includes explicit TenantId + BusinessUnitId

@@ -76,6 +76,7 @@ public static class SalesManagementExtensions
         services.AddScoped<ITagRepository, SqlServerTagRepository>();
         services.AddScoped<IProductTagRepository, SqlServerProductTagRepository>();
         services.AddScoped<IProductBundleLookupRepository, SqlServerProductBundleLookupRepository>();
+        services.AddScoped<IUnitOfMeasureRepository, SqlServerUnitOfMeasureRepository>();  
 
         return services;
     }

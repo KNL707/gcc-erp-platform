@@ -1,18 +1,3 @@
-@*
-    Rebuilt structurally to match SalesQuotes.razor, verified line-for-line
-    against your real file — not guessed:
-    - Pattern B (ICurrentUserContext + CascadingParameter ActiveBusinessUnitId),
-      not TenantAwareComponentBase, matching SalesQuotes.razor's own choice
-      (ProductWorkspace.razor uses Pattern A, matching QuoteWorkspace.razor).
-    - RadzenCard + RadzenDataGrid, real RadzenBadge/BadgeStyle for status,
-      no hand-rolled colored spans.
-    - Master-detail row expansion via a <Template> sibling to <Columns> —
-      Radzen's real mechanism, not the LoadChildData hierarchy I used before.
-    - Create panel is an inline RadzenCard, not a modal overlay — that was
-      always the wrong pattern; SalesQuotes.razor confirms the real one.
-    - NotificationService.Notify(severity, title, message) two-arg form for
-      errors, matching every real call site in SalesQuotes.razor.
-*@
 @page "/sales/products"
 @using IESEnterprise.Web.Services
 @inject IESEnterprise.Web.Services.ApiClient Api
@@ -27,7 +12,8 @@
 
     <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween">
         <RadzenText TextStyle="TextStyle.H5">Product Catalog</RadzenText>
-        <RadzenButton Text="Create Product" Icon="add" ButtonStyle="ButtonStyle.Primary" Click="@OpenCreatePanel" />
+        <RadzenButton Text="Create Product" Icon="add" ButtonStyle="ButtonStyle.Primary"
+                      Click="@(() => Nav.NavigateTo("/sales/products/create"))" />
     </RadzenStack>
 
     @if (_loading)
@@ -41,9 +27,11 @@
     else
     {
         <RadzenCard>
-            <RadzenDataGrid Data="@_products" TItem="ProductSummaryDto"
+            <RadzenDataGrid @ref="_grid" Data="@_products" TItem="ProductSummaryDto"
                             AllowSorting="true" AllowPaging="true" PageSize="20"
-                            GridLines="DataGridGridLines.Horizontal">
+                            AllowFiltering="true" FilterMode="FilterMode.Advanced"
+                            GridLines="DataGridGridLines.Horizontal"
+                            >
                 <Columns>
                     <RadzenDataGridColumn TItem="ProductSummaryDto" Property="Name" Title="Name" Width="200px">
                         <Template Context="p">
@@ -63,7 +51,19 @@
                             <RadzenBadge BadgeStyle="@LifecycleStyle(p.LifecycleStatus)" Text="@p.LifecycleStatus" />
                         </Template>
                     </RadzenDataGridColumn>
-                    <RadzenDataGridColumn TItem="ProductSummaryDto" Width="120px" Title="Actions" TextAlign="TextAlign.Center">
+                    <RadzenDataGridColumn TItem="ProductSummaryDto" Property="IsBundleParent" Title="Bundle" Width="90px" TextAlign="TextAlign.Center">
+                        <Template Context="p">
+                            @if (p.IsBundleParent)
+                            {
+                                <RadzenBadge BadgeStyle="BadgeStyle.Info" Text="Bundle" />
+                            }
+                            else
+                            {
+                                <span>—</span>
+                            }
+                        </Template>
+                    </RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="ProductSummaryDto" Width="120px" Title="Actions" TextAlign="TextAlign.Center" Filterable="false" Sortable="false">
                         <Template Context="p">
                             <RadzenStack Orientation="Orientation.Horizontal" Gap="0.25rem" JustifyContent="JustifyContent.Center">
                                 <RadzenButton Icon="visibility" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light"
@@ -83,126 +83,36 @@
                     </RadzenDataGridColumn>
                 </Columns>
                 <Template Context="product">
-                    @* Master-detail row expansion — same mechanism as SalesQuotes.razor:
-                       a Template sibling to Columns, reusing the standalone workspace
-                       component so list-expansion and the /catalog/products/{id} page
-                       are pixel-identical, not two maintained UIs. *@
-                    <div style="padding:1rem 0.5rem">
-                        <ProductWorkspace ProductId="@product.ProductId" ShowBreadcrumbAndBack="false"
-                                          OnCloned="@(async (Guid newId) => { await LoadAsync(); Nav.NavigateTo($"/sales/products/{newId}"); })" />
+                    @* Lightweight nested bundle-components grid — lazy-loaded
+                       on expand, cached per product so re-expanding doesn't
+                       re-fetch. Only meaningful for bundle rows. *@
+                    <div style="padding:0.75rem 1rem">
+                        @if (!product.IsBundleParent)
+                        {
+                            <RadzenText TextStyle="TextStyle.Caption">Not a bundle — no components to show.</RadzenText>
+                        }
+                        else if (!_bundleComponentsByProduct.TryGetValue(product.ProductId, out var components))
+                        {
+                            <RadzenText TextStyle="TextStyle.Caption">Loading components...</RadzenText>
+                        }
+                        else if (components.Count == 0)
+                        {
+                            <RadzenText TextStyle="TextStyle.Caption">Bundle has no components yet.</RadzenText>
+                        }
+                        else
+                        {
+                            <RadzenDataGrid Data="@components" TItem="ProductBundleComponentDto" AllowPaging="false" Density="Density.Compact">
+                                <Columns>
+                                    <RadzenDataGridColumn TItem="ProductBundleComponentDto" Property="ComponentProductName" Title="Component" Width="220px" />
+                                    <RadzenDataGridColumn TItem="ProductBundleComponentDto" Property="DefaultQuantity" Title="Qty" Width="80px" />
+                                    <RadzenDataGridColumn TItem="ProductBundleComponentDto" Property="IsRequired" Title="Required" Width="90px" />
+                                    <RadzenDataGridColumn TItem="ProductBundleComponentDto" Property="IsPriceRolledUp" Title="Rolled-up" Width="100px" />
+                                </Columns>
+                            </RadzenDataGrid>
+                        }
                     </div>
                 </Template>
             </RadzenDataGrid>
-        </RadzenCard>
-    }
-
-    @if (_showCreate)
-    {
-        <RadzenCard>
-            <RadzenStack Gap="1rem">
-                <RadzenText TextStyle="TextStyle.H6">Create Product</RadzenText>
-
-                <RadzenRow>
-                    <RadzenColumn Size="12" SizeMD="6">
-                        <RadzenLabel Text="Name *" />
-                        <RadzenTextBox @bind-Value="_createName" Style="width:100%" />
-                    </RadzenColumn>
-                    <RadzenColumn Size="12" SizeMD="6">
-                        <RadzenLabel Text="Product Code" />
-                        <RadzenTextBox @bind-Value="_createCode" Style="width:100%" />
-                    </RadzenColumn>
-                </RadzenRow>
-
-                <RadzenRow>
-                    <RadzenColumn Size="12" SizeMD="4">
-                        <RadzenLabel Text="Currency" />
-                        <RadzenDropDown @bind-Value="_createCurrency" Data="@_currencyOptions" Style="width:100%" />
-                    </RadzenColumn>
-                    <RadzenColumn Size="12" SizeMD="4">
-                        <RadzenLabel Text="Category" />
-                        <RadzenDropDownDataGrid @bind-Value="_createCategoryId" Data="@_categories" TextProperty="Path"
-                                                 ValueProperty="ProductCategoryId" AllowFiltering="true" AllowClear="true"
-                                                 Style="width:100%" Placeholder="Search categories..." />
-                    </RadzenColumn>
-                    <RadzenColumn Size="12" SizeMD="4">
-                        <RadzenLabel Text="Product Family" />
-                        <RadzenDropDown @bind-Value="_createFamilyId" Data="@_families" TextProperty="Name"
-                                        ValueProperty="ProductFamilyId" AllowClear="true" Style="width:100%" />
-                    </RadzenColumn>
-                </RadzenRow>
-
-                <RadzenRow>
-                    <RadzenColumn Size="12">
-                        <RadzenLabel Text="Tags" />
-                        <RadzenDropDownDataGrid @bind-Value="_createTagIds" Data="@_tags" TextProperty="Name" ValueProperty="TagId"
-                                                 Multiple="true" AllowFiltering="true" Style="width:100%" Placeholder="Add tags..." />
-                    </RadzenColumn>
-                </RadzenRow>
-
-                <RadzenRow>
-                    <RadzenColumn Size="12" SizeMD="6">
-                        <RadzenLabel Text="Pricing Method" />
-                        <RadzenDropDown @bind-Value="_createPricingMethod" Data="@_pricingMethodOptions" Style="width:100%" />
-                    </RadzenColumn>
-                    <RadzenColumn Size="12" SizeMD="6">
-                        <RadzenLabel Text="Unit of Measure" />
-                        <RadzenTextBox @bind-Value="_createUom" Style="width:100%" />
-                    </RadzenColumn>
-                </RadzenRow>
-
-                <RadzenStack Orientation="Orientation.Horizontal" Gap="1.5rem" AlignItems="AlignItems.Center">
-                    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
-                        <input type="checkbox" id="isOptional" @bind="_createIsOptional" />
-                        <label for="isOptional" style="cursor:pointer;user-select:none">Optional line item</label>
-                    </RadzenStack>
-                    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
-                        <input type="checkbox" id="isTaxable" @bind="_createIsTaxable" />
-                        <label for="isTaxable" style="cursor:pointer;user-select:none">Taxable</label>
-                    </RadzenStack>
-                </RadzenStack>
-
-                <hr class="rz-my-1" />
-
-                <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
-                    <input type="checkbox" id="isBundle" @bind="_createIsBundle" @bind:after="OnBundleToggle" />
-                    <label for="isBundle" style="cursor:pointer;user-select:none">This is a bundle</label>
-                </RadzenStack>
-
-                @if (_createIsBundle)
-                {
-                    <RadzenCard Variant="Variant.Outlined">
-                        @foreach (var line in _bundleLines)
-                        {
-                            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" AlignItems="AlignItems.Center" class="rz-mb-2">
-                                <RadzenDropDownDataGrid Data="@_buProducts" TextProperty="Name" ValueProperty="ProductId"
-                                                         @bind-Value="line.ComponentProductId" AllowFiltering="true"
-                                                         Placeholder="Search products in this BU..." Style="flex:2" />
-                                <RadzenNumeric @bind-Value="line.DefaultQuantity" Min="1" Style="width:80px" />
-                                <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.25rem">
-                                    <input type="checkbox" @bind="line.IsRequired" /><span style="font-size:0.8rem">Req'd</span>
-                                </RadzenStack>
-                                <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.25rem">
-                                    <input type="checkbox" @bind="line.IsPriceRolledUp" /><span style="font-size:0.8rem">Rolled-up</span>
-                                </RadzenStack>
-                                <RadzenButton Icon="delete" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light"
-                                              Click="@(() => _bundleLines.Remove(line))" />
-                            </RadzenStack>
-                        }
-                        <RadzenButton Text="Add Component Line" Icon="add" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light"
-                                      Click="@(() => _bundleLines.Add(new BundleLineDraft()))" />
-                    </RadzenCard>
-                }
-
-                @if (_formError is not null)
-                {
-                    <RadzenAlert AlertStyle="AlertStyle.Danger" AllowClose="false">@_formError</RadzenAlert>
-                }
-
-                <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" JustifyContent="JustifyContent.End">
-                    <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Click="@(() => _showCreate = false)" />
-                    <RadzenButton Text="Create" ButtonStyle="ButtonStyle.Primary" IsBusy="@_creating" Click="@CreateAsync" />
-                </RadzenStack>
-            </RadzenStack>
         </RadzenCard>
     }
 </RadzenStack>
@@ -215,30 +125,16 @@
     bool _loading = true;
     string? _error;
     List<ProductSummaryDto> _products = [];
-    List<ProductCategoryDto> _categories = [];
     List<ProductFamilyDto> _families = [];
-    List<TagDto> _tags = [];
-    List<ProductSummaryDto> _buProducts = [];
 
-    bool _showCreate;
-    bool _creating;
-    string? _formError;
+    RadzenDataGrid<ProductSummaryDto>? _grid;
 
-    string _createName = string.Empty;
-    string _createCode = string.Empty;
-    string _createCurrency = "USD";
-    Guid? _createCategoryId;
-    Guid? _createFamilyId;
-    IEnumerable<Guid>? _createTagIds;
-    string _createPricingMethod = "List";
-    string _createUom = "Each";
-    bool _createIsOptional;
-    bool _createIsTaxable = true;
-    bool _createIsBundle;
-    List<BundleLineDraft> _bundleLines = [];
-
-    readonly string[] _currencyOptions = ["USD", "AED", "SAR", "BHD"];
-    readonly string[] _pricingMethodOptions = ["List", "Fixed", "PercentOfTotal", "Block", "Subscription"];
+    // Lazy-loaded, per-product bundle component cache. A missing key means
+    // "not loaded yet" (triggers the loading state); the load is fired from
+    // the Template render path below via a fire-and-forget task guarded so
+    // it only starts once per product.
+    readonly Dictionary<Guid, List<ProductBundleComponentDto>> _bundleComponentsByProduct = new();
+    readonly HashSet<Guid> _bundleComponentsLoading = new();
 
     protected override async Task OnInitializedAsync()
     {
@@ -260,16 +156,13 @@
         try
         {
             var productsTask = Api.ListProductsAsync(UserContext.TenantId.Value, ActiveBusinessUnitId);
-            var categoriesTask = Api.ListProductCategoriesAsync(UserContext.TenantId.Value);
             var familiesTask = Api.ListProductFamiliesAsync(UserContext.TenantId.Value);
-            var tagsTask = Api.ListTagsAsync(UserContext.TenantId.Value);
-            await Task.WhenAll(productsTask, categoriesTask, familiesTask, tagsTask);
+            await Task.WhenAll(productsTask, familiesTask);
 
             _products = productsTask.Result?.ToList() ?? [];
-            _categories = categoriesTask.Result?.ToList() ?? [];
             _families = familiesTask.Result?.ToList() ?? [];
-            _tags = tagsTask.Result?.ToList() ?? [];
-            _buProducts = _products;
+            _bundleComponentsByProduct.Clear();
+            _bundleComponentsLoading.Clear();
         }
         catch (Exception ex)
         {
@@ -293,86 +186,6 @@
         _ => BadgeStyle.Light
     };
 
-    void OpenCreatePanel()
-    {
-        _createName = string.Empty;
-        _createCode = string.Empty;
-        _createCurrency = "USD";
-        _createCategoryId = null;
-        _createFamilyId = null;
-        _createTagIds = null;
-        _createPricingMethod = "List";
-        _createUom = "Each";
-        _createIsOptional = false;
-        _createIsTaxable = true;
-        _createIsBundle = false;
-        _bundleLines = [];
-        _formError = null;
-        _showCreate = true;
-    }
-
-    void OnBundleToggle()
-    {
-        if (_createIsBundle && _bundleLines.Count == 0)
-            _bundleLines.Add(new BundleLineDraft());
-    }
-
-    async Task CreateAsync()
-    {
-        if (string.IsNullOrWhiteSpace(_createName))
-        {
-            _formError = "Name is required.";
-            return;
-        }
-        if (_createIsBundle && !_bundleLines.Any(l => l.ComponentProductId.HasValue))
-        {
-            _formError = "A bundle needs at least one component with a product selected.";
-            return;
-        }
-
-        _formError = null;
-        _creating = true;
-        try
-        {
-            var tenantId = UserContext.TenantId.Value;
-            var productId = await Api.CreateProductAsync(new CreateProductRequest(
-                tenantId, ActiveBusinessUnitId, _createName.Trim(), _createCurrency,
-                UserContext.UserId, UserContext.DisplayName, UserContext.Email,
-                string.IsNullOrWhiteSpace(_createCode) ? null : _createCode.Trim(),
-                _createFamilyId, _createPricingMethod, _createIsOptional, _createIsTaxable,
-                _createUom, null, _createCategoryId));
-
-            if (_createTagIds is not null)
-            {
-                foreach (var tagId in _createTagIds)
-                    await Api.AddProductTagAsync(productId, new AddProductTagRequest(tenantId, tagId));
-            }
-
-            if (_createIsBundle)
-            {
-                var components = _bundleLines.Where(l => l.ComponentProductId.HasValue)
-                    .Select(l => new ProductBundleComponentInput(l.ComponentProductId!.Value, l.DefaultQuantity, null, null, l.IsRequired, l.IsPriceRolledUp))
-                    .ToList();
-
-                await Api.CreateProductBundleAsync(productId, new CreateProductBundleRequest(
-                    tenantId, ActiveBusinessUnitId, $"{_createName.Trim()} Bundle",
-                    UserContext.UserId, UserContext.DisplayName, UserContext.Email, components));
-            }
-
-            _showCreate = false;
-            Notifications.Notify(NotificationSeverity.Success, "Product created");
-            await LoadAsync();
-        }
-        catch (Exception ex)
-        {
-            _formError = ex.Message;
-        }
-        finally
-        {
-            _creating = false;
-        }
-    }
-
     async Task ToggleActiveAsync(ProductSummaryDto p)
     {
         try
@@ -391,11 +204,40 @@
         }
     }
 
-    class BundleLineDraft
+    // Called from the row-expand Template above. RadzenDataGrid's row
+    // Template re-renders on every expand/collapse, so this is guarded by
+    // _bundleComponentsLoading to avoid firing a duplicate fetch per render
+    // while the first one is still in flight.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        public Guid? ComponentProductId { get; set; }
-        public decimal DefaultQuantity { get; set; } = 1;
-        public bool IsRequired { get; set; } = true;
-        public bool IsPriceRolledUp { get; set; } = true;
+        var pendingLoads = _products
+            .Where(p => p.IsBundleParent
+                     && !_bundleComponentsByProduct.ContainsKey(p.ProductId)
+                     && !_bundleComponentsLoading.Contains(p.ProductId))
+            .ToList();
+
+        foreach (var p in pendingLoads)
+        {
+            _bundleComponentsLoading.Add(p.ProductId);
+            _ = LoadBundleComponentsAsync(p.ProductId);
+        }
+    }
+
+    async Task LoadBundleComponentsAsync(Guid productId)
+    {
+        try
+        {
+            var detail = await Api.GetProductDetailAsync(productId, UserContext.TenantId.Value);
+            _bundleComponentsByProduct[productId] = detail?.Bundle?.Components?.ToList() ?? [];
+        }
+        catch
+        {
+            _bundleComponentsByProduct[productId] = [];
+        }
+        finally
+        {
+            _bundleComponentsLoading.Remove(productId);
+            await InvokeAsync(StateHasChanged);
+        }
     }
 }

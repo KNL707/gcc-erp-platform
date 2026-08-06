@@ -1,5 +1,6 @@
 ﻿using IESEnterprise.Api.Endpoints;
 using IESEnterprise.CampaignManagement.Application.Commands;
+using IESEnterprise.SalesManagement.Application.Commands;
 using IESEnterprise.SalesManagement.Application.Queries;
 using IESEnterprise.SalesManagement.Domain.ValueObjects;
 using IESEnterprise.Web.Auth;
@@ -848,6 +849,16 @@ public sealed class ApiClient
     public Task<Guid> CreateProductFamilyAsync(
         CreateProductFamilyRequest request, CancellationToken ct = default) =>
         PostStructAsync<CreateProductFamilyRequest, Guid>("/api/sales/product-families", request, ct);
+
+    public Task<IReadOnlyList<UnitOfMeasureDto>?> ListUnitOfMeasuresAsync(Guid tenantId, CancellationToken ct = default)
+    {
+        var qs = BuildQueryString(("tenantId", tenantId.ToString()));
+        return GetAsync<IReadOnlyList<UnitOfMeasureDto>>($"/api/sales/units-of-measure{qs}", ct);
+    }
+
+    public Task<Guid> CreateUnitOfMeasureAsync(CreateUnitOfMeasureRequest request, CancellationToken ct = default) =>
+        PostStructAsync<CreateUnitOfMeasureRequest, Guid>("/api/sales/units-of-measure", request, ct);
+
 
     // =========================================================================
     // SALES — Product Categories (NEW — hierarchical, tenant-global, mirrors
@@ -1908,18 +1919,14 @@ public sealed record CreateProductRequest(Guid TenantId, Guid BusinessUnitId, st
                                         Guid ActorUserId, string ActorDisplayName, string ActorEmail,
                                         string? ProductCode = null, Guid? ProductFamilyId = null,
                                         string PricingMethod = "List", bool IsOptional = false, bool IsTaxable = true,
-                                        string UnitOfMeasure = "Each", int? WarrantyMonths = null,
-                                        // NEW trailing field. Product.Create() (domain) already accepts
-                                        // productCategoryId as of this patch — but the CreateProductHandler
-                                        // that actually calls Product.Create() is a file I don't have, so
-                                        // this field will be silently ignored server-side until one line is
-                                        // added there to pass it through. Flagging, not hiding.
+                                        string UnitOfMeasure = "Each", int? WarrantyMonths = null,                                        
                                         Guid? ProductCategoryId = null);
 public sealed record UpdateProductRequest(Guid TenantId, Guid BusinessUnitId, string Name, string CurrencyCode,
                                         string UnitOfMeasure, Guid ActorUserId, string ActorDisplayName, string ActorEmail,
                                         string? ProductCode = null,
                                         Guid? ProductFamilyId = null, int? WarrantyMonths = null,
-                                        string? PricingMethod = null, decimal? DefaultQuantity = null);
+                                        string? PricingMethod = null, decimal? DefaultQuantity = null,
+                                        Guid? ProductCategoryId = null);
 public sealed record CloneProductRequest(Guid TenantId, Guid BusinessUnitId, Guid ActorUserId,
                                         string ActorDisplayName, string ActorEmail, string? NewName = null);
 
@@ -1940,7 +1947,7 @@ public sealed record ProductBundleComponentDto(
     Guid ComponentId,
     Guid ComponentProductId,
     string ComponentProductName,
-    int DefaultQuantity,
+    decimal DefaultQuantity,
     bool IsRequired,
     bool IsPriceRolledUp,
     decimal? MinQuantity, 
@@ -1949,7 +1956,7 @@ public sealed record ProductBundleComponentDto(
 {
     // if DefaultQuantity/IsRequired/IsPriceRolledUp were positional-record params,
     // they're already init-only by default — override with plain get/set:
-    public int DefaultQuantity { get; set; } = DefaultQuantity;
+    public decimal DefaultQuantity { get; set; } = DefaultQuantity;
     public bool IsRequired { get; set; } = IsRequired;
     public bool IsPriceRolledUp { get; set; } = IsPriceRolledUp;
 }
@@ -2018,6 +2025,8 @@ public sealed record AuditEntrySummaryDto(Guid AuditEntryId, string Action, Guid
                                           string ActorEmail, string? DetailsJson, DateTimeOffset OccurredAt);
 public sealed record ProductLifecycleRequest(Guid TenantId, Guid BusinessUnitId);
 public sealed record CreateProductFamilyRequest(Guid TenantId, string Name, string? Description = null, int SortOrder = 0);
+public sealed record UnitOfMeasureDto(Guid UnitOfMeasureId, string Name, string? Description, bool IsActive, int SortOrder);
+public sealed record CreateUnitOfMeasureRequest(Guid TenantId, string Name, string? Description, int SortOrder);
 public sealed record ProductSummaryDto([property: JsonPropertyName("Id")] Guid ProductId,
                                 string Name,string? ProductCode,bool IsActive,string PricingMethod, Guid? ProductFamilyId,
                                 string LifecycleStatus = "Active",string? CategoryPath = null, bool IsBundleParent = false);

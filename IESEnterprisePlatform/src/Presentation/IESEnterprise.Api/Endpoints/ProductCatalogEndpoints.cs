@@ -71,13 +71,13 @@ public static class ProductCatalogEndpoints
             return Results.NoContent();
         });
 
+
         productTags.MapPost("/{productId:guid}/bundle/components", async (Guid productId, AddBundleComponentRequest req, IMediator mediator, CancellationToken ct) =>
         {
             var id = await mediator.Send(new AddBundleComponentCommand(
-                req.TenantId, req.BusinessUnitId, productId, req.Component.ComponentProductId,
-                req.Component.DefaultQuantity, req.Component.MinQuantity, req.Component.MaxQuantity,
-                req.Component.IsRequired, req.Component.IsPriceRolledUp,
-                req.ActorUserId, req.ActorDisplayName, req.ActorEmail), ct);
+                req.TenantId, req.BusinessUnitId, productId,
+                req.ActorUserId, req.ActorDisplayName, req.ActorEmail,
+                req.Component), ct);
             return Results.Created($"/api/sales/products/bundle/components/{id}", id);
         });
 
@@ -87,8 +87,8 @@ public static class ProductCatalogEndpoints
         {
             await mediator.Send(new UpdateBundleComponentCommand(
                 req.TenantId, req.BusinessUnitId, componentId,
-                req.DefaultQuantity, req.MinQuantity, req.MaxQuantity, req.IsRequired, req.IsPriceRolledUp,
-                req.ActorUserId, req.ActorDisplayName, req.ActorEmail), ct);
+                req.ActorUserId, req.ActorDisplayName, req.ActorEmail,
+                req.DefaultQuantity, req.MinQuantity, req.MaxQuantity, req.IsRequired, req.IsPriceRolledUp), ct);
             return Results.NoContent();
         });
 
@@ -107,6 +107,65 @@ public static class ProductCatalogEndpoints
             await mediator.Send(new MoveBundleComponentCommand(
                 req.TenantId, req.BusinessUnitId, componentId, req.Direction), ct);
             return Results.NoContent();
+        });
+
+        var unitsOfMeasure = app.MapGroup("/api/sales/units-of-measure").WithTags("UnitsOfMeasure").AllowAnonymous();
+
+        unitsOfMeasure.MapGet("", async ([FromQuery] Guid tenantId, IMediator mediator, CancellationToken ct) =>
+        {
+            if (tenantId == Guid.Empty) return Results.BadRequest(new { errors = new[] { "tenantId is required." } });
+            return Results.Ok(await mediator.Send(new ListUnitOfMeasuresQuery(tenantId), ct));
+        });
+
+        unitsOfMeasure.MapPost("", async (CreateUnitOfMeasureRequest req, IMediator mediator, CancellationToken ct) =>
+        {
+            var id = await mediator.Send(new CreateUnitOfMeasureCommand(req.TenantId, req.Name, req.Description, req.SortOrder), ct);
+            return Results.Created($"/api/sales/units-of-measure/{id}", id);
+        });
+
+        unitsOfMeasure.MapPut("/{id:guid}/deactivate", async (Guid id, DeactivateUnitOfMeasureRequest req, IMediator mediator, CancellationToken ct) =>
+        {
+            await mediator.Send(new DeactivateUnitOfMeasureCommand(req.TenantId, id), ct);
+            return Results.NoContent();
+        });
+
+        var exportGroup = app.MapGroup("/api/sales/products").WithTags("ProductsExport").AllowAnonymous();
+
+        exportGroup.MapGet("/export", async (
+            [FromQuery] Guid tenantId, [FromQuery] Guid businessUnitId, IMediator mediator, CancellationToken ct) =>
+        {
+            if (tenantId == Guid.Empty || businessUnitId == Guid.Empty)
+                return Results.BadRequest(new { errors = new[] { "tenantId and businessUnitId are required." } });
+
+            var products = await mediator.Send(new ListProductsQuery(tenantId, businessUnitId), ct);
+
+            using var workbook = new ClosedXML.Excel.XLWorkbook();
+            var sheet = workbook.Worksheets.Add("Products");
+
+            string[] headers = ["Name", "Code", "Category", "Pricing Method", "Lifecycle", "Bundle"];
+            for (var i = 0; i < headers.Length; i++)
+                sheet.Cell(1, i + 1).Value = headers[i];
+
+            var row = 2;
+            foreach (var p in products)
+            {
+                sheet.Cell(row, 1).Value = p.Name;
+                sheet.Cell(row, 2).Value = p.ProductCode ?? "";
+                sheet.Cell(row, 3).Value = p.CategoryPath ?? "";
+                sheet.Cell(row, 4).Value = p.PricingMethod;
+                sheet.Cell(row, 5).Value = p.LifecycleStatus;
+                sheet.Cell(row, 6).Value = p.IsBundleParent ? "Yes" : "No";
+                row++;
+            }
+            sheet.Columns().AdjustToContents();
+
+            using var stream = new MemoryStream();
+            workbook.SaveAs(stream);
+            stream.Position = 0;
+
+            return Results.File(stream.ToArray(),
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                $"products-{DateTime.UtcNow:yyyyMMdd}.xlsx");
         });
     }
 }
@@ -132,13 +191,16 @@ public sealed record TransitionProductLifecycleRequest(Guid TenantId, Guid Busin
 // its own `using`). Declaring a second one in this namespace shadowed the
 // real one for every file sharing this namespace, including SalesEndpoints.cs
 // itself. Reusing the real type below instead.
+
 public sealed record AddBundleComponentRequest(
     Guid TenantId, Guid BusinessUnitId, Guid ActorUserId, string ActorDisplayName, string ActorEmail,
     ProductBundleComponentInput Component);
 
 public sealed record UpdateBundleComponentRequest(
     Guid TenantId, Guid BusinessUnitId, Guid ActorUserId, string ActorDisplayName, string ActorEmail,
-    decimal DefaultQuantity, decimal? MinQuantity, decimal? MaxQuantity,
-    bool IsRequired, bool IsPriceRolledUp);
+    decimal DefaultQuantity, decimal? MinQuantity, decimal? MaxQuantity, bool IsRequired, bool IsPriceRolledUp);
 
 public sealed record MoveBundleComponentRequest(Guid TenantId, Guid BusinessUnitId, int Direction);
+
+public sealed record CreateUnitOfMeasureRequest(Guid TenantId, string Name, string? Description, int SortOrder);
+public sealed record DeactivateUnitOfMeasureRequest(Guid TenantId);
