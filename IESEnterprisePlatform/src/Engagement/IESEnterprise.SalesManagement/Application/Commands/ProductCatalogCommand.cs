@@ -1,10 +1,4 @@
-﻿// ASSUMPTION FLAG: ICommand, ICommand<T>, IBusinessUnitScoped, and the
-// [Permission] attribute are used exactly as documented across every other
-// bounded context in this codebase (CRM, EnterpriseStructure, Security), but
-// I don't have this project's actual file defining them. Point this `using`
-// at wherever they really live — likely IESEnterprise.Platform.SharedKernel
-// or an Application.Abstractions namespace.
-using IESEnterprise.AuditLog.Application.Commands;
+﻿using IESEnterprise.AuditLog.Application.Commands;
 using IESEnterprise.Platform.Multitenancy;
 using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
@@ -148,179 +142,30 @@ internal sealed class TransitionProductLifecycleHandler(IProductRepository produ
     }
 }
 
-[Permission("Sales:ManageProducts")]
-public sealed record AddBundleComponentCommand(
-    Guid TenantId,
-    Guid BusinessUnitId,
-    Guid ProductId,
-    Guid ActorUserId,
-    string ActorDisplayName,
-    string ActorEmail,
-    ProductBundleComponentInput Component) : ICommand<Guid>, IBusinessUnitScoped
-{
-    Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
-}
 
-internal sealed class AddBundleComponentHandler(
-    IProductBundleRepository productBundleRepository,
-    ITenantContext tenantContext,
-    IMediator mediator) : IRequestHandler<AddBundleComponentCommand, Guid>
-{
-    public async Task<Guid> Handle(AddBundleComponentCommand command, CancellationToken ct)
-    {
-        var tenantId = new TenantId(command.TenantId);
 
-        // Same SingleOrDefault-is-intentional reasoning as CloneProductHandler —
-        // the Session 1 unique-ParentProductId index guarantees at most one row;
-        // if this ever throws, that invariant was violated and needs fixing,
-        // not swallowing.
-        var bundles = await productBundleRepository.FindByParentProductAsync(
-            new ProductId(command.ProductId), tenantId, ct);
-        var bundle = bundles.SingleOrDefault()
-            ?? throw new SalesDomainException(
-                $"Product '{command.ProductId}' does not have a bundle to add a component to.");
 
-        var c = command.Component;
-        var added = bundle.AddComponent(
-            new ProductId(c.ComponentProductId), c.DefaultQuantity,
-            c.MinQuantity, c.MaxQuantity, c.IsRequired, c.IsPriceRolledUp);
-
-        await productBundleRepository.UpdateAsync(bundle, ct);
-
-        await mediator.Send(new RecordAuditEntryCommand(
-            command.TenantId, tenantContext.CurrentTenantSlug, command.BusinessUnitId,
-            SourceContext: "Sales", Action: "BundleComponentAdded", command.ActorUserId,
-            command.ActorDisplayName, command.ActorEmail,
-            EntityType: "Product", EntityId: command.ProductId.ToString(),
-            EntityDescription: $"Added component to bundle '{bundle.Name}'"), ct);
-
-        return added.Id.Value;
-    }
-}
+// ── CreateProductFamilyCommand ─────────────────────────────────────────────────
+// Deliberately tenant-global — ProductFamily.cs's own header comment confirms
+// this (product categorization shared across all BUs, unlike Product itself).
+// No IBusinessUnitScoped — no BusinessUnitId exists on this command at all.
 
 [Permission("Sales:ManageProducts")]
-public sealed record UpdateBundleComponentCommand(
+public sealed record CreateProductFamilyCommand(
     Guid TenantId,
-    Guid BusinessUnitId,
-    Guid ComponentId,
-    Guid ActorUserId,
-    string ActorDisplayName,
-    string ActorEmail,
-    decimal DefaultQuantity,
-    decimal? MinQuantity,
-    decimal? MaxQuantity,
-    bool IsRequired,
-    bool IsPriceRolledUp) : ICommand, IBusinessUnitScoped
-{
-    Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
-}
+    string Name,
+    string? Description = null,
+    int SortOrder = 0) : ICommand<Guid>;
 
-internal sealed class UpdateBundleComponentHandler(
-    IProductBundleLookupRepository productBundleLookupRepository,
-    ITenantContext tenantContext,
-    IMediator mediator) : IRequestHandler<UpdateBundleComponentCommand, Unit>
+internal sealed class CreateProductFamilyHandler(
+    IProductFamilyRepository familyRepository) : IRequestHandler<CreateProductFamilyCommand, Guid>
 {
-    public async Task<Unit> Handle(UpdateBundleComponentCommand command, CancellationToken ct)
+    public async Task<Guid> Handle(CreateProductFamilyCommand command, CancellationToken ct)
     {
         var tenantId = new TenantId(command.TenantId);
-        var componentId = new ProductBundleComponentId(command.ComponentId);
-
-        var bundle = await productBundleLookupRepository.FindByComponentIdAsync(componentId, tenantId, ct)
-            ?? throw new SalesDomainException($"Bundle component '{command.ComponentId}' was not found.");
-
-        // Last-required-component guard lives inside UpdateComponent() itself
-        // (e.g. flipping IsRequired=false on the last required line) — not
-        // re-checked here, same delegation pattern as everywhere else.
-        bundle.UpdateComponent(
-            componentId, command.DefaultQuantity, command.MinQuantity, command.MaxQuantity,
-            command.IsRequired, command.IsPriceRolledUp);
-
-        await productBundleLookupRepository.UpdateAsync(bundle, ct);
-
-        await mediator.Send(new RecordAuditEntryCommand(
-            command.TenantId, tenantContext.CurrentTenantSlug, command.BusinessUnitId,
-            SourceContext: "Sales", Action: "BundleComponentUpdated", command.ActorUserId,
-            command.ActorDisplayName, command.ActorEmail,
-            EntityType: "Product", EntityId: bundle.ParentProductId.Value.ToString(),
-            EntityDescription: $"Updated a component on bundle '{bundle.Name}'"), ct);
-
-        return Unit.Value;
-    }
-}
-
-[Permission("Sales:ManageProducts")]
-public sealed record RemoveBundleComponentCommand(
-    Guid TenantId,
-    Guid BusinessUnitId,
-    Guid ComponentId,
-    Guid ActorUserId,
-    string ActorDisplayName,
-    string ActorEmail) : ICommand, IBusinessUnitScoped
-{
-    Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
-}
-
-internal sealed class RemoveBundleComponentHandler(
-    IProductBundleLookupRepository productBundleLookupRepository,
-    ITenantContext tenantContext,
-    IMediator mediator) : IRequestHandler<RemoveBundleComponentCommand, Unit>
-{
-    public async Task<Unit> Handle(RemoveBundleComponentCommand command, CancellationToken ct)
-    {
-        var tenantId = new TenantId(command.TenantId);
-        var componentId = new ProductBundleComponentId(command.ComponentId);
-
-        var bundle = await productBundleLookupRepository.FindByComponentIdAsync(componentId, tenantId, ct)
-            ?? throw new SalesDomainException($"Bundle component '{command.ComponentId}' was not found.");
-
-        // RemoveComponent() itself guards against removing the last required
-        // component — surfaces as a SalesDomainException from inside the
-        // aggregate, not re-checked here.
-        bundle.RemoveComponent(componentId);
-
-        await productBundleLookupRepository.UpdateAsync(bundle, ct);
-
-        await mediator.Send(new RecordAuditEntryCommand(
-            command.TenantId, tenantContext.CurrentTenantSlug, command.BusinessUnitId,
-            SourceContext: "Sales", Action: "BundleComponentRemoved", command.ActorUserId,
-            command.ActorDisplayName, command.ActorEmail,
-            EntityType: "Product", EntityId: bundle.ParentProductId.Value.ToString(),
-            EntityDescription: $"Removed a component from bundle '{bundle.Name}'"), ct);
-
-        return Unit.Value;
-    }
-}
-
-[Permission("Sales:ManageProducts")]
-public sealed record MoveBundleComponentCommand(
-    Guid TenantId,
-    Guid BusinessUnitId,
-    Guid ComponentId,
-    int Direction) : ICommand, IBusinessUnitScoped
-{
-    Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
-}
-
-internal sealed class MoveBundleComponentHandler(
-    IProductBundleLookupRepository productBundleLookupRepository)
-    : IRequestHandler<MoveBundleComponentCommand, Unit>
-{
-    public async Task<Unit> Handle(MoveBundleComponentCommand command, CancellationToken ct)
-    {
-        var tenantId = new TenantId(command.TenantId);
-        var componentId = new ProductBundleComponentId(command.ComponentId);
-
-        if (command.Direction is not (-1 or 1))
-            throw new SalesDomainException("Direction must be -1 (up) or +1 (down).");
-
-        var bundle = await productBundleLookupRepository.FindByComponentIdAsync(componentId, tenantId, ct)
-            ?? throw new SalesDomainException($"Bundle component '{command.ComponentId}' was not found.");
-
-        
-        bundle.MoveComponent(componentId, command.Direction);
-
-        await productBundleLookupRepository.UpdateAsync(bundle, ct);
-        return Unit.Value;
+        var family = ProductFamily.Create(tenantId, command.Name, command.Description, command.SortOrder);
+        await familyRepository.AddAsync(family, ct);
+        return family.Id.Value;
     }
 }
 

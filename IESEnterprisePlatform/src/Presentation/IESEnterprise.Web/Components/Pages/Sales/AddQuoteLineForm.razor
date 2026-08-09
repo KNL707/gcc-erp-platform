@@ -1,13 +1,15 @@
 @using IESEnterprise.Web.Services
 @using IESEnterprise.Web.Models
+@inject ApiClient Api
+@inject IESEnterprise.Web.Auth.ICurrentUserContext UserContext
 
 <RadzenStack Gap="0.75rem">
     <RadzenRow>
         <RadzenColumn Size="12">
             <RadzenLabel Text="Product" />
-            <RadzenDropDown TValue="Guid?" @bind-Value="_productId"
-                            Data="@ValidProducts" TextProperty="Name" ValueProperty="ProductId"
-                            Style="width:40%" Placeholder="Select a product..." />
+            <RadzenDropDownDataGrid TValue="Guid?" @bind-Value="_productId" Change="@OnProductChanged"
+                                    Data="@ValidProducts" TextProperty="Name" ValueProperty="ProductId"
+                                    AllowFiltering="true" Style="width:40%" Placeholder="Select a product..." />
         </RadzenColumn>
         <RadzenColumn Size="12">
             <RadzenLabel Text="Description" />
@@ -18,6 +20,24 @@
             <RadzenNumeric TValue="int" @bind-Value="_quantity" Min="1" Style="width:100px" />
         </RadzenColumn>
     </RadzenRow>
+
+    @if (_selectedIsBundleParent)
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Info" Variant="Variant.Flat" Size="AlertSize.Small" AllowClose="false">
+            @if (_loadingBundleComponents)
+            {
+                <text>Loading bundle components...</text>
+            }
+            else if (_bundleComponents.Count > 0)
+            {
+                <text>This is a bundle. Adding it will add the bundle as one line, with @_bundleComponents.Count required component(s) nested underneath it: @string.Join(", ", _bundleComponents.Where(c => c.IsRequired).Select(c => c.ComponentProductName)).</text>
+            }
+            else
+            {
+                <text>This is a bundle with no components configured yet — only the bundle line itself will be added.</text>
+            }
+        </RadzenAlert>
+    }
 
     @if (!string.IsNullOrEmpty(_error))
     {
@@ -34,15 +54,61 @@
 @code {
     [Parameter] public IReadOnlyList<ProductSummaryDto> Products { get; set; } = [];
     [Parameter] public EventCallback<AddQuoteLineFormResult> OnAdd { get; set; }
+    [Parameter] public EventCallback<(Guid ProductBundleId, int Quantity)> OnAddBundle { get; set; }
     [Parameter] public EventCallback OnCancel { get; set; }
 
     private Guid? _productId;
     private string _description = "";
     private int _quantity = 1;
     private string? _error;
+    private bool _selectedIsBundleParent;
+    private Guid? _selectedBundleId;
+    private bool _loadingBundleComponents;
+    private List<ProductBundleComponentDto> _bundleComponents = [];
 
     private IEnumerable<ProductSummaryDto> ValidProducts =>
         (Products ?? []).Where(p => p.ProductId != Guid.Empty).DistinctBy(p => p.ProductId);
+
+    // Fires when the picker's selection changes. Detects whether the newly
+    // selected product is a bundle parent and, if so, fetches its components
+    // up front so the banner above can tell the user what's about to happen
+    // before they click Add — not a surprise after the fact.
+    private async Task OnProductChanged(object value)
+    {
+        _bundleComponents = [];
+        _selectedIsBundleParent = false;
+        _selectedBundleId = null;
+
+        if (_productId is not Guid id || id == Guid.Empty) return;
+
+        var product = ValidProducts.FirstOrDefault(p => p.ProductId == id);
+        if (product is null || !product.IsBundleParent) return;
+
+        _selectedIsBundleParent = true;
+        _loadingBundleComponents = true;
+        try
+        {
+            var detail = await Api.GetProductDetailAsync(id, UserContext.TenantId.Value);
+            // ProductBundle is its own aggregate — BundleId is NOT the same
+            // as ProductId (the parent product). AddBundleToQuoteCommand
+            // needs the bundle's own id, not the product's.
+            _selectedBundleId = detail?.Bundle?.BundleId;
+            _bundleComponents = detail?.Bundle?.Components?.ToList() ?? [];
+        }
+        catch
+        {
+            // Same defensive pattern used elsewhere in this codebase (rule
+            // 5.28) — a lookup failure here shouldn't block adding the
+            // bundle line itself, it just means we can't show/expand its
+            // components. The banner's "no components configured yet"
+            // branch covers this gracefully.
+            _bundleComponents = [];
+        }
+        finally
+        {
+            _loadingBundleComponents = false;
+        }
+    }
 
     private async Task Submit()
     {
@@ -53,16 +119,35 @@
             return;
         }
 
-        var result = new AddQuoteLineFormResult(
-            Description: _description,
-            Quantity: _quantity,
-            UnitPrice: 0m,
-            ProductId: _productId
-        );
+        // Bundles route through AddBundleToQuoteCommand (via OnAddBundle),
+        // which adds the bundle's own line PLUS true child lines
+        // (ParentQuoteLineId set correctly) for each required component,
+        // and applies the bundle's RollUpPricingBehavior so components
+        // don't double the quote total. This REPLACES an earlier, incorrect
+        // approach that called OnAdd once per component as flat sibling
+        // lines with no parent linkage — that duplicated pricing and
+        // rendered "No components." under the bundle row because nothing
+        // was ever actually nested.
+        if (_selectedIsBundleParent && _selectedBundleId is Guid bundleId)
+        {
+            await OnAddBundle.InvokeAsync((bundleId, _quantity));
+        }
+        else
+        {
+            var result = new AddQuoteLineFormResult(
+                Description: _description,
+                Quantity: _quantity,
+                UnitPrice: 0m,
+                ProductId: _productId
+            );
+            await OnAdd.InvokeAsync(result);
+        }
 
-        await OnAdd.InvokeAsync(result);
         _productId = null;
         _description = "";
         _quantity = 1;
+        _selectedIsBundleParent = false;
+        _selectedBundleId = null;
+        _bundleComponents = [];
     }
 }

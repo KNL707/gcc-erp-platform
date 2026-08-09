@@ -129,6 +129,7 @@ else
         {
                 <AddQuoteLineForm Products="_products"
                                   OnAdd="@AddLineAsync"
+                                  OnAddBundle="@AddBundleAsync"
                                   OnCancel="@(() => { _addLineExpanded = false; return Task.CompletedTask; })" />
             <hr class="rz-my-3" />
                 <RadzenButton Text="+ Add Line" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
@@ -458,6 +459,38 @@ else
             _quote?.PriceBookId));   
         _addLineExpanded = false;
         await LoadAsync();
+    }
+
+    // Bundle products go through the dedicated AddBundleToQuoteCommand, not
+    // AddQuoteLineAsync in a loop — that was the earlier (wrong) approach.
+    // This command adds the bundle's own line plus one true CHILD line per
+    // required component (ParentQuoteLineId set correctly), and applies the
+    // bundle's RollUpPricingBehavior (Sum vs ParentPriceOnly) so components
+    // don't silently double the quote total. Requires the quote to already
+    // have a PriceBookId set (same requirement as any priced line) — if not,
+    // this throws server-side with a clear message rather than silently
+    // falling back to manual/unpriced lines.
+    private async Task AddBundleAsync((Guid ProductBundleId, int Quantity) bundleSelection)
+    {
+        if (_quote?.PriceBookId is null)
+        {
+            NotificationService.Notify(NotificationSeverity.Error, "Error",
+                "This quote has no Price Book selected — set one before adding a bundle.");
+            return;
+        }
+
+        try
+        {
+            await Api.AddBundleToQuoteAsync(QuoteId, new AddBundleToQuoteRequest(
+                TenantId, BusinessUnitId, bundleSelection.ProductBundleId, _quote.PriceBookId.Value,
+                bundleSelection.Quantity));
+            _addLineExpanded = false;
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            NotificationService.Notify(NotificationSeverity.Error, "Could not add bundle", ex.Message);
+        }
     }
 
     private async Task SubmitForApprovalAsync()

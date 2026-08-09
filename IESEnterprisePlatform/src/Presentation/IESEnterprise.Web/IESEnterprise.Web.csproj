@@ -23,7 +23,7 @@
 		<!--
       OpenIddict version MUST match the server (Api project) version exactly.
       Api uses OpenIddict.AspNetCore 5.4.0 / OpenIddict.EntityFrameworkCore 5.4.0.
-      Web was incorrectly on 7.5.0 — downgraded to 5.4.0 to match.
+      Web was incorrectly on 7.5.0 ï¿½ downgraded to 5.4.0 to match.
       Mismatched versions cause OIDC discovery and token validation failures at runtime.
     -->
 		<PackageReference Include="OpenIddict.Client.SystemNetHttp" Version="7.6.0" />
@@ -35,6 +35,7 @@
 	<ItemGroup>
 		<ProjectReference Include="..\..\Platform\IESEnterprise.Platform.Provisioning\IESEnterprise.Platform.Provisioning.csproj" />
 		<ProjectReference Include="..\IESEnterprise.Api\IESEnterprise.Api.csproj" />
+		<ProjectReference Include="..\IESEnterprise.McpServer\IESEnterprise.McpServer.csproj" />
 		<ProjectReference Include="..\IESEnterprise.ServiceDefaults\IESEnterprise.ServiceDefaults.csproj" />
 
 		<!-- Platform -->

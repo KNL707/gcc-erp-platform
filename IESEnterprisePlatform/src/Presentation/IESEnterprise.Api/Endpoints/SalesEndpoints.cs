@@ -379,6 +379,72 @@ public static class SalesEndpoints
             return Results.Ok(id);
         });
 
+        //group.MapPost("/products/{productId:guid}/bundle/components", async (
+        //    Guid productId,
+        //    AddBundleComponentApiRequest req,
+        //    IMediator mediator,
+        //    CancellationToken ct) =>
+        //{
+        //    if (req.TenantId == Guid.Empty || req.BusinessUnitId == Guid.Empty)
+        //        return Results.BadRequest("tenantId and businessUnitId are required.");
+        //    if (req.ActorUserId == Guid.Empty)
+        //        return Results.BadRequest("actorUserId is required.");
+
+        //    var result = await mediator.Send(new AddBundleComponentCommand(
+        //        req.TenantId, req.BusinessUnitId, productId,
+        //        req.ActorUserId, req.ActorDisplayName, req.ActorEmail, req.Component), ct);
+        //    return Results.Ok(result);
+        //});
+
+        group.MapPut("/products/bundle/components/{componentId:guid}", async (
+            Guid componentId,
+            UpdateBundleComponentApiRequest req,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            if (req.TenantId == Guid.Empty || req.BusinessUnitId == Guid.Empty)
+                return Results.BadRequest("tenantId and businessUnitId are required.");
+            if (req.ActorUserId == Guid.Empty)
+                return Results.BadRequest("actorUserId is required.");
+
+            var result = await mediator.Send(new UpdateBundleComponentCommand(
+                req.TenantId, req.BusinessUnitId, componentId,
+                req.ActorUserId, req.ActorDisplayName, req.ActorEmail,
+                req.DefaultQuantity, req.MinQuantity, req.MaxQuantity,
+                req.IsRequired, req.IsPriceRolledUp), ct);
+            return Results.Ok(result);
+        });
+
+        group.MapDelete("/products/bundle/components/{componentId:guid}", async (
+            Guid componentId,
+            [FromQuery] Guid tenantId, [FromQuery] Guid businessUnitId,
+            [FromQuery] Guid actorUserId, [FromQuery] string actorDisplayName, [FromQuery] string actorEmail,
+            IMediator mediator, CancellationToken ct) =>
+        {
+            if (tenantId == Guid.Empty || businessUnitId == Guid.Empty)
+                return Results.BadRequest("tenantId and businessUnitId are required.");
+            if (actorUserId == Guid.Empty)
+                return Results.BadRequest("actorUserId is required.");
+
+            await mediator.Send(new RemoveBundleComponentCommand(
+                tenantId, businessUnitId, componentId, actorUserId, actorDisplayName, actorEmail), ct);
+            return Results.Ok();
+        });
+
+        group.MapPut("/products/bundle/components/{componentId:guid}/move", async (
+            Guid componentId,
+            MoveBundleComponentApiRequest req,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            if (req.TenantId == Guid.Empty || req.BusinessUnitId == Guid.Empty)
+                return Results.BadRequest("tenantId and businessUnitId are required.");
+
+            await mediator.Send(new MoveBundleComponentCommand(
+                req.TenantId, req.BusinessUnitId, componentId, req.Direction), ct);
+            return Results.Ok();
+        });
+
         group.MapGet("/products/{productId:guid}/price-books", async (
             Guid productId,
             [FromQuery] Guid tenantId,
@@ -448,7 +514,7 @@ public static class SalesEndpoints
             var result = await mediator.Send(new ListProductsByTenantQuery(tenantId), ct);
             return Results.Ok(result);
         });
-                
+
         // ── Product Families ─────────────────────────────────────────────────
 
         group.MapGet("/product-families", async (
@@ -509,6 +575,21 @@ public static class SalesEndpoints
                 req.TenantId, priceBookId, req.ProductId,
                 req.UnitPrice, req.CurrencyCode), ct);
             return Results.Ok(id);
+        });
+
+        group.MapPut("/price-books/{priceBookId:guid}/entries/{entryId:guid}", async (
+            Guid priceBookId,
+            Guid entryId,
+            UpdatePriceBookEntryApiRequest req,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            if (req.TenantId == Guid.Empty)
+                return Results.BadRequest("tenantId is required.");
+
+            await mediator.Send(new UpdatePriceBookEntryCommand(
+                req.TenantId, priceBookId, entryId, req.UnitPrice, req.CurrencyCode), ct);
+            return Results.Ok();
         });
 
         group.MapGet("/price-books/{priceBookId:guid}/entries", async (
@@ -739,6 +820,19 @@ public sealed record CreateProductBundleApiRequest(
     IReadOnlyList<ProductBundleComponentInput> Components,
     string RollUpPricingBehavior = "Sum");
 
+public sealed record AddBundleComponentApiRequest(
+    Guid TenantId, Guid BusinessUnitId, Guid ActorUserId, string ActorDisplayName, string ActorEmail,
+    ProductBundleComponentInput Component);
+
+public sealed record UpdateBundleComponentApiRequest(
+    Guid TenantId, Guid BusinessUnitId, Guid ActorUserId, string ActorDisplayName, string ActorEmail,
+    decimal DefaultQuantity, decimal? MinQuantity, decimal? MaxQuantity,
+    bool IsRequired, bool IsPriceRolledUp);
+
+public sealed record MoveBundleComponentApiRequest(Guid TenantId, Guid BusinessUnitId, int Direction);
+
+public sealed record UpdatePriceBookEntryApiRequest(Guid TenantId, decimal UnitPrice, string CurrencyCode);
+
 public sealed record ProductLifecycleApiRequest(
     Guid TenantId,
     Guid BusinessUnitId);
@@ -856,6 +950,6 @@ public sealed record AddBundleToQuoteApiRequest(
 public sealed record CloneQuoteApiRequest(
     Guid TenantId,
     Guid BusinessUnitId,
-    string? NewQuoteNumber = null);  
+    string? NewQuoteNumber = null);
 public sealed record UpdateQuoteLineQuantityApiRequest(Guid TenantId, Guid BusinessUnitId, int Quantity);
 public sealed record SetQuotePriceBookApiRequest(Guid TenantId, Guid BusinessUnitId, Guid PriceBookId);

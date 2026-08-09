@@ -156,10 +156,10 @@
                     <RadzenCard Variant="Variant.Outlined">
                         @foreach (var line in _bundleLines)
                         {
-                            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" AlignItems="AlignItems.Center" class="rz-mb-2">
-                                <RadzenDropDownDataGrid Data="@_buProducts" TextProperty="Name" ValueProperty="ProductId"
-                                                         @bind-Value="line.ComponentProductId" AllowFiltering="true"
-                                                         Placeholder="Search products in this BU..." Style="flex:2" />
+                            <RadzenStack @key="line" Orientation="Orientation.Horizontal" Gap="0.5rem" AlignItems="AlignItems.Center" class="rz-mb-2">
+                                <RadzenDropDownDataGrid TValue="Guid?" Data="@_buProducts" TextProperty="Name" ValueProperty="ProductId"
+                                                        @bind-Value="line.ComponentProductId" AllowFiltering="true"
+                                                        Placeholder="Search products in this BU..." Style="flex:2" />
                                 <RadzenNumeric @bind-Value="line.DefaultQuantity" Min="1" Style="width:80px" />
                                 <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.25rem">
                                     <input type="checkbox" @bind="line.IsRequired" /><span style="font-size:0.8rem">Req'd</span>
@@ -279,6 +279,16 @@
         {
             _formError = "A bundle needs at least one component with a product selected.";
             return;
+        }
+        if (_createIsBundle)
+        {
+            var selectedIds = _bundleLines.Where(l => l.ComponentProductId.HasValue)
+                .Select(l => l.ComponentProductId!.Value).ToList();
+            if (selectedIds.Count != selectedIds.Distinct().Count())
+            {
+                _formError = "The same product is selected in more than one bundle line — pick a different product for each line.";
+                return;
+            }
         }
 
         _formError = null;

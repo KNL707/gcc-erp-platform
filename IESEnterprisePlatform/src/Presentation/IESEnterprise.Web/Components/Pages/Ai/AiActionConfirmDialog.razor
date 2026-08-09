@@ -1,0 +1,54 @@
+﻿@using System.Text.Json
+@using IESEnterprise.Web.Services.Ai
+@inject Radzen.DialogService DialogService
+
+<div class="ai-confirm-dialog">
+    <RadzenStack Gap="1rem">
+        <RadzenText TextStyle="TextStyle.Body1">
+            The assistant wants to perform this action:
+        </RadzenText>
+
+        <RadzenCard Variant="Variant.Outlined" class="ai-confirm-action">
+            <strong>@FriendlyToolName(Action.ToolName)</strong>
+            <RadzenStack Gap="0.25rem" class="rz-mt-2">
+                @foreach (var prop in Action.Arguments.EnumerateObject())
+                {
+                    <div class="ai-confirm-arg">
+                        <span class="ai-confirm-arg-name">@prop.Name:</span>
+                        <span class="ai-confirm-arg-value">@prop.Value.ToString()</span>
+                    </div>
+                }
+            </RadzenStack>
+        </RadzenCard>
+
+        <RadzenText TextStyle="TextStyle.Caption">
+            This is a real change to your data. Review the values above before approving.
+        </RadzenText>
+
+        <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
+            <RadzenButton Text="Reject" ButtonStyle="ButtonStyle.Light" Click="@(() => DialogService.Close(false))" />
+            <RadzenButton Text="Approve" ButtonStyle="ButtonStyle.Primary" Click="@(() => DialogService.Close(true))" />
+        </RadzenStack>
+    </RadzenStack>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public AiPendingAction Action { get; set; } = null!;
+
+    // Deliberately explicit, not reflection-derived from tool names — a
+    // mistranslated raw tool name in front of a user approving a real write
+    // is worse than a short hardcoded map. Extend this list as new write
+    // tools are added to AiToolRegistry; do not let it silently fall back
+    // to the raw name without noticing new tools need an entry here too.
+    private static string FriendlyToolName(string toolName) => toolName switch
+    {
+        "crm_create_lead" => "Create a new Lead",
+        "crm_convert_lead" => "Convert Lead to Opportunity",
+        "crm_set_lead_qualification" => "Set Lead Qualification",
+        "crm_advance_opportunity_stage" => "Advance Opportunity Stage",
+        "crm_upload_opportunity_attachment" => "Upload Document to Opportunity",
+        "sales_create_quote" => "Create a new Quote",
+        "sales_add_quote_line" => "Add Line to Quote",
+        _ => toolName // fallback — but treat any hit here as a signal this map is stale
+    };
+}

@@ -2,6 +2,7 @@ using IESEnterprise.Web.Auth;
 using IESEnterprise.Web.Components;
 using IESEnterprise.Web.Components.Shared;
 using IESEnterprise.Web.Services;
+using IESEnterprise.Web.Services.Ai;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Components.Authorization;
@@ -36,6 +37,19 @@ builder.Services.AddScoped<ICurrentUserContext>(sp =>
         sp.GetRequiredService<AuthenticationStateProvider>()));
 
 builder.Services.AddScoped<IESEnterprise.Web.Services.EnterpriseContext>();
+
+
+// ── AI Tool Registry ───────────────────────────────────────────────────────────
+builder.Services.AddScoped<AiToolRegistry>(sp => new AiToolRegistry(
+    sp.GetRequiredService<IHttpClientFactory>(),
+    sp.GetRequiredService<BearerTokenAccessor>(),
+    sp.GetRequiredService<TenantSlugAccessor>(),
+    sp.GetRequiredService<ICurrentUserContext>()).Build());
+builder.Services.AddScoped<IAiCompletionService, ClaudeCompletionService>();
+builder.Services.AddScoped<AiAssistOrchestrator>();
+builder.Services.AddHttpClient("anthropic");
+// was: builder.Services.AddScoped<IAiWriteConfirmationService, DenyAllWriteConfirmationService>();
+builder.Services.AddScoped<IAiWriteConfirmationService, RadzenDialogWriteConfirmationService>();
 
 // ── API HttpClient ────────────────────────────────────────────────────────────
 var apiBaseUrl =

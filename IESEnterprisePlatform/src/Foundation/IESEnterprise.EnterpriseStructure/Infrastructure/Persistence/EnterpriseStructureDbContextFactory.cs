@@ -30,7 +30,7 @@ public sealed class EnterpriseStructureDbContextFactory
         var opts = new DbContextOptionsBuilder<EnterpriseStructureDbContext>();
         opts.UseSqlServer(connString, sql =>
             sql.MigrationsHistoryTable(
-                "__EnterpriseStructureMigrationsHistory",
+                "__EFMigrationsHistory",
                 "enterprise"));
 
         return new EnterpriseStructureDbContext(opts.Options);

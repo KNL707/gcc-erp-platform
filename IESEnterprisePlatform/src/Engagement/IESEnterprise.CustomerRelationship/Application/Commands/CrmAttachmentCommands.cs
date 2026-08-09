@@ -51,8 +51,22 @@ internal sealed class UploadOpportunityStageAttachmentHandler(
         var opportunityId = new OpportunityId(command.OpportunityId);
 
         // Verify opportunity exists in this tenant before persisting any bytes
-        _ = await opportunityRepository.FindByIdAsync(opportunityId, tenantId, ct)
+        var opportunity = await opportunityRepository.FindByIdAsync(opportunityId, tenantId, ct)
             ?? throw new OpportunityNotFoundException(opportunityId);
+
+        // C2 fix (#51): previously this restriction existed ONLY in
+        // OpportunityDetail.razor's UI loop — a direct API/tool caller (e.g. the
+        // MCP server) could tag an upload to any stage regardless of where the
+        // opportunity actually is. This is a DIFFERENT, complementary check to
+        // StageDocumentRequirements (which gates ADVANCING past a stage on a
+        // required prior document) — this one gates UPLOADING at all against
+        // the CURRENT stage. Neither replaces the other.
+        if (!string.Equals(command.Stage, opportunity.Status.ToString(), StringComparison.OrdinalIgnoreCase))
+        {
+            throw new CrmDomainException(
+                $"Cannot upload a document tagged '{command.Stage}' — " +
+                $"opportunity '{opportunity.Id}' is currently at stage '{opportunity.Status}'.");
+        }
 
         var fileType = command.FileTypeExtension.ToLowerInvariant() switch
         {

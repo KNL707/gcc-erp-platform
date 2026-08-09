@@ -27,6 +27,7 @@
   <Folder Name="/src/Presentation/">
     <Project Path="src/Presentation/IESEnterprise.Api/IESEnterprise.Api.csproj" />
     <Project Path="src/Presentation/IESEnterprise.AppHost/IESEnterprise.AppHost.csproj" />
+    <Project Path="src/Presentation/IESEnterprise.McpServer/IESEnterprise.McpServer.csproj" />
     <Project Path="src/Presentation/IESEnterprise.OpsPortal/IESEnterprise.OpsPortal.csproj" />
     <Project Path="src/Presentation/IESEnterprise.ServiceDefaults/IESEnterprise.ServiceDefaults.csproj" />
     <Project Path="src/Presentation/IESEnterprise.Web/IESEnterprise.Web.csproj" />

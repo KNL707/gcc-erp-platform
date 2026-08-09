@@ -19,6 +19,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\IESEnterprise.Api\IESEnterprise.Api.csproj" />
+    <ProjectReference Include="..\IESEnterprise.McpServer\IESEnterprise.McpServer.csproj" />
     <ProjectReference Include="..\IESEnterprise.Web\IESEnterprise.Web.csproj" />
     <ProjectReference Include="..\IESEnterprise.OpsPortal\IESEnterprise.OpsPortal.csproj" />
 	<ProjectReference Include="..\..\Platform\IESEnterprise.Platform.MigrationRunner\IESEnterprise.Platform.MigrationRunner.csproj" />

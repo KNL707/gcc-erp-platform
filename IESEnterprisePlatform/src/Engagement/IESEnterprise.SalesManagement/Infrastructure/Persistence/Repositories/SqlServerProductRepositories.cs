@@ -9,21 +9,44 @@ using Microsoft.EntityFrameworkCore;
 
 namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Repositories;
 
-// Same pattern as SqlServerSalesRepositories.cs: EF.Property<Guid> only
-// (never VO-typed EF.Property, never VO equality — rule 5.11/5.22). No
-// IOutboxDispatcher — Product/ProductFamily/ProductBundle raise no
-// cross-context events; nothing to dispatch yet.
+// IMPORTANT — rule 5.11/5.22's usual guidance ("always use
+// EF.Property<Guid>(x,"Column") == vo.Value, never EF.Property<VOType>")
+// was tried against THIS file and made things WORSE, not better — confirmed
+// by a real stack trace, not inferred. Converting every predicate here to
+// EF.Property<Guid>(...) == vo.Value caused a NEW crash one level deeper
+// than the usual IConvertible LINQ-translation failure:
 //
-// This revision (genuinely verified line-by-line, not just claimed in a
-// header comment): every EF.Property<VOType>(x, "Column") == voInstance and
-// every direct VO-to-VO property comparison in this file has been converted
-// to EF.Property<Guid>(x, "Column") == voParam.Value. A prior revision's
-// header made this same claim while ~20 call sites still had the bug —
-// this crashed a live query (SqlServerProductRepository.FindByTenantAsync,
-// the query behind the main Product Catalog grid) with
-// System.InvalidCastException: Object must implement IConvertible before
-// this pass. Do not trust this comment either — verify against the actual
-// method bodies below if picking this file up again.
+//   System.InvalidCastException: Object must implement IConvertible
+//     at ValueConverter`2.Sanitize[T]
+//     at RelationalTypeMapping.CreateParameter   <-- parameter creation,
+//                                                     not query translation
+//
+// Root cause (best understanding, not exhaustively proven): these entities'
+// TenantId/XxxId columns are mapped with a real EF value converter. EF
+// resolves the parameter's type mapping from the MODEL's configured
+// property (which still says "this converts via ValueConverter<TenantId,
+// Guid>"), not from EF.Property<Guid>'s declared generic argument. Handing
+// it a raw Guid (via .Value) then makes it try to run that converter
+// backwards on a value that was never the VO type to begin with, and
+// TenantId/ProductId/etc. are records, not IConvertible -> crash.
+//
+// The VO-typed comparison used throughout this file —
+// EF.Property<VOType>(x, "Column") == voInstance, NO .Value — matches both
+// sides' type mapping consistently and is the pattern that actually works
+// for THIS model. It is intentionally NOT "fixed" to EF.Property<Guid>.
+// Verified empirically: converting to EF.Property<Guid> reproduced the
+// crash above on SqlServerProductFamilyRepository.FindByTenantAsync and
+// SqlServerProductRepository.FindByBusinessUnitAsync; reverting it stopped
+// the crash. Do not re-apply the EF.Property<Guid> conversion to this file
+// without first confirming — via a real EF configuration file, not
+// inference — that these columns' converters were changed or removed.
+//
+// If a genuine "Object must implement IConvertible" LINQ-translation crash
+// (the OTHER variant — thrown during ToListAsync, not during
+// CreateParameter) shows up against a query in this file, the fix is raw
+// SQL (FromSqlInterpolated on the entity's own DbSet<T>, per rule 5.33),
+// not EF.Property<Guid>.
+
 
 // ── Product ──────────────────────────────────────────────────────────────
 
@@ -128,23 +151,39 @@ internal sealed class SqlServerProductFamilyRepository(SalesDbContext db) : IPro
 
 internal sealed class SqlServerProductBundleRepository(SalesDbContext db) : IProductBundleRepository
 {
+    // NOTE — these three read methods used to filter via
+    // EF.Property<VOType>(...)/EF.Property<Guid>(...) LINQ predicates.
+    // Both variants were tried against this exact query shape:
+    //   - EF.Property<Guid>(...) == vo.Value  -> crashed (IConvertible in
+    //     ValueConverter.Sanitize during parameter creation)
+    //   - EF.Property<VOType>(...) == vo      -> did not crash, but
+    //     silently returned zero rows for a bundle that genuinely has
+    //     component rows in the DB (confirmed directly via SQL)
+    // Per rule 5.33 (the AuditEntry precedent), a query shape that's
+    // unreliable under BOTH typed LINQ variants gets raw SQL against the
+    // real DbSet<T> instead of a third LINQ permutation. FromSqlInterpolated
+    // composes against the actual configured model (unlike
+    // Database.SqlQuery<T>'s throwaway ad-hoc model), so .Include() still
+    // works correctly afterward.
     public async Task<ProductBundle?> FindByIdAsync(
         ProductBundleId id, TenantId tenantId, CancellationToken ct = default)
     {
         return await db.ProductBundles
+            .FromSqlInterpolated($@"
+                SELECT * FROM sales.ProductBundles
+                WHERE Id = {id.Value} AND TenantId = {tenantId.Value}")
             .Include(b => b.Components)
-            .FirstOrDefaultAsync(
-                b => EF.Property<ProductBundleId>(b, "Id") == id
-                  && EF.Property<TenantId>(b, "TenantId") == tenantId, ct);
+            .FirstOrDefaultAsync(ct);
     }
 
     public async Task<IReadOnlyList<ProductBundle>> FindByBusinessUnitAsync(
         Guid businessUnitId, TenantId tenantId, CancellationToken ct = default)
     {
         var results = await db.ProductBundles
+            .FromSqlInterpolated($@"
+                SELECT * FROM sales.ProductBundles
+                WHERE BusinessUnitId = {businessUnitId} AND TenantId = {tenantId.Value}")
             .Include(b => b.Components)
-            .Where(b => b.BusinessUnitId == businessUnitId
-                     && EF.Property<TenantId>(b, "TenantId") == tenantId)
             .OrderBy(b => b.Name)
             .ToListAsync(ct);
         return results.AsReadOnly();
@@ -154,9 +193,10 @@ internal sealed class SqlServerProductBundleRepository(SalesDbContext db) : IPro
         ProductId parentProductId, TenantId tenantId, CancellationToken ct = default)
     {
         var results = await db.ProductBundles
+            .FromSqlInterpolated($@"
+                SELECT * FROM sales.ProductBundles
+                WHERE ParentProductId = {parentProductId.Value} AND TenantId = {tenantId.Value}")
             .Include(b => b.Components)
-            .Where(b => EF.Property<ProductId>(b, "ParentProductId") == parentProductId
-                     && EF.Property<TenantId>(b, "TenantId") == tenantId)
             .ToListAsync(ct);
         return results.AsReadOnly();
     }
@@ -321,20 +361,31 @@ internal sealed class SqlServerProductTagRepository(SalesDbContext db) : IProduc
 
 internal sealed class SqlServerProductBundleLookupRepository(SalesDbContext db) : IProductBundleLookupRepository
 {
+    // Same rule-5.33 treatment as SqlServerProductBundleRepository above —
+    // this is a separate repository interface (IProductBundleLookupRepository,
+    // used by Remove/Update/MoveBundleComponent handlers) hitting the
+    // identical unreliable query shape. FindByComponentIdAsync in particular
+    // used .Any() into the owned Components collection — a correlated
+    // subquery, the single riskiest shape documented anywhere in this
+    // codebase's EF crash history — replaced with a real SQL join instead.
     public async Task<ProductBundle?> FindByIdAsync(ProductBundleId id, TenantId tenantId, CancellationToken ct = default)
     {
         return await db.ProductBundles
+            .FromSqlInterpolated($@"
+                SELECT * FROM sales.ProductBundles
+                WHERE Id = {id.Value} AND TenantId = {tenantId.Value}")
             .Include(b => b.Components)
-            .FirstOrDefaultAsync(b => EF.Property<ProductBundleId>(b, "Id") == id
-                                   && EF.Property<TenantId>(b, "TenantId") == tenantId, ct);
+            .FirstOrDefaultAsync(ct);
     }
 
     public async Task<ProductBundle?> FindByParentProductIdAsync(ProductId parentProductId, TenantId tenantId, CancellationToken ct = default)
     {
         return await db.ProductBundles
+            .FromSqlInterpolated($@"
+                SELECT * FROM sales.ProductBundles
+                WHERE ParentProductId = {parentProductId.Value} AND TenantId = {tenantId.Value}")
             .Include(b => b.Components)
-            .FirstOrDefaultAsync(b => EF.Property<TenantId>(b, "TenantId") == tenantId
-                                   && EF.Property<ProductId>(b, "ParentProductId") == parentProductId, ct);
+            .FirstOrDefaultAsync(ct);
     }
 
     public async Task AddAsync(ProductBundle entity, CancellationToken ct = default)
@@ -352,8 +403,11 @@ internal sealed class SqlServerProductBundleLookupRepository(SalesDbContext db) 
     public async Task<ProductBundle?> FindByComponentIdAsync(ProductBundleComponentId componentId, TenantId tenantId, CancellationToken ct = default)
     {
         return await db.ProductBundles
+            .FromSqlInterpolated($@"
+                SELECT b.* FROM sales.ProductBundles b
+                INNER JOIN sales.ProductBundleComponents c ON c.ProductBundleId = b.Id
+                WHERE b.TenantId = {tenantId.Value} AND c.Id = {componentId.Value}")
             .Include(b => b.Components)
-            .FirstOrDefaultAsync(b => EF.Property<TenantId>(b, "TenantId") == tenantId
-                                   && b.Components.Any(c => EF.Property<ProductBundleComponentId>(c, "Id") == componentId), ct);
+            .FirstOrDefaultAsync(ct);
     }
 }

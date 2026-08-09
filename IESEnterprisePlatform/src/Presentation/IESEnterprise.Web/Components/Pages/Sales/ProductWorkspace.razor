@@ -154,9 +154,12 @@ else
             {
                 <hr class="rz-my-3" />
                 <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" AlignItems="AlignItems.Center">
-                    <RadzenDropDownDataGrid @bind-Value="_newLineProductId" Data="@_buProducts" TextProperty="Name"
-                                             ValueProperty="ProductId" AllowFiltering="true" Placeholder="Search products..." Style="flex:2" />
-                    <RadzenNumeric @bind-Value="_newLineQty" Min="1" Style="width:80px" />
+                        <RadzenDropDownDataGrid TValue="Guid?" @bind-Value="_newLineProductId" Data="@_buProducts" TextProperty="Name"
+                                                ValueProperty="ProductId"
+                                                AllowFiltering="true" Placeholder="Search products in this BU..." Style="flex:2" />
+                    <RadzenNumeric @bind-Value="_newLineQty" Min="1" Style="width:80px" title="Default Qty" />
+                    <RadzenNumeric @bind-Value="_newLineMinQty" Min="0" Style="width:80px" Placeholder="Min Qty" title="Min Qty" />
+                    <RadzenNumeric @bind-Value="_newLineMaxQty" Min="0" Style="width:80px" Placeholder="Max Qty" title="Max Qty" />
                     <input type="checkbox" @bind="_newLineRequired" /> <span style="font-size:0.8rem">Req'd</span>
                     <input type="checkbox" @bind="_newLineRolledUp" /> <span style="font-size:0.8rem">Rolled-up</span>
                     <RadzenButton Text="Add" ButtonStyle="ButtonStyle.Primary" Size="ButtonSize.Small" IsBusy="@_saving" Click="@AddLineAsync" />
@@ -418,6 +421,8 @@ else
 
     Guid? _newLineProductId;
     decimal _newLineQty = 1;
+    decimal? _newLineMinQty;
+    decimal? _newLineMaxQty;
     bool _newLineRequired = true;
     bool _newLineRolledUp = true;
 
@@ -426,6 +431,27 @@ else
 
     string FamilyName =>
         _product?.ProductFamilyId is Guid fid ? _families.FirstOrDefault(f => f.ProductFamilyId == fid)?.Name ?? "—" : "—";
+    
+    Guid _loadedProductId;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        // Base class only reloads on BU-cascade change (rule 5.20 Pattern A) —
+        // it has no awareness of THIS component's own ProductId route param.
+        // Without this, navigating from one product's detail page straight to
+        // another's (same BU) reuses the live component instance and never
+        // reloads, silently showing the previous product's data under the new
+        // URL/breadcrumb.
+        await base.OnParametersSetAsync();
+
+        if (ProductId != Guid.Empty && ProductId != _loadedProductId)
+        {
+            _loadedProductId = ProductId;
+            _loading = true;
+            await LoadAsync();
+            _loading = false;
+        }
+    }
 
     protected override async Task OnTenantLoadAsync()
     {
@@ -471,10 +497,11 @@ else
     {
         try
         {
-            await Api.UpdateBundleComponentAsync(line.ComponentId, new UpdateBundleComponentRequest(
+            var result = await Api.UpdateBundleComponentAsync(line.ComponentId, new UpdateBundleComponentRequest(
                 TenantId, BusinessUnitId, UserContext.UserId, UserContext.DisplayName, UserContext.Email,
                 line.DefaultQuantity, line.MinQuantity, line.MaxQuantity, line.IsRequired, line.IsPriceRolledUp));
             await LoadAsync();
+            NotifyBundleRecalculation(result?.RecalculatedPriceBookEntryCount ?? 0);
         }
         catch (Exception ex)
         {
@@ -484,8 +511,15 @@ else
 
     async Task MoveAsync(ProductBundleComponentDto line, int direction)
     {
-        await Api.MoveBundleComponentAsync(line.ComponentId, new MoveBundleComponentRequest(TenantId, BusinessUnitId, direction));
-        await LoadAsync();
+        try
+        {
+            await Api.MoveBundleComponentAsync(line.ComponentId, new MoveBundleComponentRequest(TenantId, BusinessUnitId, direction));
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            NotificationService.Notify(NotificationSeverity.Error, "Error", ex.Message);
+        }
     }
 
     async Task RemoveLineAsync(ProductBundleComponentDto line)
@@ -493,14 +527,42 @@ else
         var confirmed = await DialogService.Confirm($"Remove {line.ComponentProductName} from this bundle?", "Confirm Removal");
         if (confirmed != true) return;
 
-        await Api.RemoveBundleComponentAsync(line.ComponentId, TenantId, BusinessUnitId, UserContext.UserId, UserContext.DisplayName, UserContext.Email);
-        await LoadAsync();
+        try
+        {
+            // NOTE: RemoveBundleComponentAsync still returns plain Task (no
+            // BundleComponentMutationResult) — recalculation runs server-side
+            // and the price book entries DO get fixed, but there is currently
+            // no count to show in a toast for this specific action. See
+            // SalesCommands.cs's RemoveBundleComponentCommand for the reason.
+            await Api.RemoveBundleComponentAsync(line.ComponentId, TenantId, BusinessUnitId, UserContext.UserId, UserContext.DisplayName, UserContext.Email);
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            NotificationService.Notify(NotificationSeverity.Error, "Error", ex.Message);
+        }
+    }
+
+    // Surfaces the auto-recalculation that now happens server-side whenever
+    // a bundle component is added/updated/removed (see
+    // BundlePriceBookRecalculator in SalesCommands.cs). Deliberately silent
+    // (no toast at all) when count is 0 — that's the normal case for a
+    // bundle that isn't in any price book yet, not something worth telling
+    // the user about every single time.
+    void NotifyBundleRecalculation(int recalculatedCount)
+    {
+        if (recalculatedCount <= 0) return;
+
+        NotificationService.Notify(NotificationSeverity.Info, "Price book updated",
+            $"{recalculatedCount} price book entry(ies) for this bundle were recalculated automatically.");
     }
 
     void OpenAddLine()
     {
         _newLineProductId = null;
         _newLineQty = 1;
+        _newLineMinQty = null;
+        _newLineMaxQty = null;
         _newLineRequired = true;
         _newLineRolledUp = true;
         _addLineExpanded = true;
@@ -508,21 +570,36 @@ else
 
     async Task AddLineAsync()
     {
-        if (!_newLineProductId.HasValue)
+        if (_newLineProductId is null || _newLineProductId == Guid.Empty)
         {
             NotificationService.Notify(NotificationSeverity.Error, "Error", "Select a product.");
+            return;
+        }
+
+        // Mirrors the same guard as ProductBundleComponent.Create()/UpdateQuantityConstraints()
+        // server-side — catch it here too so the user gets an inline message
+        // instead of a round-trip failure.
+        if (_newLineMinQty.HasValue && _newLineMaxQty.HasValue && _newLineMinQty.Value > _newLineMaxQty.Value)
+        {
+            NotificationService.Notify(NotificationSeverity.Error, "Error", "Min Qty cannot exceed Max Qty.");
             return;
         }
 
         _saving = true;
         try
         {
-            var component = new ProductBundleComponentInput(_newLineProductId.Value, _newLineQty, null, null, _newLineRequired, _newLineRolledUp);
-            await Api.AddBundleComponentAsync(_product!.ProductId, new AddBundleComponentRequest(
+            var component = new ProductBundleComponentInput(
+                _newLineProductId.Value, _newLineQty, _newLineMinQty, _newLineMaxQty, _newLineRequired, _newLineRolledUp);
+            var result = await Api.AddBundleComponentAsync(_product!.ProductId, new AddBundleComponentRequest(
                 TenantId, BusinessUnitId, UserContext.UserId, UserContext.DisplayName, UserContext.Email, component));
 
             _addLineExpanded = false;
             await LoadAsync();
+            NotifyBundleRecalculation(result?.RecalculatedPriceBookEntryCount ?? 0);
+        }
+        catch (Exception ex)
+        {
+            NotificationService.Notify(NotificationSeverity.Error, "Error", ex.Message);
         }
         finally
         {

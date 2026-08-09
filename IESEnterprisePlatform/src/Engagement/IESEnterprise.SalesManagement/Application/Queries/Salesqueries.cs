@@ -87,8 +87,22 @@ public sealed record PriceBookSummaryDto(
     bool IsActive,
     int EntryCount);
 
+// FIXED — client's ApiClient.cs ProductSummaryDto declares ProductId as
+// [property: JsonPropertyName("Id")], expecting the JSON key "Id". This
+// server-side record had no matching attribute, so under the default
+// camelCase naming policy it serialized as "productId" instead. The client
+// found no "Id" key in the payload and silently defaulted ProductId to
+// Guid.Empty — every row, not just bundle rows (confirmed via breakpoint:
+// the deserialized ProductSummaryDto had Guid.Empty for ProductId while
+// every other field, e.g. IsBundleParent, was correct — a name-mismatch
+// on exactly one property, not a positional-argument shift). This is the
+// root cause of the "eye" button and row-expand chevron both navigating to
+// /sales/products/00000000-0000-0000-0000-000000000000 instead of the real
+// product id. Do not remove this attribute without also updating
+// ApiClient.cs's ProductSummaryDto to match — both sides must agree.
 public sealed record ProductSummaryDto(
-    Guid ProductId, string Name, string? ProductCode, bool IsActive,
+    [property: System.Text.Json.Serialization.JsonPropertyName("Id")] Guid ProductId,
+    string Name, string? ProductCode, bool IsActive,
     string PricingMethod, Guid? ProductFamilyId, bool IsBundleParent = false,    
     string LifecycleStatus = "Active",
     string? CategoryPath = null);

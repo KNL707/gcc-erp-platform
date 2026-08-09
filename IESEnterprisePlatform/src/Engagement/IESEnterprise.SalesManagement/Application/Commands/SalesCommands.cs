@@ -5,6 +5,7 @@ using IESEnterprise.SalesManagement.Domain.Exceptions;
 using IESEnterprise.SalesManagement.Domain.Ports.Repositories;
 using IESEnterprise.SalesManagement.Domain.Services;
 using IESEnterprise.SalesManagement.Domain.ValueObjects;
+using IESEnterprise.SalesManagement.Application.Queries;
 using IESEnterprise.AuditLog.Application.Commands;
 using IESEnterprise.EnterpriseStructure.Application.Queries;
 using IESEnterprise.Platform.Multitenancy;
@@ -134,6 +135,7 @@ internal sealed class AssignRepresentativeHandler(
         return Unit.Value;
     }
 }
+
 
 // ── CreateQuoteCommand ────────────────────────────────────────────────────────
 
@@ -543,6 +545,7 @@ internal sealed class ApproveQuoteHandler(
     }
 }
 
+
 // ── UpdatePipelineStageCommand (Task 3.3 write action) ───────────────────────
 
 [Permission("SalesTerritory:Manage")]
@@ -761,6 +764,7 @@ internal sealed class AddDiscountScheduleTierHandler(
     }
 }
 
+
 // ── CreateProductCommand ──────────────────────────────────────────────────────
 // Core fields only. Product.Create() has ~40 optional parameters covering
 // hardware specs, subscription terms, discount/tax governance, etc. — far
@@ -842,7 +846,7 @@ internal sealed class CreateProductHandler(
             pricingMethod: pricingMethod,
             isOptional: command.IsOptional,
             isTaxable: command.IsTaxable,
-            productCategoryId: command.ProductCategoryId.HasValue 
+            productCategoryId: command.ProductCategoryId.HasValue
             ? new ProductCategoryId(command.ProductCategoryId.Value) : null);
 
         await productRepository.AddAsync(product, ct);
@@ -914,7 +918,7 @@ internal sealed class UpdateProductHandler(
             modifiedByUserId: command.ActorUserId,
             pricingMethod: pricingMethod,
             defaultQuantity: command.DefaultQuantity,
-            productCategoryId: command.ProductCategoryId.HasValue 
+            productCategoryId: command.ProductCategoryId.HasValue
             ? new ProductCategoryId(command.ProductCategoryId.Value) : null);
 
         await productRepository.UpdateAsync(product, ct);
@@ -1001,6 +1005,7 @@ internal sealed class CloneProductHandler(
     }
 }
 
+
 // ── CreateProductBundleCommand ─────────────────────────────────────────────────
 // New (Session 2): creates a ProductBundle for an EXISTING product — the
 // "Bundle checkbox + inline component lines" flow at Product creation time.
@@ -1042,7 +1047,7 @@ public sealed record CreateProductBundleCommand(
 
 internal sealed class CreateProductBundleHandler(
     IProductBundleRepository productBundleRepository,
-    IProductRepository productRepository,     
+    IProductRepository productRepository,
     ITenantContext tenantContext,
     IMediator mediator) : IRequestHandler<CreateProductBundleCommand, Guid>
 {
@@ -1093,6 +1098,253 @@ internal sealed class CreateProductBundleHandler(
     }
 }
 
+// ── UpdatePriceBookEntryCommand ─────────────────────────────────────────────
+// Manual re-price of an existing entry. This was a real gap before now —
+// only AddPriceBookEntryCommand existed (create-only); the domain method
+// PriceBook.UpdateEntryPrice() already existed with nothing calling it.
+// Used directly for manual edits from PriceBooks.razor. Deliberately NOT
+// used internally by BundlePriceBookRecalculator below — the recalculator
+// mutates the PriceBook aggregate and saves it directly in the SAME handler
+// that already mutated the bundle, avoiding a second MediatR round-trip for
+// what is conceptually one operation.
+
+[Permission("Sales:ManagePriceBooks")]
+public sealed record UpdatePriceBookEntryCommand(
+    Guid TenantId,
+    Guid PriceBookId,
+    Guid EntryId,
+    decimal UnitPrice,
+    string CurrencyCode) : ICommand;
+
+internal sealed class UpdatePriceBookEntryHandler(
+    IPriceBookRepository priceBookRepository) : IRequestHandler<UpdatePriceBookEntryCommand, Unit>
+{
+    public async Task<Unit> Handle(UpdatePriceBookEntryCommand command, CancellationToken ct)
+    {
+        var tenantId = new TenantId(command.TenantId);
+        var priceBookId = new PriceBookId(command.PriceBookId);
+
+        var priceBook = await priceBookRepository.FindByIdAsync(priceBookId, tenantId, ct)
+            ?? throw new SalesDomainException($"PriceBook '{command.PriceBookId}' was not found.");
+
+        priceBook.UpdateEntryPrice(
+            new PriceBookEntryId(command.EntryId),
+            command.UnitPrice,
+            CurrencyCode.Create(command.CurrencyCode));
+
+        await priceBookRepository.UpdateAsync(priceBook, ct);
+        return Unit.Value;
+    }
+}
+public sealed record BundleComponentMutationResult(Guid ComponentId, int RecalculatedPriceBookEntryCount);
+
+// ── AddBundleComponentCommand ───────────────────────────────────────────────
+// Keyed by the bundle's PARENT PRODUCT id — matches ApiClient.cs's existing
+// AddBundleComponentAsync(Guid productId, ...) signature. Not keyed by
+// BundleId, which the calling screen doesn't necessarily know.
+
+[Permission("Sales:ManageProducts")]
+public sealed record AddBundleComponentCommand(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid ParentProductId,
+    Guid ActorUserId,
+    string ActorDisplayName,
+    string ActorEmail,
+    ProductBundleComponentInput Component) : ICommand<BundleComponentMutationResult>, IBusinessUnitScoped;
+// NOTE — implicit satisfaction (record's own BusinessUnitId positional
+// property implements IBusinessUnitScoped.BusinessUnitId directly), NOT the
+// usual explicit-interface-member style used elsewhere in this file. The
+// explicit form (`Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;`)
+// triggered CS8646 "explicitly implemented more than once" on this specific
+// record — root cause not fully isolated (structurally identical to ~20
+// other working commands in this file); implicit satisfaction sidesteps it.
+// If IBusinessUnitScoped.cs turns out to explain the real cause, this can
+// revert to the explicit style for consistency.
+
+internal sealed class AddBundleComponentHandler(
+    IProductBundleLookupRepository bundleLookupRepository,
+    IPriceBookRepository priceBookRepository,
+    ITenantContext tenantContext,
+    IMediator mediator) : IRequestHandler<AddBundleComponentCommand, BundleComponentMutationResult>
+{
+    public async Task<BundleComponentMutationResult> Handle(AddBundleComponentCommand command, CancellationToken ct)
+    {
+        var tenantId = new TenantId(command.TenantId);
+        var parentProductId = new ProductId(command.ParentProductId);
+
+        var bundle = await bundleLookupRepository.FindByParentProductIdAsync(parentProductId, tenantId, ct)
+            ?? throw new SalesDomainException(
+                $"Product '{command.ParentProductId}' is not a bundle parent — no ProductBundle found.");
+
+        var c = command.Component;
+        var component = bundle.AddComponent(
+            new ProductId(c.ComponentProductId), c.DefaultQuantity,
+            c.MinQuantity, c.MaxQuantity, c.IsRequired, c.IsPriceRolledUp);
+
+        await bundleLookupRepository.UpdateAsync(bundle, ct);
+
+        var recalculated = await BundlePriceBookRecalculator.RecalculateAsync(
+            bundle, tenantId, mediator, priceBookRepository, ct);
+
+        await mediator.Send(new RecordAuditEntryCommand(
+            command.TenantId, tenantContext.CurrentTenantSlug, command.BusinessUnitId,
+            SourceContext: "Sales", Action: "ProductBundleComponentAdded", command.ActorUserId,
+            command.ActorDisplayName, command.ActorEmail,
+            EntityType: "Product", EntityId: command.ParentProductId.ToString(),
+            EntityDescription:
+                $"Added component to bundle '{bundle.Name}'" +
+                (recalculated > 0 ? $" — {recalculated} price book entry(ies) recalculated" : string.Empty)),
+            ct);
+
+        return new BundleComponentMutationResult(component.Id.Value, recalculated);
+    }
+}
+
+
+
+// ── UpdateBundleComponentCommand ────────────────────────────────────────────
+// Keyed by ComponentId — matches ApiClient.cs's existing
+// UpdateBundleComponentAsync(Guid componentId, ...) signature.
+
+[Permission("Sales:ManageProducts")]
+public sealed record UpdateBundleComponentCommand(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid ComponentId,
+    Guid ActorUserId,
+    string ActorDisplayName,
+    string ActorEmail,
+    decimal DefaultQuantity,
+    decimal? MinQuantity,
+    decimal? MaxQuantity,
+    bool IsRequired,
+    bool IsPriceRolledUp) : ICommand<BundleComponentMutationResult>, IBusinessUnitScoped;
+// See AddBundleComponentCommand's note above — implicit satisfaction,
+// not the usual explicit style, to route around CS8646 on this record.
+
+internal sealed class UpdateBundleComponentHandler(
+    IProductBundleLookupRepository bundleLookupRepository,
+    IPriceBookRepository priceBookRepository,
+    ITenantContext tenantContext,
+    IMediator mediator) : IRequestHandler<UpdateBundleComponentCommand, BundleComponentMutationResult>
+{
+    public async Task<BundleComponentMutationResult> Handle(UpdateBundleComponentCommand command, CancellationToken ct)
+    {
+        var tenantId = new TenantId(command.TenantId);
+        var componentId = new ProductBundleComponentId(command.ComponentId);
+
+        var bundle = await bundleLookupRepository.FindByComponentIdAsync(componentId, tenantId, ct)
+            ?? throw new SalesDomainException($"Bundle component '{command.ComponentId}' was not found.");
+
+        bundle.UpdateComponent(
+            componentId, command.DefaultQuantity, command.MinQuantity, command.MaxQuantity,
+            command.IsRequired, command.IsPriceRolledUp);
+
+        await bundleLookupRepository.UpdateAsync(bundle, ct);
+
+        var recalculated = await BundlePriceBookRecalculator.RecalculateAsync(
+            bundle, tenantId, mediator, priceBookRepository, ct);
+
+        await mediator.Send(new RecordAuditEntryCommand(
+            command.TenantId, tenantContext.CurrentTenantSlug, command.BusinessUnitId,
+            SourceContext: "Sales", Action: "ProductBundleComponentUpdated", command.ActorUserId,
+            command.ActorDisplayName, command.ActorEmail,
+            EntityType: "Product", EntityId: bundle.ParentProductId.Value.ToString(),
+            EntityDescription:
+                $"Updated component on bundle '{bundle.Name}'" +
+                (recalculated > 0 ? $" — {recalculated} price book entry(ies) recalculated" : string.Empty)),
+            ct);
+
+        return new BundleComponentMutationResult(command.ComponentId, recalculated);
+    }
+}
+
+// ── RemoveBundleComponentCommand ────────────────────────────────────────────
+// Keyed by ComponentId. NOTE — ApiClient.cs's existing
+// RemoveBundleComponentAsync signature returns plain Task (no result), so
+// the recalculated-entry count computed here currently has nowhere to
+// surface to the caller. Recalculation still runs and the prices still get
+// fixed; only the "N entries recalculated" toast is unavailable on THIS
+// specific action until RemoveBundleComponentAsync is given a typed return
+// — a small, additive change, deliberately left out of this round since it
+// touches the DELETE-request helper shape and there's no UI caller yet to
+// need it immediately.
+
+[Permission("Sales:ManageProducts")]
+public sealed record RemoveBundleComponentCommand(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid ComponentId,
+    Guid ActorUserId,
+    string ActorDisplayName,
+    string ActorEmail) : ICommand, IBusinessUnitScoped;
+// See AddBundleComponentCommand's note above — implicit satisfaction,
+// not the usual explicit style, to route around CS8646 on this record.
+
+internal sealed class RemoveBundleComponentHandler(
+    IProductBundleLookupRepository bundleLookupRepository,
+    IPriceBookRepository priceBookRepository,
+    ITenantContext tenantContext,
+    IMediator mediator) : IRequestHandler<RemoveBundleComponentCommand, Unit>
+{
+    public async Task<Unit> Handle(RemoveBundleComponentCommand command, CancellationToken ct)
+    {
+        var tenantId = new TenantId(command.TenantId);
+        var componentId = new ProductBundleComponentId(command.ComponentId);
+
+        var bundle = await bundleLookupRepository.FindByComponentIdAsync(componentId, tenantId, ct)
+            ?? throw new SalesDomainException($"Bundle component '{command.ComponentId}' was not found.");
+
+        bundle.RemoveComponent(componentId);
+        await bundleLookupRepository.UpdateAsync(bundle, ct);
+
+        var recalculated = await BundlePriceBookRecalculator.RecalculateAsync(
+            bundle, tenantId, mediator, priceBookRepository, ct);
+
+        await mediator.Send(new RecordAuditEntryCommand(
+            command.TenantId, tenantContext.CurrentTenantSlug, command.BusinessUnitId,
+            SourceContext: "Sales", Action: "ProductBundleComponentRemoved", command.ActorUserId,
+            command.ActorDisplayName, command.ActorEmail,
+            EntityType: "Product", EntityId: bundle.ParentProductId.Value.ToString(),
+            EntityDescription:
+                $"Removed component from bundle '{bundle.Name}'" +
+                (recalculated > 0 ? $" — {recalculated} price book entry(ies) recalculated" : string.Empty)),
+            ct);
+
+        return Unit.Value;
+    }
+}
+
+// ── MoveBundleComponentCommand ──────────────────────────────────────────────
+// Reordering only — no price impact, no recalculation call.
+
+[Permission("Sales:ManageProducts")]
+public sealed record MoveBundleComponentCommand(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid ComponentId,
+    int Direction) : ICommand, IBusinessUnitScoped;
+// See AddBundleComponentCommand's note above — implicit satisfaction,
+// not the usual explicit style, to route around CS8646 on this record.
+
+internal sealed class MoveBundleComponentHandler(
+    IProductBundleLookupRepository bundleLookupRepository) : IRequestHandler<MoveBundleComponentCommand, Unit>
+{
+    public async Task<Unit> Handle(MoveBundleComponentCommand command, CancellationToken ct)
+    {
+        var tenantId = new TenantId(command.TenantId);
+        var componentId = new ProductBundleComponentId(command.ComponentId);
+
+        var bundle = await bundleLookupRepository.FindByComponentIdAsync(componentId, tenantId, ct)
+            ?? throw new SalesDomainException($"Bundle component '{command.ComponentId}' was not found.");
+
+        bundle.MoveComponent(componentId, command.Direction);
+        await bundleLookupRepository.UpdateAsync(bundle, ct);
+
+        return Unit.Value;
+    }
+}
 // ── ActivateProductCommand / DeactivateProductCommand ─────────────────────────
 
 [Permission("Sales:ManageProducts")]
@@ -1147,28 +1399,88 @@ internal sealed class DeactivateProductHandler(
     }
 }
 
-
-// ── CreateProductFamilyCommand ─────────────────────────────────────────────────
-// Deliberately tenant-global — ProductFamily.cs's own header comment confirms
-// this (product categorization shared across all BUs, unlike Product itself).
-// No IBusinessUnitScoped — no BusinessUnitId exists on this command at all.
-
-[Permission("Sales:ManageProducts")]
-public sealed record CreateProductFamilyCommand(
-    Guid TenantId,
-    string Name,
-    string? Description = null,
-    int SortOrder = 0) : ICommand<Guid>;
-
-internal sealed class CreateProductFamilyHandler(
-    IProductFamilyRepository familyRepository) : IRequestHandler<CreateProductFamilyCommand, Guid>
+// ── BundlePriceBookRecalculator ─────────────────────────────────────────────
+// Shared by AddBundleComponentHandler / UpdateBundleComponentHandler /
+// RemoveBundleComponentHandler below. NOT used by MoveBundleComponentHandler
+// — reordering never changes a price.
+//
+// Mirrors PriceBooks.razor's OnEntryProductChangedAsync sum logic exactly:
+// only IsPriceRolledUp components count, each component's price is matched
+// against the SAME target price book (never a generic list price), and a
+// component missing a price in that specific book is silently excluded from
+// the sum rather than treated as zero — same rules, just triggered from the
+// bundle-editing side instead of the price-book-editing side.
+//
+// This DOES overwrite whatever price was there before, including a
+// manually-entered one — deliberately, per the confirmed decision that a
+// stale bundle price should never need to be noticed and fixed by hand.
+// Callers are responsible for surfacing the returned count to the end user
+// (e.g. a toast) so the change is never silent from THEIR point of view,
+// even though it is silent at the domain/persistence level.
+//
+// Known gap (see conversation — no Product Catalog UI files available to
+// wire this into yet): if a bundle uses RollUpPricingBehavior.Sum, its own
+// PriceBookEntry should normally be $0 — AddBundleToQuoteHandler adds the
+// parent line AND every component's own line, so a non-zero parent entry
+// double-counts. This recalculator does not gate on RollUpPricingBehavior;
+// it recalculates unconditionally, matching PriceBooks.razor's existing
+// auto-fill behavior as-is. Flagged, not silently fixed — needs a product
+// decision before changing.
+internal static class BundlePriceBookRecalculator
 {
-    public async Task<Guid> Handle(CreateProductFamilyCommand command, CancellationToken ct)
+    public static async Task<int> RecalculateAsync(
+        ProductBundle bundle,
+        TenantId tenantId,
+        IMediator mediator,
+        IPriceBookRepository priceBookRepository,
+        CancellationToken ct)
     {
-        var tenantId = new TenantId(command.TenantId);
-        var family = ProductFamily.Create(tenantId, command.Name, command.Description, command.SortOrder);
-        await familyRepository.AddAsync(family, ct);
-        return family.Id.Value;
+        // Only price books that already have an entry for the PARENT
+        // product need their bundle price refreshed — a book with no
+        // parent entry has nothing to recalculate.
+        var parentBookEntries = await mediator.Send(
+            new GetPriceBooksForProductQuery(tenantId.Value, bundle.ParentProductId.Value), ct);
+
+        if (parentBookEntries.Count == 0) return 0;
+
+        var rolledUpComponents = bundle.Components.Where(c => c.IsPriceRolledUp).ToList();
+
+        // Fetch each rolled-up component's price-book entries ONCE, not once
+        // per target price book — avoids an N(components) x M(price books)
+        // query blow-up.
+        var componentEntriesByProduct = new Dictionary<Guid, IReadOnlyList<ProductPriceBookEntryDto>>();
+        foreach (var component in rolledUpComponents)
+        {
+            componentEntriesByProduct[component.ComponentProductId.Value] = await mediator.Send(
+                new GetPriceBooksForProductQuery(tenantId.Value, component.ComponentProductId.Value), ct);
+        }
+
+        var updatedCount = 0;
+
+        foreach (var parentBookEntry in parentBookEntries)
+        {
+            var total = 0m;
+            foreach (var component in rolledUpComponents)
+            {
+                var entriesForComponent = componentEntriesByProduct[component.ComponentProductId.Value];
+                var match = entriesForComponent.FirstOrDefault(
+                    e => e.PriceBookId == parentBookEntry.PriceBookId);
+                if (match is null) continue; // not priced in THIS book yet — excluded, same as the UI
+
+                total += match.UnitPrice * component.DefaultQuantity;
+            }
+
+            var priceBook = await priceBookRepository.FindByIdAsync(
+                new PriceBookId(parentBookEntry.PriceBookId), tenantId, ct);
+            var parentEntry = priceBook?.FindEntryFor(bundle.ParentProductId);
+            if (priceBook is null || parentEntry is null) continue; // defensive — should not happen
+
+            priceBook.UpdateEntryPrice(parentEntry.Id, total, parentEntry.CurrencyCode);
+            await priceBookRepository.UpdateAsync(priceBook, ct);
+            updatedCount++;
+        }
+
+        return updatedCount;
     }
 }
 

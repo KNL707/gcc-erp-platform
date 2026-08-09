@@ -3,6 +3,7 @@
 @inherits IESEnterprise.Web.Components.TenantAwareComponentBase
 @using IESEnterprise.Web.Services
 @inject IESEnterprise.Web.Services.ApiClient Api
+@inject ICurrentUserContext CurrentUser
 @inject NotificationService Notifications
 @inject NavigationManager Nav
 
@@ -330,7 +331,14 @@
     // ── Lifecycle ────────────────────────────────────────────────────────────
 
     protected override async Task OnTenantLoadAsync() => await LoadAsync();
+    protected override async Task OnInitializedAsync()
+    {
+        // Ensure CurrentUser is initialized before accessing its properties
+        if (CurrentUser is IESEnterprise.Web.Auth.BlazorCurrentUserContext ctx)
+            await ctx.InitialiseAsync();
 
+        await LoadAsync();
+    }
     // ── Data load ────────────────────────────────────────────────────────────
 
     private async Task LoadAsync()
@@ -442,7 +450,7 @@
             if (!string.IsNullOrEmpty(_pageError)) return; // Save() already reported the error
 
             await Api.QualifyLeadAsync(LeadId,
-                new QualifyLeadRequest(TenantId, BusinessUnitId, Guid.Empty, accountToUse));
+    new QualifyLeadRequest(TenantId, BusinessUnitId, CurrentUser.UserId, accountToUse));
 
             Notifications.Notify(NotificationSeverity.Success, "Lead qualified ✓");
             Nav.NavigateTo("/crm/leads");

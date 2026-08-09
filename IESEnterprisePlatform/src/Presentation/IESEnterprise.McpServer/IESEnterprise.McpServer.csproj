@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+	<PropertyGroup>
+		<TargetFramework>net10.0</TargetFramework>
+		<Nullable>enable</Nullable>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+		<NoWarn>NU1903;NU1510</NoWarn>
+		<UserSecretsId>ies-mcp-server</UserSecretsId>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<!-- Confirm exact pinned versions against your locked package table (rule 5.2)
+         before merging — these are the latest confirmed-current versions as of
+         this session; do not assume they match your other projects' versions
+         without checking. -->
+		<PackageReference Include="ModelContextProtocol" Version="1.0.0" />
+		<PackageReference Include="ModelContextProtocol.AspNetCore" Version="1.0.0" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<!-- Required for Aspire service discovery (rule 5.17) so this project can
+         resolve services__api__https__0 / services__api__http__0 the same way
+         Web and OpsPortal do. Confirm the exact package your other Presentation
+         projects reference — this should match theirs, not be a new addition. -->
+		<PackageReference Include="Microsoft.Extensions.ServiceDiscovery" Version="10.5.0" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<!-- Required for McpToolContext.cs's client-side JWT claim decode
+         (tenant_id / sub / allowed_bus / role — read-only convenience,
+         NOT a trust boundary; see McpToolContext.cs's own doc comment). -->
+		<PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="8.2.1" />
+	</ItemGroup>
+
+</Project>

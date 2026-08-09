@@ -105,6 +105,8 @@
                                 <Columns>
                                     <RadzenDataGridColumn TItem="ProductBundleComponentDto" Property="ComponentProductName" Title="Component" Width="220px" />
                                     <RadzenDataGridColumn TItem="ProductBundleComponentDto" Property="DefaultQuantity" Title="Qty" Width="80px" />
+                                    <RadzenDataGridColumn TItem="ProductBundleComponentDto" Property="MinQuantity" Title="Min Qty" Width="80px" />
+                                    <RadzenDataGridColumn TItem="ProductBundleComponentDto" Property="MaxQuantity" Title="Max Qty" Width="80px" />
                                     <RadzenDataGridColumn TItem="ProductBundleComponentDto" Property="IsRequired" Title="Required" Width="90px" />
                                     <RadzenDataGridColumn TItem="ProductBundleComponentDto" Property="IsPriceRolledUp" Title="Rolled-up" Width="100px" />
                                 </Columns>
@@ -230,9 +232,12 @@
             var detail = await Api.GetProductDetailAsync(productId, UserContext.TenantId.Value);
             _bundleComponentsByProduct[productId] = detail?.Bundle?.Components?.ToList() ?? [];
         }
-        catch
+        catch (Exception ex)
         {
+            // Surface it, don't hide it — a silent [] here already masked a
+            // real JSON deserialization bug once this session.
             _bundleComponentsByProduct[productId] = [];
+            Notifications.Notify(NotificationSeverity.Error, "Error loading components", ex.Message);
         }
         finally
         {

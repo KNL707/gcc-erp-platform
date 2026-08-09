@@ -42,7 +42,7 @@ public static class EnterpriseStructureExtensions
 
             opts.UseSqlServer(connString, sql => sql
                 .MigrationsHistoryTable(
-                    "__EnterpriseStructureMigrationsHistory",
+                    "__EFMigrationsHistory",
                     "enterprise")
                 .EnableRetryOnFailure(
                     maxRetryCount: 3,

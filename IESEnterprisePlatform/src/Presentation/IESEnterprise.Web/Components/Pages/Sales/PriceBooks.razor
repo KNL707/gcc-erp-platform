@@ -86,7 +86,18 @@
                                     Placeholder="Search products..."
                                     IsLoading="@_loadingProducts"
                                     Style="width:100%;"
-                                    Disabled="@(_products.Count == 0 && !_loadingProducts)">
+                                    Disabled="@(_products.Count == 0 && !_loadingProducts)"
+                                    Change="@OnEntryProductChangedAsync">
+                        <Template Context="item">
+                            @{ var p = (IESEnterprise.Web.Services.ProductSummaryDto)item; }
+                            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.4rem" AlignItems="AlignItems.Center">
+                                <span>@p.Name</span>
+                                @if (p.IsBundleParent)
+                                {
+                                    <RadzenBadge BadgeStyle="BadgeStyle.Info" Text="Bundle" Style="font-size:0.65rem;" />
+                                }
+                            </RadzenStack>
+                        </Template>
                         <LoadingTemplate>
                             <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center"
                                          Gap="0.5rem" Style="padding:0.5rem 0.75rem;">
@@ -98,9 +109,35 @@
                     </RadzenDropDown>
                 </RadzenFormField>
 
+                @if (_selectedEntryProductIsBundle)
+                {
+                    <RadzenAlert AlertStyle="AlertStyle.Info" ShowIcon="true" Variant="Variant.Flat" Size="AlertSize.Small">
+                        @if (_calculatingBundlePrice)
+                        {
+                            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" AlignItems="AlignItems.Center">
+                                <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate"
+                                                           Size="ProgressBarCircularSize.ExtraSmall" />
+                                <span>Calculating bundle price from components...</span>
+                            </RadzenStack>
+                        }
+                        else
+                        {
+                            <span>
+                                Unit Price below is the sum of this bundle's rolled-up component
+                                prices in this price book. You can still adjust it before saving.
+                                @if (_bundleComponentsMissingPrice > 0)
+                                {
+                                    <strong> @_bundleComponentsMissingPrice component(s) have no price in this price book yet and were excluded from the total — review before saving.</strong>
+                                }
+                            </span>
+                        }
+                    </RadzenAlert>
+                }
+
                 <RadzenStack Orientation="Orientation.Horizontal" Gap="1rem">
                     <RadzenFormField Text="Unit Price" Variant="Variant.Outlined">
-                        <RadzenNumeric TValue="decimal" @bind-Value="_entryUnitPrice" Min="0" />
+                        <RadzenNumeric TValue="decimal" @bind-Value="_entryUnitPrice" Min="0"
+                                       Disabled="@_calculatingBundlePrice" />
                     </RadzenFormField>
                     <RadzenFormField Text="Currency" Variant="Variant.Outlined">
                         <RadzenDropDown TValue="string" @bind-Value="_entryCurrencyCode"
@@ -270,6 +307,14 @@
     private string _entryCurrencyCode = "AED";
     private bool _addingEntry;
 
+    // Bundle auto-pricing state — when the selected product is a bundle
+    // parent, Unit Price is pre-filled from the sum of its rolled-up
+    // components' prices in THIS price book (see OnEntryProductChangedAsync).
+    // Still a plain editable field afterward, not locked.
+    private bool _selectedEntryProductIsBundle;
+    private bool _calculatingBundlePrice;
+    private int _bundleComponentsMissingPrice;
+
     private readonly List<string> _currencyOptions = ["AED", "SAR", "BHD", "USD"];
 
     // Master-detail: entries lazy-loaded per price book, shown in a manual
@@ -347,11 +392,12 @@
             // (A prior comment here incorrectly cited the SQL column name as
             // justification for using "Id" — that's the DB column, not the
             // C# property Radzen's reflection-based ValueProperty looks up.)
-            // Bundle-parent products are excluded — bundles are priced via
-            // their component products, not individually, so they should
-            // never be selectable in a PriceBook entry.
+            // Bundle-parent products ARE included (previously excluded here) —
+            // a bundle can have its own PriceBook entry, with its Unit Price
+            // auto-calculated as the sum of its rolled-up components' prices
+            // in this same price book (see OnEntryProductChangedAsync). They
+            // are flagged with a "Bundle" badge in the picker's item template.
             _products = (productsTask.Result ?? [])
-                .Where(p => !p.IsBundleParent)
                 .ToList();
             _buNames = busTask.Result?.ToDictionary(b => b.Id, b => b.Name) ?? [];
         }
@@ -430,9 +476,96 @@
         _entryProductId = Guid.Empty;
         _entryUnitPrice = 0;
         _entryCurrencyCode = "AED";
+        _selectedEntryProductIsBundle = false;
+        _calculatingBundlePrice = false;
+        _bundleComponentsMissingPrice = 0;
     }
 
     private void CloseAddEntry() => _addingEntryTo = null;
+
+    // Fires when the Product dropdown selection changes in the Add Entry
+    // panel. If the selected product is a bundle parent, pre-fills
+    // Unit Price with the sum of its rolled-up components' prices — looked
+    // up specifically in THIS price book (_addingEntryTo.PriceBookId), not
+    // a generic list price, per the confirmed pricing rule. Non-bundle
+    // products leave Unit Price untouched (manual entry, unchanged behavior).
+    private async Task OnEntryProductChangedAsync(object value)
+    {
+        _bundleComponentsMissingPrice = 0;
+
+        if (value is not Guid productId || productId == Guid.Empty || _addingEntryTo is null)
+        {
+            _selectedEntryProductIsBundle = false;
+            return;
+        }
+
+        var product = _products.FirstOrDefault(p => p.ProductId == productId);
+        if (product is null || !product.IsBundleParent)
+        {
+            _selectedEntryProductIsBundle = false;
+            return;
+        }
+
+        _selectedEntryProductIsBundle = true;
+        _calculatingBundlePrice = true;
+        StateHasChanged();
+
+        try
+        {
+            var tenantId = UserContext.TenantId.Value;
+
+            var detail = await Api.GetProductDetailAsync(productId, tenantId);
+            if (_disposed) return;
+
+            var components = detail?.Bundle?.Components;
+            if (components is null || components.Count == 0)
+            {
+                Notifications.Notify(NotificationSeverity.Warning, "Empty bundle",
+                    "This bundle has no components — Unit Price left unchanged.");
+                return;
+            }
+
+            decimal total = 0m;
+            var missing = 0;
+
+            // Only components flagged IsPriceRolledUp count toward the sum —
+            // that flag exists specifically so a bundle designer can exclude
+            // a component (e.g. an optional add-on) from the rolled-up total.
+            foreach (var component in components.Where(c => c.IsPriceRolledUp))
+            {
+                var entriesForComponent = await Api.GetPriceBooksForProductAsync(
+                    component.ComponentProductId, tenantId);
+                if (_disposed) return;
+
+                var matchInThisBook = entriesForComponent?
+                    .FirstOrDefault(e => e.PriceBookId == _addingEntryTo.PriceBookId);
+
+                if (matchInThisBook is null) { missing++; continue; }
+
+                total += matchInThisBook.UnitPrice * component.DefaultQuantity;
+            }
+
+            if (_disposed) return;
+
+            _entryUnitPrice = total;
+            _bundleComponentsMissingPrice = missing;
+
+            if (missing > 0)
+            {
+                Notifications.Notify(NotificationSeverity.Warning, "Partial bundle price",
+                    $"{missing} bundle component(s) have no price entry in this price book yet — " +
+                    "excluded from the auto-calculated total. Review before saving.");
+            }
+        }
+        catch (Exception ex)
+        {
+            if (!_disposed) Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message);
+        }
+        finally
+        {
+            if (!_disposed) _calculatingBundlePrice = false;
+        }
+    }
 
     private async Task AddEntryAsync()
     {

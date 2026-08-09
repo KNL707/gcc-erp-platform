@@ -200,7 +200,19 @@ public sealed class Quote : AggregateRoot<QuoteId>
     public decimal? AdditionalDiscountPercent { get; private set; }
     public decimal? MarkupPercent { get; private set; }
     public Guid? PriceBookId { get; private set; }
-    public decimal TotalAmount => _lines.Sum(l => l.LineTotal);
+    // FIXED — was `_lines.Sum(l => l.LineTotal)`, which summed EVERY line
+    // including bundle-component children. A bundle's own line already
+    // represents its components' combined value (RollUpPricingBehavior.Sum
+    // computes the parent's price FROM its children at add-time); summing
+    // the children again on top of that double-counted them. Child lines
+    // (ParentQuoteLineId is not null) are informational breakdown display
+    // only — see QuoteWorkspace.razor's row-expand — and must never
+    // separately contribute to the quote total, regardless of
+    // RollUpPricingBehavior (Sum vs ParentPriceOnly). Confirmed real bug via
+    // a live quote: bundle £10,500 (= its two children summed) + those same
+    // two children (£7,000 + £3,500) again = £21,000 shown instead of the
+    // correct £10,500.
+    public decimal TotalAmount => _lines.Where(l => l.ParentQuoteLineId is null).Sum(l => l.LineTotal);
 
     public decimal CustomerTotal
     {
@@ -220,7 +232,13 @@ public sealed class Quote : AggregateRoot<QuoteId>
     {
         get
         {
-            var cpqLines = _lines.Where(l => l.ListUnitPrice.HasValue).ToList();
+            // FIXED — filtered to top-level lines only, same reasoning as
+            // TotalAmount above. Without this, cpqActualTotal (the
+            // numerator here) would still include bundle-component children
+            // while TotalAmount (used as the denominator two lines below)
+            // no longer does — an inconsistent ratio, not just a display
+            // bug, since it directly feeds a discount-percent calculation.
+            var cpqLines = _lines.Where(l => l.ParentQuoteLineId is null && l.ListUnitPrice.HasValue).ToList();
             if (cpqLines.Count == 0) return 0m;
 
             var listTotal = cpqLines.Sum(l => l.ListUnitPrice!.Value * l.Quantity);
@@ -316,7 +334,7 @@ public sealed class Quote : AggregateRoot<QuoteId>
     /// domain's own single-level-nesting invariant (see RemoveLine remarks)
     /// — parents are always added before children.
     /// </summary>
-    
+
     public string? NumberBase { get; private set; }
     public string? RevisionLabel { get; private set; }
     public static Quote CloneFrom(Quote source, string? newQuoteNumber = null)

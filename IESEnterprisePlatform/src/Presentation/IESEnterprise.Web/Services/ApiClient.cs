@@ -48,14 +48,19 @@ public sealed class ApiClient
         if (!string.IsNullOrWhiteSpace(token))
             request.Headers.Authorization =
                 new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+        Console.WriteLine($"MCP-DEBUG-TOKEN: {token}");
     }
 
     private async Task<T?> GetAsync<T>(string url, CancellationToken ct = default)
-        where T : class
+    where T : class
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
         AddTenantHeader(request);
         var response = await _http.SendAsync(request, ct);
+
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+            return null;
+
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<T>(_json, ct);
     }
@@ -130,6 +135,24 @@ public sealed class ApiClient
     private async Task<TResult> PutStructAsync<TCommand, TResult>(
        string url, TCommand command, CancellationToken ct = default)
        where TResult : struct
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Put, url)
+        {
+            Content = JsonContent.Create(command, options: _json)
+        };
+        AddTenantHeader(request);
+        var response = await _http.SendAsync(request, ct);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<TResult>(_json, ct);
+    }
+
+    // Class-returning counterpart to PutStructAsync — same rationale as
+    // PostClassAsync above (response shapes carrying more than a bare
+    // Guid/bool). Added for BundleComponentMutationResult, which carries a
+    // RecalculatedPriceBookEntryCount alongside the mutated ComponentId.
+    private async Task<TResult?> PutClassAsync<TCommand, TResult>(
+       string url, TCommand command, CancellationToken ct = default)
+       where TResult : class
     {
         using var request = new HttpRequestMessage(HttpMethod.Put, url)
         {
@@ -718,7 +741,7 @@ public sealed class ApiClient
 
     public Task AddQuoteLineAsync(Guid id, AddQuoteLineRequest request, CancellationToken ct = default) =>
         PostAsync($"/api/sales/quotes/{id}/lines", request, ct);
-    
+
     // ── Quote Lines ──────────────────────────────────────────────────────────────
     public Task AddQuoteLineFormResult(Guid quoteId, AddQuoteLineRequest request, CancellationToken ct = default) =>
         PostAsync($"/api/sales/quotes/{quoteId}/lines", request, ct);
@@ -767,10 +790,10 @@ public sealed class ApiClient
     // =========================================================================
 
     public Task<IReadOnlyList<ProductSummaryDto>?> ListProductsAsync(
-        Guid tenantId, Guid businessUnitId, CancellationToken ct = default)
+        Guid tenantId, Guid businessUnitId, string? statusFilter = null, CancellationToken ct = default)
     {
         var qs = BuildQueryString(
-            ("tenantId", tenantId.ToString()), ("businessUnitId", businessUnitId.ToString()));
+            ("tenantId", tenantId.ToString()), ("businessUnitId", businessUnitId.ToString()), ("status", statusFilter));
         return GetAsync<IReadOnlyList<ProductSummaryDto>>($"/api/sales/products{qs}", ct);
     }
 
@@ -927,14 +950,15 @@ public sealed class ApiClient
     // to them at all beyond bundle creation)
     // =========================================================================
 
-    public Task<Guid> AddBundleComponentAsync(
+    public Task<BundleComponentMutationResult?> AddBundleComponentAsync(
         Guid productId, AddBundleComponentRequest request, CancellationToken ct = default) =>
-        PostStructAsync<AddBundleComponentRequest, Guid>(
+        PostClassAsync<AddBundleComponentRequest, BundleComponentMutationResult>(
             $"/api/sales/products/{productId}/bundle/components", request, ct);
 
-    public Task UpdateBundleComponentAsync(
+    public Task<BundleComponentMutationResult?> UpdateBundleComponentAsync(
         Guid componentId, UpdateBundleComponentRequest request, CancellationToken ct = default) =>
-        PutAsync($"/api/sales/products/bundle/components/{componentId}", request, ct);
+        PutClassAsync<UpdateBundleComponentRequest, BundleComponentMutationResult>(
+            $"/api/sales/products/bundle/components/{componentId}", request, ct);
 
     public Task RemoveBundleComponentAsync(
         Guid componentId, Guid tenantId, Guid businessUnitId,
@@ -976,6 +1000,11 @@ public sealed class ApiClient
         Guid priceBookId, AddPriceBookEntryRequest request, CancellationToken ct = default) =>
         PostStructAsync<AddPriceBookEntryRequest, Guid>(
             $"/api/sales/price-books/{priceBookId}/entries", request, ct);
+
+    public Task UpdatePriceBookEntryAsync(
+        Guid priceBookId, Guid entryId, UpdatePriceBookEntryRequest request, CancellationToken ct = default) =>
+        PutAsync($"/api/sales/price-books/{priceBookId}/entries/{entryId}", request, ct);
+
     public Task<IReadOnlyList<PriceBookEntryDto>?> ListPriceBookEntriesAsync(
     Guid priceBookId, Guid tenantId, CancellationToken ct = default) =>
     GetAsync<IReadOnlyList<PriceBookEntryDto>>(
@@ -1881,9 +1910,9 @@ public sealed record AssignOpportunityRequest(
 public sealed record PipelineEntryDto(Guid Id, Guid OpportunityId, string Stage, decimal? EstimatedValue, decimal? WeightedValue, bool IsOpen, bool IsWon, bool IsLost, int? ReadinessScore, string? PurchaseLikelihood);
 public sealed record ForecastDto(string Stage, int OpportunityCount, decimal TotalWeightedValue);
 public sealed record QuoteSummaryDto(Guid Id, string QuoteNumber, string Status, decimal TotalAmount, DateTimeOffset CreatedAt, Guid? OpportunityId = null);
-public sealed record CreateQuoteRequest(Guid TenantId,Guid BusinessUnitId,Guid? OpportunityId,
-    DateOnly ValidUntil,string? Notes = null,Guid? AccountId = null,Guid? ContactId = null,
-    Guid? SalesRepUserId = null,Guid? PriceBookId = null);
+public sealed record CreateQuoteRequest(Guid TenantId, Guid BusinessUnitId, Guid? OpportunityId,
+    DateOnly ValidUntil, string? Notes = null, Guid? AccountId = null, Guid? ContactId = null,
+    Guid? SalesRepUserId = null, Guid? PriceBookId = null);
 
 public sealed record UpdateQuoteHeaderRequest(Guid TenantId, Guid BusinessUnitId, Guid? AccountId = null,
     Guid? ContactId = null, Guid? SalesRepUserId = null, decimal? AdditionalDiscountPercent = null,
@@ -1919,7 +1948,7 @@ public sealed record CreateProductRequest(Guid TenantId, Guid BusinessUnitId, st
                                         Guid ActorUserId, string ActorDisplayName, string ActorEmail,
                                         string? ProductCode = null, Guid? ProductFamilyId = null,
                                         string PricingMethod = "List", bool IsOptional = false, bool IsTaxable = true,
-                                        string UnitOfMeasure = "Each", int? WarrantyMonths = null,                                        
+                                        string UnitOfMeasure = "Each", int? WarrantyMonths = null,
                                         Guid? ProductCategoryId = null);
 public sealed record UpdateProductRequest(Guid TenantId, Guid BusinessUnitId, string Name, string CurrencyCode,
                                         string UnitOfMeasure, Guid ActorUserId, string ActorDisplayName, string ActorEmail,
@@ -1950,7 +1979,7 @@ public sealed record ProductBundleComponentDto(
     decimal DefaultQuantity,
     bool IsRequired,
     bool IsPriceRolledUp,
-    decimal? MinQuantity, 
+    decimal? MinQuantity,
     decimal? MaxQuantity,
     int SortOrder)
 {
@@ -2019,6 +2048,7 @@ public sealed record UpdateBundleComponentRequest(
     decimal DefaultQuantity, decimal? MinQuantity, decimal? MaxQuantity,
     bool IsRequired, bool IsPriceRolledUp);
 public sealed record MoveBundleComponentRequest(Guid TenantId, Guid BusinessUnitId, int Direction);
+public sealed record BundleComponentMutationResult(Guid ComponentId, int RecalculatedPriceBookEntryCount);
 public sealed record ProductPriceBookEntryDto(Guid PriceBookId, string PriceBookName, Guid? BusinessUnitId, decimal UnitPrice, string CurrencyCode);
 public sealed record ProductPriceRuleDto(Guid PriceRuleId, string Name, Guid? BusinessUnitId, decimal DiscountPercent, int Priority, bool IsActive);
 public sealed record AuditEntrySummaryDto(Guid AuditEntryId, string Action, Guid ActorUserId, string ActorDisplayName,
@@ -2028,8 +2058,8 @@ public sealed record CreateProductFamilyRequest(Guid TenantId, string Name, stri
 public sealed record UnitOfMeasureDto(Guid UnitOfMeasureId, string Name, string? Description, bool IsActive, int SortOrder);
 public sealed record CreateUnitOfMeasureRequest(Guid TenantId, string Name, string? Description, int SortOrder);
 public sealed record ProductSummaryDto([property: JsonPropertyName("Id")] Guid ProductId,
-                                string Name,string? ProductCode,bool IsActive,string PricingMethod, Guid? ProductFamilyId,
-                                string LifecycleStatus = "Active",string? CategoryPath = null, bool IsBundleParent = false);
+                                string Name, string? ProductCode, bool IsActive, string PricingMethod, Guid? ProductFamilyId,
+                                string LifecycleStatus = "Active", string? CategoryPath = null, bool IsBundleParent = false);
 public sealed record ProductFamilyDto(Guid ProductFamilyId, string Name, string? Description, bool IsActive, int SortOrder);
 public sealed record CreatePriceBookRequest(Guid TenantId, string Name, DateOnly EffectiveFrom, Guid? BusinessUnitId = null, DateOnly? EffectiveTo = null);
 
@@ -2037,6 +2067,7 @@ public sealed record PriceBookSummaryDto(Guid PriceBookId, string Name, Guid? Bu
 public sealed record PriceBookEntryDto(Guid EntryId, Guid ProductId, string ProductName, string? ProductCode,
                                         decimal UnitPrice, string CurrencyCode);
 public sealed record AddPriceBookEntryRequest(Guid TenantId, Guid ProductId, decimal UnitPrice, string CurrencyCode);
+public sealed record UpdatePriceBookEntryRequest(Guid TenantId, decimal UnitPrice, string CurrencyCode);
 public sealed record CreatePriceRuleRequest(Guid TenantId, string Name, decimal DiscountPercent, Guid? BusinessUnitId = null, int Priority = 0);
 public sealed record AddPriceRuleConditionRequest(Guid TenantId, string FieldName, string Operator, string Value);
 public sealed record CreateDiscountScheduleRequest(Guid TenantId, string Name, Guid? BusinessUnitId = null, DateTimeOffset? EffectiveFrom = null, DateTimeOffset? EffectiveTo = null);
