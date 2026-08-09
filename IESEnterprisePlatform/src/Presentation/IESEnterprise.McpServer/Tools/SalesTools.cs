@@ -55,6 +55,24 @@ public static class SalesTools
             tenantId, businessUnitId, opportunityId, validUntil, notes,
             accountId, contactId, salesRepUserId, priceBookId), ct);
 
+    // Confirmed against real ApiClient.cs.SetQuotePriceBookAsync. Separate
+    // from CreateQuote's own optional priceBookId — this exists specifically
+    // to CHANGE a quote's price book after creation. Given N2's lesson
+    // (silently-dropped PriceBookId caused unpriced lines elsewhere in this
+    // codebase), calling this explicitly before adding lines — rather than
+    // assuming CreateQuote's priceBookId "stuck" — is the safer sequence
+    // when in doubt.
+    [McpServerTool, Description(
+        "Sets or changes an existing Quote's Price Book. Do this before adding lines " +
+        "if you want them priced against a specific book, rather than assuming the " +
+        "book passed at quote creation is still in effect.")]
+    public static Task SalesSetQuotePriceBook(
+        McpToolContext context, McpApiClient api,
+        string tenantSlug, Guid tenantId, Guid businessUnitId, Guid quoteId, Guid priceBookId,
+        CancellationToken ct = default) =>
+        api.SetQuotePriceBookAsync(context.RequireBearerToken(), tenantSlug, quoteId,
+            new SetQuotePriceBookRequest(tenantId, businessUnitId, priceBookId), ct);
+
     // priceBookId is a REQUIRED tool parameter (not defaulted to null) even
     // though the underlying DTO allows null — deliberately, per the plan's
     // N2 lesson: v14's product-picker bug was a UI call site silently never

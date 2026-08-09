@@ -58,102 +58,8 @@
         </RadzenCard>
     }
 
-    @* ── Add Entry panel ──────────────────────────────────────────────────────── *@
-    @if (_addingEntryTo is not null)
-    {
-        <RadzenCard Style="max-width:560px;">
-            <RadzenStack Gap="1rem">
-                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center">
-                    <RadzenText TextStyle="TextStyle.Subtitle1">Add Entry — @_addingEntryTo.Name</RadzenText>
-                    <RadzenButton Icon="close" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.ExtraSmall"
-                                  Click="@CloseAddEntry" />
-                </RadzenStack>
-
-                @if (_products.Count == 0 && !_loadingProducts)
-                {
-                    <RadzenAlert AlertStyle="AlertStyle.Info" ShowIcon="true" Variant="Variant.Flat">
-                        No products found for this tenant. Create a product in the
-                        Product Catalog first.
-                    </RadzenAlert>
-                }
-
-                <RadzenFormField Text="Product" Variant="Variant.Outlined">
-                    <RadzenDropDown TValue="Guid" @bind-Value="_entryProductId"
-                                    Data="_products" TextProperty="Name" ValueProperty="ProductId"
-                                    AllowFiltering="true"
-                                    FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive"
-                                    FilterOperator="StringFilterOperator.Contains"
-                                    Placeholder="Search products..."
-                                    IsLoading="@_loadingProducts"
-                                    Style="width:100%;"
-                                    Disabled="@(_products.Count == 0 && !_loadingProducts)"
-                                    Change="@OnEntryProductChangedAsync">
-                        <Template Context="item">
-                            @{ var p = (IESEnterprise.Web.Services.ProductSummaryDto)item; }
-                            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.4rem" AlignItems="AlignItems.Center">
-                                <span>@p.Name</span>
-                                @if (p.IsBundleParent)
-                                {
-                                    <RadzenBadge BadgeStyle="BadgeStyle.Info" Text="Bundle" Style="font-size:0.65rem;" />
-                                }
-                            </RadzenStack>
-                        </Template>
-                        <LoadingTemplate>
-                            <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center"
-                                         Gap="0.5rem" Style="padding:0.5rem 0.75rem;">
-                                <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate"
-                                                           Size="ProgressBarCircularSize.ExtraSmall" />
-                                <RadzenText TextStyle="TextStyle.Caption">Loading products...</RadzenText>
-                            </RadzenStack>
-                        </LoadingTemplate>
-                    </RadzenDropDown>
-                </RadzenFormField>
-
-                @if (_selectedEntryProductIsBundle)
-                {
-                    <RadzenAlert AlertStyle="AlertStyle.Info" ShowIcon="true" Variant="Variant.Flat" Size="AlertSize.Small">
-                        @if (_calculatingBundlePrice)
-                        {
-                            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" AlignItems="AlignItems.Center">
-                                <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate"
-                                                           Size="ProgressBarCircularSize.ExtraSmall" />
-                                <span>Calculating bundle price from components...</span>
-                            </RadzenStack>
-                        }
-                        else
-                        {
-                            <span>
-                                Unit Price below is the sum of this bundle's rolled-up component
-                                prices in this price book. You can still adjust it before saving.
-                                @if (_bundleComponentsMissingPrice > 0)
-                                {
-                                    <strong> @_bundleComponentsMissingPrice component(s) have no price in this price book yet and were excluded from the total — review before saving.</strong>
-                                }
-                            </span>
-                        }
-                    </RadzenAlert>
-                }
-
-                <RadzenStack Orientation="Orientation.Horizontal" Gap="1rem">
-                    <RadzenFormField Text="Unit Price" Variant="Variant.Outlined">
-                        <RadzenNumeric TValue="decimal" @bind-Value="_entryUnitPrice" Min="0"
-                                       Disabled="@_calculatingBundlePrice" />
-                    </RadzenFormField>
-                    <RadzenFormField Text="Currency" Variant="Variant.Outlined">
-                        <RadzenDropDown TValue="string" @bind-Value="_entryCurrencyCode"
-                                        Data="_currencyOptions" />
-                    </RadzenFormField>
-                </RadzenStack>
-
-                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
-                    <RadzenButton Text="Add Entry" Icon="add" ButtonStyle="ButtonStyle.Primary"
-                                  IsBusy="_addingEntry"
-                                  Disabled="@(_entryProductId == Guid.Empty)"
-                                  Click="@AddEntryAsync" />
-                </RadzenStack>
-            </RadzenStack>
-        </RadzenCard>
-    }
+    @* Add Entry now lives on PriceBookDetail.razor (click the eye icon on a
+       row below), alongside the filterable Entries grid — not here anymore. *@
 
     <RadzenCard>
         @if (_loading)
@@ -202,71 +108,16 @@
 
                     @* ── Actions column ──────────────────────────────────────── *@
                     <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.PriceBookSummaryDto"
-                                          Title="" Width="220px" Sortable="false">
+                                          Title="" Width="80px" Sortable="false" Filterable="false">
                         <Template Context="row">
-                            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem">
-                                <RadzenButton Icon="@(_viewingEntriesFor?.PriceBookId == row.PriceBookId ? "expand_less" : "expand_more")"
-                                              Text="Entries"
-                                              Size="ButtonSize.ExtraSmall"
-                                              ButtonStyle="ButtonStyle.Light"
-                                              Click="@(() => ToggleEntries(row))" />
-                                <RadzenButton Icon="playlist_add" Text="Add Entry"
-                                              Size="ButtonSize.ExtraSmall"
-                                              ButtonStyle="ButtonStyle.Info"
-                                              Click="@(() => OpenAddEntry(row))" />
-                            </RadzenStack>
+                            <RadzenButton Icon="visibility" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.ExtraSmall"
+                                          title="View entries"
+                                          Click="@(() => Nav.NavigateTo($"/sales/price-books/{row.PriceBookId}"))" />
                         </Template>
                     </RadzenDataGridColumn>
 
                 </Columns>
             </RadzenDataGrid>
-
-            @* ── Entries detail panel (master-detail, driven manually — no
-                 reliance on Radzen's row-expand/Template API) ──────────────── *@
-            @if (_viewingEntriesFor is not null)
-            {
-                <RadzenStack Gap="0.5rem" Style="margin-top:1rem;">
-                    <RadzenText TextStyle="TextStyle.Subtitle1">
-                        Entries — @_viewingEntriesFor.Name
-                    </RadzenText>
-
-                    @if (_loadingEntriesFor.Contains(_viewingEntriesFor.PriceBookId))
-                    {
-                        <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" AlignItems="AlignItems.Center">
-                            <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate"
-                                                       Size="ProgressBarCircularSize.ExtraSmall" />
-                            <RadzenText TextStyle="TextStyle.Caption">Loading entries...</RadzenText>
-                        </RadzenStack>
-                    }
-                    else if (_entriesByBook.TryGetValue(_viewingEntriesFor.PriceBookId, out var entries))
-                    {
-                        @if (entries.Count == 0)
-                        {
-                            <RadzenText TextStyle="TextStyle.Caption">
-                                No entries in this price book yet.
-                            </RadzenText>
-                        }
-                        else
-                        {
-                            <RadzenDataGrid Data="entries" TItem="IESEnterprise.Web.Services.PriceBookEntryDto"
-                                            AllowPaging="false" AllowSorting="false">
-                                <Columns>
-                                    <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.PriceBookEntryDto"
-                                                          Property="ProductName" Title="Product" Width="240px" />
-                                    <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.PriceBookEntryDto"
-                                                          Property="ProductCode" Title="Code" Width="140px" />
-                                    <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.PriceBookEntryDto"
-                                                          Title="Unit Price" Width="160px">
-                                        <Template Context="entry">
-                                            @entry.UnitPrice.ToString("N2") @entry.CurrencyCode
-                                        </Template>
-                                    </RadzenDataGridColumn>
-                                </Columns>
-                            </RadzenDataGrid>
-                        }
-                    }
-                </RadzenStack>
-            }
         }
     </RadzenCard>
 </RadzenStack>
@@ -277,18 +128,16 @@
 
     private Guid _loadedBuId;
     private IReadOnlyList<IESEnterprise.Web.Services.PriceBookSummaryDto> _priceBooks = [];
-    private List<IESEnterprise.Web.Services.ProductSummaryDto> _products = [];
     private Dictionary<Guid, string> _buNames = [];
     private bool _loading;
-    private bool _loadingProducts;
     private bool _saving;
 
     // Prevents two overlapping calls to LoadAsync() from racing each other.
     // Without this, a BU-switch (OnParametersSetAsync) firing while
-    // CreateAsync()/AddEntryAsync()'s own trailing "await LoadAsync()" is
-    // still in flight would produce two concurrent render batches against
-    // the same RadzenDataGrid subtree — this was the actual mechanism behind
-    // the ObjectDisposedException surfacing in RenderTreeDiffBuilder, not the
+    // CreateAsync()'s own trailing "await LoadAsync()" is still in flight
+    // would produce two concurrent render batches against the same
+    // RadzenDataGrid subtree — this was the actual mechanism behind the
+    // ObjectDisposedException surfacing in RenderTreeDiffBuilder, not the
     // disposal guard alone (which only stops THIS component's field writes,
     // not the renderer-level race between two overlapping loads).
     private bool _loadInFlight;
@@ -299,34 +148,6 @@
     private DateTime _newEffectiveFrom = DateTime.Today;
     private DateTime? _newEffectiveTo;
     private bool _newRestrictToBu;
-
-    // Add Entry panel state
-    private IESEnterprise.Web.Services.PriceBookSummaryDto? _addingEntryTo;
-    private Guid _entryProductId = Guid.Empty;
-    private decimal _entryUnitPrice;
-    private string _entryCurrencyCode = "AED";
-    private bool _addingEntry;
-
-    // Bundle auto-pricing state — when the selected product is a bundle
-    // parent, Unit Price is pre-filled from the sum of its rolled-up
-    // components' prices in THIS price book (see OnEntryProductChangedAsync).
-    // Still a plain editable field afterward, not locked.
-    private bool _selectedEntryProductIsBundle;
-    private bool _calculatingBundlePrice;
-    private int _bundleComponentsMissingPrice;
-
-    private readonly List<string> _currencyOptions = ["AED", "SAR", "BHD", "USD"];
-
-    // Master-detail: entries lazy-loaded per price book, shown in a manual
-    // detail panel below the grid (not Radzen's own row-expand/Template API —
-    // that turned out to have a different delegate signature than assumed
-    // for RowExpand and failed to compile; this manual toggle uses only
-    // Click/@if patterns already proven working elsewhere in this file).
-    // Cached by PriceBookId so re-opening the same book doesn't refetch.
-    // Invalidated in AddEntryAsync so a newly-added entry shows up on reopen.
-    private IESEnterprise.Web.Services.PriceBookSummaryDto? _viewingEntriesFor;
-    private readonly Dictionary<Guid, List<IESEnterprise.Web.Services.PriceBookEntryDto>> _entriesByBook = [];
-    private readonly HashSet<Guid> _loadingEntriesFor = [];
 
     // Guards every async continuation below against updating state / triggering
     // a render after this component has already been disposed (e.g. the user
@@ -364,20 +185,15 @@
         _loadInFlight = true;
 
         _loading = true;
-        _loadingProducts = true;
         try
         {
             var tenantId = UserContext.TenantId.Value;
 
             // Rule 5.26 pattern — load in parallel, build a lookup dictionary
             // for the cross-aggregate BU-name display instead of a server join.
-            // Products loaded tenant-wide (not BU-scoped) — a tenant-wide
-            // PriceBook's entries can span products from any BU under the
-            // tenant; see ListProductsByTenantQuery.
             var booksTask = Api.ListPriceBooksAsync(tenantId, ActiveBusinessUnitId);
-            var productsTask = Api.ListProductsByTenantAsync(tenantId);
             var busTask = Api.ListBusinessUnitsForTenantAsync(tenantId);
-            await Task.WhenAll(booksTask, productsTask, busTask);
+            await Task.WhenAll(booksTask, busTask);
 
             // Component may have been disposed (navigation away, circuit
             // reconnect/teardown) while these calls were in flight — bail
@@ -385,48 +201,10 @@
             if (_disposed) return;
 
             _priceBooks = booksTask.Result ?? [];
-
-            // ProductSummaryDto's C# property is ProductId (not Id) — "Id" only
-            // exists on the JSON wire via [property: JsonPropertyName("Id")].
-            // The dropdown below binds ValueProperty="ProductId" accordingly.
-            // (A prior comment here incorrectly cited the SQL column name as
-            // justification for using "Id" — that's the DB column, not the
-            // C# property Radzen's reflection-based ValueProperty looks up.)
-            // Bundle-parent products ARE included (previously excluded here) —
-            // a bundle can have its own PriceBook entry, with its Unit Price
-            // auto-calculated as the sum of its rolled-up components' prices
-            // in this same price book (see OnEntryProductChangedAsync). They
-            // are flagged with a "Bundle" badge in the picker's item template.
-            _products = (productsTask.Result ?? [])
-                .ToList();
             _buNames = busTask.Result?.ToDictionary(b => b.Id, b => b.Name) ?? [];
         }
         catch (Exception ex) { if (!_disposed) Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message); }
-        finally { if (!_disposed) { _loading = false; _loadingProducts = false; _loadInFlight = false; } }
-    }
-
-    private async Task ToggleEntries(IESEnterprise.Web.Services.PriceBookSummaryDto book)
-    {
-        if (_viewingEntriesFor?.PriceBookId == book.PriceBookId)
-        {
-            _viewingEntriesFor = null;
-            return;
-        }
-
-        _viewingEntriesFor = book;
-
-        if (_entriesByBook.ContainsKey(book.PriceBookId)) return;
-
-        _loadingEntriesFor.Add(book.PriceBookId);
-        StateHasChanged();
-        try
-        {
-            var result = await Api.ListPriceBookEntriesAsync(book.PriceBookId, UserContext.TenantId.Value);
-            if (_disposed) return;
-            _entriesByBook[book.PriceBookId] = result?.ToList() ?? [];
-        }
-        catch (Exception ex) { if (!_disposed) Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message); }
-        finally { if (!_disposed) _loadingEntriesFor.Remove(book.PriceBookId); }
+        finally { if (!_disposed) { _loading = false; _loadInFlight = false; } }
     }
 
     private string ResolveBuName(Guid businessUnitId) =>
@@ -466,126 +244,5 @@
         }
         catch (Exception ex) { if (!_disposed) Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message); }
         finally { if (!_disposed) _saving = false; }
-    }
-
-    // ── Add Entry ─────────────────────────────────────────────────────────────
-
-    private void OpenAddEntry(IESEnterprise.Web.Services.PriceBookSummaryDto book)
-    {
-        _addingEntryTo = book;
-        _entryProductId = Guid.Empty;
-        _entryUnitPrice = 0;
-        _entryCurrencyCode = "AED";
-        _selectedEntryProductIsBundle = false;
-        _calculatingBundlePrice = false;
-        _bundleComponentsMissingPrice = 0;
-    }
-
-    private void CloseAddEntry() => _addingEntryTo = null;
-
-    // Fires when the Product dropdown selection changes in the Add Entry
-    // panel. If the selected product is a bundle parent, pre-fills
-    // Unit Price with the sum of its rolled-up components' prices — looked
-    // up specifically in THIS price book (_addingEntryTo.PriceBookId), not
-    // a generic list price, per the confirmed pricing rule. Non-bundle
-    // products leave Unit Price untouched (manual entry, unchanged behavior).
-    private async Task OnEntryProductChangedAsync(object value)
-    {
-        _bundleComponentsMissingPrice = 0;
-
-        if (value is not Guid productId || productId == Guid.Empty || _addingEntryTo is null)
-        {
-            _selectedEntryProductIsBundle = false;
-            return;
-        }
-
-        var product = _products.FirstOrDefault(p => p.ProductId == productId);
-        if (product is null || !product.IsBundleParent)
-        {
-            _selectedEntryProductIsBundle = false;
-            return;
-        }
-
-        _selectedEntryProductIsBundle = true;
-        _calculatingBundlePrice = true;
-        StateHasChanged();
-
-        try
-        {
-            var tenantId = UserContext.TenantId.Value;
-
-            var detail = await Api.GetProductDetailAsync(productId, tenantId);
-            if (_disposed) return;
-
-            var components = detail?.Bundle?.Components;
-            if (components is null || components.Count == 0)
-            {
-                Notifications.Notify(NotificationSeverity.Warning, "Empty bundle",
-                    "This bundle has no components — Unit Price left unchanged.");
-                return;
-            }
-
-            decimal total = 0m;
-            var missing = 0;
-
-            // Only components flagged IsPriceRolledUp count toward the sum —
-            // that flag exists specifically so a bundle designer can exclude
-            // a component (e.g. an optional add-on) from the rolled-up total.
-            foreach (var component in components.Where(c => c.IsPriceRolledUp))
-            {
-                var entriesForComponent = await Api.GetPriceBooksForProductAsync(
-                    component.ComponentProductId, tenantId);
-                if (_disposed) return;
-
-                var matchInThisBook = entriesForComponent?
-                    .FirstOrDefault(e => e.PriceBookId == _addingEntryTo.PriceBookId);
-
-                if (matchInThisBook is null) { missing++; continue; }
-
-                total += matchInThisBook.UnitPrice * component.DefaultQuantity;
-            }
-
-            if (_disposed) return;
-
-            _entryUnitPrice = total;
-            _bundleComponentsMissingPrice = missing;
-
-            if (missing > 0)
-            {
-                Notifications.Notify(NotificationSeverity.Warning, "Partial bundle price",
-                    $"{missing} bundle component(s) have no price entry in this price book yet — " +
-                    "excluded from the auto-calculated total. Review before saving.");
-            }
-        }
-        catch (Exception ex)
-        {
-            if (!_disposed) Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message);
-        }
-        finally
-        {
-            if (!_disposed) _calculatingBundlePrice = false;
-        }
-    }
-
-    private async Task AddEntryAsync()
-    {
-        if (_addingEntryTo is null || _entryProductId == Guid.Empty) return;
-
-        _addingEntry = true;
-        try
-        {
-            await Api.AddPriceBookEntryAsync(_addingEntryTo.PriceBookId,
-                new IESEnterprise.Web.Services.AddPriceBookEntryRequest(
-                    UserContext.TenantId.Value, _entryProductId, _entryUnitPrice, _entryCurrencyCode));
-
-            if (_disposed) return;
-
-            _entriesByBook.Remove(_addingEntryTo.PriceBookId);
-            Notifications.Notify(NotificationSeverity.Success, "Added", "Entry added to price book.");
-            CloseAddEntry();
-            await LoadAsync();
-        }
-        catch (Exception ex) { if (!_disposed) Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message); }
-        finally { if (!_disposed) _addingEntry = false; }
     }
 }

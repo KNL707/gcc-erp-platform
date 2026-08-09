@@ -6,6 +6,7 @@
 @inject IESEnterprise.Web.Services.ApiClient Api
 @inject ThemeService ThemeService
 @inject AuthenticationStateProvider AuthStateProvider
+@inject IESEnterprise.Web.Auth.ActiveBusinessUnitAccessor ActiveBuAccessor
 @using IESEnterprise.Web.Auth
 @using IESEnterprise.Web.Components.Shared
 @using Microsoft.AspNetCore.Components.Authorization
@@ -418,6 +419,7 @@
         // Default active BU = first in the allowed list.
         // User can switch via dropdown — all child pages receive the cascade.
         _activeBuId = _businessUnits[0].Id;
+        ActiveBuAccessor.BusinessUnitId = _activeBuId; // alongside the existing cascade update
     }
 
     private void OnBusinessUnitChanged(object _)

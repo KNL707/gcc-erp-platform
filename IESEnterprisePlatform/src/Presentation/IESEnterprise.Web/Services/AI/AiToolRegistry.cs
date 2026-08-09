@@ -8,7 +8,8 @@ namespace IESEnterprise.Web.Services.Ai;
 
 public sealed class AiToolRegistry(
     IHttpClientFactory factory, BearerTokenAccessor tokenAccessor,
-    TenantSlugAccessor slugAccessor, ICurrentUserContext currentUser)
+    TenantSlugAccessor slugAccessor, ICurrentUserContext currentUser,
+    ActiveBusinessUnitAccessor buAccessor)
 {
     private readonly McpApiClient _api = new(factory.CreateClient("api"));
 
@@ -21,6 +22,11 @@ public sealed class AiToolRegistry(
             ?? throw new InvalidOperationException("No bearer token available for this circuit."));
         string Slug() => slugAccessor.Slug
             ?? throw new InvalidOperationException("No tenant slug available for this circuit.");
+        Guid Tenant() => currentUser.TenantId.Value;
+        Guid Bu() => buAccessor.BusinessUnitId != Guid.Empty
+            ? buAccessor.BusinessUnitId
+            : throw new InvalidOperationException(
+                "No active Business Unit selected — MainLayout has not populated ActiveBusinessUnitAccessor yet.");
 
         static Guid? OptGuid(JsonElement e, string name) =>
             e.TryGetProperty(name, out var v) && v.ValueKind != JsonValueKind.Null ? v.GetGuid() : null;
@@ -35,45 +41,36 @@ public sealed class AiToolRegistry(
 
         // ── CRM — read ────────────────────────────────────────────────────
 
-        Register("crm_list_leads", "Lists CRM leads for a tenant/business unit, optionally filtered by status.",
+        Register("crm_list_leads", "Lists CRM leads for the current tenant/business unit, optionally filtered by status.",
             isWrite: false,
-            Schema(("tenantId", "string", true), ("businessUnitId", "string", true), ("statusFilter", "string", false)),
+            Schema(("statusFilter", "string", false)),
             async (a, ct) => await CrmTools.CrmListLeads(
                 context: Ctx(), api: _api, tenantSlug: Slug(),
-                tenantId: a.GetProperty("tenantId").GetGuid(), businessUnitId: a.GetProperty("businessUnitId").GetGuid(),
-                statusFilter: OptStr(a, "statusFilter"), ct: ct));
+                tenantId: Tenant(), businessUnitId: Bu(), statusFilter: OptStr(a, "statusFilter"), ct: ct));
 
         Register("crm_get_lead_detail", "Gets a single lead with linked Account/Contact flattened in.",
             isWrite: false,
-            Schema(("tenantId", "string", true), ("leadId", "string", true)),
+            Schema(("leadId", "string", true)),
             async (a, ct) => await CrmTools.CrmGetLeadDetail(
                 context: Ctx(), api: _api, tenantSlug: Slug(),
-                tenantId: a.GetProperty("tenantId").GetGuid(), leadId: a.GetProperty("leadId").GetGuid(), ct: ct));
+                tenantId: Tenant(), leadId: a.GetProperty("leadId").GetGuid(), ct: ct));
 
-        Register("crm_list_accounts", "Lists CRM accounts for a tenant/business unit.",
-            isWrite: false,
-            Schema(("tenantId", "string", true), ("businessUnitId", "string", true)),
+        Register("crm_list_accounts", "Lists CRM accounts for the current tenant/business unit.",
+            isWrite: false, Schema(),
             async (a, ct) => await CrmTools.CrmListAccounts(
-                context: Ctx(), api: _api, tenantSlug: Slug(),
-                tenantId: a.GetProperty("tenantId").GetGuid(), businessUnitId: a.GetProperty("businessUnitId").GetGuid(), ct: ct));
+                context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(), ct: ct));
 
-        Register("crm_list_contacts", "Lists CRM contacts for a tenant/business unit, each with its Account name.",
-            isWrite: false,
-            Schema(("tenantId", "string", true), ("businessUnitId", "string", true)),
+        Register("crm_list_contacts", "Lists CRM contacts for the current tenant/business unit, each with its Account name.",
+            isWrite: false, Schema(),
             async (a, ct) => await CrmTools.CrmListContacts(
-                context: Ctx(), api: _api, tenantSlug: Slug(),
-                tenantId: a.GetProperty("tenantId").GetGuid(), businessUnitId: a.GetProperty("businessUnitId").GetGuid(), ct: ct));
+                context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(), ct: ct));
 
         Register("crm_list_opportunity_attachments", "Lists documents attached to an Opportunity's stages (metadata only).",
             isWrite: false,
-            Schema(("tenantId", "string", true), ("opportunityId", "string", true), ("stage", "string", false)),
+            Schema(("opportunityId", "string", true), ("stage", "string", false)),
             async (a, ct) => await CrmTools.CrmListOpportunityAttachments(
-                context: Ctx(), api: _api, tenantSlug: Slug(),
-                tenantId: a.GetProperty("tenantId").GetGuid(), opportunityId: a.GetProperty("opportunityId").GetGuid(),
-                stage: OptStr(a, "stage"), ct: ct));
-
-        // download intentionally NOT registered — binary content has no
-        // sensible place in a text chat turn.
+                context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(),
+                opportunityId: a.GetProperty("opportunityId").GetGuid(), stage: OptStr(a, "stage"), ct: ct));
 
         // ── CRM — write ──────────────────────────────────────────────────
 
@@ -81,16 +78,14 @@ public sealed class AiToolRegistry(
             "Creates a new CRM lead. Set firstName/lastName/etc. for a new person, OR set contactId to link an " +
             "existing Contact (server resolves accountId automatically from that Contact — do not also pass accountId then).",
             isWrite: true,
-            Schema(("tenantId", "string", true), ("businessUnitId", "string", true),
-                   ("description", "string", true), ("source", "string", true),
+            Schema(("description", "string", true), ("source", "string", true),
                    ("accountId", "string", false), ("contactId", "string", false),
                    ("firstName", "string", false), ("lastName", "string", false), ("email", "string", false),
                    ("phone", "string", false), ("company", "string", false), ("jobTitle", "string", false),
                    ("country", "string", false), ("city", "string", false), ("priority", "string", false),
                    ("estimatedBudget", "number", false)),
             async (a, ct) => await CrmTools.CrmCreateLead(
-                context: Ctx(), api: _api, tenantSlug: Slug(),
-                tenantId: a.GetProperty("tenantId").GetGuid(), businessUnitId: a.GetProperty("businessUnitId").GetGuid(),
+                context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(),
                 description: a.GetProperty("description").GetString()!, source: a.GetProperty("source").GetString()!,
                 accountId: OptGuid(a, "accountId"), contactId: OptGuid(a, "contactId"),
                 firstName: OptStr(a, "firstName"), lastName: OptStr(a, "lastName"), email: OptStr(a, "email"),
@@ -103,15 +98,13 @@ public sealed class AiToolRegistry(
             "from the lead's own captured fields — even with no name data, producing a placeholder-named Contact. " +
             "Tell the user this will happen before calling this tool, not after.",
             isWrite: true,
-            Schema(("tenantId", "string", true), ("businessUnitId", "string", true), ("leadId", "string", true),
-                   ("opportunityTitle", "string", true), ("accountId", "string", false), ("currency", "string", false),
-                   ("estimatedValue", "number", false), ("expectedCloseDate", "string", false),
+            Schema(("leadId", "string", true), ("opportunityTitle", "string", true), ("accountId", "string", false),
+                   ("currency", "string", false), ("estimatedValue", "number", false), ("expectedCloseDate", "string", false),
                    ("createAccount", "boolean", false), ("newAccountName", "string", false), ("newAccountType", "string", false),
                    ("createContact", "boolean", false), ("contactFirstName", "string", false), ("contactLastName", "string", false),
                    ("contactEmail", "string", false), ("contactPhone", "string", false)),
             async (a, ct) => await CrmTools.CrmConvertLead(
-                context: Ctx(), api: _api, tenantSlug: Slug(),
-                tenantId: a.GetProperty("tenantId").GetGuid(), businessUnitId: a.GetProperty("businessUnitId").GetGuid(),
+                context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(),
                 leadId: a.GetProperty("leadId").GetGuid(), opportunityTitle: a.GetProperty("opportunityTitle").GetString()!,
                 accountId: OptGuid(a, "accountId"), currency: OptStr(a, "currency"), estimatedValue: OptDec(a, "estimatedValue"),
                 expectedCloseDate: a.TryGetProperty("expectedCloseDate", out var ecd) && ecd.ValueKind != JsonValueKind.Null
@@ -126,13 +119,12 @@ public sealed class AiToolRegistry(
             "Sets a lead's Readiness Score (0-100) and Purchase Likelihood (Low/Medium/High). Linking a new " +
             "accountId when the lead has no Contact yet may auto-create one from the lead's own data.",
             isWrite: true,
-            Schema(("tenantId", "string", true), ("businessUnitId", "string", true), ("leadId", "string", true),
-                   ("readinessScore", "integer", false), ("purchaseLikelihood", "string", false), ("accountId", "string", false)),
+            Schema(("leadId", "string", true), ("readinessScore", "integer", false),
+                   ("purchaseLikelihood", "string", false), ("accountId", "string", false)),
             async (a, ct) =>
             {
                 await CrmTools.CrmSetLeadQualification(
-                    context: Ctx(), api: _api, tenantSlug: Slug(),
-                    tenantId: a.GetProperty("tenantId").GetGuid(), businessUnitId: a.GetProperty("businessUnitId").GetGuid(),
+                    context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(),
                     leadId: a.GetProperty("leadId").GetGuid(), readinessScore: OptInt(a, "readinessScore"),
                     purchaseLikelihood: OptStr(a, "purchaseLikelihood"), accountId: OptGuid(a, "accountId"), ct: ct);
                 return null;
@@ -142,16 +134,11 @@ public sealed class AiToolRegistry(
             "Advances an Opportunity to a new stage. Fails with a specific message naming a required document tag " +
             "if the stage-gate requirement isn't met — read that message and call crm_upload_opportunity_attachment first.",
             isWrite: true,
-            Schema(("tenantId", "string", true), ("businessUnitId", "string", true), ("opportunityId", "string", true),
-                   ("newStage", "string", true)),
+            Schema(("opportunityId", "string", true), ("newStage", "string", true)),
             async (a, ct) =>
             {
-                // changedByUserId comes from the real logged-in Web user, not
-                // the model — same reasoning CrmTools itself now documents
-                // for why this can't come from a JWT decode.
                 await CrmTools.CrmAdvanceOpportunityStage(
-                    context: Ctx(), api: _api, tenantSlug: Slug(),
-                    tenantId: a.GetProperty("tenantId").GetGuid(), businessUnitId: a.GetProperty("businessUnitId").GetGuid(),
+                    context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(),
                     opportunityId: a.GetProperty("opportunityId").GetGuid(), newStage: a.GetProperty("newStage").GetString()!,
                     changedByUserId: currentUser.UserId, changedByUserName: currentUser.DisplayName, ct: ct);
                 return null;
@@ -161,53 +148,44 @@ public sealed class AiToolRegistry(
             "Uploads a PDF/DOC/DOCX (max 10MB, base64-encoded) to an Opportunity, tagged to a stage. `stage` MUST " +
             "match the opportunity's CURRENT stage exactly — the server rejects any other value.",
             isWrite: true,
-            Schema(("tenantId", "string", true), ("businessUnitId", "string", true), ("opportunityId", "string", true),
-                   ("stage", "string", true), ("fileName", "string", true), ("fileDataBase64", "string", true),
-                   ("description", "string", false)),
+            Schema(("opportunityId", "string", true), ("stage", "string", true), ("fileName", "string", true),
+                   ("fileDataBase64", "string", true), ("description", "string", false)),
             async (a, ct) => await CrmTools.CrmUploadOpportunityAttachment(
-                context: Ctx(), api: _api, tenantSlug: Slug(),
-                tenantId: a.GetProperty("tenantId").GetGuid(), businessUnitId: a.GetProperty("businessUnitId").GetGuid(),
+                context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(),
                 opportunityId: a.GetProperty("opportunityId").GetGuid(), stage: a.GetProperty("stage").GetString()!,
                 fileName: a.GetProperty("fileName").GetString()!, fileDataBase64: a.GetProperty("fileDataBase64").GetString()!,
                 uploadedByUserId: currentUser.UserId, description: OptStr(a, "description"), ct: ct));
 
         // ── Sales — read ─────────────────────────────────────────────────
 
-        Register("sales_list_products", "Lists CPQ products for a tenant/business unit, optionally filtered by status.",
-            isWrite: false,
-            Schema(("tenantId", "string", true), ("businessUnitId", "string", true), ("statusFilter", "string", false)),
+        Register("sales_list_products", "Lists CPQ products for the current tenant/business unit, optionally filtered by status.",
+            isWrite: false, Schema(("statusFilter", "string", false)),
             async (a, ct) => await SalesTools.SalesListProducts(
-                context: Ctx(), api: _api, tenantSlug: Slug(),
-                tenantId: a.GetProperty("tenantId").GetGuid(), businessUnitId: a.GetProperty("businessUnitId").GetGuid(),
+                context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(),
                 statusFilter: OptStr(a, "statusFilter"), ct: ct));
 
         Register("sales_get_product_detail", "Gets full product detail — attributes, cost tiers, bundle components, tags.",
-            isWrite: false,
-            Schema(("tenantId", "string", true), ("productId", "string", true)),
+            isWrite: false, Schema(("productId", "string", true)),
             async (a, ct) => await SalesTools.SalesGetProductDetail(
-                context: Ctx(), api: _api, tenantSlug: Slug(),
-                tenantId: a.GetProperty("tenantId").GetGuid(), productId: a.GetProperty("productId").GetGuid(), ct: ct));
+                context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(),
+                productId: a.GetProperty("productId").GetGuid(), ct: ct));
 
-        Register("sales_list_price_books", "Lists Price Books available for a business unit.",
-            isWrite: false,
-            Schema(("tenantId", "string", true), ("businessUnitId", "string", true)),
+        Register("sales_list_price_books", "Lists Price Books available for the current business unit.",
+            isWrite: false, Schema(),
             async (a, ct) => await SalesTools.SalesListPriceBooks(
-                context: Ctx(), api: _api, tenantSlug: Slug(),
-                tenantId: a.GetProperty("tenantId").GetGuid(), businessUnitId: a.GetProperty("businessUnitId").GetGuid(), ct: ct));
+                context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(), ct: ct));
 
         Register("sales_get_price_book_entries", "Lists priced entries in a specific Price Book.",
-            isWrite: false,
-            Schema(("tenantId", "string", true), ("priceBookId", "string", true)),
+            isWrite: false, Schema(("priceBookId", "string", true)),
             async (a, ct) => await SalesTools.SalesGetPriceBookEntries(
-                context: Ctx(), api: _api, tenantSlug: Slug(),
-                tenantId: a.GetProperty("tenantId").GetGuid(), priceBookId: a.GetProperty("priceBookId").GetGuid(), ct: ct));
+                context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(),
+                priceBookId: a.GetProperty("priceBookId").GetGuid(), ct: ct));
 
         Register("sales_get_quote_detail", "Gets full quote detail including all lines.",
-            isWrite: false,
-            Schema(("tenantId", "string", true), ("quoteId", "string", true)),
+            isWrite: false, Schema(("quoteId", "string", true)),
             async (a, ct) => await SalesTools.SalesGetQuoteDetail(
-                context: Ctx(), api: _api, tenantSlug: Slug(),
-                tenantId: a.GetProperty("tenantId").GetGuid(), quoteId: a.GetProperty("quoteId").GetGuid(), ct: ct));
+                context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(),
+                quoteId: a.GetProperty("quoteId").GetGuid(), ct: ct));
 
         // ── Sales — write ────────────────────────────────────────────────
 
@@ -215,12 +193,11 @@ public sealed class AiToolRegistry(
             "Creates a new Quote. Quote number is generated server-side automatically — never invent one. " +
             "A priceBookId should be chosen before creating the quote whenever possible.",
             isWrite: true,
-            Schema(("tenantId", "string", true), ("businessUnitId", "string", true), ("validUntil", "string", true),
-                   ("opportunityId", "string", false), ("notes", "string", false), ("accountId", "string", false),
-                   ("contactId", "string", false), ("salesRepUserId", "string", false), ("priceBookId", "string", false)),
+            Schema(("validUntil", "string", true), ("opportunityId", "string", false), ("notes", "string", false),
+                   ("accountId", "string", false), ("contactId", "string", false), ("salesRepUserId", "string", false),
+                   ("priceBookId", "string", false)),
             async (a, ct) => await SalesTools.SalesCreateQuote(
-                context: Ctx(), api: _api, tenantSlug: Slug(),
-                tenantId: a.GetProperty("tenantId").GetGuid(), businessUnitId: a.GetProperty("businessUnitId").GetGuid(),
+                context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(),
                 validUntil: DateOnly.Parse(a.GetProperty("validUntil").GetString()!),
                 opportunityId: OptGuid(a, "opportunityId"), notes: OptStr(a, "notes"), accountId: OptGuid(a, "accountId"),
                 contactId: OptGuid(a, "contactId"), salesRepUserId: OptGuid(a, "salesRepUserId"),
@@ -230,14 +207,12 @@ public sealed class AiToolRegistry(
             "Adds a line to an existing Quote. priceBookId is REQUIRED — omitting it produces an unpriced manual " +
             "line, which is essentially never what's wanted. Always use the SAME priceBookId the quote was created with.",
             isWrite: true,
-            Schema(("tenantId", "string", true), ("businessUnitId", "string", true), ("quoteId", "string", true),
-                   ("description", "string", true), ("quantity", "integer", true), ("unitPrice", "number", true),
-                   ("priceBookId", "string", true), ("productId", "string", false)),
+            Schema(("quoteId", "string", true), ("description", "string", true), ("quantity", "integer", true),
+                   ("unitPrice", "number", true), ("priceBookId", "string", true), ("productId", "string", false)),
             async (a, ct) =>
             {
                 await SalesTools.SalesAddQuoteLine(
-                    context: Ctx(), api: _api, tenantSlug: Slug(),
-                    tenantId: a.GetProperty("tenantId").GetGuid(), businessUnitId: a.GetProperty("businessUnitId").GetGuid(),
+                    context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(),
                     quoteId: a.GetProperty("quoteId").GetGuid(), description: a.GetProperty("description").GetString()!,
                     quantity: a.GetProperty("quantity").GetInt32(), unitPrice: a.GetProperty("unitPrice").GetDecimal(),
                     priceBookId: a.GetProperty("priceBookId").GetGuid(), productId: OptGuid(a, "productId"), ct: ct);

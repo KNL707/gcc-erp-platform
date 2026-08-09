@@ -40,11 +40,14 @@ builder.Services.AddScoped<IESEnterprise.Web.Services.EnterpriseContext>();
 
 
 // ── AI Tool Registry ───────────────────────────────────────────────────────────
+builder.Services.AddScoped<ActiveBusinessUnitAccessor>();
+
 builder.Services.AddScoped<AiToolRegistry>(sp => new AiToolRegistry(
     sp.GetRequiredService<IHttpClientFactory>(),
     sp.GetRequiredService<BearerTokenAccessor>(),
     sp.GetRequiredService<TenantSlugAccessor>(),
-    sp.GetRequiredService<ICurrentUserContext>()).Build());
+    sp.GetRequiredService<ICurrentUserContext>(),
+    sp.GetRequiredService<ActiveBusinessUnitAccessor>()).Build());
 builder.Services.AddScoped<IAiCompletionService, ClaudeCompletionService>();
 builder.Services.AddScoped<AiAssistOrchestrator>();
 builder.Services.AddHttpClient("anthropic");

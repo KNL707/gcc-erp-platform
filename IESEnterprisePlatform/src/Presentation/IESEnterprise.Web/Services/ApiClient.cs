@@ -2065,7 +2065,14 @@ public sealed record CreatePriceBookRequest(Guid TenantId, string Name, DateOnly
 
 public sealed record PriceBookSummaryDto(Guid PriceBookId, string Name, Guid? BusinessUnitId, bool IsActive, int EntryCount, DateTimeOffset EffectiveFrom, DateTimeOffset? EffectiveTo = null);
 public sealed record PriceBookEntryDto(Guid EntryId, Guid ProductId, string ProductName, string? ProductCode,
-                                        decimal UnitPrice, string CurrencyCode);
+                                        decimal UnitPrice, string CurrencyCode)
+{
+    // Same reason as ProductBundleComponentDto above — positional-record
+    // params are init-only by default; the new inline-edit grid on
+    // PriceBookDetail.razor needs @bind-Value two-way binding on these two.
+    public decimal UnitPrice { get; set; } = UnitPrice;
+    public string CurrencyCode { get; set; } = CurrencyCode;
+}
 public sealed record AddPriceBookEntryRequest(Guid TenantId, Guid ProductId, decimal UnitPrice, string CurrencyCode);
 public sealed record UpdatePriceBookEntryRequest(Guid TenantId, decimal UnitPrice, string CurrencyCode);
 public sealed record CreatePriceRuleRequest(Guid TenantId, string Name, decimal DiscountPercent, Guid? BusinessUnitId = null, int Priority = 0);

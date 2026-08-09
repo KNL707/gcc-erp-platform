@@ -439,6 +439,12 @@ public sealed class McpApiClient(HttpClient httpClient)
         string bearerToken, string tenantSlug, CreateQuoteRequest request, CancellationToken ct = default) =>
         PostAsync<CreateQuoteRequest, Guid>(bearerToken, tenantSlug, "/api/sales/quotes", request, ct);
 
+    // Confirmed against real ApiClient.cs.SetQuotePriceBookAsync — route
+    // PUT /api/sales/quotes/{quoteId}/price-book, void-returning.
+    public Task SetQuotePriceBookAsync(
+        string bearerToken, string tenantSlug, Guid quoteId, SetQuotePriceBookRequest request, CancellationToken ct = default) =>
+        PutAsync(bearerToken, tenantSlug, $"/api/sales/quotes/{quoteId}/price-book", request, ct);
+
     public Task AddQuoteLineAsync(
         string bearerToken, string tenantSlug, Guid quoteId, AddQuoteLineRequest request, CancellationToken ct = default) =>
         PostAsync(bearerToken, tenantSlug, $"/api/sales/quotes/{quoteId}/lines", request, ct);
@@ -606,6 +612,10 @@ public sealed record CreateQuoteRequest(
     Guid TenantId, Guid BusinessUnitId, Guid? OpportunityId, DateOnly ValidUntil,
     string? Notes = null, Guid? AccountId = null, Guid? ContactId = null,
     Guid? SalesRepUserId = null, Guid? PriceBookId = null);
+
+// Confirmed against real ApiClient.cs — all three fields required, no
+// nullability. Backs SetQuotePriceBookAsync (PUT .../quotes/{id}/price-book).
+public sealed record SetQuotePriceBookRequest(Guid TenantId, Guid BusinessUnitId, Guid PriceBookId);
 
 // Confirmed against real ApiClient.cs: PriceBookId is nullable in the wire
 // contract, and ProductId comes BEFORE PriceBookId — my earlier placeholder
