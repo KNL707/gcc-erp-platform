@@ -1,88 +1,146 @@
-﻿using System.Text.Json;
+﻿using System.Text;
+using IESEnterprise.Web.Services.Ai;
 
-namespace IESEnterprise.Web.Services.Ai;
-
-/// <summary>
-/// Owns one chat conversation for one panel instance. Loops: ask Claude ->
-/// if it wants a tool, check read/write via AiToolRegistry -> writes go
-/// through IAiWriteConfirmationService (AI-2) before executing, reads run
-/// immediately -> feed the result back -> repeat until Claude returns plain
-/// text. Registered Scoped — one instance per circuit is fine for a first
-/// version; a real multi-panel-per-page scenario may need one per panel
-/// instance instead (transient + manual construction), not addressed here.
-/// </summary>
 public sealed class AiAssistOrchestrator(
     AiToolRegistry tools,
     IAiCompletionService completion,
-    IAiWriteConfirmationService confirmation)
+    IAiWriteConfirmationService confirmation,
+    IReadOnlySet<string>? allowedTools = null)
 {
-    private const int MaxToolCallsPerTurn = 6; // safety bound — never let a bad loop run unbounded
-
+    private const int MaxToolCallsPerTurn = 6;
     private readonly List<AiChatMessage> _history = [];
 
     public IReadOnlyList<AiChatMessage> History => _history;
 
-    public async Task<string> SendAsync(string userMessage, CancellationToken ct = default)
+    /// <summary>
+    /// Streaming entry point. Yields text deltas as they arrive from the LLM.
+    /// Tool calls are buffered internally and only executed after the stream
+    /// completes (done: true). Write-tool confirmation still blocks mid-stream
+    /// when a tool call is detected — this is intentional safety, not a bug.
+    /// </summary>
+    public async IAsyncEnumerable<string> SendStreamAsync(
+        string userMessage,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
     {
         _history.Add(new AiChatMessage("user", userMessage));
 
-        var toolDefs = tools.ListDefinitions();
+        var toolDefs = tools.ListDefinitions()
+            .Where(t => allowedTools is null || allowedTools.Contains(t.Name))
+            .ToList();
 
-        for (var i = 0; i < MaxToolCallsPerTurn; i++)
+        for (var turn = 0; turn < MaxToolCallsPerTurn; turn++)
         {
-            var result = await completion.CompleteAsync(_history, toolDefs, ct);
+            ct.ThrowIfCancellationRequested();
 
-            if (result.RequestedToolName is null)
+            var textBuffer = new StringBuilder();
+            AiCompletionResult? pendingToolCall = null;
+
+            // ── Consume the stream progressively ─────────────────────────────
+            await foreach (var chunk in completion.StreamAsync(_history, toolDefs, ct))
             {
-                var finalText = result.TextResponse ?? "(no response)";
-                _history.Add(new AiChatMessage("assistant", finalText));
-                return finalText;
+                if (chunk.TextDelta is not null)
+                {
+                    textBuffer.Append(chunk.TextDelta);
+                    yield return chunk.TextDelta; // Progressive UI update
+                }
+
+                if (chunk.CompletedToolCall is not null)
+                {
+                    pendingToolCall = chunk.CompletedToolCall;
+                }
+
+                // IsDone signals end of this LLM turn — break out of stream loop
+                if (chunk.IsDone) break;
             }
 
-            var argsJson = result.RequestedToolArgumentsJson ?? "{}";
-            var argsElement = JsonDocument.Parse(argsJson).RootElement;
-
-            // Record the tool_use exactly as Claude issued it — required for
-            // the next turn's history to be valid per Anthropic's protocol.
-            _history.Add(new AiChatMessage("assistant", argsJson, result.ToolUseId, result.RequestedToolName));
-
-            if (tools.IsWriteTool(result.RequestedToolName))
+            // ── No tool call → final text response for this turn ─────────────
+            if (pendingToolCall is null)
             {
-                var pending = new AiPendingAction(result.RequestedToolName,
-                    DescribeAction(result.RequestedToolName, argsElement), argsElement);
+                var finalText = textBuffer.Length > 0 ? textBuffer.ToString() : "(no response)";
+                _history.Add(new AiChatMessage("assistant", finalText));
+                yield break;
+            }
+
+            // ── Tool call received — execute it (same logic as before) ───────
+            // Defense in depth: refuse tools outside the allow-list even if
+            // the LLM somehow requests one.
+            if (allowedTools is not null && !allowedTools.Contains(pendingToolCall.RequestedToolName!))
+            {
+                _history.Add(new AiChatMessage("user",
+                    $"ERROR: tool '{pendingToolCall.RequestedToolName}' is not available in this panel.",
+                    pendingToolCall.ToolUseId, pendingToolCall.RequestedToolName));
+                continue; // Retry LLM with error context
+            }
+
+            var argsJson = pendingToolCall.RequestedToolArgumentsJson ?? "{}";
+            var argsElement = System.Text.Json.JsonDocument.Parse(argsJson).RootElement;
+
+            // Record the assistant's tool-request message in history
+            _history.Add(new AiChatMessage("assistant", argsJson,
+                pendingToolCall.ToolUseId, pendingToolCall.RequestedToolName));
+
+            // Write-tool confirmation gate — blocks until user approves/rejects
+            if (tools.IsWriteTool(pendingToolCall.RequestedToolName!))
+            {
+                var pending = new AiPendingAction(
+                    pendingToolCall.RequestedToolName!,
+                    DescribeAction(pendingToolCall.RequestedToolName!, argsElement),
+                    argsElement);
 
                 var approved = await confirmation.ConfirmAsync(pending, ct);
                 if (!approved)
                 {
-                    // Tell Claude the user declined — as a tool_result, not
-                    // an error — so it can respond sensibly, not retry blindly.
-                    _history.Add(new AiChatMessage("user", "User declined this action.", result.ToolUseId, result.RequestedToolName));
-                    continue;
+                    _history.Add(new AiChatMessage("user", "User declined this action.",
+                        pendingToolCall.ToolUseId, pendingToolCall.RequestedToolName));
+                    continue; // Retry LLM with rejection context
                 }
             }
 
+            // Invoke the tool
             object? toolResult;
             try
             {
-                toolResult = await tools.InvokeAsync(result.RequestedToolName, argsElement, ct);
+                toolResult = await tools.InvokeAsync(
+                    pendingToolCall.RequestedToolName!, argsElement, ct);
             }
             catch (Exception ex)
             {
-                // Feed the real error back to Claude as the tool_result — it
-                // can read a CrmDomainException message (e.g. the stage-gate
-                // one) and react, same as a human reading an error banner.
                 toolResult = $"ERROR: {ex.Message}";
             }
 
-            var resultJson = toolResult is string s ? s : JsonSerializer.Serialize(toolResult);
-            _history.Add(new AiChatMessage("user", resultJson, result.ToolUseId, result.RequestedToolName));
+            var resultJson = toolResult is string s
+                ? s
+                : System.Text.Json.JsonSerializer.Serialize(toolResult);
+
+            // Feed tool result back as a user-role message for the next LLM turn
+            _history.Add(new AiChatMessage("user", resultJson,
+                pendingToolCall.ToolUseId, pendingToolCall.RequestedToolName));
+
+            // Loop continues → next StreamAsync call with updated history
         }
 
-        const string bail = "I wasn't able to complete this after several steps — please try rephrasing or breaking it into smaller requests.";
+        // Exhausted MaxToolCallsPerTurn without a final text response
+        const string bail = "I wasn't able to complete this after several steps — " +
+                            "please try rephrasing or breaking it into smaller requests.";
         _history.Add(new AiChatMessage("assistant", bail));
-        return bail;
+        yield return bail;
     }
 
-    private static string DescribeAction(string toolName, JsonElement args) =>
+    /// <summary>
+    /// Backward-compatible blocking wrapper. Consumes the full stream internally
+    /// and returns only the final accumulated text. Existing callers that don't
+    /// need progressive updates can keep using this without changes.
+    /// </summary>
+    public async Task<string> SendAsync(string userMessage, CancellationToken ct = default)
+    {
+        var finalText = new StringBuilder();
+        await foreach (var delta in SendStreamAsync(userMessage, ct))
+        {
+            finalText.Append(delta);
+        }
+        return finalText.ToString();
+    }
+
+    private static string DescribeAction(string toolName, System.Text.Json.JsonElement args) =>
         $"{toolName}({string.Join(", ", args.EnumerateObject().Select(p => $"{p.Name}={p.Value}"))})";
 }

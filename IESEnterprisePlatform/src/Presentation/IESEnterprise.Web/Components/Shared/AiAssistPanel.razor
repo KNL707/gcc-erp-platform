@@ -1,0 +1,186 @@
+﻿@using IESEnterprise.Web.Services.Ai
+@implements IDisposable
+@inject AiToolRegistry ToolRegistry
+@inject IAiCompletionService Completion
+@inject IAiWriteConfirmationService Confirmation
+
+<div style="display:flex;flex-direction:column;height:100%;min-height:480px;">
+
+    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem"
+                 class="rz-p-3" Style="border-bottom:1px solid var(--rz-border-color);">
+        <RadzenIcon Icon="auto_awesome" Style="color:var(--rz-primary);" />
+        <RadzenText TextStyle="TextStyle.H6" class="rz-my-0">@Title</RadzenText>
+    </RadzenStack>
+
+    @if (QuickActions.Count > 0)
+    {
+        <RadzenStack Orientation="Orientation.Horizontal" Wrap="FlexWrap.Wrap" Gap="0.4rem" class="rz-p-2">
+            @foreach (var action in QuickActions)
+            {
+                <RadzenButton Text="@action.Label" Icon="@action.Icon" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                              Disabled="@_busy" Click="@(() => SendAsync(action.PromptText))" />
+            }
+        </RadzenStack>
+    }
+
+    <div style="flex:1 1 auto; overflow-y:auto; padding:0 1rem;">
+        @foreach (var message in DisplayMessages)
+        {
+            var isAssistant = message.Role == "assistant";
+            <RadzenStack Orientation="Orientation.Horizontal"
+                         JustifyContent="@(isAssistant ? JustifyContent.Start : JustifyContent.End)" class="rz-mb-2">
+                <div style="@BubbleStyle(isAssistant)">
+                    @(MessageFormatter?.Invoke(message) ?? message.Content)
+                </div>
+            </RadzenStack>
+        }
+        @if (_busy)
+        {
+            <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.4rem" class="rz-mb-2">
+                <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate" Size="ProgressBarCircularSize.ExtraSmall" />
+                <RadzenText TextStyle="TextStyle.Caption">Thinking…</RadzenText>
+            </RadzenStack>
+        }
+        @if (!string.IsNullOrWhiteSpace(_error))
+        {
+            <RadzenAlert AlertStyle="AlertStyle.Danger" Variant="Variant.Flat" Size="AlertSize.Small" AllowClose="true" class="rz-mb-2">@_error</RadzenAlert>
+        }
+    </div>
+
+    <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" class="rz-p-3" Style="border-top:1px solid var(--rz-border-color);">
+        <RadzenTextBox @bind-Value="_input" Placeholder="Ask a question or type a request…"
+                       Style="flex:1 1 auto;" Disabled="@_busy" @onkeydown="@OnKeyDown" />
+        <RadzenButton Icon="send" ButtonStyle="ButtonStyle.Primary"
+                      Disabled="@(_busy || string.IsNullOrWhiteSpace(_input))"
+                      Click="@(() => SendAsync(_input))" />
+    </RadzenStack>
+</div>
+
+@code {
+    /// <summary>Panel header text.</summary>
+    [Parameter] public string Title { get; set; } = "AI Assistant";
+
+    /// <summary>
+    /// Hard scope of tool names this panel instance may see/invoke — enforced
+    /// structurally by AiAssistOrchestrator (both list-visibility AND
+    /// invoke-time), not just by prompt wording. This is what makes the
+    /// panel safe to reuse on a read-only screen (Dashboard) and a
+    /// mixed-scope screen (QuoteWorkspace) alike — the HOST decides the
+    /// scope per instance, the panel itself has no built-in notion of "safe."
+    /// </summary>
+    [Parameter, EditorRequired] public IReadOnlySet<string> AllowedTools { get; set; } = new HashSet<string>();
+
+    /// <summary>
+    /// One-click canned prompts specific to the hosting screen's context.
+    /// </summary>
+    [Parameter] public List<AiQuickAction> QuickActions { get; set; } = [];
+
+    /// <summary>
+    /// Optional grounding text folded into the FIRST message sent (e.g.
+    /// "You are assisting with Quote QT-1234, currently Draft, 3 lines").
+    /// Shown transparently as part of that first bubble — deliberately not
+    /// hidden, consistent with this codebase's "never let the model invent
+    /// facts silently" stance; the user can see exactly what the assistant
+    /// was told.
+    /// </summary>
+    [Parameter] public string? ContextPrimer { get; set; }
+
+    /// <summary>
+    /// Fires with the assistant's raw final text after every completed turn.
+    /// The panel has no opinion on what a reply "means" — a host screen
+    /// (e.g. QuoteWorkspace) can inspect it for a structured payload and
+    /// act on it; a host with no use for this can just ignore it.
+    /// </summary>
+    [Parameter] public EventCallback<string> OnAssistantReply { get; set; }
+
+    /// <summary>
+    /// Optional per-message display override — lets a host show a friendlier
+    /// string than the raw model output (e.g. turning a JSON line-suggestion
+    /// payload into "Found: Enterprise Router x10") without altering the
+    /// actual conversation history the model sees.
+    /// </summary>
+    [Parameter] public Func<AiChatMessage, string>? MessageFormatter { get; set; }
+
+    private AiAssistOrchestrator? _orchestrator;
+    private string _input = "";
+    private bool _busy;
+    private string? _error;
+    private bool _primed;
+    private readonly CancellationTokenSource _cts = new();
+
+    private IEnumerable<AiChatMessage> DisplayMessages =>
+        _orchestrator?.History.Where(m => m.ToolName is null) ?? [];
+    // Entries carrying ToolName are tool_use/tool_result plumbing —
+    // never something the user typed or should read as a chat line.
+
+    protected override void OnInitialized()
+    {
+        _orchestrator = new AiAssistOrchestrator(ToolRegistry, Completion, Confirmation, AllowedTools);
+    }
+
+    /// <summary>
+    /// PUBLIC — not just called from this component's own markup. A host
+    /// that needs to (a) proactively generate an opening insight without
+    /// waiting for the user to type or click anything, or (b) re-inject
+    /// freshly recomputed grounding data after its own page state changes
+    /// (e.g. after an upload or stage advance), gets an @ref to this
+    /// component and calls SendAsync directly with whatever text it built —
+    /// exactly the same code path a QuickAction click uses, just triggered
+    /// by the host instead of the user. ContextPrimer/_primed remain as a
+    /// convenience for simple single-shot hosts that just want one static
+    /// grounding string sent once; hosts with recurring/refreshable context
+    /// should build their own text and call this directly instead of
+    /// relying on ContextPrimer at all.
+    /// </summary>
+    public async Task SendAsync(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text) || _busy || _orchestrator is null) return;
+
+        _busy = true;
+        _error = null;
+        StateHasChanged();
+        try
+        {
+            var toSend = text;
+            if (!_primed && !string.IsNullOrWhiteSpace(ContextPrimer))
+            {
+                toSend = $"{ContextPrimer}\n\n{text}";
+                _primed = true;
+            }
+
+            _input = "";
+            var reply = await _orchestrator.SendAsync(toSend, _cts.Token);
+            await OnAssistantReply.InvokeAsync(reply);
+        }
+        catch (OperationCanceledException)
+        {
+            // Component was disposed (host closed the panel) mid-request —
+            // not an error, nothing left to update.
+        }
+        catch (Exception ex)
+        {
+            _error = $"Something went wrong: {ex.Message}";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task OnKeyDown(Microsoft.AspNetCore.Components.Web.KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && !string.IsNullOrWhiteSpace(_input))
+            await SendAsync(_input);
+    }
+
+    public void Dispose()
+    {
+        _cts.Cancel();
+        _cts.Dispose();
+    }
+
+    private static string BubbleStyle(bool isAssistant) =>
+        isAssistant
+            ? "background:var(--rz-base-200);padding:0.5rem 0.75rem;border-radius:0.75rem;max-width:85%;"
+            : "background:var(--rz-primary);color:white;padding:0.5rem 0.75rem;border-radius:0.75rem;max-width:85%;";
+}

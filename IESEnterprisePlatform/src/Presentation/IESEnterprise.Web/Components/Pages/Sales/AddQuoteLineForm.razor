@@ -69,6 +69,20 @@
     private IEnumerable<ProductSummaryDto> ValidProducts =>
         (Products ?? []).Where(p => p.ProductId != Guid.Empty).DistinctBy(p => p.ProductId);
 
+    // Called externally via @ref by QuoteWorkspace's natural-language assistant.
+    // Reuses the existing OnProductChanged bundle-detection path so a suggested
+    // bundle product still shows the bundle banner — no duplicated logic.
+    public async Task ApplySuggestionAsync(Guid productId, int quantity, string? description = null)
+    {
+        _productId = productId;
+        _quantity = quantity > 0 ? quantity : 1;
+        if (!string.IsNullOrWhiteSpace(description))
+            _description = description;
+
+        await OnProductChanged(productId);
+        StateHasChanged();
+    }
+
     // Fires when the picker's selection changes. Detects whether the newly
     // selected product is a bundle parent and, if so, fetches its components
     // up front so the banner above can tell the user what's about to happen

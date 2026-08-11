@@ -1,0 +1,42 @@
+﻿.ai-slide-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.35);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s ease;
+    z-index: 1000;
+}
+
+    .ai-slide-backdrop.open {
+        opacity: 1;
+        pointer-events: auto;
+    }
+
+.ai-slide-panel {
+    position: fixed;
+    top: 0;
+    right: 0;
+    height: 100%;
+    width: 460px;
+    max-width: 90vw;
+    background: var(--rz-base-100, #fff);
+    box-shadow: -6px 0 20px rgba(0, 0, 0, 0.18);
+    transform: translateX(100%);
+    transition: transform 0.25s ease;
+    z-index: 1001;
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+}
+
+    .ai-slide-panel.open {
+        transform: translateX(0);
+    }
+
+.ai-slide-close {
+    position: absolute;
+    top: 0.75rem;
+    right: 0.75rem;
+    z-index: 2;
+}

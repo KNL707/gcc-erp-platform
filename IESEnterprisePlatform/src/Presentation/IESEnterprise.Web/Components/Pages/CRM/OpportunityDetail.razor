@@ -2,11 +2,13 @@
 @attribute [Authorize]
 @inherits IESEnterprise.Web.Components.TenantAwareComponentBase
 @using IESEnterprise.Web.Services
+@using IESEnterprise.Web.Services.Ai
 @using Microsoft.AspNetCore.Components.Forms
 @inject ICurrentUserContext UserContext
 @inject IESEnterprise.Web.Services.ApiClient Api
 @inject NotificationService Notifications
 @inject NavigationManager Nav
+@inject DialogService DialogService
 
 <PageTitle>Opportunity — CRM</PageTitle>
 
@@ -57,6 +59,15 @@
                         }
                         <RadzenButton Text="Won" ButtonStyle="ButtonStyle.Success" Click="@OpenWon" />
                         <RadzenButton Text="Lost" ButtonStyle="ButtonStyle.Danger" Click="@OpenLost" />
+                        <RadzenButton Text="AI Assistant" Icon="auto_awesome" ButtonStyle="ButtonStyle.Light"
+                                      Click="@OpenAssistantAsync" />
+                    </div>
+                }
+                else
+                {
+                    <div class="od-actions">
+                        <RadzenButton Text="AI Assistant" Icon="auto_awesome" ButtonStyle="ButtonStyle.Light"
+                                      Click="@OpenAssistantAsync" />
                     </div>
                 }
             </div>
@@ -68,6 +79,32 @@
                 @* ══════════════ TAB 1 — OVERVIEW ══════════════ *@
                 <RadzenTabsItem Text="Overview">
                     <div class="od-panel">
+                        @* ── Opportunity Health (deterministic — computed in C#, LLM only narrates it) ──
+                           Mirrors QuoteWorkspace.razor's "Quote Health" card exactly: always visible on
+                           the page regardless of whether the AI panel is ever opened, with its own
+                           "Explain" button that opens the SAME assistant OpenAssistantAsync() opens from
+                           the header. Ground Rule #1: everything below is real, reproducible C# — the
+                           LLM is never the source of these numbers, only a narrator of them. *@
+                        <RadzenCard class="rz-mb-3">
+                            <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween"
+                                         AlignItems="AlignItems.Center" class="rz-mb-2">
+                                <RadzenText TextStyle="TextStyle.H6" class="rz-my-0">Opportunity Health</RadzenText>
+                                <RadzenButton Text="Explain" Icon="auto_awesome" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                                              Click="@OpenAssistantAsync" />
+                            </RadzenStack>
+
+                            <RadzenStack Gap="0.35rem">
+                                @foreach (var check in ComputeOpportunityHealth())
+                                {
+                                    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
+                                        <RadzenIcon Icon="@(check.Passed ? "check_circle" : "error")"
+                                                    Style="@($"color:{(check.Passed ? "var(--rz-success)" : "var(--rz-danger)")};font-size:1.1rem;")" />
+                                        <RadzenText TextStyle="TextStyle.Body2" class="rz-my-0">@check.Message</RadzenText>
+                                    </RadzenStack>
+                                }
+                            </RadzenStack>
+                        </RadzenCard>
+
                         <div class="od-grid">
                             <div class="od-field">
                                 <span class="od-label">Account</span>
@@ -1247,4 +1284,149 @@
         !string.IsNullOrWhiteSpace(doc.UploadedByUserName)
             ? doc.UploadedByUserName
             : UserDisplay(doc.UploadedByUserId);
+
+    // ══════════════════════════════════════════════════════════════════
+    // AI-4: AI Insights & Actions panel
+    //
+    // Rebuilt to match QuoteWorkspace.razor's confirmed-working pattern —
+    // DialogService.OpenSideAsync<AiAssistPanel> with a parameters dictionary,
+    // NOT an embedded @ref panel. A fresh AiAssistPanel instance is created
+    // on every open, which is exactly what's wanted here: no manual
+    // "re-priming" logic needed, closing and reopening naturally gets a
+    // brand-new ContextPrimer computed from current data.
+    //
+    // Divergence from QuoteWorkspace, deliberate: QuoteAssistantTools is
+    // 100% read-only (suggest-only, human clicks Add). This panel's
+    // AllowedTools includes two real write tools — AI-4's spec is
+    // "Insights & ACTIONS," and both writes are already gated by AI-2's
+    // confirmation dialog inside AiAssistOrchestrator, so there is no
+    // extra confirmation UI to build here.
+    // ══════════════════════════════════════════════════════════════════
+
+    /// <summary>Days since the opportunity last changed stage — falls back to
+    /// CreatedAt if it has never moved. Depends only on the already-confirmed-
+    /// working GetOpportunityStageHistoryAsync output (LoadHistoryAsync), not
+    /// on independently re-verifying #50's backend provenance question.</summary>
+    private int DaysInCurrentStage()
+    {
+        if (_opp is null) return 0;
+        var lastChange = _history.OrderByDescending(h => h.ChangedAt).FirstOrDefault();
+        var since = lastChange?.ChangedAt ?? _opp.CreatedAt;
+        return (int)(DateTimeOffset.UtcNow - since).Duration().TotalDays;
+    }
+
+    private string? NextStageRequiredTag()
+    {
+        if (_opp is null) return null;
+        var next = NextStages(_opp.Status).FirstOrDefault();
+        return next is null ? null : RequiredTagForStage(next);
+    }
+
+    private bool NextStageGateSatisfied()
+    {
+        var tag = NextStageRequiredTag();
+        return tag is null || _attachments.Any(a => string.Equals(a.Stage, tag, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// Deterministic, zero-LLM checks — same shape/naming convention as
+    /// QuoteWorkspace.ComputeQuoteHealth() for visual/architectural
+    /// consistency across AI-assisted screens. Reuses this file's EXISTING
+    /// stage-gate helpers (RequiredTagForStage, NextStages, StageLabel)
+    /// rather than duplicating a third copy of StageDocumentRequirements'
+    /// mirror.
+    /// </summary>
+    private List<(bool Passed, string Message)> ComputeOpportunityHealth()
+    {
+        if (_opp is null) return [];
+
+        var nextStage = NextStages(_opp.Status).FirstOrDefault();
+        var requiredTag = NextStageRequiredTag();
+        var gateSatisfied = NextStageGateSatisfied();
+        var docsThisStage = _attachments.Count(a => string.Equals(a.Stage, _opp.Status, StringComparison.OrdinalIgnoreCase));
+        var days = DaysInCurrentStage();
+
+        var checks = new List<(bool Passed, string Message)>
+        {
+            (_opp.EstimatedValue.HasValue, "Estimated Value is set"),
+            (_opp.ExpectedCloseDate.HasValue, "Expected Close Date is set"),
+            (days < 30, days < 30
+                ? $"{days} day(s) in {StageLabel(_opp.Status)} — within normal range"
+                : $"{days} day(s) in {StageLabel(_opp.Status)} — longer than 30 days, may be stalling"),
+        };
+
+        if (nextStage is not null && requiredTag is not null)
+        {
+            checks.Add((gateSatisfied,
+                gateSatisfied
+                    ? $"Document tagged '{requiredTag}' present — ready to advance to {StageLabel(nextStage)}"
+                    : $"Document tagged '{requiredTag}' required to advance to {StageLabel(nextStage)} — NOT yet uploaded ({docsThisStage} doc(s) on this stage)"));
+        }
+
+        return checks;
+    }
+
+    private static readonly IReadOnlySet<string> OpportunityAssistantTools = new HashSet<string>
+    {
+        // Scoped tightly to what this screen is actually about — no lead
+        // creation, no account/contact tools, nothing outside the blast
+        // radius of "help with THIS opportunity." crm_get_lead_detail is
+        // included because Lead-level context (source, intake budget,
+        // qualification data) is NOT loaded anywhere on this page — _opp
+        // only carries LeadId.
+        "crm_list_opportunity_attachments",
+        "crm_get_lead_detail",
+        "crm_advance_opportunity_stage",
+        "crm_upload_opportunity_attachment",
+    };
+
+    private async Task OpenAssistantAsync()
+    {
+        if (_opp is null) return;
+
+        var checks = ComputeOpportunityHealth();
+        var checkSummary = string.Join("; ", checks.Select(c => $"{(c.Passed ? "OK" : "ISSUE")}: {c.Message}"));
+
+        var primer =
+            $"You are assisting with Opportunity \"{_opp.Title}\" ({StageLabel(_opp.Status)}), " +
+            $"assigned to {_opp.AssignedToUserName ?? "nobody"}. " +
+            $"Precomputed health checks: {checkSummary}. " +
+            "Do not recalculate or invent any of these facts — narrate them. " +
+            "If you advance the stage or upload a document, the user will be asked to explicitly " +
+            "confirm before anything actually changes.";
+
+        var parameters = new Dictionary<string, object?>
+        {
+            { nameof(AiAssistPanel.Title), $"AI Assistant — {_opp.Title}" },
+            { nameof(AiAssistPanel.AllowedTools), OpportunityAssistantTools },
+            { nameof(AiAssistPanel.ContextPrimer), primer },
+            { nameof(AiAssistPanel.QuickActions), new List<AiQuickAction>
+                {
+                    new("Next best action",
+                        "Based on the precomputed health checks above, write one paragraph of plain-English " +
+                        "next-best-action guidance for the sales rep working this deal. Do not propose a " +
+                        "number, date, or fact that wasn't given to you.",
+                        "trending_up"),
+                    new("What's blocking advancement?",
+                        "What, if anything, is blocking this opportunity from advancing to its next stage?",
+                        "block"),
+                    new("Summarize origin",
+                        $"Summarize how this opportunity originated — call crm_get_lead_detail (leadId={_opp.LeadId}) " +
+                        "for its source, intake budget, and qualification data.",
+                        "history"),
+                }
+            },
+            // Any assistant turn could have advanced the stage or added a
+            // document (both real, confirmed write tools in the allow-list
+            // above) — refresh the page's own data after every reply so the
+            // header badge / Documents tab / History tab never show stale
+            // state after a write the user approved mid-conversation.
+            { nameof(AiAssistPanel.OnAssistantReply), EventCallback.Factory.Create<string>(this, async (_) => await LoadAsync()) },
+        };
+
+        // NOTE: confirmed working in QuoteWorkspace.razor this session — not
+        // independently re-verified against the installed Radzen.Blazor
+        // 11.1.3 source beyond that precedent.
+        await DialogService.OpenSideAsync<AiAssistPanel>($"AI Assistant — {_opp.Title}", parameters);
+    }
 }

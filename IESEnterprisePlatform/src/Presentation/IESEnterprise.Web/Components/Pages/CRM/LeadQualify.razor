@@ -2,10 +2,12 @@
 @attribute [Authorize]
 @inherits IESEnterprise.Web.Components.TenantAwareComponentBase
 @using IESEnterprise.Web.Services
+@using IESEnterprise.Web.Services.Ai
 @inject IESEnterprise.Web.Services.ApiClient Api
 @inject ICurrentUserContext CurrentUser
 @inject NotificationService Notifications
 @inject NavigationManager Nav
+@inject DialogService DialogService
 
 <PageTitle>Qualify Lead — CRM</PageTitle>
 
@@ -49,6 +51,9 @@
                     </div>
                 </div>
             </div>
+            @* AI-3: same header-button placement pattern as OpportunityDetail.razor *@
+            <RadzenButton Text="AI Assistant" Icon="auto_awesome" ButtonStyle="ButtonStyle.Light"
+                          Click="@OpenAssistantAsync" />
         </div>
 
         @if (!string.IsNullOrEmpty(_pageError))
@@ -72,7 +77,9 @@
                                 <div>
                                     <div class="lq-card-primary">@_lead.ContactFullName</div>
                                     @if (!string.IsNullOrEmpty(_lead.ContactJobTitle))
-                                    { <div class="lq-card-secondary">@_lead.ContactJobTitle</div> }
+                                    {
+                                        <div class="lq-card-secondary">@_lead.ContactJobTitle</div>
+                                    }
                                 </div>
                             </div>
                             <div class="lq-card-details">
@@ -159,9 +166,9 @@
                                                 Placeholder="Search by account name, type or city…"
                                                 class="rz-w-full">
                             <Columns>
-                                <RadzenDropDownDataGridColumn Property="Name"        Title="Account" Width="200px" />
-                                <RadzenDropDownDataGridColumn Property="AccountType" Title="Type"    Width="120px" />
-                                <RadzenDropDownDataGridColumn Property="BillingCity" Title="City"    Width="130px" />
+                                <RadzenDropDownDataGridColumn Property="Name" Title="Account" Width="200px" />
+                                <RadzenDropDownDataGridColumn Property="AccountType" Title="Type" Width="120px" />
+                                <RadzenDropDownDataGridColumn Property="BillingCity" Title="City" Width="130px" />
                             </Columns>
                         </RadzenDropDownDataGrid>
                     }
@@ -458,7 +465,65 @@
         catch (Exception ex) { _pageError = ex.Message; }
         finally { _qualifying = false; }
     }
+    // ══════════════════════════════════════════════════════════════════
+    // AI-3: AI Assistant — same DialogService.OpenSideAsync pattern as
+    // OpportunityDetail.razor / QuoteWorkspace.razor, not an embedded panel.
+    // ══════════════════════════════════════════════════════════════════
 
+    private static readonly IReadOnlySet<string> LeadAssistantTools = new HashSet<string>
+    {
+        // Scoped to what THIS screen is about — no lead creation, no
+        // opportunity/attachment/sales tools. crm_set_lead_qualification
+        // is the one real write here; already gated by AI-2's confirmation
+        // dialog inside AiAssistOrchestrator, same as OpportunityDetail's
+        // write tools — no extra confirmation UI needed on this page.
+        "crm_list_accounts",
+        "crm_list_contacts",
+        "crm_set_lead_qualification",
+    };
+
+    private async Task OpenAssistantAsync()
+    {
+        if (_lead is null) return;
+
+        var primer =
+            $"You are assisting with CRM lead {LeadId} (\"{DisplayName}\"). " +
+            $"Company: {_lead.Company ?? "(not captured)"} | Job Title: {_lead.JobTitle ?? "(not captured)"} | " +
+            $"Estimated Budget: {(_lead.EstimatedBudget is { } b ? b.ToString("C") : "(not captured)")} | " +
+            $"Source: {_lead.Source} | Status: {_lead.Status} | " +
+            $"Account linked: {(_lead.AccountId.HasValue ? _lead.AccountName : "none")} | " +
+            $"Contact linked: {(_lead.ContactId.HasValue ? _lead.ContactFullName : "none")} | " +
+            $"Current Readiness Score: {_lead.ReadinessScore?.ToString() ?? "not set"} | " +
+            $"Current Purchase Likelihood: {_lead.PurchaseLikelihood ?? "not set"}. " +
+            "Do not invent or recalculate any of these facts — reason from what's given. " +
+            "If you set the qualification, the user will be asked to explicitly confirm before anything actually changes.";
+
+        var parameters = new Dictionary<string, object?>
+        {
+            { nameof(AiAssistPanel.Title), $"AI Assistant — {DisplayName}" },
+            { nameof(AiAssistPanel.AllowedTools), LeadAssistantTools },
+            { nameof(AiAssistPanel.ContextPrimer), primer },
+            { nameof(AiAssistPanel.QuickActions), new List<AiQuickAction>
+                {
+                    new("Suggest score",
+                        "Based on the lead details above, what Readiness Score (0-100) and Purchase Likelihood " +
+                        "(Low/Medium/High) would you suggest, and why? Do not save anything yet, just suggest.",
+                        "auto_awesome"),
+                    new("Check for duplicates",
+                        "Does this lead's company or contact info match any existing Account or Contact I should " +
+                        "link instead of creating new ones?",
+                        "search"),
+                }
+            },
+            // Approving crm_set_lead_qualification mid-conversation changes
+            // this page's own data (score/likelihood/account link) — reload
+            // so the form fields never show stale values after a write the
+            // user approved inside the assistant panel.
+            { nameof(AiAssistPanel.OnAssistantReply), EventCallback.Factory.Create<string>(this, async (_) => await LoadAsync()) },
+        };
+
+        await DialogService.OpenSideAsync<AiAssistPanel>($"AI Assistant — {DisplayName}", parameters);
+    }
     // ── Helpers ──────────────────────────────────────────────────────────────
 
     // No shared avatar-color helper exists anywhere in the codebase (confirmed

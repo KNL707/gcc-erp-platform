@@ -423,7 +423,10 @@
     }
 
     private void OnBusinessUnitChanged(object _)
-        => Nav.NavigateTo(Nav.Uri, forceLoad: false);
+    {
+        ActiveBuAccessor.BusinessUnitId = _activeBuId;
+        Nav.NavigateTo(Nav.Uri, forceLoad: false);
+    }
 
     // RadzenProfileMenuItem.Path drives navigation for every item, including
     // Sign out — but /account/logout is a real server endpoint outside the

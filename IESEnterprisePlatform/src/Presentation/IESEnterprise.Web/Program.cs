@@ -6,8 +6,10 @@ using IESEnterprise.Web.Services.Ai;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.Extensions.Http.Resilience;
 using OpenIddict.Client;
 using OpenIddict.Client.AspNetCore;
+using Polly;
 using Radzen;
 using System.Security.Claims;
 
@@ -48,11 +50,33 @@ builder.Services.AddScoped<AiToolRegistry>(sp => new AiToolRegistry(
     sp.GetRequiredService<TenantSlugAccessor>(),
     sp.GetRequiredService<ICurrentUserContext>(),
     sp.GetRequiredService<ActiveBusinessUnitAccessor>()).Build());
-builder.Services.AddScoped<IAiCompletionService, ClaudeCompletionService>();
+//builder.Services.AddScoped<IAiCompletionService, ClaudeCompletionService>(); key change: Ollama is now the default completion service for local dev, no API key needed.
+builder.Services.AddScoped<IAiCompletionService, OllamaCompletionService>();
 builder.Services.AddScoped<AiAssistOrchestrator>();
-builder.Services.AddHttpClient("anthropic");
-// was: builder.Services.AddScoped<IAiWriteConfirmationService, DenyAllWriteConfirmationService>();
 builder.Services.AddScoped<IAiWriteConfirmationService, RadzenDialogWriteConfirmationService>();
+builder.Services.AddHttpClient("ollama", c =>
+{
+    c.BaseAddress = new Uri("http://localhost:11434");
+    c.Timeout = TimeSpan.FromMinutes(10); // Outer HTTP-level safety net
+})
+.AddResilienceHandler("ollama-isolated-pipeline", pipelineBuilder =>
+{
+    // Per-attempt timeout — must exceed typical LLM response time
+    pipelineBuilder.AddTimeout(TimeSpan.FromMinutes(3));
+
+    // Retry strategy for transient failures
+    pipelineBuilder.AddRetry(new HttpRetryStrategyOptions
+    {
+        MaxRetryAttempts = 2,
+        Delay = TimeSpan.FromSeconds(2),
+        BackoffType = DelayBackoffType.Exponential
+    });
+
+    // Total request ceiling across all retries
+    pipelineBuilder.AddTimeout(TimeSpan.FromMinutes(10));
+});
+
+
 
 // ── API HttpClient ────────────────────────────────────────────────────────────
 var apiBaseUrl =

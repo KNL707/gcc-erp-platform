@@ -22,6 +22,12 @@ public sealed class ClaudeCompletionService : IAiCompletionService
         _model = config["Ai:Model"] ?? "claude-sonnet-5";
     }
 
+    public IAsyncEnumerable<AiStreamChunk> StreamAsync(
+        IReadOnlyList<AiChatMessage> history, IReadOnlyList<AiToolDefinition> availableTools, CancellationToken ct = default)
+    {
+        throw new NotImplementedException("Claude streaming not yet implemented.");
+    }
+
     public async Task<AiCompletionResult> CompleteAsync(
         IReadOnlyList<AiChatMessage> history, IReadOnlyList<AiToolDefinition> availableTools, CancellationToken ct = default)
     {

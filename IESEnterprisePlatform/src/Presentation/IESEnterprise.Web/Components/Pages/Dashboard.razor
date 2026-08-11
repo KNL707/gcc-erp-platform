@@ -1,10 +1,12 @@
 @page "/"
-@inject IESEnterprise.Web.Auth.ICurrentUserContext UserContext
-@inject IESEnterprise.Web.Services.ApiClient Api
-@inject NavigationManager Nav
 @using Microsoft.JSInterop;
 @using Radzen.Blazor
 @using Radzen.Blazor.Rendering;
+@inject IESEnterprise.Web.Auth.ICurrentUserContext UserContext
+@inject IESEnterprise.Web.Services.ApiClient Api
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+
 
 <PageTitle>Dashboard</PageTitle>
 
@@ -51,107 +53,126 @@ else
             }
         </RadzenStack>
 
+        @* ── Tile customization toolbar — controls EditMode/ShowGrid for every
+           RadzenTileLayout on the page (one shared pair of toggles, not one per
+           section, so "customize layout" is a single, obvious on/off for the
+           whole dashboard rather than four separate switches). Per-tile Col/Row/
+           ColSpan/RowSpan changes are persisted to the browser's localStorage
+           (rule: never use localStorage inside sandbox Artifacts — this is real,
+           deployed Blazor Server app code, not a sandbox artifact, so it's the
+           right, standard tool here) and reapplied on next visit. Reset clears
+           the saved layout and falls back to the built-in defaults below. *@
+        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center"
+                     Gap="1.5rem" Wrap="FlexWrap.Wrap" class="tile-toolbar">
+            <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
+                <RadzenSwitch @bind-Value="@_tileEditMode" Name="TileEditMode" />
+                <RadzenLabel Text="Customize layout" Component="TileEditMode" />
+            </RadzenStack>
+            @if (_tileEditMode)
+            {
+                <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
+                    <RadzenSwitch @bind-Value="@_tileShowGrid" Name="TileShowGrid" />
+                    <RadzenLabel Text="Show grid" Component="TileShowGrid" />
+                </RadzenStack>
+                <RadzenButton Text="Reset layout" Icon="restart_alt" ButtonStyle="ButtonStyle.Light"
+                              Size="ButtonSize.Small" Click="@ResetTileLayoutAsync" />
+                <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary-color rz-mb-0">
+                    Drag a tile's header to move it, or its bottom-right corner to resize it.
+                </RadzenText>
+            }
+        </RadzenStack>
+
         @if (_showSales)
         {
             <RadzenText TextStyle="TextStyle.Overline" class="section-eyebrow">Sales &amp; Pipeline</RadzenText>
-            <RadzenRow Gap="1rem">
-            <RadzenColumn Size="3">
-                <RadzenCard class="kpi-card">
-                    <div class="kpi-icon kpi-icon-primary"><RadzenIcon Icon="trending_up" /></div>
-                    <div class="kpi-body">
-                        <RadzenText TextStyle="TextStyle.Caption" class="kpi-label">Open Deals</RadzenText>
-                        <RadzenText TextStyle="TextStyle.H4" class="kpi-value">@_openDealCount</RadzenText>
-                    </div>
-                </RadzenCard>
-            </RadzenColumn>
-            <RadzenColumn Size="3">
-                <RadzenCard class="kpi-card">
-                    <div class="kpi-icon kpi-icon-info"><RadzenIcon Icon="payments" /></div>
-                    <div class="kpi-body">
-                        <RadzenText TextStyle="TextStyle.Caption" class="kpi-label">Pipeline Value</RadzenText>
-                        <RadzenText TextStyle="TextStyle.H4" class="kpi-value">@FormatAed(_openPipelineValue)</RadzenText>
-                    </div>
-                </RadzenCard>
-            </RadzenColumn>
-            <RadzenColumn Size="3">
-                <RadzenCard class="kpi-card">
-                    <div class="kpi-icon kpi-icon-success"><RadzenIcon Icon="emoji_events" /></div>
-                    <div class="kpi-body">
-                        <RadzenText TextStyle="TextStyle.Caption" class="kpi-label">Won Deals</RadzenText>
-                        <RadzenText TextStyle="TextStyle.H4" class="kpi-value">@FormatAed(_wonValue)</RadzenText>
-                    </div>
-                </RadzenCard>
-            </RadzenColumn>
-            <RadzenColumn Size="3">
-                <RadzenCard class="kpi-card">
-                    <div class="kpi-icon kpi-icon-warning"><RadzenIcon Icon="campaign" /></div>
-                    <div class="kpi-body">
-                        <RadzenText TextStyle="TextStyle.Caption" class="kpi-label">Active Campaigns</RadzenText>
-                        <RadzenText TextStyle="TextStyle.H4" class="kpi-value">@_activeCampaignCount</RadzenText>
-                    </div>
-                </RadzenCard>
-            </RadzenColumn>
-        </RadzenRow>
 
-        <RadzenRow Gap="1rem">
-            <RadzenColumn Size="3">
-                <RadzenCard class="kpi-card">
-                    <div class="kpi-icon kpi-icon-success"><RadzenIcon Icon="percent" /></div>
-                    <div class="kpi-body">
-                        <RadzenText TextStyle="TextStyle.Caption" class="kpi-label">Win Rate</RadzenText>
-                        <RadzenText TextStyle="TextStyle.H4" class="kpi-value">@(_winRatePercent.HasValue ? $"{_winRatePercent:0.#}%" : "—")</RadzenText>
-                    </div>
-                </RadzenCard>
-            </RadzenColumn>
-            <RadzenColumn Size="3">
-                <RadzenCard class="kpi-card">
-                    <div class="kpi-icon kpi-icon-warning"><RadzenIcon Icon="warning" /></div>
-                    <div class="kpi-body">
-                        <RadzenText TextStyle="TextStyle.Caption" class="kpi-label">At-Risk Pipeline</RadzenText>
-                        <RadzenText TextStyle="TextStyle.H4" class="kpi-value">@FormatAed(_atRiskPipelineValue)</RadzenText>
-                        <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary-color">@_atRiskDealCount overdue deal@(_atRiskDealCount == 1 ? "" : "s")</RadzenText>
-                    </div>
-                </RadzenCard>
-            </RadzenColumn>
-            <RadzenColumn Size="3">
-                <RadzenCard class="kpi-card">
-                    <div class="kpi-icon kpi-icon-info"><RadzenIcon Icon="swap_horiz" /></div>
-                    <div class="kpi-body">
-                        <RadzenText TextStyle="TextStyle.Caption" class="kpi-label">Lead Conversion</RadzenText>
-                        <RadzenText TextStyle="TextStyle.H4" class="kpi-value">@(_leadConversionPercent.HasValue ? $"{_leadConversionPercent:0.#}%" : "—")</RadzenText>
-                    </div>
-                </RadzenCard>
-            </RadzenColumn>
-            <RadzenColumn Size="3">
-                <RadzenCard class="kpi-card">
-                    <div class="kpi-icon kpi-icon-primary"><RadzenIcon Icon="pending_actions" /></div>
-                    <div class="kpi-body">
-                        <RadzenText TextStyle="TextStyle.Caption" class="kpi-label">Unconverted Lead Value</RadzenText>
-                        <RadzenText TextStyle="TextStyle.H4" class="kpi-value">@FormatAed(_unconvertedLeadValue)</RadzenText>
-                    </div>
-                </RadzenCard>
-            </RadzenColumn>
-        </RadzenRow>
+            <RadzenTileLayout Columns="12" RowHeight="80" Gap="12"
+                               EditMode="@_tileEditMode" ShowGrid="@_tileShowGrid"
+                               Change="@OnTileChanged" class="dashboard-tile-layout">
 
-        <RadzenRow Gap="1rem">
-            <RadzenColumn Size="6">
-                <RadzenCard class="panel-card">
-                    <RadzenStack Orientation="Orientation.Horizontal"
-                                 JustifyContent="JustifyContent.SpaceBetween"
-                                 AlignItems="AlignItems.Center" class="rz-mb-3">
-                        <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-mb-0">Pipeline by stage</RadzenText>
-                        <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary-color">
-                            @_openDealCount open · @FormatAed(_openPipelineValue)
-                        </RadzenText>
-                    </RadzenStack>
+                @{ var tOpenDeals = Tile("sales.kpi.openDeals", col: 1, row: 1, colSpan: 3, rowSpan: 2); }
+                <RadzenTileLayoutItem @key="tOpenDeals" Title="Open Deals" Icon="trending_up"
+                                      class="kpi-tile kpi-tile-primary"
+                                      @bind-Col="tOpenDeals.Col" @bind-Row="tOpenDeals.Row"
+                                      @bind-ColSpan="tOpenDeals.ColSpan" @bind-RowSpan="tOpenDeals.RowSpan">
+                    <RadzenText TextStyle="TextStyle.H4" class="kpi-value-lg rz-mb-0">@_openDealCount</RadzenText>
+                </RadzenTileLayoutItem>
 
-                    @if (_stageBreakdown.Count > 0)
-                    {
-                       
-                        <RadzenStack Orientation="Orientation.Horizontal" Gap="1rem" style="width: 100%;">
-                            <div style="height: 300px; flex: 1 1 auto; min-width: 0;">
-                                
-                                <RadzenChart>
+                @{ var tPipelineValue = Tile("sales.kpi.pipelineValue", col: 4, row: 1, colSpan: 3, rowSpan: 2); }
+                <RadzenTileLayoutItem @key="tPipelineValue" Title="Pipeline Value" Icon="payments"
+                                      class="kpi-tile kpi-tile-info"
+                                      @bind-Col="tPipelineValue.Col" @bind-Row="tPipelineValue.Row"
+                                      @bind-ColSpan="tPipelineValue.ColSpan" @bind-RowSpan="tPipelineValue.RowSpan">
+                    <RadzenText TextStyle="TextStyle.H4" class="kpi-value-lg rz-mb-0">@FormatAed(_openPipelineValue)</RadzenText>
+                </RadzenTileLayoutItem>
+
+                @{ var tWonDeals = Tile("sales.kpi.wonDeals", col: 7, row: 1, colSpan: 3, rowSpan: 2); }
+                <RadzenTileLayoutItem @key="tWonDeals" Title="Won Deals" Icon="emoji_events"
+                                      class="kpi-tile kpi-tile-success"
+                                      @bind-Col="tWonDeals.Col" @bind-Row="tWonDeals.Row"
+                                      @bind-ColSpan="tWonDeals.ColSpan" @bind-RowSpan="tWonDeals.RowSpan">
+                    <RadzenText TextStyle="TextStyle.H4" class="kpi-value-lg rz-mb-0">@FormatAed(_wonValue)</RadzenText>
+                </RadzenTileLayoutItem>
+
+                @{ var tActiveCampaignsSales = Tile("sales.kpi.activeCampaigns", col: 10, row: 1, colSpan: 3, rowSpan: 2); }
+                <RadzenTileLayoutItem @key="tActiveCampaignsSales" Title="Active Campaigns" Icon="campaign"
+                                      class="kpi-tile kpi-tile-warning"
+                                      @bind-Col="tActiveCampaignsSales.Col" @bind-Row="tActiveCampaignsSales.Row"
+                                      @bind-ColSpan="tActiveCampaignsSales.ColSpan" @bind-RowSpan="tActiveCampaignsSales.RowSpan">
+                    <RadzenText TextStyle="TextStyle.H4" class="kpi-value-lg rz-mb-0">@_activeCampaignCount</RadzenText>
+                </RadzenTileLayoutItem>
+
+                @{ var tWinRate = Tile("sales.kpi.winRate", col: 1, row: 3, colSpan: 3, rowSpan: 2); }
+                <RadzenTileLayoutItem @key="tWinRate" Title="Win Rate" Icon="percent"
+                                      class="kpi-tile kpi-tile-success"
+                                      @bind-Col="tWinRate.Col" @bind-Row="tWinRate.Row"
+                                      @bind-ColSpan="tWinRate.ColSpan" @bind-RowSpan="tWinRate.RowSpan">
+                    <RadzenText TextStyle="TextStyle.H4" class="kpi-value-lg rz-mb-0">@(_winRatePercent.HasValue ? $"{_winRatePercent:0.#}%" : "—")</RadzenText>
+                </RadzenTileLayoutItem>
+
+                @{ var tAtRisk = Tile("sales.kpi.atRiskPipeline", col: 4, row: 3, colSpan: 3, rowSpan: 2); }
+                <RadzenTileLayoutItem @key="tAtRisk" Title="At-Risk Pipeline" Icon="warning"
+                                      class="kpi-tile kpi-tile-warning"
+                                      @bind-Col="tAtRisk.Col" @bind-Row="tAtRisk.Row"
+                                      @bind-ColSpan="tAtRisk.ColSpan" @bind-RowSpan="tAtRisk.RowSpan">
+                    <RadzenText TextStyle="TextStyle.H4" class="kpi-value-lg rz-mb-0">@FormatAed(_atRiskPipelineValue)</RadzenText>
+                    <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary-color rz-mb-0">@_atRiskDealCount overdue deal@(_atRiskDealCount == 1 ? "" : "s")</RadzenText>
+                </RadzenTileLayoutItem>
+
+                @{ var tLeadConversion = Tile("sales.kpi.leadConversion", col: 7, row: 3, colSpan: 3, rowSpan: 2); }
+                <RadzenTileLayoutItem @key="tLeadConversion" Title="Lead Conversion" Icon="swap_horiz"
+                                      class="kpi-tile kpi-tile-info"
+                                      @bind-Col="tLeadConversion.Col" @bind-Row="tLeadConversion.Row"
+                                      @bind-ColSpan="tLeadConversion.ColSpan" @bind-RowSpan="tLeadConversion.RowSpan">
+                    <RadzenText TextStyle="TextStyle.H4" class="kpi-value-lg rz-mb-0">@(_leadConversionPercent.HasValue ? $"{_leadConversionPercent:0.#}%" : "—")</RadzenText>
+                </RadzenTileLayoutItem>
+
+                @{ var tUnconvertedLeadValue = Tile("sales.kpi.unconvertedLeadValue", col: 10, row: 3, colSpan: 3, rowSpan: 2); }
+                <RadzenTileLayoutItem @key="tUnconvertedLeadValue" Title="Unconverted Lead Value" Icon="pending_actions"
+                                      class="kpi-tile kpi-tile-primary"
+                                      @bind-Col="tUnconvertedLeadValue.Col" @bind-Row="tUnconvertedLeadValue.Row"
+                                      @bind-ColSpan="tUnconvertedLeadValue.ColSpan" @bind-RowSpan="tUnconvertedLeadValue.RowSpan">
+                    <RadzenText TextStyle="TextStyle.H4" class="kpi-value-lg rz-mb-0">@FormatAed(_unconvertedLeadValue)</RadzenText>
+                </RadzenTileLayoutItem>
+
+                @{ var tPipelineByStage = Tile("sales.panel.pipelineByStage", col: 1, row: 5, colSpan: 6, rowSpan: 5); }
+                <RadzenTileLayoutItem @key="tPipelineByStage" class="panel-tile"
+                                      @bind-Col="tPipelineByStage.Col" @bind-Row="tPipelineByStage.Row"
+                                      @bind-ColSpan="tPipelineByStage.ColSpan" @bind-RowSpan="tPipelineByStage.RowSpan">
+                    <HeaderTemplate>
+                        <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween"
+                                     AlignItems="AlignItems.Center" class="rz-flex-grow-1">
+                            <RadzenText TextStyle="TextStyle.Subtitle2" TagName="TagName.Span" class="rz-mb-0">Pipeline by stage</RadzenText>
+                            <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary-color rz-mb-0">
+                                @_openDealCount open · @FormatAed(_openPipelineValue)
+                            </RadzenText>
+                        </RadzenStack>
+                    </HeaderTemplate>
+                    <ChildContent>
+                        @if (_stageBreakdown.Count > 0)
+                        {
+                            <RadzenStack Orientation="Orientation.Horizontal" Gap="1rem" style="width: 100%;">
+                                <div style="height: 260px; flex: 1 1 auto; min-width: 0;">
                                     @* Swapped from RadzenFunnelSeries to RadzenPieSeries per
                                        explicit direction, matching the confirmed-working
                                        Playground combo you pointed at: FillMode="Gradient",
@@ -169,52 +190,54 @@ else
                                        slices don't carry the same "click a stage" affordance
                                        a funnel band does as naturally; the "View full
                                        pipeline" button below still covers that. *@
-                                    <RadzenPieSeries Data="@_stageBreakdown"
-                                                      CategoryProperty="Stage"
-                                                      ValueProperty="Value"
-                                                      Title="Pipeline"
-                                                      Fills="@_stageFills"
-                                                      FillMode="FillMode.Gradient"
-                                                      SegmentGap="2"
-                                                      CornerRadius="4">
-                                        <RadzenSeriesDataLabels Visible="true" Formatter="@(v => FormatAed(Convert.ToDecimal(v)))" />
-                                    </RadzenPieSeries>
-                                    <RadzenLegend Visible="false" />
-                                </RadzenChart>
-                            </div>
-                           
-                            <RadzenStack Gap="0.75rem" style="min-width: 140px; flex-shrink: 0; justify-content: center;">
-                                @for (var i = 0; i < _stageBreakdown.Count; i++)
-                                {
-                                    var stage = _stageBreakdown[i];
-                                    var swatch = i < _stageFills.Count ? _stageFills[i] : "var(--rz-primary)";
-                                    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
-                                        <div style="width:10px;height:10px;border-radius:2px;flex-shrink:0;background:@swatch;"></div>
-                                        <RadzenText TextStyle="TextStyle.Body2" class="rz-mb-0">@stage.Stage</RadzenText>
-                                    </RadzenStack>
-                                }
-                            </RadzenStack>
-                        </RadzenStack>
-                    }
-                    else
-                    {
-                        <RadzenText TextStyle="TextStyle.Body2" class="rz-text-secondary-color">
-                            No open pipeline for this business unit yet.
-                        </RadzenText>
-                    }
-                    <RadzenButton Text="View full pipeline" ButtonStyle="ButtonStyle.Light"
-                                  Size="ButtonSize.Small"
-                                  Click="@(() => Nav.NavigateTo("/sales/pipeline"))"
-                                  class="rz-mt-3" />
-                </RadzenCard>
-            </RadzenColumn>
+                                    <RadzenChart>
+                                        <RadzenPieSeries Data="@_stageBreakdown"
+                                                          CategoryProperty="Stage"
+                                                          ValueProperty="Value"
+                                                          Title="Pipeline"
+                                                          Fills="@_stageFills"
+                                                          FillMode="FillMode.Gradient"
+                                                          SegmentGap="2"
+                                                          CornerRadius="4">
+                                            <RadzenSeriesDataLabels Visible="true" Formatter="@(v => FormatAed(Convert.ToDecimal(v)))" />
+                                        </RadzenPieSeries>
+                                        <RadzenLegend Visible="false" />
+                                    </RadzenChart>
+                                </div>
 
-            <RadzenColumn Size="6">
-                <RadzenCard class="panel-card">
-                    <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-mb-3">Opportunities Created — Last 6 Months</RadzenText>
+                                <RadzenStack Gap="0.75rem" style="min-width: 140px; flex-shrink: 0; justify-content: center;">
+                                    @for (var i = 0; i < _stageBreakdown.Count; i++)
+                                    {
+                                        var stage = _stageBreakdown[i];
+                                        var swatch = i < _stageFills.Count ? _stageFills[i] : "var(--rz-primary)";
+                                        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
+                                            <div style="width:10px;height:10px;border-radius:2px;flex-shrink:0;background:@swatch;"></div>
+                                            <RadzenText TextStyle="TextStyle.Body2" class="rz-mb-0">@stage.Stage</RadzenText>
+                                        </RadzenStack>
+                                    }
+                                </RadzenStack>
+                            </RadzenStack>
+                        }
+                        else
+                        {
+                            <RadzenText TextStyle="TextStyle.Body2" class="rz-text-secondary-color">
+                                No open pipeline for this business unit yet.
+                            </RadzenText>
+                        }
+                        <RadzenButton Text="View full pipeline" ButtonStyle="ButtonStyle.Light"
+                                      Size="ButtonSize.Small"
+                                      Click="@(() => Nav.NavigateTo("/sales/pipeline"))"
+                                      class="rz-mt-3" />
+                    </ChildContent>
+                </RadzenTileLayoutItem>
+
+                @{ var tOppsByMonth = Tile("sales.panel.opportunitiesByMonth", col: 7, row: 5, colSpan: 6, rowSpan: 5); }
+                <RadzenTileLayoutItem @key="tOppsByMonth" Title="Opportunities Created — Last 6 Months" class="panel-tile"
+                                      @bind-Col="tOppsByMonth.Col" @bind-Row="tOppsByMonth.Row"
+                                      @bind-ColSpan="tOppsByMonth.ColSpan" @bind-RowSpan="tOppsByMonth.RowSpan">
                     @if (_monthlyByIndustry.Count > 0)
                     {
-                        <div style="height: 300px;">
+                        <div style="height: 260px;">
                             @* Grouped column chart per explicit direction — one sibling
                                RadzenColumnSeries per industry, all sharing the same
                                MonthLabel categories, matching the confirmed reference
@@ -278,17 +301,15 @@ else
                             No opportunities created in the last 6 months yet.
                         </RadzenText>
                     }
-                </RadzenCard>
-            </RadzenColumn>
-        </RadzenRow>
+                </RadzenTileLayoutItem>
 
-        <RadzenRow Gap="1rem">
-            <RadzenColumn Size="6">
-                <RadzenCard class="panel-card">
-                    <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-mb-3">Leads by Status</RadzenText>
+                @{ var tLeadsByStatus = Tile("sales.panel.leadsByStatus", col: 1, row: 10, colSpan: 6, rowSpan: 5); }
+                <RadzenTileLayoutItem @key="tLeadsByStatus" Title="Leads by Status" class="panel-tile"
+                                      @bind-Col="tLeadsByStatus.Col" @bind-Row="tLeadsByStatus.Row"
+                                      @bind-ColSpan="tLeadsByStatus.ColSpan" @bind-RowSpan="tLeadsByStatus.RowSpan">
                     @if (_leadFunnel.Count > 0)
                     {
-                        <RadzenStack Orientation="Orientation.Horizontal" Gap="1rem" style="width: 100%; height: 300px;">
+                        <RadzenStack Orientation="Orientation.Horizontal" Gap="1rem" style="width: 100%; height: 260px;">
                             <div style="flex: 1 1 auto; min-width: 0; height: 100%;">
                                 @* Native RadzenSeriesDataLabels on RadzenDonutSeries compiled
                                    clean (no RZ9996) but rendered nothing visible — likely
@@ -349,246 +370,277 @@ else
                             No leads for this business unit yet.
                         </RadzenText>
                     }
-                </RadzenCard>
-            </RadzenColumn>
+                </RadzenTileLayoutItem>
 
-            <RadzenColumn Size="6">
-                <RadzenCard class="panel-card">
-                    <RadzenStack Orientation="Orientation.Horizontal"
-                                 JustifyContent="JustifyContent.SpaceBetween"
-                                 AlignItems="AlignItems.Center" class="rz-mb-3">
-                        <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-mb-0">Purchase Likelihood</RadzenText>
+                @{ var tPurchaseLikelihood = Tile("sales.panel.purchaseLikelihood", col: 7, row: 10, colSpan: 6, rowSpan: 5); }
+                <RadzenTileLayoutItem @key="tPurchaseLikelihood" class="panel-tile"
+                                      @bind-Col="tPurchaseLikelihood.Col" @bind-Row="tPurchaseLikelihood.Row"
+                                      @bind-ColSpan="tPurchaseLikelihood.ColSpan" @bind-RowSpan="tPurchaseLikelihood.RowSpan">
+                    <HeaderTemplate>
+                        <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween"
+                                     AlignItems="AlignItems.Center" class="rz-flex-grow-1">
+                            <RadzenText TextStyle="TextStyle.Subtitle2" TagName="TagName.Span" class="rz-mb-0">Purchase Likelihood</RadzenText>
+                            @if (_purchaseLikelihood.Count > 0)
+                            {
+                                @* RadzenPyramidSeries has no TitleTemplate/center-label slot —
+                                   that's a RadzenDonutSeries-only feature (donut extends pie with
+                                   a hollow center to put text in; pyramid has no such hole).
+                                   Moved the "Total Leads" figure the old donut showed in its
+                                   center up here instead of inventing a property that doesn't exist. *@
+                                <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary-color rz-mb-0">
+                                    Total: @_purchaseLikelihood.Sum(p => p.Count) leads
+                                </RadzenText>
+                            }
+                        </RadzenStack>
+                    </HeaderTemplate>
+                    <ChildContent>
                         @if (_purchaseLikelihood.Count > 0)
                         {
-                            @* RadzenPyramidSeries has no TitleTemplate/center-label slot —
-                               that's a RadzenDonutSeries-only feature (donut extends pie with
-                               a hollow center to put text in; pyramid has no such hole).
-                               Moved the "Total Leads" figure the old donut showed in its
-                               center up here instead of inventing a property that doesn't exist. *@
-                            <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary-color rz-mb-0">
-                                Total: @_purchaseLikelihood.Sum(p => p.Count) leads
+                            <RadzenStack Orientation="Orientation.Horizontal" Gap="1rem" style="width: 100%;">
+                                @* Padding on all sides — the pyramid's base/apex previously spanned
+                                   the full container with zero margin, causing the triangle to
+                                   visually touch the card edges left/right/top. *@
+                                <div style="height: 260px; flex: 1 1 auto; min-width: 0; padding: 16px 24px 8px 24px; box-sizing: border-box; overflow: hidden;">
+                                    @* Style="height:100%; width:100%" added directly on RadzenChart —
+                                       it was previously left to its own default sizing, which for a
+                                       pyramid's wide/short SVG aspect ratio was overriding this
+                                       wrapper's height cap and painting past the card into the page
+                                       below. Pie/Donut default-size fine at this same card width
+                                       (more circular, less aspect-ratio-sensitive); pyramid clearly
+                                       doesn't. overflow:hidden on the wrapper is a hard backstop
+                                       regardless of the exact internal cause. *@
+                                    <RadzenChart Style="height:100%; width:100%;">
+                                        @* Same RZ9996 constraint as the Funnel above — data labels
+                                           and TooltipTemplate can't coexist on this series in this
+                                           build. Restoring the labels since that's what actually
+                                           matches the reference image's "permanent numbers on
+                                           gradient bands" look; the side legend still gives the
+                                           "N leads" wording the raw on-shape number doesn't.
+
+                                           FillMode switched from Gradient to Solid — confirmed
+                                           black rendering live when this tenant's real data
+                                           collapses to a single populated bucket (e.g. all 2
+                                           leads landing in "Not set", every other bucket at
+                                           zero). Same root cause as the Donut fix above: Gradient
+                                           mode's radial easing goes dark at/near a 100%-share
+                                           segment; Solid has no such math. *@
+                                        <RadzenPyramidSeries Data="@_purchaseLikelihood"
+                                                              CategoryProperty="Stage"
+                                                              ValueProperty="Count"
+                                                              Fills="@_purchaseLikelihoodFills"
+                                                              FillMode="FillMode.Solid">
+                                            <RadzenSeriesDataLabels Visible="true" />
+                                        </RadzenPyramidSeries>
+                                        <RadzenLegend Visible="false" />
+                                    </RadzenChart>
+                                </div>
+                                <RadzenStack Gap="0.75rem" style="min-width: 140px; flex-shrink: 0; justify-content: center;">
+                                    @for (var i = 0; i < _purchaseLikelihood.Count; i++)
+                                    {
+                                        var p = _purchaseLikelihood[i];
+                                        var swatch = i < _purchaseLikelihoodFills.Count ? _purchaseLikelihoodFills[i] : "var(--rz-primary)";
+                                        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
+                                            <div style="width:10px;height:10px;border-radius:2px;flex-shrink:0;background:@swatch;"></div>
+                                            <RadzenStack Gap="0">
+                                                <RadzenText TextStyle="TextStyle.Body2" class="rz-mb-0">@p.Stage</RadzenText>
+                                                <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary-color rz-mb-0">@p.Count lead@(p.Count == 1 ? "" : "s")</RadzenText>
+                                            </RadzenStack>
+                                        </RadzenStack>
+                                    }
+                                </RadzenStack>
+                            </RadzenStack>
+                        }
+                        else
+                        {
+                            <RadzenText TextStyle="TextStyle.Body2" class="rz-text-secondary-color">
+                                No leads for this business unit yet.
                             </RadzenText>
                         }
-                    </RadzenStack>
-                    @if (_purchaseLikelihood.Count > 0)
-                    {
-                        
-                        <RadzenStack Orientation="Orientation.Horizontal" Gap="1rem" style="width: 100%;">
-                            @* Padding on all sides — the pyramid's base/apex previously spanned
-                               the full container with zero margin, causing the triangle to
-                               visually touch the card edges left/right/top. *@
-                            <div style="height: 300px; flex: 1 1 auto; min-width: 0; padding: 16px 24px 8px 24px; box-sizing: border-box; overflow: hidden;">
-                                @* Style="height:100%; width:100%" added directly on RadzenChart —
-                                   it was previously left to its own default sizing, which for a
-                                   pyramid's wide/short SVG aspect ratio was overriding this
-                                   wrapper's 300px cap and painting past the card into the page
-                                   below. Pie/Donut default-size fine at this same card width
-                                   (more circular, less aspect-ratio-sensitive); pyramid clearly
-                                   doesn't. overflow:hidden on the wrapper is a hard backstop
-                                   regardless of the exact internal cause. *@
-                                <RadzenChart Style="height:100%; width:100%;">
-                                    @* Same RZ9996 constraint as the Funnel above — data labels
-                                       and TooltipTemplate can't coexist on this series in this
-                                       build. Restoring the labels since that's what actually
-                                       matches the reference image's "permanent numbers on
-                                       gradient bands" look; the side legend still gives the
-                                       "N leads" wording the raw on-shape number doesn't.
+                    </ChildContent>
+                </RadzenTileLayoutItem>
 
-                                       FillMode switched from Gradient to Solid — confirmed
-                                       black rendering live when this tenant's real data
-                                       collapses to a single populated bucket (e.g. all 2
-                                       leads landing in "Not set", every other bucket at
-                                       zero). Same root cause as the Donut fix above: Gradient
-                                       mode's radial easing goes dark at/near a 100%-share
-                                       segment; Solid has no such math. *@
-                                    <RadzenPyramidSeries Data="@_purchaseLikelihood"
-                                                          CategoryProperty="Stage"
-                                                          ValueProperty="Count"
-                                                          Fills="@_purchaseLikelihoodFills"
-                                                          FillMode="FillMode.Solid">
-                                        <RadzenSeriesDataLabels Visible="true" />
-                                    </RadzenPyramidSeries>
-                                    <RadzenLegend Visible="false" />
-                                </RadzenChart>
-                            </div>
-                            <RadzenStack Gap="0.75rem" style="min-width: 140px; flex-shrink: 0; justify-content: center;">
-                                @for (var i = 0; i < _purchaseLikelihood.Count; i++)
-                                {
-                                    var p = _purchaseLikelihood[i];
-                                        var swatch = i < _purchaseLikelihoodFills.Count ? _purchaseLikelihoodFills[i] : "var(--rz-primary)";
-                                    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
-                                        <div style="width:10px;height:10px;border-radius:2px;flex-shrink:0;background:@swatch;"></div>
-                                        <RadzenStack Gap="0">
-                                            <RadzenText TextStyle="TextStyle.Body2" class="rz-mb-0">@p.Stage</RadzenText>
-                                            <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary-color rz-mb-0">@p.Count lead@(p.Count == 1 ? "" : "s")</RadzenText>
-                                        </RadzenStack>
-                                    </RadzenStack>
-                                }
+                @* ── Needs Attention — a full-width tile instead of a tall side panel
+                   (mostly empty whitespace whenever there's nothing to flag). Empty
+                   state collapses to one reassuring line; non-empty state lists items
+                   horizontally-wrapped rather than stacked, so it doesn't dominate the
+                   page on a day with several flagged items. The tile's content area
+                   scrolls (overflow:auto, built into RadzenTileLayoutItem) if a
+                   resized-down tile can't fit every chip — nothing gets clipped. *@
+                @{ var tAttention = Tile("sales.attention", col: 1, row: 15, colSpan: 12, rowSpan: 3); }
+                <RadzenTileLayoutItem @key="tAttention" class="@AttentionStripClass"
+                                      @bind-Col="tAttention.Col" @bind-Row="tAttention.Row"
+                                      @bind-ColSpan="tAttention.ColSpan" @bind-RowSpan="tAttention.RowSpan">
+                    <HeaderTemplate>
+                        <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween"
+                                     AlignItems="AlignItems.Center" class="rz-flex-grow-1">
+                            <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap=".5rem">
+                                <RadzenIcon Icon="@(_attentionItems.Count > 0 ? "warning" : "check_circle")"
+                                            Style="@(_attentionItems.Count > 0 ? "color:var(--rz-danger);" : "color:var(--rz-success);")" />
+                                <RadzenText TextStyle="TextStyle.Subtitle2" TagName="TagName.Span" class="rz-mb-0">Needs Attention</RadzenText>
                             </RadzenStack>
+                            <RadzenBadge BadgeStyle="@(_attentionItems.Count > 0 ? BadgeStyle.Danger : BadgeStyle.Light)"
+                                         Text="@_attentionItems.Count.ToString()" />
                         </RadzenStack>
-                    }
-                    else
-                    {
-                        <RadzenText TextStyle="TextStyle.Body2" class="rz-text-secondary-color">
-                            No leads for this business unit yet.
-                        </RadzenText>
-                    }
-                </RadzenCard>
-            </RadzenColumn>
-        </RadzenRow>
-
-        @* ── Needs Attention — moved from a tall side panel (mostly empty
-           whitespace whenever there's nothing to flag) to a compact full-width
-           strip. Empty state collapses to one reassuring line instead of a
-           half-empty card; non-empty state lists items horizontally-wrapped
-           rather than stacked, so it doesn't dominate the page on a day with
-           several flagged items. *@
-        <RadzenCard class="@AttentionStripClass">
-            <RadzenStack Orientation="Orientation.Horizontal"
-                         JustifyContent="JustifyContent.SpaceBetween"
-                         AlignItems="AlignItems.Center"
-                         class="@(_attentionItems.Count > 0 ? "rz-mb-2" : "")">
-                <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap=".5rem">
-                    <RadzenIcon Icon="@(_attentionItems.Count > 0 ? "warning" : "check_circle")"
-                                Style="@(_attentionItems.Count > 0 ? "color:var(--rz-danger);" : "color:var(--rz-success);")" />
-                    <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-mb-0">Needs Attention</RadzenText>
-                </RadzenStack>
-                <RadzenBadge BadgeStyle="@(_attentionItems.Count > 0 ? BadgeStyle.Danger : BadgeStyle.Light)"
-                             Text="@_attentionItems.Count.ToString()" />
-            </RadzenStack>
-            @if (_attentionItems.Count == 0)
-            {
-                <RadzenText TextStyle="TextStyle.Body2" class="rz-text-secondary-color rz-mb-0">
-                    All caught up — no unqualified leads idle 14+ days or opportunities past their expected close date.
-                </RadzenText>
-            }
-            else
-            {
-                <div class="attention-wrap">
-                    @foreach (var item in _attentionItems)
-                    {
-                        <div class="attention-chip">
-                            <div class="attention-dot"></div>
-                            <div class="attention-body">
-                                <RadzenText TextStyle="TextStyle.Body2" class="rz-mb-0">@item.Title</RadzenText>
-                                <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary-color">
-                                    @item.Detail
-                                </RadzenText>
+                    </HeaderTemplate>
+                    <ChildContent>
+                        @if (_attentionItems.Count == 0)
+                        {
+                            <RadzenText TextStyle="TextStyle.Body2" class="rz-text-secondary-color rz-mb-0">
+                                All caught up — no unqualified leads idle 14+ days or opportunities past their expected close date.
+                            </RadzenText>
+                        }
+                        else
+                        {
+                            <div class="attention-wrap">
+                                @foreach (var item in _attentionItems)
+                                {
+                                    <div class="attention-chip">
+                                        <div class="attention-dot"></div>
+                                        <div class="attention-body">
+                                            <RadzenText TextStyle="TextStyle.Body2" class="rz-mb-0">@item.Title</RadzenText>
+                                            <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary-color">
+                                                @item.Detail
+                                            </RadzenText>
+                                        </div>
+                                    </div>
+                                }
                             </div>
-                        </div>
-                    }
-                </div>
-            }
-        </RadzenCard>
+                        }
+                    </ChildContent>
+                </RadzenTileLayoutItem>
 
+            </RadzenTileLayout>
         }
 
         @if (_showCampaigns)
         {
             <RadzenText TextStyle="TextStyle.Overline" class="section-eyebrow">Campaigns</RadzenText>
-            <RadzenRow Gap="1rem">
-                <RadzenColumn Size="3">
-                    <RadzenCard class="kpi-card">
-                        <div class="kpi-icon kpi-icon-warning"><RadzenIcon Icon="campaign" /></div>
-                        <div class="kpi-body">
-                            <RadzenText TextStyle="TextStyle.Caption" class="kpi-label">Active Campaigns</RadzenText>
-                            <RadzenText TextStyle="TextStyle.H4" class="kpi-value">@_activeCampaignCount</RadzenText>
-                        </div>
-                    </RadzenCard>
-                </RadzenColumn>
-                <RadzenColumn Size="3">
-                    <RadzenCard class="kpi-card">
-                        <div class="kpi-icon kpi-icon-info"><RadzenIcon Icon="group_work" /></div>
-                        <div class="kpi-body">
-                            <RadzenText TextStyle="TextStyle.Caption" class="kpi-label">Segments</RadzenText>
-                            <RadzenText TextStyle="TextStyle.H4" class="kpi-value">@_segmentCount</RadzenText>
-                        </div>
-                    </RadzenCard>
-                </RadzenColumn>
-                <RadzenColumn Size="6">
-                    <RadzenCard class="panel-card" Style="display:flex; align-items:center; justify-content:space-between; height:100%;">
+
+            <RadzenTileLayout Columns="12" RowHeight="80" Gap="12"
+                               EditMode="@_tileEditMode" ShowGrid="@_tileShowGrid"
+                               Change="@OnTileChanged" class="dashboard-tile-layout">
+
+                @{ var tActiveCampaigns = Tile("campaigns.kpi.active", col: 1, row: 1, colSpan: 3, rowSpan: 2); }
+                <RadzenTileLayoutItem @key="tActiveCampaigns" Title="Active Campaigns" Icon="campaign"
+                                      class="kpi-tile kpi-tile-warning"
+                                      @bind-Col="tActiveCampaigns.Col" @bind-Row="tActiveCampaigns.Row"
+                                      @bind-ColSpan="tActiveCampaigns.ColSpan" @bind-RowSpan="tActiveCampaigns.RowSpan">
+                    <RadzenText TextStyle="TextStyle.H4" class="kpi-value-lg rz-mb-0">@_activeCampaignCount</RadzenText>
+                </RadzenTileLayoutItem>
+
+                @{ var tSegments = Tile("campaigns.kpi.segments", col: 4, row: 1, colSpan: 3, rowSpan: 2); }
+                <RadzenTileLayoutItem @key="tSegments" Title="Segments" Icon="group_work"
+                                      class="kpi-tile kpi-tile-info"
+                                      @bind-Col="tSegments.Col" @bind-Row="tSegments.Row"
+                                      @bind-ColSpan="tSegments.ColSpan" @bind-RowSpan="tSegments.RowSpan">
+                    <RadzenText TextStyle="TextStyle.H4" class="kpi-value-lg rz-mb-0">@_segmentCount</RadzenText>
+                </RadzenTileLayoutItem>
+
+                @{ var tCampaignsCta = Tile("campaigns.cta", col: 7, row: 1, colSpan: 6, rowSpan: 2); }
+                <RadzenTileLayoutItem @key="tCampaignsCta" Title="Campaigns" Icon="rocket_launch"
+                                      class="cta-tile"
+                                      @bind-Col="tCampaignsCta.Col" @bind-Row="tCampaignsCta.Row"
+                                      @bind-ColSpan="tCampaignsCta.ColSpan" @bind-RowSpan="tCampaignsCta.RowSpan">
+                    <div class="cta-tile-body">
                         <RadzenText TextStyle="TextStyle.Body2" class="rz-text-secondary-color rz-mb-0">
                             Manage single-send and workflow campaigns, and audience segments.
                         </RadzenText>
                         <RadzenButton Text="Go to Campaigns" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
                                       Click="@(() => Nav.NavigateTo("/campaigns"))" />
-                    </RadzenCard>
-                </RadzenColumn>
-            </RadzenRow>
+                    </div>
+                </RadzenTileLayoutItem>
+
+            </RadzenTileLayout>
         }
 
         @if (_showFinance)
         {
             <RadzenText TextStyle="TextStyle.Overline" class="section-eyebrow">Finance</RadzenText>
-            <RadzenRow Gap="1rem">
-                <RadzenColumn Size="4">
-                    <RadzenCard class="kpi-card">
-                        <div class="kpi-icon kpi-icon-primary"><RadzenIcon Icon="account_balance" /></div>
-                        <div class="kpi-body">
-                            <RadzenText TextStyle="TextStyle.Caption" class="kpi-label">Ledger Status</RadzenText>
-                            <RadzenText TextStyle="TextStyle.H4" class="kpi-value">@(_ledgerStatus ?? "Not initialised")</RadzenText>
-                        </div>
-                    </RadzenCard>
-                </RadzenColumn>
-                @if (!string.IsNullOrEmpty(_ledgerCurrency))
-                {
-                    <RadzenColumn Size="4">
-                        <RadzenCard class="kpi-card">
-                            <div class="kpi-icon kpi-icon-success"><RadzenIcon Icon="paid" /></div>
-                            <div class="kpi-body">
-                                <RadzenText TextStyle="TextStyle.Caption" class="kpi-label">Base Currency</RadzenText>
-                                <RadzenText TextStyle="TextStyle.H4" class="kpi-value">@_ledgerCurrency</RadzenText>
-                            </div>
-                        </RadzenCard>
-                    </RadzenColumn>
+
+            <RadzenTileLayout Columns="12" RowHeight="80" Gap="12"
+                               EditMode="@_tileEditMode" ShowGrid="@_tileShowGrid"
+                               Change="@OnTileChanged" class="dashboard-tile-layout">
+
+                @{ var tLedgerStatus = Tile("finance.kpi.ledgerStatus", col: 1, row: 1, colSpan: 4, rowSpan: 2); }
+                <RadzenTileLayoutItem @key="tLedgerStatus" Title="Ledger Status" Icon="account_balance"
+                                      class="kpi-tile kpi-tile-primary"
+                                      @bind-Col="tLedgerStatus.Col" @bind-Row="tLedgerStatus.Row"
+                                      @bind-ColSpan="tLedgerStatus.ColSpan" @bind-RowSpan="tLedgerStatus.RowSpan">
+                    <RadzenText TextStyle="TextStyle.H4" class="kpi-value-lg rz-mb-0">@(_ledgerStatus ?? "Not initialised")</RadzenText>
+                </RadzenTileLayoutItem>
+
+                @{
+                    var tBaseCurrency = Tile("finance.kpi.baseCurrency", col: 5, row: 1, colSpan: 4, rowSpan: 2);
                 }
-                <RadzenColumn Size="4">
-                    <RadzenCard class="panel-card" Style="display:flex; align-items:center; justify-content:center; height:100%;">
+                @if (!string.IsNullOrEmpty(_ledgerCurrency))
+                {                    
+                    <RadzenTileLayoutItem @key="tBaseCurrency" Title="Base Currency" Icon="paid"
+                                          class="kpi-tile kpi-tile-success"
+                                          @bind-Col="tBaseCurrency.Col" @bind-Row="tBaseCurrency.Row"
+                                          @bind-ColSpan="tBaseCurrency.ColSpan" @bind-RowSpan="tBaseCurrency.RowSpan">
+                        <RadzenText TextStyle="TextStyle.H4" class="kpi-value-lg rz-mb-0">@_ledgerCurrency</RadzenText>
+                    </RadzenTileLayoutItem>
+                }
+
+                @{ var tFinanceCta = Tile("finance.cta", col: 9, row: 1, colSpan: 4, rowSpan: 2); }
+                <RadzenTileLayoutItem @key="tFinanceCta" Title="Finance" Icon="account_balance_wallet"
+                                      class="cta-tile"
+                                      @bind-Col="tFinanceCta.Col" @bind-Row="tFinanceCta.Row"
+                                      @bind-ColSpan="tFinanceCta.ColSpan" @bind-RowSpan="tFinanceCta.RowSpan">
+                    <div class="cta-tile-body cta-tile-body-centered">
                         <RadzenButton Text="Go to Ledger" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
                                       Click="@(() => Nav.NavigateTo("/finance/ledger"))" />
-                    </RadzenCard>
-                </RadzenColumn>
-            </RadzenRow>
+                    </div>
+                </RadzenTileLayoutItem>
+
+            </RadzenTileLayout>
         }
+
 
         @if (_showAdmin)
         {
             <RadzenText TextStyle="TextStyle.Overline" class="section-eyebrow">Administration</RadzenText>
-            <RadzenRow Gap="1rem">
-                <RadzenColumn Size="3">
-                    <RadzenCard class="kpi-card">
-                        <div class="kpi-icon kpi-icon-primary"><RadzenIcon Icon="group" /></div>
-                        <div class="kpi-body">
-                            <RadzenText TextStyle="TextStyle.Caption" class="kpi-label">Users</RadzenText>
-                            <RadzenText TextStyle="TextStyle.H4" class="kpi-value">@_userCount</RadzenText>
-                        </div>
-                    </RadzenCard>
-                </RadzenColumn>
-                <RadzenColumn Size="3">
-                    <RadzenCard class="kpi-card">
-                        <div class="kpi-icon kpi-icon-info"><RadzenIcon Icon="security" /></div>
-                        <div class="kpi-body">
-                            <RadzenText TextStyle="TextStyle.Caption" class="kpi-label">Application Roles</RadzenText>
-                            <RadzenText TextStyle="TextStyle.H4" class="kpi-value">@_roleCount</RadzenText>
-                        </div>
-                    </RadzenCard>
-                </RadzenColumn>
-                <RadzenColumn Size="3">
-                    <RadzenCard class="kpi-card">
-                        <div class="kpi-icon kpi-icon-warning"><RadzenIcon Icon="policy" /></div>
-                        <div class="kpi-body">
-                            <RadzenText TextStyle="TextStyle.Caption" class="kpi-label">Data Access Policies</RadzenText>
-                            <RadzenText TextStyle="TextStyle.H4" class="kpi-value">@_policyCount</RadzenText>
-                        </div>
-                    </RadzenCard>
-                </RadzenColumn>
-                <RadzenColumn Size="3">
-                    <RadzenCard class="panel-card" Style="display:flex; align-items:center; justify-content:center; height:100%;">
+
+            <RadzenTileLayout Columns="12" RowHeight="80" Gap="12"
+                               EditMode="@_tileEditMode" ShowGrid="@_tileShowGrid"
+                               Change="@OnTileChanged" class="dashboard-tile-layout">
+
+                @{ var tUsers = Tile("admin.kpi.users", col: 1, row: 1, colSpan: 3, rowSpan: 2); }
+                <RadzenTileLayoutItem @key="tUsers" Title="Users" Icon="group"
+                                      class="kpi-tile kpi-tile-primary"
+                                      @bind-Col="tUsers.Col" @bind-Row="tUsers.Row"
+                                      @bind-ColSpan="tUsers.ColSpan" @bind-RowSpan="tUsers.RowSpan">
+                    <RadzenText TextStyle="TextStyle.H4" class="kpi-value-lg rz-mb-0">@_userCount</RadzenText>
+                </RadzenTileLayoutItem>
+
+                @{ var tRoles = Tile("admin.kpi.roles", col: 4, row: 1, colSpan: 3, rowSpan: 2); }
+                <RadzenTileLayoutItem @key="tRoles" Title="Application Roles" Icon="security"
+                                      class="kpi-tile kpi-tile-info"
+                                      @bind-Col="tRoles.Col" @bind-Row="tRoles.Row"
+                                      @bind-ColSpan="tRoles.ColSpan" @bind-RowSpan="tRoles.RowSpan">
+                    <RadzenText TextStyle="TextStyle.H4" class="kpi-value-lg rz-mb-0">@_roleCount</RadzenText>
+                </RadzenTileLayoutItem>
+
+                @{ var tPolicies = Tile("admin.kpi.policies", col: 7, row: 1, colSpan: 3, rowSpan: 2); }
+                <RadzenTileLayoutItem @key="tPolicies" Title="Data Access Policies" Icon="policy"
+                                      class="kpi-tile kpi-tile-warning"
+                                      @bind-Col="tPolicies.Col" @bind-Row="tPolicies.Row"
+                                      @bind-ColSpan="tPolicies.ColSpan" @bind-RowSpan="tPolicies.RowSpan">
+                    <RadzenText TextStyle="TextStyle.H4" class="kpi-value-lg rz-mb-0">@_policyCount</RadzenText>
+                </RadzenTileLayoutItem>
+
+                @{ var tAdminCta = Tile("admin.cta", col: 10, row: 1, colSpan: 3, rowSpan: 2); }
+                <RadzenTileLayoutItem @key="tAdminCta" Title="Administration" Icon="admin_panel_settings"
+                                      class="cta-tile"
+                                      @bind-Col="tAdminCta.Col" @bind-Row="tAdminCta.Row"
+                                      @bind-ColSpan="tAdminCta.ColSpan" @bind-RowSpan="tAdminCta.RowSpan">
+                    <div class="cta-tile-body cta-tile-body-centered">
                         <RadzenButton Text="Manage Users" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
                                       Click="@(() => Nav.NavigateTo("/security/users"))" />
-                    </RadzenCard>
-                </RadzenColumn>
-            </RadzenRow>
+                    </div>
+                </RadzenTileLayoutItem>
+
+            </RadzenTileLayout>
         }
 
         @if (!_showSales && !_showCampaigns && !_showFinance && !_showAdmin)
@@ -616,49 +668,69 @@ else
         font-weight: 600;
     }
 
-    .kpi-card {
+    .tile-toolbar {
+        padding: .5rem .25rem;
+    }
+
+    /* Every RadzenTileLayout on this page — natural page flow (no fixed height,
+       no internal scrollbar); the layout grows to fit its tiles and the page
+       itself scrolls, matching how the rest of this dashboard already behaves. */
+    .dashboard-tile-layout {
+        width: 100%;
+    }
+
+    /* KPI tiles — the tile's own header (icon + title, built into
+       RadzenTileLayoutItem) replaces the old hand-rolled .kpi-icon/.kpi-label
+       markup; only the big value (and an optional caption) live in the tile's
+       content area now. Icon color per KPI "flavor" mirrors the old
+       kpi-icon-primary/info/success/warning classes. */
+    .kpi-tile .rz-tile-layout-item-content {
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        gap: .15rem;
+    }
+    .kpi-value-lg {
+        font-weight: 700;
+    }
+    .kpi-tile-primary .rz-tile-layout-item-icon { color: var(--rz-primary); }
+    .kpi-tile-info     .rz-tile-layout-item-icon { color: var(--rz-info); }
+    .kpi-tile-success  .rz-tile-layout-item-icon { color: var(--rz-success); }
+    .kpi-tile-warning  .rz-tile-layout-item-icon { color: var(--rz-warning); }
+
+    /* Chart / breakdown panel tiles — content area already scrolls
+       (overflow:auto, built into the component) if a resized-down tile can't
+       fit its chart, so nothing needs a hard-coded inner height cap here. */
+    .panel-tile .rz-tile-layout-item-content {
+        display: flex;
+        flex-direction: column;
+    }
+
+    /* "Go to X" call-to-action tiles (Campaigns / Finance / Admin quick links). */
+    .cta-tile-body {
         display: flex;
         align-items: center;
-        gap: 0.9rem;
-        padding: 1rem 1.1rem;
-        min-height: 88px;
-        border-radius: 12px;
-        box-shadow: 0 1px 3px rgba(0,0,0,.06);
-        transition: box-shadow .15s ease, transform .15s ease;
+        justify-content: space-between;
+        gap: 1rem;
+        height: 100%;
     }
-    .kpi-card:hover {
-        box-shadow: 0 6px 16px rgba(0,0,0,.10);
-        transform: translateY(-1px);
-    }
-    .kpi-icon {
-        flex: 0 0 auto;
-        width: 44px;
-        height: 44px;
-        border-radius: 10px;
-        display: flex;
-        align-items: center;
+    .cta-tile-body-centered {
         justify-content: center;
     }
-    .kpi-icon .rz-icon { font-size: 22px; }
-    .kpi-icon-primary { background: color-mix(in srgb, var(--rz-primary) 14%, transparent); color: var(--rz-primary); }
-    .kpi-icon-info     { background: color-mix(in srgb, var(--rz-info) 14%, transparent);    color: var(--rz-info); }
-    .kpi-icon-success  { background: color-mix(in srgb, var(--rz-success) 14%, transparent); color: var(--rz-success); }
-    .kpi-icon-warning  { background: color-mix(in srgb, var(--rz-warning) 16%, transparent); color: var(--rz-warning); }
-    .kpi-body { min-width: 0; }
-    .kpi-label { display: block; margin: 0 0 .15rem 0; text-transform: uppercase; letter-spacing: .03em; }
-    .kpi-value { margin: 0; font-weight: 700; }
-
-    .panel-card { border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
 
     /* Needs Attention — compact strip instead of a tall side panel. Empty
-       state (has-items absent) gets a subtle success-tinted left border;
-       non-empty gets a danger-tinted one, so the strip's severity is visible
-       even at a glance before reading any text. */
+       state gets a subtle success-tinted left border; non-empty gets a
+       danger-tinted one, so the strip's severity is visible at a glance
+       before reading any text. Tile items render their outer border via an
+       inline style (highest CSS specificity short of !important), so
+       overriding just the left edge here needs !important — everything else
+       about the tile's border/shadow/radius is left exactly as the component
+       renders it by default. */
     .attention-strip {
-        border-left: 3px solid var(--rz-success);
+        border-left: 3px solid var(--rz-success) !important;
     }
     .attention-strip.has-items {
-        border-left: 3px solid var(--rz-danger);
+        border-left: 3px solid var(--rz-danger) !important;
     }
     .attention-wrap {
         display: flex;
@@ -684,6 +756,8 @@ else
         flex: 0 0 auto;
     }
     .attention-body { min-width: 0; }
+
+    .panel-card { border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
 
     /* Chart hover tooltips — a real styled card instead of bare, unstyled
        text, using theme CSS variables so it looks correct across all 10
@@ -733,6 +807,128 @@ else
     private Dictionary<string, string> _monthlyIndustryFills = new();
     private List<AttentionRow> _attentionItems  = new();
 
+    // ═══════════════════════════════════════════════════════════════════════
+    // Tile layout — RadzenTileLayout (Radzen.Blazor 11.1.3, added in v11.0)
+    // gives every KPI/chart/CTA widget on this page a draggable header and a
+    // resizable bottom-right corner while EditMode is on. Positions are keyed
+    // by a stable string id per widget (e.g. "sales.kpi.openDeals") rather
+    // than by list index, so a saved layout survives role/data changes that
+    // add or remove individual tiles without shifting everyone else around.
+    // ═══════════════════════════════════════════════════════════════════════
+
+    private sealed class TileState
+    {
+        public int Col { get; set; } = 1;
+        public int Row { get; set; } = 1;
+        public int ColSpan { get; set; } = 1;
+        public int RowSpan { get; set; } = 1;
+    }
+
+    private bool _tileEditMode;
+    private bool _tileShowGrid;
+    private readonly Dictionary<string, TileState> _tiles = new();
+
+    // Scoped per tenant so switching tenants (or two different tenants in the
+    // same browser, e.g. an ops/demo session) never shows one tenant's saved
+    // layout to another. Falls back to a fixed key if the tenant claim isn't
+    // resolved yet — worst case that just means the very first paint before
+    // InitialiseAsync() runs uses a shared bucket, which self-corrects on the
+    // very next save once TenantId is real.
+    private string TileLayoutStorageKey
+    {
+        get
+        {
+            try
+            {
+                return $"ies-dashboard-tiles:{UserContext.TenantId.Value}";
+            }
+            catch
+            {
+                return "ies-dashboard-tiles:unresolved";
+            }
+        }
+    }
+
+    /// <summary>
+    /// Returns the persisted/default position for a tile, registering the
+    /// default the first time this key is seen. Safe to call every render —
+    /// it only inserts when the key is missing, so it never clobbers a
+    /// position the user already dragged or a position already loaded from
+    /// localStorage.
+    /// </summary>
+    private TileState Tile(string key, int col, int row, int colSpan, int rowSpan)
+    {
+        if (!_tiles.TryGetValue(key, out var state))
+        {
+            state = new TileState { Col = col, Row = row, ColSpan = colSpan, RowSpan = rowSpan };
+            _tiles[key] = state;
+        }
+
+        return state;
+    }
+
+    private Task OnTileChanged(RadzenTileLayoutItem item) => SaveTileLayoutAsync();
+
+    private async Task LoadTileLayoutAsync()
+    {
+        try
+        {
+            var json = await JS.InvokeAsync<string?>("localStorage.getItem", TileLayoutStorageKey);
+            if (string.IsNullOrWhiteSpace(json))
+                return;
+
+            var saved = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, TileState>>(json);
+            if (saved is null)
+                return;
+
+            foreach (var (key, state) in saved)
+            {
+                _tiles[key] = state;
+            }
+
+            StateHasChanged();
+        }
+        catch
+        {
+            // Corrupt/old payload, or JS interop unavailable for some reason —
+            // fall back to the built-in default layout rather than breaking
+            // the dashboard over a saved-preferences read.
+        }
+    }
+
+    private async Task SaveTileLayoutAsync()
+    {
+        try
+        {
+            var json = System.Text.Json.JsonSerializer.Serialize(_tiles);
+            await JS.InvokeVoidAsync("localStorage.setItem", TileLayoutStorageKey, json);
+        }
+        catch
+        {
+            // Best-effort — a failed save just means the custom layout won't
+            // still be there next visit; never worth surfacing an error for.
+        }
+    }
+
+    private async Task ResetTileLayoutAsync()
+    {
+        _tiles.Clear();
+
+        try
+        {
+            await JS.InvokeVoidAsync("localStorage.removeItem", TileLayoutStorageKey);
+        }
+        catch
+        {
+            // Same best-effort reasoning as SaveTileLayoutAsync.
+        }
+
+        // Tile() re-registers every default position on the next render since
+        // the dictionary is now empty — no separate "defaults" table to keep
+        // in sync.
+        StateHasChanged();
+    }
+
     protected override async Task OnInitializedAsync()
     {
         // Guard against SSR prerender — if we resolve an unauthenticated principal
@@ -779,6 +975,32 @@ else
         // _loading stays true forever if the cascade fires before OnInitializedAsync
         // completes (race condition) or if bu_id is temporarily Guid.Empty.
         _loading = false;
+
+        // REMOVED (see handoff notes): a "Sales Coach" AI alerts feature used
+        // to fire an unconditional, blocking Ollama call here on every single
+        // page load for every user, computing a List<string> of alerts that
+        // was never once rendered anywhere in this file — confirmed by
+        // exhaustive grep, not assumption. It also had no catch around the
+        // LLM call, only a finally, so a slow/cold Ollama instance took down
+        // the entire circuit (unhandled exception in OnInitializedAsync)
+        // instead of degrading gracefully. Deleted rather than patched: dead
+        // output isn't worth paying real LLM latency for on every load. If
+        // this gets rebuilt, put it behind a button click (see
+        // OpportunityDetail.razor / QuoteWorkspace.razor's AI Assistant
+        // pattern) with a real try/catch, not back into OnInitializedAsync.
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // Same SSR-prerender guard used throughout this file — a static SSR
+        // pass also invokes OnAfterRenderAsync, and any JS interop call made
+        // during that pass throws ("JavaScript interop calls cannot be issued
+        // during server-side prerendering"). Only load the saved tile layout
+        // once the circuit is genuinely interactive.
+        if (!firstRender || !RendererInfo.IsInteractive)
+            return;
+
+        await LoadTileLayoutAsync();
     }
 
     protected override async Task OnParametersSetAsync()
@@ -900,15 +1122,14 @@ else
             _winRatePercent = closedTotal == 0 ? (decimal?)null : Math.Round(100m * closedWonCount / closedTotal, 1);
 
             // ── At-Risk Pipeline — value of open opportunities already past
-            // their expected close date. Same overdue definition already used
-            // for the Needs Attention strip above, recomputed here as a value
-            // sum rather than a display row (openOpps.ExpectedCloseDate is the
-            // real, confirmed field this was already validated against). ──
-            _atRiskPipelineValue = openOpps
-                .Where(o => o.ExpectedCloseDate.HasValue && o.ExpectedCloseDate.Value < DateTimeOffset.UtcNow)
-                .Sum(o => o.EstimatedValue ?? 0m);
-            _atRiskDealCount = openOpps
-                .Count(o => o.ExpectedCloseDate.HasValue && o.ExpectedCloseDate.Value < DateTimeOffset.UtcNow);
+            // their expected close date (same overdue definition as the
+            // Needs Attention strip above, computed once and reused). ──
+            var overdueOpenOpps = openOpps
+                .Where(o => o.ExpectedCloseDate.HasValue
+                         && o.ExpectedCloseDate.Value < DateTimeOffset.UtcNow)
+                .ToList();
+            _atRiskPipelineValue = overdueOpenOpps.Sum(o => o.EstimatedValue ?? 0m);
+            _atRiskDealCount     = overdueOpenOpps.Count;
 
             // ── Lead Conversion — Converted ÷ total leads. "Converted" is the
             // confirmed real Lead.Status value set by ConvertLeadCommand. ──
@@ -1195,11 +1416,14 @@ else
         ["High"] = 0, ["Medium"] = 1, ["Low"] = 2, ["Not set"] = 3
     };
 
-    // RZ9986: RadzenCard's class attribute can't mix literal text and an
-    // inline @() ternary in one value — same rule already established
-    // elsewhere in this codebase (compute in @code, bind a single variable).
+    // RZ9986: a class attribute can't mix literal text and an inline @() ternary
+    // in one value — same rule already established elsewhere in this codebase
+    // (compute in @code, bind a single variable). Now also carries the base
+    // "panel-tile" look (no kpi-card/cta-tile styling) since this is a
+    // RadzenTileLayoutItem class, not a RadzenCard class, since the
+    // Needs Attention tile moved from a plain card into a full-width tile.
     private string AttentionStripClass =>
-        _attentionItems.Count > 0 ? "panel-card attention-strip has-items" : "panel-card attention-strip";
+        _attentionItems.Count > 0 ? "panel-tile attention-strip has-items" : "panel-tile attention-strip";
 
     private sealed record StageRow(string Stage, int Count, decimal Value);
     private sealed record AttentionRow(string Title, string Detail);

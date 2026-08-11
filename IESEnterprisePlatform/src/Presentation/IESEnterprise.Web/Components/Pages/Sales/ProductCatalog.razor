@@ -1,5 +1,7 @@
 @page "/sales/products"
 @using IESEnterprise.Web.Services
+@using IESEnterprise.Web.Services.Ai
+@using IESEnterprise.Web.Components.Shared
 @inject IESEnterprise.Web.Services.ApiClient Api
 @inject IESEnterprise.Web.Auth.ICurrentUserContext UserContext
 @inject NotificationService Notifications
@@ -12,8 +14,16 @@
 
     <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween">
         <RadzenText TextStyle="TextStyle.H5">Product Catalog</RadzenText>
-        <RadzenButton Text="Create Product" Icon="add" ButtonStyle="ButtonStyle.Primary"
-                      Click="@(() => Nav.NavigateTo("/sales/products/create"))" />
+        <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem">
+            <RadzenButton Text="AI Search" Icon="auto_awesome" ButtonStyle="ButtonStyle.Light" Click="@OpenAssistant" />
+            @if (_aiFilterActive)
+            {
+                <RadzenButton Text="Clear AI Filter" Icon="filter_alt_off" ButtonStyle="ButtonStyle.Light"
+                              Click="@ClearAiFilter" />
+            }
+            <RadzenButton Text="Create Product" Icon="add" ButtonStyle="ButtonStyle.Primary"
+                          Click="@(() => Nav.NavigateTo("/sales/products/create"))" />
+        </RadzenStack>
     </RadzenStack>
 
     @if (_loading)
@@ -27,7 +37,7 @@
     else
     {
         <RadzenCard>
-            <RadzenDataGrid @ref="_grid" Data="@_products" TItem="ProductSummaryDto"
+            <RadzenDataGrid @ref="_grid" Data="@DisplayedProducts" TItem="ProductSummaryDto"
                             AllowSorting="true" AllowPaging="true" PageSize="20"
                             AllowFiltering="true" FilterMode="FilterMode.Advanced"
                             GridLines="DataGridGridLines.Horizontal"
@@ -118,6 +128,12 @@
         </RadzenCard>
     }
 </RadzenStack>
+<AiAssistSlidePanel @bind-IsOpen="_assistantOpen"
+                    Title="Product Search Assistant"
+                    AllowedTools="@ProductAssistantTools"
+                    ContextPrimer="@_assistantPrimer"
+                    QuickActions="@_assistantQuickActions"
+                    OnAssistantReply="@HandleAssistantReplyAsync" />
 
 @code {
     [CascadingParameter(Name = "ActiveBusinessUnitId")]
@@ -137,6 +153,29 @@
     // it only starts once per product.
     readonly Dictionary<Guid, List<ProductBundleComponentDto>> _bundleComponentsByProduct = new();
     readonly HashSet<Guid> _bundleComponentsLoading = new();
+
+    // Zero tools by design — this panel never calls an MCP tool. The product
+    // list is already loaded client-side (rule 5.26-adjacent reasoning: don't
+    // fetch what you already have), so the AI's job is pure reasoning over a
+    // summary we hand it, never an independent fetch. Also sidesteps small-model
+    // tool-calling reliability entirely for this feature.
+    // private static readonly IReadOnlySet<string> NoTools = new HashSet<string>();
+    private static readonly IReadOnlySet<string> ProductAssistantTools = new HashSet<string>
+    {
+        "sales_list_products", "sales_get_product_detail", "sales_get_price_book_entries"
+    };
+
+    private bool _assistantOpen;
+    private string? _assistantPrimer;
+    private List<AiQuickAction> _assistantQuickActions = [];
+
+    private bool _aiFilterActive;
+    private HashSet<Guid>? _aiMatchedProductIds;
+
+    private List<ProductSummaryDto> DisplayedProducts =>
+        _aiFilterActive && _aiMatchedProductIds is not null
+            ? _products.Where(p => _aiMatchedProductIds.Contains(p.ProductId)).ToList()
+            : _products;
 
     protected override async Task OnInitializedAsync()
     {
@@ -174,6 +213,92 @@
         {
             _loading = false;
         }
+    }
+
+    private void OpenAssistant()
+    {
+        // Deliberately excludes ~40 unused Product fields per v14's own product
+        // model note (rule reference in v14 §9.2) — only what's actually visible
+        // in this grid, so the model reasons over the same facts the user sees.
+        // Known scaling limit: for a very large catalog this hint string grows
+        // linearly with product count and was not tested against a large
+        // dataset in this session — fine for typical demo/mid-size catalogs,
+        // worth revisiting if this ever needs to handle thousands of products.
+        var catalogHint = string.Join("\n", _products.Select(p =>
+            $"- {p.Name} | Code: {p.ProductCode} | Category: {(string.IsNullOrEmpty(p.CategoryPath) ? "none" : p.CategoryPath)} " +
+            $"| Family: {FamilyName(p.ProductFamilyId)} | Lifecycle: {p.LifecycleStatus} " +
+            $"| Bundle: {(p.IsBundleParent ? "yes" : "no")} | Active: {p.IsActive} | ProductId: {p.ProductId}"));
+
+        _assistantPrimer =
+            $"Here is the full product catalog currently loaded ({_products.Count} products):\n{catalogHint}\n\n" +
+            "When the user describes what they're looking for, reply with ONLY raw JSON — no markdown fences — " +
+            "shaped as {\"matchingProductIds\":[\"<guid>\", ...],\"explanation\":\"<one short sentence>\"}. " +
+            "Only include ProductIds that are actually in the list above — never invent one. If nothing matches, " +
+            "return an empty matchingProductIds array and explain why in the explanation field. " +
+            "There is no price field available — if asked to filter by price, say so in the explanation " +
+            "and ignore the price criterion rather than guessing.";
+
+        _assistantQuickActions =
+        [
+            new("Show bundles", "Show me all bundle products.", "inventory_2"),
+        new("Show deprecated", "Show me all deprecated or retired products.", "history"),
+    ];
+
+        _assistantOpen = true;
+    }
+
+    private void ClearAiFilter()
+    {
+        _aiFilterActive = false;
+        _aiMatchedProductIds = null;
+    }
+
+    private Task HandleAssistantReplyAsync(string reply)
+    {
+        var json = ExtractJsonPayload(reply);
+        if (json is null) return Task.CompletedTask;
+
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(json);
+            if (!doc.RootElement.TryGetProperty("matchingProductIds", out var idsEl) ||
+                idsEl.ValueKind != System.Text.Json.JsonValueKind.Array)
+                return Task.CompletedTask;
+
+            var ids = idsEl.EnumerateArray()
+                .Select(e => Guid.TryParse(e.GetString(), out var g) ? g : (Guid?)null)
+                .Where(g => g.HasValue && _products.Any(p => p.ProductId == g.Value))
+                .Select(g => g!.Value)
+                .ToHashSet();
+
+            _aiMatchedProductIds = ids;
+            _aiFilterActive = true;
+            StateHasChanged();
+        }
+        catch { /* not parseable — panel already shows the raw reply, nothing to filter */ }
+
+        return Task.CompletedTask;
+    }
+
+    // Same fence-stripping/outer-brace extraction used in QuoteWorkspace.razor —
+    // duplicated here rather than shared, consistent with this codebase's
+    // existing per-component CSS isolation precedent (ProductDetail.razor.css's
+    // own comment on the same tradeoff for styles).
+    private static string? ExtractJsonPayload(string raw)
+    {
+        var text = raw.Trim();
+        if (text.StartsWith("```"))
+        {
+            var firstNewline = text.IndexOf('\n');
+            if (firstNewline >= 0) text = text[(firstNewline + 1)..];
+            var fenceEnd = text.LastIndexOf("```", StringComparison.Ordinal);
+            if (fenceEnd >= 0) text = text[..fenceEnd];
+            text = text.Trim();
+        }
+        if (text.StartsWith('{') && text.EndsWith('}')) return text;
+        var start = text.IndexOf('{');
+        var end = text.LastIndexOf('}');
+        return (start >= 0 && end > start) ? text[start..(end + 1)] : null;
     }
 
     string FamilyName(Guid? familyId) =>

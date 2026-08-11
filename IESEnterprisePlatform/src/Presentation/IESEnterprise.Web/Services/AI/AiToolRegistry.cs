@@ -72,6 +72,14 @@ public sealed class AiToolRegistry(
                 context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(),
                 opportunityId: a.GetProperty("opportunityId").GetGuid(), stage: OptStr(a, "stage"), ct: ct));
 
+        Register("crm_get_pipeline_snapshot",
+                "Gets a pipeline snapshot (open opportunities grouped by stage, with counts and total estimated value) " +
+                "derived directly from live Opportunity data — NOT the SalesPipelineEntry projection, which can be stale " +
+                "or missing for opportunities not created via lead conversion.",
+                isWrite: false, Schema(),
+                async (a, ct) => await CrmResources.PipelineResource(
+        context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(), ct: ct));
+
         // ── CRM — write ──────────────────────────────────────────────────
 
         Register("crm_create_lead",
