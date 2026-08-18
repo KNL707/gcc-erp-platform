@@ -1,6 +1,5 @@
 ﻿using IESEnterprise.Platform.Provisioning.Domain.Aggregates;
 using IESEnterprise.Platform.Provisioning.Domain.Ports.Repositories;
-using IESEnterprise.Platform.Provisioning.Domain.ReadModels;
 using Microsoft.EntityFrameworkCore;
 
 namespace IESEnterprise.Platform.Provisioning.Infrastructure.Persistence.Repositories;

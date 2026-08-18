@@ -1,4 +1,4 @@
-﻿namespace IESEnterprise.Platform.Provisioning.Domain.ReadModels;
+﻿namespace IESEnterprise.Platform.Provisioning.Domain.Aggregates;
 
 /// <summary>
 /// Central cross-tenant directory entry — email + slug only, NEVER passwords,

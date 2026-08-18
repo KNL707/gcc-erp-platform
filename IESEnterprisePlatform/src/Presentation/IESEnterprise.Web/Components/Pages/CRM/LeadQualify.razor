@@ -7,7 +7,6 @@
 @inject ICurrentUserContext CurrentUser
 @inject NotificationService Notifications
 @inject NavigationManager Nav
-@inject DialogService DialogService
 
 <PageTitle>Qualify Lead — CRM</PageTitle>
 
@@ -220,6 +219,22 @@
     }
 </div>
 
+@* ════════════════ AI-3: AI Assistant panel ════════════════
+   Migrated to AiAssistSlidePanel — matches OpportunityDetail.razor/
+   QuoteWorkspace.razor/ProductCatalog.razor's confirmed-working pattern.
+   Same reopen-doesn't-reprime tradeoff as OpportunityDetail.razor: this
+   is one persistent instance for the page's lifetime, not a fresh one
+   per open. *@
+@if (_lead is not null)
+{
+    <AiAssistSlidePanel @bind-IsOpen="_assistantOpen"
+                        Title="@($"AI Assistant — {DisplayName}")"
+                        AllowedTools="@LeadAssistantTools"
+                        ContextPrimer="@_assistantPrimer"
+                        QuickActions="@_assistantQuickActions"
+                        OnAssistantReply="@HandleAssistantReplyAsync" />
+}
+
 <style>
     .lq-shell   { max-width: 900px; margin: 0 auto; padding: 0 .5rem 2rem; }
     .lq-loading { display: flex; align-items: center; gap: 1rem; padding: 3rem; color: var(--rz-text-secondary-color); }
@@ -344,7 +359,17 @@
         if (CurrentUser is IESEnterprise.Web.Auth.BlazorCurrentUserContext ctx)
             await ctx.InitialiseAsync();
 
-        await LoadAsync();
+        // ROOT CAUSE: this override never called base.OnInitializedAsync(),
+        // so TenantAwareComponentBase's ResolveClaims() (which sets TenantId
+        // and ClaimsResolved) never ran. That's why the cascade-only approach
+        // silently never loaded (ClaimsResolved stayed false forever, so
+        // OnParametersSetAsync's guard blocked OnTenantLoadAsync permanently),
+        // and why re-adding a direct LoadAsync() call here still 400'd —
+        // TenantId was still Guid.Empty because it's set by ResolveClaims(),
+        // not by anything in this override. Calling base.OnInitializedAsync()
+        // resolves claims AND triggers OnTenantLoadAsync() itself once
+        // TenantId is non-empty — no separate direct LoadAsync() call needed.
+        await base.OnInitializedAsync();
     }
     // ── Data load ────────────────────────────────────────────────────────────
 
@@ -466,9 +491,18 @@
         finally { _qualifying = false; }
     }
     // ══════════════════════════════════════════════════════════════════
-    // AI-3: AI Assistant — same DialogService.OpenSideAsync pattern as
-    // OpportunityDetail.razor / QuoteWorkspace.razor, not an embedded panel.
+    // AI-3: AI Assistant panel
+    //
+    // Migrated to the confirmed-working AiAssistSlidePanel pattern (was
+    // DialogService.OpenSideAsync<AiAssistPanel> — abandoned because
+    // AiAssistPanel and AiAssistSlidePanel are now two independent, fully
+    // duplicated implementations, and AiAssistSlidePanel is the one the
+    // rest of the app has converged on).
     // ══════════════════════════════════════════════════════════════════
+
+    private bool _assistantOpen;
+    private string? _assistantPrimer;
+    private List<AiQuickAction> _assistantQuickActions = [];
 
     private static readonly IReadOnlySet<string> LeadAssistantTools = new HashSet<string>
     {
@@ -482,11 +516,11 @@
         "crm_set_lead_qualification",
     };
 
-    private async Task OpenAssistantAsync()
+    private void OpenAssistantAsync()
     {
         if (_lead is null) return;
 
-        var primer =
+        _assistantPrimer =
             $"You are assisting with CRM lead {LeadId} (\"{DisplayName}\"). " +
             $"Company: {_lead.Company ?? "(not captured)"} | Job Title: {_lead.JobTitle ?? "(not captured)"} | " +
             $"Estimated Budget: {(_lead.EstimatedBudget is { } b ? b.ToString("C") : "(not captured)")} | " +
@@ -498,32 +532,27 @@
             "Do not invent or recalculate any of these facts — reason from what's given. " +
             "If you set the qualification, the user will be asked to explicitly confirm before anything actually changes.";
 
-        var parameters = new Dictionary<string, object?>
-        {
-            { nameof(AiAssistPanel.Title), $"AI Assistant — {DisplayName}" },
-            { nameof(AiAssistPanel.AllowedTools), LeadAssistantTools },
-            { nameof(AiAssistPanel.ContextPrimer), primer },
-            { nameof(AiAssistPanel.QuickActions), new List<AiQuickAction>
-                {
-                    new("Suggest score",
-                        "Based on the lead details above, what Readiness Score (0-100) and Purchase Likelihood " +
-                        "(Low/Medium/High) would you suggest, and why? Do not save anything yet, just suggest.",
-                        "auto_awesome"),
-                    new("Check for duplicates",
-                        "Does this lead's company or contact info match any existing Account or Contact I should " +
-                        "link instead of creating new ones?",
-                        "search"),
-                }
-            },
-            // Approving crm_set_lead_qualification mid-conversation changes
-            // this page's own data (score/likelihood/account link) — reload
-            // so the form fields never show stale values after a write the
-            // user approved inside the assistant panel.
-            { nameof(AiAssistPanel.OnAssistantReply), EventCallback.Factory.Create<string>(this, async (_) => await LoadAsync()) },
-        };
+        _assistantQuickActions =
+        [
+            new("Suggest score",
+                "Based on the lead details above, what Readiness Score (0-100) and Purchase Likelihood " +
+                "(Low/Medium/High) would you suggest, and why? Do not save anything yet, just suggest.",
+                "auto_awesome"),
+            new("Check for duplicates",
+                "Does this lead's company or contact info match any existing Account or Contact I should " +
+                "link instead of creating new ones?",
+                "search"),
+        ];
 
-        await DialogService.OpenSideAsync<AiAssistPanel>($"AI Assistant — {DisplayName}", parameters);
+        _assistantOpen = true;
     }
+
+    // Approving crm_set_lead_qualification mid-conversation changes this
+    // page's own data (score/likelihood/account link) — reload so the form
+    // fields never show stale values after a write the user approved
+    // inside the assistant panel.
+    private async Task HandleAssistantReplyAsync(string reply) => await LoadAsync();
+
     // ── Helpers ──────────────────────────────────────────────────────────────
 
     // No shared avatar-color helper exists anywhere in the codebase (confirmed

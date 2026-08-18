@@ -1,5 +1,6 @@
 @page "/workspace"
 @model IESEnterprise.Api.Pages.WorkspaceModel
+@using IESEnterprise.Api.Auth
 @{
     // Standalone page — no confirmed shared _Layout.cshtml exists for Razor Pages in
     // this app yet (LoginPageModel never renders a view, so there was nothing to check
@@ -12,29 +13,27 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>IES Enterprise — Find your workspace</title>
-
-    @* Best-guess reference to the Radzen Material Dark bundle already used on the Blazor
-       side. NOT VERIFIED against this project's actual App.razor <head> in this session —
-       confirm the exact filename there before relying on it. If the path is wrong the
-       request 404s silently (onerror removes the tag) and the hand-built CSS below, which
-       approximates the same Material Dark palette, still renders a correct, on-brand page. *@
-    <link rel="stylesheet" href="_content/Radzen.Blazor/css/material-dark-base.css" onerror="this.remove()" />
+    <title>ClarionSuite — Find your workspace</title>
 
     <style>
-        /* Fallback / base styling — approximates Radzen Material Dark tokens.
-           If the stylesheet above loads successfully and defines these same
-           custom properties, its values take precedence automatically since
-           this block is not !important and comes first in source order. */
+        /* Session L1 — rewritten to reference BrandTokens (Api/Auth/BrandTokens.cs)
+           instead of the prior hand-approximated Radzen Material Dark palette.
+           This screen has no _Layout.cshtml to inherit from (see note above), so
+           tokens are interpolated directly into this embedded block via Razor
+           rather than linked from an external stylesheet — the Api project has
+           no static-file-serving history beyond wwwroot/branding/ (added this
+           session, see PATCH-Program.cs-instructions.md), and adding a second,
+           different CSS-delivery mechanism just for this one page wasn't worth
+           the inconsistency. */
         :root {
-            --rz-base-background-color: #263238;
-            --rz-surface-color: #2f3b42;
-            --rz-primary: #1e88e5;
-            --rz-primary-hover: #1976d2;
-            --rz-text-color: #eceff1;
-            --rz-text-secondary-color: #90a4ae;
-            --rz-danger: #ef5350;
-            --rz-border-color: #37474f;
+            --cs-primary-base: @BrandTokens.PrimaryBase;
+            --cs-card-surface: @BrandTokens.CardSurface;
+            --cs-accent: @BrandTokens.Accent;
+            --cs-accent-hover: @BrandTokens.AccentHover;
+            --cs-text-on-dark: @BrandTokens.TextOnDark;
+            --cs-text-secondary: @BrandTokens.TextSecondary;
+            --cs-danger: @BrandTokens.Danger;
+            --cs-border-color: @BrandTokens.BorderColor;
         }
 
         * {
@@ -45,49 +44,50 @@
             margin: 0;
             min-height: 100vh;
             display: flex;
+            flex-direction: column;
+            align-items: center;
+            background: var(--cs-primary-base);
+            font-family: @Html.Raw(BrandTokens.FontFamily);
+            color: var(--cs-text-on-dark);
+        }
+
+        .cs-banner {
+            width: 100%;
+            display: flex;
+            flex-direction: column;
             align-items: center;
             justify-content: center;
-            background: radial-gradient(circle at top, #2c3a42 0%, var(--rz-base-background-color) 65%);
-            font-family: "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-            color: var(--rz-text-color);
+            padding: 16px 16px;
+            background: #000000;
+            box-sizing: border-box;
+        }
+
+        .cs-banner-logo {
+            width: 100%;
+            max-width: 320px;
+            height: auto;
+            display: block;
+        }
+
+        .cs-banner-caption {
+            margin-top: 10px;
+            font-size: 11px;
+            font-weight: 500;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: var(--cs-text-secondary);
+            text-align: center;
         }
 
         .workspace-card {
             width: 100%;
             max-width: 400px;
-            margin: 24px;
+            margin: 0 auto 48px;
             padding: 40px 36px;
-            background: var(--rz-surface-color);
-            border: 1px solid var(--rz-border-color);
+            background: var(--cs-card-surface);
+            border: 1px solid var(--cs-border-color);
             border-radius: 12px;
             box-shadow: 0 20px 48px rgba(0, 0, 0, 0.45);
-        }
-
-        .brand {
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            margin-bottom: 28px;
-        }
-
-        .brand-mark {
-            width: 34px;
-            height: 34px;
-            border-radius: 8px;
-            background: linear-gradient(135deg, var(--rz-primary), #64b5f6);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-weight: 700;
-            color: #0b1418;
-            font-size: 15px;
-            flex-shrink: 0;
-        }
-
-        .brand-name {
-            font-size: 15px;
-            font-weight: 600;
-            letter-spacing: .2px;
         }
 
         h1 {
@@ -98,7 +98,7 @@
 
         .subtitle {
             font-size: 14px;
-            color: var(--rz-text-secondary-color);
+            color: var(--cs-text-secondary);
             margin: 0 0 28px;
             line-height: 1.5;
         }
@@ -107,22 +107,22 @@
             display: block;
             font-size: 13px;
             font-weight: 500;
-            color: var(--rz-text-secondary-color);
+            color: var(--cs-text-secondary);
             margin-bottom: 8px;
         }
 
         .slug-input-row {
             display: flex;
             align-items: stretch;
-            border: 1px solid var(--rz-border-color);
+            border: 1px solid var(--cs-border-color);
             border-radius: 8px;
             overflow: hidden;
-            background: #1e262b;
+            background: var(--cs-primary-base);
             transition: border-color .15s ease;
         }
 
         .slug-input-row:focus-within {
-            border-color: var(--rz-primary);
+            border-color: var(--cs-accent);
         }
 
         .slug-input-row input {
@@ -133,7 +133,7 @@
             background: transparent;
             padding: 13px 14px;
             font-size: 15px;
-            color: var(--rz-text-color);
+            color: var(--cs-text-on-dark);
         }
 
         .slug-suffix {
@@ -141,16 +141,16 @@
             align-items: center;
             padding: 0 14px;
             font-size: 14px;
-            color: var(--rz-text-secondary-color);
-            background: #232c31;
-            border-left: 1px solid var(--rz-border-color);
+            color: var(--cs-text-secondary);
+            background: var(--cs-card-surface);
+            border-left: 1px solid var(--cs-border-color);
             white-space: nowrap;
         }
 
         .field-error {
             margin-top: 10px;
             font-size: 13px;
-            color: var(--rz-danger);
+            color: var(--cs-danger);
         }
 
         button[type="submit"] {
@@ -159,7 +159,7 @@
             padding: 13px;
             border: none;
             border-radius: 8px;
-            background: var(--rz-primary);
+            background: var(--cs-accent);
             color: #ffffff;
             font-size: 15px;
             font-weight: 600;
@@ -168,30 +168,30 @@
         }
 
         button[type="submit"]:hover {
-            background: var(--rz-primary-hover);
+            background: var(--cs-accent-hover);
         }
 
         .divider {
             margin: 26px 0 18px;
             border: none;
-            border-top: 1px solid var(--rz-border-color);
+            border-top: 1px solid var(--cs-border-color);
         }
 
         .secondary-action {
             font-size: 13px;
-            color: var(--rz-text-secondary-color);
+            color: var(--cs-text-secondary);
             text-align: center;
         }
 
         .secondary-action .disabled-link {
-            color: var(--rz-text-secondary-color);
+            color: var(--cs-text-secondary);
             opacity: .6;
             cursor: not-allowed;
             text-decoration: underline dotted;
         }
 
         .secondary-action .lookup-trigger {
-            color: var(--rz-primary);
+            color: var(--cs-accent);
             cursor: pointer;
             text-decoration: underline dotted;
             background: none;
@@ -201,7 +201,7 @@
         }
 
         .secondary-action .lookup-trigger:hover {
-            color: var(--rz-primary-hover);
+            color: var(--cs-accent-hover);
         }
 
         .email-lookup-panel {
@@ -224,17 +224,17 @@
             width: 100% !important;
             min-width: 0;
             box-sizing: border-box;
-            border: 1px solid var(--rz-border-color);
+            border: 1px solid var(--cs-border-color);
             border-radius: 8px;
-            background: #1e262b;
+            background: var(--cs-primary-base);
             padding: 11px 14px;
             font-size: 14px;
-            color: var(--rz-text-color);
+            color: var(--cs-text-on-dark);
             outline: none;
         }
 
         .email-lookup-row input[type="email"]:focus {
-            border-color: var(--rz-primary);
+            border-color: var(--cs-accent);
         }
 
         .email-lookup-row button {
@@ -243,7 +243,7 @@
             min-width: 84px;
             border: none;
             border-radius: 8px;
-            background: var(--rz-primary);
+            background: var(--cs-accent);
             color: #fff;
             font-size: 14px;
             font-weight: 600;
@@ -252,7 +252,7 @@
         }
 
         .email-lookup-row button:hover {
-            background: var(--rz-primary-hover);
+            background: var(--cs-accent-hover);
         }
 
         .email-lookup-row button:disabled {
@@ -263,11 +263,11 @@
         .lookup-status {
             margin-top: 10px;
             font-size: 13px;
-            color: var(--rz-text-secondary-color);
+            color: var(--cs-text-secondary);
         }
 
         .lookup-status.error {
-            color: var(--rz-danger);
+            color: var(--cs-danger);
         }
 
         .lookup-results {
@@ -286,18 +286,18 @@
             align-items: center;
             gap: 10px;
             padding: 10px 14px;
-            border: 1px solid var(--rz-border-color);
+            border: 1px solid var(--cs-border-color);
             border-radius: 8px;
-            background: #1e262b;
-            color: var(--rz-text-color);
+            background: var(--cs-primary-base);
+            color: var(--cs-text-on-dark);
             text-decoration: none;
             font-size: 14px;
             transition: border-color .15s ease, background .15s ease;
         }
 
         .lookup-result-item a:hover {
-            border-color: var(--rz-primary);
-            background: #232c31;
+            border-color: var(--cs-accent);
+            background: var(--cs-card-surface);
         }
 
         .lookup-result-item .company-name {
@@ -305,18 +305,34 @@
         }
 
         .lookup-result-item .tenant-slug {
-            color: var(--rz-text-secondary-color);
+            color: var(--cs-text-secondary);
             font-size: 12px;
         }
     </style>
 </head>
 <body>
-    <main class="workspace-card">
-        <div class="brand">
-            <div class="brand-mark">IE</div>
-            <div class="brand-name">IES Enterprise</div>
-        </div>
+    @* Session L1 — replaces the old inline "IE / IES Enterprise" .brand div
+       with the same banner + fallback pattern used on the login screens
+       (LoginBanner.Html in Program.cs). Kept as native Razor markup here
+       rather than sharing the exact C# string helper, since this file has
+       no reference to Program.cs's file-scoped LoginBanner class — the
+       fallback logic (onerror -> inline SVG swap) is duplicated by hand.
+       If a third screen ever needs this same banner, promote this to a
+       real shared partial/helper instead of copy-pasting a third time. *@
+    <div class="cs-banner">
+        <img src="@BrandTokens.DefaultBannerPath"
+             alt="ClarionSuite"
+             class="cs-banner-logo"
+             onerror="this.onerror=null;this.replaceWith(document.getElementById('cs-banner-fallback').content.cloneNode(true));" />
+        <template id="cs-banner-fallback">
+            <svg class="cs-banner-logo" viewBox="0 0 240 40" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="ClarionSuite">
+                <text x="0" y="28" font-family="Roboto, sans-serif" font-size="26" font-weight="700" fill="@BrandTokens.TextOnDark">Clarion<tspan fill="@BrandTokens.Accent">Suite</tspan></text>
+            </svg>
+        </template>
+        <p class="cs-banner-caption">Branding zone &mdash; swappable per tenant</p>
+    </div>
 
+    <main class="workspace-card">
         <h1>Find your workspace</h1>
         <p class="subtitle">Enter your workspace address to sign in.</p>
 

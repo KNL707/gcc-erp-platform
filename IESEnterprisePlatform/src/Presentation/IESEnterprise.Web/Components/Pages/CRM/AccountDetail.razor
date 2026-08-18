@@ -404,23 +404,25 @@ else
 
     private async Task AddContact()
     {
+        if (_account is null) return;   // Add Contact button only renders when _account is loaded — defensive guard
+
         _formError = string.Empty;
         if (string.IsNullOrWhiteSpace(_contact.FirstName)) { _formError = "First name is required."; return; }
-        if (string.IsNullOrWhiteSpace(_contact.LastName))  { _formError = "Last name is required."; return; }
+        if (string.IsNullOrWhiteSpace(_contact.LastName)) { _formError = "Last name is required."; return; }
 
         _saving = true;
         try
         {
-            await Api.CreateContactAsync(CurrentUser.TenantId.Value, CurrentUser.BusinessUnitId, AccountId,
+            await Api.CreateContactAsync(CurrentUser.TenantId.Value, _account.BusinessUnitId, AccountId,
                 new IESEnterprise.Web.Services.CreateContactApiRequest(
-                    TenantId:       CurrentUser.TenantId.Value,
-                    BusinessUnitId: CurrentUser.BusinessUnitId,
-                    FirstName:      _contact.FirstName.Trim(),
-                    LastName:       _contact.LastName.Trim(),
-                    JobTitle:       NullIfEmpty(_contact.JobTitle),
-                    Email:          NullIfEmpty(_contact.Email),
-                    Phone:          NullIfEmpty(_contact.Phone),
-                    IsPrimary:      _contact.IsPrimary ? true : false));
+                    TenantId: CurrentUser.TenantId.Value,
+                    BusinessUnitId: _account.BusinessUnitId,
+                    FirstName: _contact.FirstName.Trim(),
+                    LastName: _contact.LastName.Trim(),
+                    JobTitle: NullIfEmpty(_contact.JobTitle),
+                    Email: NullIfEmpty(_contact.Email),
+                    Phone: NullIfEmpty(_contact.Phone),
+                    IsPrimary: _contact.IsPrimary ? true : false));
 
             Notifications.Notify(NotificationSeverity.Success, "Contact added");
             _showAddContact = false;

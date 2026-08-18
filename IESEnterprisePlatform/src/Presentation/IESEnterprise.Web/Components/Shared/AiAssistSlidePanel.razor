@@ -5,55 +5,58 @@
 @inject IAiWriteConfirmationService Confirmation
 
 <div class="ai-slide-backdrop @(IsOpen ? "open" : "")" @onclick="Close"></div>
+
 <div class="ai-slide-panel @(IsOpen ? "open" : "")">
-    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem"
-                 class="rz-p-3" Style="border-bottom:1px solid var(--rz-border-color);">
-        <RadzenIcon Icon="auto_awesome" Style="color:var(--rz-primary);" />
-        <RadzenText TextStyle="TextStyle.H6" class="rz-my-0">@Title</RadzenText>
-    </RadzenStack>
+    <div style="position:absolute; inset:0; display:flex; flex-direction:column;">
 
-    @if (QuickActions.Count > 0)
-    {
-        <RadzenStack Orientation="Orientation.Horizontal" Wrap="FlexWrap.Wrap" Gap="0.4rem" class="rz-p-2">
-            @foreach (var action in QuickActions)
+        <div style="flex:0 0 auto; display:flex; align-items:center; gap:0.5rem; padding:0.75rem 1rem; border-bottom:1px solid var(--rz-border-color);">
+            <RadzenIcon Icon="auto_awesome" Style="color:var(--rz-primary);" />
+            <RadzenText TextStyle="TextStyle.H6" class="rz-my-0">@Title</RadzenText>
+        </div>
+
+        @if (QuickActions.Count > 0)
+        {
+            <div style="flex:0 0 auto; display:flex; flex-wrap:wrap; gap:0.4rem; padding:0.5rem;">
+                @foreach (var action in QuickActions)
+                {
+                    <RadzenButton Text="@action.Label" Icon="@action.Icon" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                                  Disabled="@_busy" Click="@(() => SendAsync(action.PromptText))" />
+                }
+            </div>
+        }
+
+        <div style="flex:1 1 auto; min-height:0; overflow-y:auto; padding:0 1rem;">
+            @foreach (var message in DisplayMessages)
             {
-                <RadzenButton Text="@action.Label" Icon="@action.Icon" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
-                              Disabled="@_busy" Click="@(() => SendAsync(action.PromptText))" />
-            }
-        </RadzenStack>
-    }
-
-    <div style="flex:1 1 auto; overflow-y:auto; padding:0 1rem;">
-        @foreach (var message in DisplayMessages)
-        {
-            var isAssistant = message.Role == "assistant";
-            <RadzenStack Orientation="Orientation.Horizontal"
-                         JustifyContent="@(isAssistant ? JustifyContent.Start : JustifyContent.End)" class="rz-mb-2">
-                <div style="@BubbleStyle(isAssistant)">
-                    @(MessageFormatter?.Invoke(message) ?? message.Content)
+                var isAssistant = message.Role == "assistant";
+                <div style="display:flex; justify-content:@(isAssistant ? "flex-start" : "flex-end"); margin-bottom:0.5rem;">
+                    <div style="@BubbleStyle(isAssistant)">
+                        @(MessageFormatter?.Invoke(message) ?? message.Content)
+                    </div>
                 </div>
-            </RadzenStack>
-        }
-        @if (_busy)
-        {
-            <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.4rem" class="rz-mb-2">
-                <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate" Size="ProgressBarCircularSize.ExtraSmall" />
-                <RadzenText TextStyle="TextStyle.Caption">Thinking…</RadzenText>
-            </RadzenStack>
-        }
-        @if (!string.IsNullOrWhiteSpace(_error))
-        {
-            <RadzenAlert AlertStyle="AlertStyle.Danger" Variant="Variant.Flat" Size="AlertSize.Small" AllowClose="true" class="rz-mb-2">@_error</RadzenAlert>
-        }
+            }
+            @if (_busy)
+            {
+                <div style="display:flex; align-items:center; gap:0.4rem; margin-bottom:0.5rem;">
+                    <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate" Size="ProgressBarCircularSize.ExtraSmall" />
+                    <RadzenText TextStyle="TextStyle.Caption">Thinking…</RadzenText>
+                </div>
+            }
+            @if (!string.IsNullOrWhiteSpace(_error))
+            {
+                <RadzenAlert AlertStyle="AlertStyle.Danger" Variant="Variant.Flat" Size="AlertSize.Small" AllowClose="true" class="rz-mb-2">@_error</RadzenAlert>
+            }
+        </div>
+
+        <div style="flex:0 0 auto; display:flex; gap:0.5rem; padding:0.75rem; border-top:1px solid var(--rz-border-color);">
+            <RadzenTextBox @bind-Value="_input" Placeholder="Ask a question or type a request…"
+                           Style="flex:1 1 auto;" Disabled="@_busy" @onkeydown="@OnKeyDown" />
+            <RadzenButton Icon="send" ButtonStyle="ButtonStyle.Primary"
+                          Disabled="@(_busy || string.IsNullOrWhiteSpace(_input))"
+                          Click="@(() => SendAsync(_input))" />
+        </div>
     </div>
 
-    <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" class="rz-p-3" Style="border-top:1px solid var(--rz-border-color);">
-        <RadzenTextBox @bind-Value="_input" Placeholder="Ask a question or type a request…"
-                       Style="flex:1 1 auto;" Disabled="@_busy" @onkeydown="@OnKeyDown" />
-        <RadzenButton Icon="send" ButtonStyle="ButtonStyle.Primary"
-                      Disabled="@(_busy || string.IsNullOrWhiteSpace(_input))"
-                      Click="@(() => SendAsync(_input))" />
-    </RadzenStack>
 </div>
 
 @code {
@@ -184,9 +187,9 @@
     }
 
     private static string BubbleStyle(bool isAssistant) =>
-        isAssistant
-            ? "background:var(--rz-base-200);padding:0.5rem 0.75rem;border-radius:0.75rem;max-width:85%;"
-            : "background:var(--rz-primary);color:white;padding:0.5rem 0.75rem;border-radius:0.75rem;max-width:85%;";
+    isAssistant
+        ? "background:var(--rz-base-200);padding:0.5rem 0.75rem;border-radius:0.75rem;max-width:85%;"
+        : "background:var(--rz-primary);color:white;padding:0.5rem 0.75rem;border-radius:0.75rem;max-width:85%;";
 
     private async Task Close()
     {

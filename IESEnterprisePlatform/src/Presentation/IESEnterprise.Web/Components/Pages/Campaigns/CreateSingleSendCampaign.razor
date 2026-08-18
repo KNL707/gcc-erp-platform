@@ -300,21 +300,67 @@
         _saving = true;
         try
         {
+            // Create always saves as Draft server-side — CreateSingleSendCampaignRequest/
+            // CreateAbTestCampaignRequest have no scheduling field. Previously the
+            // "Schedule" button called this same path and silently discarded
+            // _scheduledAt, so a scheduled-looking save actually landed as Draft
+            // with ScheduledAt = NULL. Fix: after creating, if the user picked a
+            // schedule time, explicitly call the schedule endpoint using the new
+            // campaign's id — the same call the detail page's "Schedule" action uses.
+            Guid newCampaignId;
+
             if (_isAbTest)
             {
-                await Api.CreateAbTestCampaignAsync(new IESEnterprise.Web.Services.CreateAbTestCampaignRequest(
+                newCampaignId = await Api.CreateAbTestCampaignAsync(new IESEnterprise.Web.Services.CreateAbTestCampaignRequest(
                     UserContext.TenantId.Value, ActiveBusinessUnitId, _name, _segmentId,
                     _variantATemplateId.ToString(), _variantASplitRatio, _variantALabel,
                     _variantBTemplateId.ToString(), _variantBSplitRatio, _variantBLabel));
             }
             else
             {
-                await Api.CreateSingleSendCampaignAsync(new IESEnterprise.Web.Services.CreateSingleSendCampaignRequest(
+                newCampaignId = await Api.CreateSingleSendCampaignAsync(new IESEnterprise.Web.Services.CreateSingleSendCampaignRequest(
                     UserContext.TenantId.Value, ActiveBusinessUnitId, _name, _segmentId,
                     _variantATemplateId.ToString(), _variantASplitRatio, _variantALabel));
             }
 
-            Notifications.Notify(NotificationSeverity.Success, "Created", "Campaign created successfully.");
+            if (schedule && _scheduledAt.HasValue)
+            {
+                try
+                {
+                    await Api.ScheduleSingleSendCampaignAsync(
+                        new IESEnterprise.Web.Services.ScheduleSingleSendCampaignRequest(
+                            UserContext.TenantId.Value,
+                            ActiveBusinessUnitId,
+                            newCampaignId,
+                            _scheduledAt.Value));
+
+                    Notifications.Notify(NotificationSeverity.Success, "Scheduled",
+                        $"Campaign created and scheduled for {_scheduledAt.Value:dd MMM yyyy HH:mm} UTC.");
+                }
+                catch (Exception schedEx)
+                {
+                    // Campaign exists as a Draft even if scheduling failed — tell the
+                    // user plainly instead of implying it was scheduled when it wasn't.
+                    Notifications.Notify(NotificationSeverity.Warning, "Saved as Draft",
+                        $"Campaign was created but scheduling failed: {schedEx.Message}. It was saved as a Draft — open it to schedule or send it.");
+                }
+            }
+            else if (sendNow)
+            {
+                await Api.ScheduleSingleSendCampaignAsync(
+                    new IESEnterprise.Web.Services.ScheduleSingleSendCampaignRequest(
+                        UserContext.TenantId.Value,
+                        ActiveBusinessUnitId,
+                        newCampaignId,
+                        DateTime.UtcNow));
+
+                Notifications.Notify(NotificationSeverity.Success, "Queued", "Campaign created and queued for immediate send.");
+            }
+            else
+            {
+                Notifications.Notify(NotificationSeverity.Success, "Created", "Campaign saved as Draft.");
+            }
+
             Nav.NavigateTo("/campaigns");
         }
         catch (Exception ex)

@@ -1,5 +1,4 @@
 ﻿using IESEnterprise.Platform.Provisioning.Domain.Aggregates;
-using IESEnterprise.Platform.Provisioning.Domain.ReadModels;
 
 namespace IESEnterprise.Platform.Provisioning.Domain.Ports.Repositories;
 

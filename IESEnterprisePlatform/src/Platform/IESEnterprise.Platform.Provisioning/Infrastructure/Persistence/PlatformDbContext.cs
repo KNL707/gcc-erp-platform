@@ -1,5 +1,4 @@
 using IESEnterprise.Platform.Provisioning.Domain.Aggregates;
-using IESEnterprise.Platform.Provisioning.Domain.ReadModels;
 using IESEnterprise.Platform.Provisioning.Domain.ValueObjects;
 using IESEnterprise.Platform.Provisioning.Infrastructure.Persistence.Configurations;
 using MassTransit;

@@ -90,11 +90,24 @@ internal sealed class CreateContactHandler(
         if (!account.IsActive)
             throw new CrmDomainException($"Cannot add Contact to inactive Account '{account.Name}'.");
 
+        // Defense-in-depth: AuthorisationBehaviour already validated the caller
+        // has access to command.BusinessUnitId (IBusinessUnitScoped), but a
+        // Contact must always live in its parent Account's actual BU — not
+        // whatever BU happened to be active in the UI when the form was
+        // submitted. If these disagree, the caller's active BU is stale
+        // relative to the Account they're looking at — fail loudly instead
+        // of silently mis-scoping the Contact.
+        if (account.BusinessUnitId != command.BusinessUnitId)
+            throw new CrmDomainException(
+                $"Account '{account.Name}' belongs to a different Business Unit than your " +
+                "currently active one. Switch your active Business Unit to match the Account " +
+                "before adding a Contact.");
+
         var email = !string.IsNullOrWhiteSpace(command.Email) ? new EmailAddress(command.Email) : null;
         var phone = !string.IsNullOrWhiteSpace(command.Phone) ? new PhoneNumber(command.Phone) : null;
 
         var contact = Contact.Create(
-            tenantId, accountId, command.BusinessUnitId,
+            tenantId, accountId, account.BusinessUnitId,   // ← always derived, never from command
             command.FirstName, command.LastName,
             command.JobTitle, email, phone, command.IsPrimary);
 
@@ -197,7 +210,8 @@ public sealed record SetLeadQualificationDetailsCommand(
 
 internal sealed class SetLeadQualificationDetailsHandler(
     ILeadRepository leadRepository,
-    IContactRepository contactRepository) : ICommandHandler<SetLeadQualificationDetailsCommand>
+    IContactRepository contactRepository,
+    IAccountRepository accountRepository) : ICommandHandler<SetLeadQualificationDetailsCommand>
 {
     public async Task<Unit> Handle(SetLeadQualificationDetailsCommand command, CancellationToken ct)
     {
@@ -216,22 +230,23 @@ internal sealed class SetLeadQualificationDetailsHandler(
 
         lead.SetQualificationDetails(command.ReadinessScore, purchaseLikelihood);
 
-        // "Link to Account" control on the Qualify page — only applies when the
-        // Lead has no AccountId yet (rule enforced again here, not just in UI,
-        // since Lead.LinkAccount() itself also guards against re-linking).
-        //
-        // Confirmed behaviour: when this newly links an Account and the Lead
-        // doesn't already have a Contact, auto-create one from the Lead's own
-        // intake fields (FirstName/LastName/Email/Phone/JobTitle) and link it
-        // under the same Account. This mirrors ConvertLeadHandler's CreateContact
-        // step exactly — same "Unknown" fallback for a missing first name — so a
-        // New-Person-mode lead's captured contact info is promoted into a real
-        // Contact aggregate the moment it's tied to an Account, rather than only
-        // at conversion time. If the Lead already has a Contact (e.g. created via
-        // Existing Contact mode), nothing changes here — that Contact stays as-is.
         if (command.AccountId.HasValue && lead.AccountId is null)
         {
             var accountId = new AccountId(command.AccountId.Value);
+
+            // Load the Account to derive its real BusinessUnitId — same rule as
+            // CreateContactHandler/ConvertLeadHandler/CreateOpportunityHandler.
+            // A Contact created here must live in the Account's actual BU, not
+            // whatever BU happened to be active on the Qualify page.
+            var account = await accountRepository.FindByIdAsync(accountId, tenantId, ct)
+                ?? throw new AccountNotFoundException(accountId);
+
+            if (account.BusinessUnitId != command.BusinessUnitId)
+                throw new CrmDomainException(
+                    $"Account '{account.Name}' belongs to a different Business Unit than your " +
+                    "currently active one. Switch your active Business Unit to match the Account " +
+                    "before linking it to this Lead.");
+
             lead.LinkAccount(accountId);
 
             if (lead.ContactId is null)
@@ -242,7 +257,7 @@ internal sealed class SetLeadQualificationDetailsHandler(
                 var phone = !string.IsNullOrWhiteSpace(lead.Phone) ? new PhoneNumber(lead.Phone) : null;
 
                 var contact = Contact.Create(
-                    tenantId, accountId, command.BusinessUnitId,
+                    tenantId, accountId, account.BusinessUnitId,   // ← derived, not command.BusinessUnitId
                     firstName, lastName,
                     lead.JobTitle, email, phone, isPrimary: false);
 
@@ -374,6 +389,7 @@ internal sealed class ConvertLeadHandler(
 
         // ── Step 1: Account ───────────────────────────────────────────────────
         AccountId accountId;
+        Account account;
 
         if (command.CreateAccount && lead.AccountId is null)
         {
@@ -387,7 +403,7 @@ internal sealed class ConvertLeadHandler(
             if (!Enum.TryParse<AccountType>(command.NewAccountType, ignoreCase: true, out var accountType))
                 accountType = AccountType.Prospect;
 
-            var account = Account.Create(
+            account = Account.Create(
                 tenantId, command.BusinessUnitId,
                 accountName, accountType, Industry.Unknown);
 
@@ -396,10 +412,24 @@ internal sealed class ConvertLeadHandler(
             // Link the new account back onto the lead (no domain event — internal link)
             lead.LinkAccount(account.Id);
             accountId = account.Id;
+            // account.BusinessUnitId == command.BusinessUnitId here by construction — no mismatch possible.
         }
         else if (lead.AccountId is not null)
         {
             accountId = lead.AccountId;
+
+            account = await accountRepository.FindByIdAsync(accountId, tenantId, ct)
+                ?? throw new AccountNotFoundException(accountId);
+
+            // Same defensive check as CreateContactHandler: the Lead's linked Account
+            // may belong to a BU different from whatever the caller's UI currently has
+            // active. Trust the Account, not the command, but fail loudly if they
+            // disagree rather than silently converting into the wrong BU.
+            if (account.BusinessUnitId != command.BusinessUnitId)
+                throw new CrmDomainException(
+                    $"Lead's linked Account '{account.Name}' belongs to a different Business " +
+                    "Unit than your currently active one. Switch your active Business Unit " +
+                    "before converting this Lead.");
         }
         else
         {
@@ -434,7 +464,7 @@ internal sealed class ConvertLeadHandler(
             var phoneVo = !string.IsNullOrWhiteSpace(phone) ? new PhoneNumber(phone) : null;
 
             var contact = Contact.Create(
-                tenantId, accountId, command.BusinessUnitId,
+                tenantId, accountId, account.BusinessUnitId,   // ← derived, not command.BusinessUnitId
                 firstName, lastName,
                 lead.JobTitle, emailVo, phoneVo, isPrimary: false);
 
@@ -443,10 +473,12 @@ internal sealed class ConvertLeadHandler(
         }
 
         // ── Step 3: Opportunity ───────────────────────────────────────────────
+        // Same reasoning applies here — an Opportunity is scoped to its Account,
+        // not to whatever BU happened to be active when the conversion was clicked.
         var opportunity = Opportunity.CreateFromLead(
             leadId,
             tenantId,
-            command.BusinessUnitId,
+            account.BusinessUnitId,   // ← derived, not command.BusinessUnitId
             accountId,
             contactId,
             command.OpportunityTitle,
@@ -462,10 +494,11 @@ internal sealed class ConvertLeadHandler(
 
         await opportunityRepository.AddAsync(opportunity, ct);
         await leadRepository.UpdateAsync(lead, ct);
-                
+
         return opportunity.Id.Value;
     }
 }
+
 // ── CreateOpportunityCommand ──────────────────────────────────────────────────
 
 /// <summary>
@@ -489,7 +522,8 @@ public sealed record CreateOpportunityCommand(
 }
 
 internal sealed class CreateOpportunityHandler(
-    IOpportunityRepository opportunityRepository) : ICommandHandler<CreateOpportunityCommand, Guid>
+    IOpportunityRepository opportunityRepository,
+    IAccountRepository accountRepository) : ICommandHandler<CreateOpportunityCommand, Guid>
 {
     public async Task<Guid> Handle(CreateOpportunityCommand command, CancellationToken ct)
     {
@@ -497,10 +531,21 @@ internal sealed class CreateOpportunityHandler(
         var leadId = new LeadId(command.LeadId);
         var accountId = new AccountId(command.AccountId);
 
+        var account = await accountRepository.FindByIdAsync(accountId, tenantId, ct)
+            ?? throw new AccountNotFoundException(accountId);
+
+        // Same rule as CreateContactHandler / ConvertLeadHandler: an Opportunity is
+        // scoped to its Account, not to whatever BU happened to be active in the UI.
+        if (account.BusinessUnitId != command.BusinessUnitId)
+            throw new CrmDomainException(
+                $"Account '{account.Name}' belongs to a different Business Unit than your " +
+                "currently active one. Switch your active Business Unit to match the Account " +
+                "before creating an Opportunity for it.");
+
         var opportunity = Opportunity.CreateFromLead(
             leadId,
             tenantId,
-            command.BusinessUnitId,
+            account.BusinessUnitId,   // ← derived, not command.BusinessUnitId
             accountId,
             null,
             command.Title,

@@ -155,7 +155,7 @@ else
                                   Click="@LoadSendStatusAsync" IsBusy="@_loadingSendStatus" />
                 </RadzenStack>
 
-                @if (_sendStatus is null)
+                @if (_sendStatus is null || !HasSendStarted(_campaign, _sendStatus))
                 {
                     <RadzenText TextStyle="TextStyle.Body2">
                         @(_campaign.Status == "Scheduled" ? "Not started yet — waiting for the scheduled time." : "No send data available.")
@@ -454,6 +454,41 @@ else
             Notifications.Notify(NotificationSeverity.Error, "Delete failed", ex.Message);
             _actioning = false;
         }
+    }
+
+    // ── Send-status interpretation ───────────────────────────────────────────
+    // A CampaignSendStatus row can exist (non-null) before the send worker has
+    // actually evaluated the segment — Total starts at 0 as a placeholder.
+    // Total == 0 is therefore ambiguous: it means either "ran, found nobody"
+    // or "hasn't run yet". We disambiguate using the scheduled time, with a
+    // small grace period to absorb normal worker/queue latency.
+    //
+    // NOTE: the durable fix is a backend-owned explicit state on
+    // CampaignSendStatusDto (e.g. NotStarted/InProgress/Completed) so the
+    // client never has to infer this from a timestamp. Track that separately;
+    // this keeps the UI honest in the meantime.
+    private static readonly TimeSpan SendWorkerGracePeriod = TimeSpan.FromMinutes(2);
+
+    private static bool HasSendStarted(
+        IESEnterprise.Web.Services.SingleSendCampaignDetailDto campaign,
+        IESEnterprise.Web.Services.CampaignSendStatusDto status)
+    {
+        // Terminal states mean the worker ran to completion — Total is trustworthy.
+        if (campaign.Status is "Sent" or "Completed") return true;
+
+        if (campaign.Status == "Scheduled")
+        {
+            // No scheduled time recorded is an inconsistent state; don't assert
+            // a send happened.
+            if (campaign.ScheduledAt is null) return false;
+
+            // Only trust a zero count once the scheduled time has actually
+            // elapsed, plus a short grace period for the worker to pick it up.
+            return DateTime.UtcNow >= campaign.ScheduledAt.Value + SendWorkerGracePeriod;
+        }
+
+        // Draft or any other non-terminal, non-scheduled state: nothing has run.
+        return false;
     }
 
     // ── Badge helper ──────────────────────────────────────────────────────────

@@ -1,7 +1,8 @@
-﻿using IESEnterprise.Platform.Provisioning.Domain.ReadModels;
+﻿using IESEnterprise.Platform.Provisioning.Domain.Aggregates;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
+namespace IESEnterprise.Platform.Provisioning.Infrastructure.Persistence.Configurations;
 public sealed class TenantUserDirectoryEntryConfiguration : IEntityTypeConfiguration<TenantUserDirectoryEntry>
 {
     public void Configure(EntityTypeBuilder<TenantUserDirectoryEntry> builder)

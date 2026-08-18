@@ -272,7 +272,7 @@ public static class TenantAdminSeeder
         var directoryEntryExists = await directoryRepository.ExistsAsync(adminEmail, tenantId.Value);
         if (!directoryEntryExists)
         {
-            var directoryEntry = IESEnterprise.Platform.Provisioning.Domain.ReadModels.TenantUserDirectoryEntry
+            var directoryEntry = IESEnterprise.Platform.Provisioning.Domain.Aggregates.TenantUserDirectoryEntry
                 .Create(adminEmail, tenantId.Value, tenantSlug);
             await directoryRepository.AddAsync(directoryEntry);
 

@@ -47,7 +47,7 @@ public static class AdminUserSeeder
 
     // -- Admin credentials --
     private const string AdminEmail = "admin@ies.local";
-    private const string AdminPassword = "Admin@123456";
+    private const string AdminPassword = "Admin@123";
     private const string AdminFullName = "IES Administrator";
 
     private static readonly string[] AdminRoleNames =

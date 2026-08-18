@@ -57,14 +57,15 @@ builder.Services.AddScoped<IAiWriteConfirmationService, RadzenDialogWriteConfirm
 builder.Services.AddHttpClient("ollama", c =>
 {
     c.BaseAddress = new Uri("http://localhost:11434");
-    c.Timeout = TimeSpan.FromMinutes(10); // Outer HTTP-level safety net
+    c.Timeout = TimeSpan.FromMinutes(10);
 })
+#pragma warning disable EXTEXP0001 // RemoveAllResilienceHandlers is experimental — acceptable for local dev tooling
+.RemoveAllResilienceHandlers()
+#pragma warning restore EXTEXP0001
 .AddResilienceHandler("ollama-isolated-pipeline", pipelineBuilder =>
 {
-    // Per-attempt timeout — must exceed typical LLM response time
     pipelineBuilder.AddTimeout(TimeSpan.FromMinutes(3));
 
-    // Retry strategy for transient failures
     pipelineBuilder.AddRetry(new HttpRetryStrategyOptions
     {
         MaxRetryAttempts = 2,
@@ -72,7 +73,6 @@ builder.Services.AddHttpClient("ollama", c =>
         BackoffType = DelayBackoffType.Exponential
     });
 
-    // Total request ceiling across all retries
     pipelineBuilder.AddTimeout(TimeSpan.FromMinutes(10));
 });
 

@@ -75,7 +75,10 @@ public sealed record LoginContextDto(
     Guid PrimaryBusinessUnitId,   // first BU from all assigned DAPs — used for bu_id claim
     string AllowedBusinessUnits,    // comma-separated Guid list — used for allowed_bus claim
     IReadOnlyList<string> RoleNames, // active role name strings — used for role claims
-    string? ThemePreference         // null = no preference set; caller applies app default
+    string? ThemePreference,        // null = no preference set; caller applies app default
+    bool MustChangePassword         // Session L4 — surfaces User.MustChangePassword so
+                                    // /account/login/password can redirect to the forced
+                                    // password-change step instead of signing in directly
 );
 
 // ── Shared resolution logic ───────────────────────────────────────────────────
@@ -148,7 +151,8 @@ internal static class LoginContextResolver
             PrimaryBusinessUnitId: primaryBuId,
             AllowedBusinessUnits: allowedBusStr,
             RoleNames: roleNames.AsReadOnly(),
-            ThemePreference: theme
+            ThemePreference: theme,
+            MustChangePassword: fullUser.MustChangePassword
         );
     }
 }

@@ -87,6 +87,9 @@ public static class CampaignManagementExtensions
         // vice versa).
         services.AddHostedService<CampaignSendWorker>();
         services.AddScoped<ISdrNotificationService, SdrNotificationService>();
+        services.AddScoped<IEmailDispatcher, SmtpEmailDispatcher>();
+        services.AddScoped<IContactEmailResolver, ContactEmailResolver>();
+        services.AddScoped<IEmailTemplateRenderer, EmailTemplateRenderer>();
         //(replaces StubSdrNotificationService registration)
 
         // ── Workflow action services (Phase 1 stubs) ──────────────────────────
