@@ -76,7 +76,7 @@
                 <RadzenDataGridColumn TItem="LeadItem" Property="DisplayName" Title="Lead"
                                       Width="210px" Frozen="true">
                     <Template Context="lead">
-                        <div class="cell-lead">
+                        <div class="cell-lead" title="@(string.IsNullOrWhiteSpace(lead.Description) ? "No additional details" : lead.Description)">
                             <span class="lead-avatar">@(lead.DisplayName.Length > 0 ? lead.DisplayName[0].ToString().ToUpper() : "?")</span>
                             <span class="lead-name">@lead.DisplayName</span>
                         </div>
@@ -1016,16 +1016,31 @@
 
     // ── Mapping ──────────────────────────────────────────────────────────────
 
+    /// <summary>
+    /// CampaignResponseRecordedConsumer appends a hidden " [sys:CampaignId=...;ResponseId=...]"
+    /// trailer to a campaign-sourced Lead's Description — it exists solely so the
+    /// consumer's idempotency check can find a marker via string-match without a
+    /// schema change. It is never meant to be shown to a user. Strip it before any
+    /// display use (tooltip, truncated fallback, Convert dialog default title, etc).
+    /// </summary>
+    private static string? StripTechnicalSuffix(string? description)
+    {
+        if (string.IsNullOrEmpty(description)) return description;
+        var idx = description.IndexOf(" [sys:", StringComparison.Ordinal);
+        return idx >= 0 ? description[..idx].TrimEnd() : description;
+    }
+
     private static LeadItem ToItem(LeadSummaryDto l, IReadOnlyDictionary<Guid, string> accountNames,
                                     IReadOnlyDictionary<Guid, ContactPickerDto> contactsById)
     {
+        var description  = StripTechnicalSuffix(l.Description);
         var contactName  = string.Empty;
         var responseType = string.Empty;
 
         // For CampaignResponse leads, parse the description for contact/response info
-        if (l.Source == "CampaignResponse" && !string.IsNullOrEmpty(l.Description))
+        if (l.Source == "CampaignResponse" && !string.IsNullOrEmpty(description))
         {
-            var desc         = l.Description;
+            var desc         = description;
             var respondedIdx = desc.IndexOf(" responded ", StringComparison.OrdinalIgnoreCase);
             if (respondedIdx > 0)
             {
@@ -1064,9 +1079,9 @@
         }
         else
         {
-            displayName = l.Description?.Length > 50
-                ? l.Description[..50] + "…"
-                : (l.Description ?? "(No description)");
+            displayName = description?.Length > 50
+                ? description[..50] + "…"
+                : (description ?? "(No description)");
         }
 
         var accountName = l.AccountId.HasValue && accountNames.TryGetValue(l.AccountId.Value, out var name)
@@ -1076,7 +1091,8 @@
         return new LeadItem(
             l.Id,
             displayName,
-            l.Description,      // raw Description — used as the Convert dialog's default Opportunity Title (Session 10 fix)
+            description,        // cleaned Description (technical [sys:...] suffix stripped) —
+                                 // used as the Convert dialog's default Opportunity Title (Session 10 fix)
             contactName,
             accountName,       // resolved client-side from the Accounts lookup (Session 9 fix)
             responseType,

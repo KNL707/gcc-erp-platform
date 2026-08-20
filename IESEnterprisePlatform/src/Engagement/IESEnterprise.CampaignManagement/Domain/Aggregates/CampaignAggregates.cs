@@ -537,7 +537,14 @@ public sealed class CampaignResponse : AggregateRoot<CampaignResponseId>
         Guid campaignId,
         Guid contactId,
         ResponseType responseType,
-        string? notes = null)
+        string? notes = null,
+        // Client already knows the campaign name at the point a response is
+        // recorded (the picker itself is bound to a name-carrying list) —
+        // threading it through here, same as `notes`, keeps
+        // CampaignResponseRecorded self-contained without a cross-context
+        // lookup from the CRM consumer (ADR-004). Optional/trailing/nullable
+        // per rule 5.24 — existing callers that don't pass it keep compiling.
+        string? campaignName = null)
     {
         var response = new CampaignResponse
         {
@@ -559,6 +566,8 @@ public sealed class CampaignResponse : AggregateRoot<CampaignResponseId>
             contactId,
             campaignId,
             responseType.ToString(),
+            notes,
+            campaignName,
             DateTimeOffset.UtcNow));
 
         return response;
@@ -601,6 +610,20 @@ public sealed class CampaignSendAttempt : AggregateRoot<CampaignSendAttemptId>
     public string? ErrorMessage { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
 
+    // NEW — open tracking. OpenedAt is set on first pixel hit, LastOpenedAt
+    // on every hit thereafter, OpenCount incremented each time.
+    //
+    // CAVEAT — this is a loose signal, not ground truth:
+    //   - Apple Mail Privacy Protection pre-fetches every image on delivery
+    //     regardless of whether the user opens the email, so Apple Mail
+    //     recipients will show OpenedAt almost immediately, every time.
+    //   - Gmail's image proxy caches the first fetch, so repeat opens by the
+    //     same Gmail recipient often will NOT increment OpenCount past 1.
+    // Treat OpenCount/OpenedAt as directional, not authoritative.
+    public DateTimeOffset? OpenedAt { get; private set; }
+    public DateTimeOffset? LastOpenedAt { get; private set; }
+    public int OpenCount { get; private set; }
+
     // NEW — A/B test gap closure. Which variant (VariantA.Label / VariantB.Label)
     // this specific recipient was assigned at attempt-creation time. Null for
     // non-A/B campaigns is possible in principle but ProcessCampaignAsync always
@@ -638,5 +661,20 @@ public sealed class CampaignSendAttempt : AggregateRoot<CampaignSendAttemptId>
         Status = SendAttemptStatus.Failed;
         ErrorMessage = errorMessage;
         SentAt = DateTimeOffset.UtcNow;
+    }
+
+    /// <summary>
+    /// Records a tracking-pixel hit. Deliberately NOT gated on Status — the
+    /// tracking endpoint is hit by an external, unauthenticated request from
+    /// the recipient's mail client (or a proxy — see caveats on OpenCount
+    /// above), independent of this worker's own Sent/Failed bookkeeping.
+    /// Safe to call any number of times; idempotent-safe by design.
+    /// </summary>
+    public void RecordOpen()
+    {
+        var now = DateTimeOffset.UtcNow;
+        OpenedAt ??= now;
+        LastOpenedAt = now;
+        OpenCount++;
     }
 }

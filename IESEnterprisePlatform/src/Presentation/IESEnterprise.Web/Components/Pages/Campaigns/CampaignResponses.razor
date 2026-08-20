@@ -30,8 +30,9 @@ else
         <RadzenAlert AlertStyle="AlertStyle.Info" ShowIcon="true" Variant="Variant.Flat"
                      AllowClose="false">
             Recording a response fires a <strong>CampaignResponseRecorded</strong> domain event
-            via the MassTransit Transactional Outbox. The CRM context automatically creates a
-            <strong>Lead</strong> for the contact in the background — no manual data entry required.
+            via the MassTransit Transactional Outbox — one event per contact selected. The CRM
+            context automatically creates a <strong>Lead</strong> for each contact in the
+            background — no manual data entry required.
         </RadzenAlert>
 
         @* ── Record Response panel ───────────────────────────────────────── *@
@@ -45,6 +46,7 @@ else
                         <RadzenColumn Size="6">
                             <RadzenFormField Text="Campaign" Variant="Variant.Outlined" Style="width:100%;">
                                 <RadzenDropDown @bind-Value="_recordCampaignId"
+                                                Change="@OnRecordCampaignChanged"
                                                 Data="_allCampaigns"
                                                 TextProperty="Name"
                                                 ValueProperty="Id"
@@ -54,14 +56,78 @@ else
                             </RadzenFormField>
                         </RadzenColumn>
                         <RadzenColumn Size="6">
-                            <RadzenFormField Text="Contact" Variant="Variant.Outlined" Style="width:100%;">
-                                <RadzenDropDown @bind-Value="_recordContactId"
-                                                Data="_contactDisplays"
-                                                TextProperty="Name"
-                                                ValueProperty="Id"
-                                                Placeholder="Select contact..."
-                                                Style="width:100%;"
-                                                Disabled="@(_loadingContacts || _contactDisplays.Count == 0)" />
+                            <RadzenFormField Text="Contacts" Variant="Variant.Outlined" Style="width:100%;">
+                                @* Multi-select with a checkbox column, matching the Radzen
+                                   DropDownDataGrid "Multiple selection" reference pattern.
+                                   Data is AvailableContactsForSelectedCampaign — the
+                                   intersection of (a) the selected campaign's segment
+                                   membership (its real audience) and (b) contacts who
+                                   don't already have a response recorded for this
+                                   campaign. Never the raw, unfiltered contact list. *@
+                                <RadzenDropDownDataGrid @ref="_contactGrid"
+                                                         @bind-Value="_recordContactIds"
+                                                         Chips="true"
+                                                         AllowFiltering="true"
+                                                         FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive"
+                                                         AllowClear="true"
+                                                         Multiple="true"
+                                                         Data="AvailableContactsForSelectedCampaign"
+                                                         TextProperty="Name"
+                                                         ValueProperty="Id"
+                                                         Placeholder="@(_recordCampaignId == Guid.Empty ? "Select a campaign first..." : "Select contact(s)...")"
+                                                         Style="width:100%;"
+                                                         Disabled="@(_loadingContacts || _loadingRespondedContacts || _recordCampaignId == Guid.Empty)">
+                                    <Columns>
+                                        <RadzenDropDownDataGridColumn Width="44px" Sortable="false" Filterable="false">
+                                            <HeaderTemplate>
+                                                <RadzenCheckBox TValue="bool"
+                                                                TriState="false"
+                                                                Disabled="@(!_contactGrid!.AllowSelectAll)"
+                                                                Value="@(AvailableContactsForSelectedCampaign.Count > 0 && AvailableContactsForSelectedCampaign.All(c => _recordContactIds.Contains(c.Id)))"
+                                                                Change="@(args => _recordContactIds = args
+                                                                    ? _contactGrid!.View.Cast<ContactPickerItem>().Select(c => c.Id)
+                                                                    : Enumerable.Empty<Guid>())" />
+                                            </HeaderTemplate>
+                                            <Template Context="data">
+                                                <RadzenCheckBox TValue="bool"
+                                                                TriState="false"
+                                                                Value="@(_recordContactIds.Contains(((ContactPickerItem)data).Id))"
+                                                                Change="@(_ => _contactGrid!.SelectItem(data))"
+                                                                @onclick:stopPropagation="true" />
+                                            </Template>
+                                        </RadzenDropDownDataGridColumn>
+                                        <RadzenDropDownDataGridColumn Property="Name" Title="Name" />
+                                    </Columns>
+                                </RadzenDropDownDataGrid>
+                                @if (_recordCampaignId != Guid.Empty && _loadingRespondedContacts)
+                                {
+                                    <RadzenText TextStyle="TextStyle.Caption" class="rz-mt-1">
+                                        Loading this campaign's audience…
+                                    </RadzenText>
+                                }
+                                else if (_recordCampaignId != Guid.Empty
+                                         && AvailableContactsForSelectedCampaign.Count == 0
+                                         && _respondedContactIds.Count > 0)
+                                {
+                                    <RadzenText TextStyle="TextStyle.Caption" class="rz-mt-1">
+                                        Every contact in this campaign's audience already has a
+                                        response recorded — nothing left to select.
+                                    </RadzenText>
+                                }
+                                else if (_recordCampaignId != Guid.Empty
+                                         && AvailableContactsForSelectedCampaign.Count == 0)
+                                {
+                                    <RadzenText TextStyle="TextStyle.Caption" class="rz-mt-1">
+                                        This campaign's segment has no contacts yet.
+                                    </RadzenText>
+                                }
+                                else if (_respondedContactIds.Count > 0)
+                                {
+                                    <RadzenText TextStyle="TextStyle.Caption" class="rz-mt-1">
+                                        @_respondedContactIds.Count contact(s) already have a response
+                                        recorded for this campaign and are hidden from this list.
+                                    </RadzenText>
+                                }
                             </RadzenFormField>
                         </RadzenColumn>
                     </RadzenRow>
@@ -192,18 +258,31 @@ else
     private IReadOnlyList<IESEnterprise.Web.Services.CampaignResponseDto> _responses = [];
     private List<CampaignPickerItem>  _allCampaigns      = [];
     private List<ContactPickerItem>   _contactDisplays   = [];
+    private RadzenDropDownDataGrid<IEnumerable<Guid>>? _contactGrid;
 
     private bool _loading;
     private bool _saving;
     private bool _showRecord;
     private bool _loadingCampaigns;
     private bool _loadingContacts;
+    private bool _loadingRespondedContacts;
+
+    // Contacts who already have a CampaignResponse recorded for _recordCampaignId.
+    // Used to hide them from the multi-select picker so the same contact can't
+    // be recorded twice against the same campaign.
+    private HashSet<Guid> _respondedContactIds = [];
+
+    // ContactIds belonging to the selected campaign's segment (i.e. the actual
+    // audience of that campaign). Populated whenever the campaign selection
+    // changes — the picker should only ever offer contacts who are genuinely
+    // targets of the selected campaign, not every contact in the tenant/BU.
+    private HashSet<Guid> _segmentContactIds = [];
 
     // Record form fields
-    private Guid   _recordCampaignId   = Guid.Empty;
-    private Guid   _recordContactId    = Guid.Empty;
-    private int    _recordResponseType = 1;
-    private string _recordNotes        = string.Empty;
+    private Guid       _recordCampaignId   = Guid.Empty;
+    private IEnumerable<Guid> _recordContactIds = [];
+    private int        _recordResponseType = 1;
+    private string     _recordNotes        = string.Empty;
 
     // Filter
     private Guid? _filterCampaignId;
@@ -219,8 +298,10 @@ else
     // ── Picker helper records (local to this screen) ─────────────────────────
     private sealed class CampaignPickerItem
     {
-        public Guid   Id   { get; set; }
-        public string Name { get; set; } = string.Empty;
+        public Guid   Id        { get; set; }
+        public string Name      { get; set; } = string.Empty; // display label, e.g. "[Single] CampTrack 3"
+        public string RawName   { get; set; } = string.Empty; // just "CampTrack 3" — for sending to the backend
+        public Guid   SegmentId { get; set; }
     }
 
     private sealed class ContactPickerItem
@@ -228,6 +309,19 @@ else
         public Guid   Id   { get; set; }
         public string Name { get; set; } = string.Empty;
     }
+
+    // Contacts eligible to have a response recorded for the currently selected
+    // campaign — must be BOTH (a) a member of that campaign's segment (its
+    // actual audience — not every contact in the tenant/BU) AND (b) not
+    // already have a CampaignResponse recorded against this campaign.
+    // Both sets are populated by OnRecordCampaignChanged whenever
+    // _recordCampaignId changes.
+    private List<ContactPickerItem> AvailableContactsForSelectedCampaign =>
+        _recordCampaignId == Guid.Empty
+            ? []
+            : _contactDisplays
+                .Where(c => _segmentContactIds.Contains(c.Id) && !_respondedContactIds.Contains(c.Id))
+                .ToList();
 
     // ── Lifecycle ────────────────────────────────────────────────────────────
     // TenantAwareComponentBase calls OnTenantLoadAsync after resolving
@@ -248,9 +342,11 @@ else
 
             var list = new List<CampaignPickerItem>();
             if (singles is not null)
-                list.AddRange(singles.Select(c => new CampaignPickerItem { Id = c.Id, Name = $"[Single] {c.Name}" }));
+                list.AddRange(singles.Select(c => new CampaignPickerItem
+                    { Id = c.Id, Name = $"[Single] {c.Name}", RawName = c.Name, SegmentId = c.SegmentId }));
             if (workflows is not null)
-                list.AddRange(workflows.Select(c => new CampaignPickerItem { Id = c.Id, Name = $"[Workflow] {c.Name}" }));
+                list.AddRange(workflows.Select(c => new CampaignPickerItem
+                    { Id = c.Id, Name = $"[Workflow] {c.Name}", RawName = c.Name, SegmentId = c.SegmentId }));
 
             _allCampaigns = list;
         }
@@ -302,13 +398,72 @@ else
         finally { _loading = false; }
     }
 
+    /// <summary>
+    /// Fires when the campaign in the Record Response form changes. Reloads
+    /// two things for the newly-selected campaign:
+    ///   1. Its segment's members — the picker must only ever offer contacts
+    ///      who are genuinely the audience of this campaign, not every
+    ///      contact in the tenant/BU.
+    ///   2. Contacts who already have a response recorded for this campaign —
+    ///      excluded so the same contact can't be recorded twice.
+    /// This is a client-side convenience filter, not the only safeguard:
+    /// RecordAsync also skips any already-responded contact defensively (see
+    /// below) in case selection state is stale, but neither replaces a
+    /// server-side uniqueness check — flagged as a gap for whoever owns
+    /// RecordCampaignResponseHandler.
+    /// </summary>
+    private async Task OnRecordCampaignChanged(object? value)
+    {
+        // Selection may include contacts that are about to become ineligible —
+        // clear it rather than silently carry forward a now-invalid pick.
+        _recordContactIds = [];
+
+        if (_recordCampaignId == Guid.Empty)
+        {
+            _respondedContactIds = [];
+            _segmentContactIds   = [];
+            return;
+        }
+
+        var campaign = _allCampaigns.FirstOrDefault(c => c.Id == _recordCampaignId);
+
+        _loadingRespondedContacts = true;
+        try
+        {
+            var existingTask = Api.ListCampaignResponsesAsync(TenantId, BusinessUnitId, _recordCampaignId);
+            var membersTask  = campaign is not null
+                ? Api.GetSegmentMembersAsync(TenantId, campaign.SegmentId)
+                : Task.FromResult<IReadOnlyList<IESEnterprise.Web.Services.SegmentMemberDto>?>(null);
+
+            await Task.WhenAll(existingTask, membersTask);
+
+            _respondedContactIds = existingTask.Result?.Select(r => r.ContactId).ToHashSet() ?? [];
+            _segmentContactIds   = membersTask.Result?.Select(m => m.ContactId).ToHashSet() ?? [];
+        }
+        catch (Exception ex)
+        {
+            // Non-fatal — worst case both sets are empty, which means the
+            // picker shows nothing selectable for this campaign until the
+            // user retries, rather than falling back to "show everyone"
+            // (the wrong direction to fail in — showing an unrelated
+            // contact is worse than showing none).
+            _respondedContactIds = [];
+            _segmentContactIds   = [];
+            Notifications.Notify(NotificationSeverity.Warning, "Could not load campaign audience",
+                ex.Message);
+        }
+        finally { _loadingRespondedContacts = false; }
+    }
+
     // ── Record response ───────────────────────────────────────────────────────
     private async Task OpenRecordPanel()
     {
         _recordCampaignId   = Guid.Empty;
-        _recordContactId    = Guid.Empty;
+        _recordContactIds   = [];
         _recordResponseType = 1;
         _recordNotes        = string.Empty;
+        _respondedContactIds = [];
+        _segmentContactIds   = [];
         _showRecord         = true;
 
         // Reload contacts if the initial load failed or returned empty
@@ -326,39 +481,77 @@ else
                 "Please select a campaign.");
             return;
         }
-        if (_recordContactId == Guid.Empty)
+
+        var contactIds = (_recordContactIds ?? [])
+            .Distinct()
+            .Where(id => _segmentContactIds.Contains(id))    // defensive; must be in this campaign's audience
+            .Where(id => !_respondedContactIds.Contains(id)) // defensive; picker already excludes these
+            .ToList();
+        if (contactIds.Count == 0)
         {
             Notifications.Notify(NotificationSeverity.Warning, "Validation",
-                "Please select a contact.");
+                "Please select at least one contact from this campaign's audience that " +
+                "doesn't already have a response recorded.");
             return;
         }
 
         _saving = true;
+        var succeeded = 0;
+        var failed    = new List<string>();
+
         try
         {
-            await Api.RecordCampaignResponseAsync(
-                new IESEnterprise.Web.Services.RecordCampaignResponseRequest(
-                    TenantId,
-                    BusinessUnitId,
-                    _recordCampaignId,
-                    _recordContactId,
-                    _recordResponseType,
-                    _recordNotes));
+            var campaignName = _allCampaigns.FirstOrDefault(c => c.Id == _recordCampaignId)?.RawName;
 
-            Notifications.Notify(NotificationSeverity.Success, "Recorded",
-                TriggersLeadCreation(_recordResponseType)
-                    ? "Response recorded. The outbox will create a CRM Lead automatically."
-                    : "Response recorded.");
+            // One CampaignResponse per selected contact — each fires its own
+            // CampaignResponseRecorded event, so each contact gets its own Lead
+            // via the outbox pipeline (not one merged response for the batch).
+            foreach (var contactId in contactIds)
+            {
+                try
+                {
+                    await Api.RecordCampaignResponseAsync(
+                        new IESEnterprise.Web.Services.RecordCampaignResponseRequest(
+                            TenantId,
+                            BusinessUnitId,
+                            _recordCampaignId,
+                            contactId,
+                            _recordResponseType,
+                            _recordNotes,
+                            campaignName));
 
-            CloseRecordPanel();
+                    succeeded++;
+                    _respondedContactIds.Add(contactId);
+                }
+                catch (Exception ex)
+                {
+                    failed.Add($"{ResolveContactName(contactId)}: {ex.Message}");
+                }
+            }
 
-            // Auto-load the responses for the campaign just recorded against
-            _filterCampaignId = _recordCampaignId;
-            await LoadResponsesAsync();
-        }
-        catch (Exception ex)
-        {
-            Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message);
+            if (succeeded > 0)
+            {
+                Notifications.Notify(NotificationSeverity.Success, "Recorded",
+                    TriggersLeadCreation(_recordResponseType)
+                        ? $"{succeeded} response(s) recorded. The outbox will create a CRM Lead for each contact."
+                        : $"{succeeded} response(s) recorded.");
+            }
+
+            if (failed.Count > 0)
+            {
+                Notifications.Notify(NotificationSeverity.Error,
+                    $"{failed.Count} response(s) failed",
+                    string.Join(" | ", failed));
+            }
+
+            if (succeeded > 0)
+            {
+                CloseRecordPanel();
+
+                // Auto-load the responses for the campaign just recorded against
+                _filterCampaignId = _recordCampaignId;
+                await LoadResponsesAsync();
+            }
         }
         finally { _saving = false; }
     }

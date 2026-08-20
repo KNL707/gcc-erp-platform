@@ -102,6 +102,11 @@ public sealed class SqlServerLeadRepository(CrmDbContext db, CrmOutboxDispatcher
             .Where(l => l.BusinessUnitId == businessUnitId && l.TenantId == tenantId)
             .ToListAsync(ct);
 
+    public async Task<Lead?> FindByCampaignResponseIdAsync(
+        Guid campaignResponseId, TenantId tenantId, CancellationToken ct = default) =>
+        await db.Leads
+            .FirstOrDefaultAsync(l => l.CampaignResponseId == campaignResponseId && l.TenantId == tenantId, ct);
+
     public async Task AddAsync(Lead lead, CancellationToken ct = default)
     {
         await db.Leads.AddAsync(lead, ct);

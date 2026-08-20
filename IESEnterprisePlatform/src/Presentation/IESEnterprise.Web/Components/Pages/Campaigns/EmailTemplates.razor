@@ -1,8 +1,11 @@
 @page "/campaigns/templates"
 @attribute [Authorize]
+@implements IDisposable
+@using IESEnterprise.Web.Services.Ai
 @inject IESEnterprise.Web.Services.ApiClient Api
 @inject IESEnterprise.Web.Auth.ICurrentUserContext UserContext
 @inject NotificationService Notifications
+@inject IAiCompletionService Completion
 
 <PageTitle>Email Templates</PageTitle>
 
@@ -24,6 +27,33 @@
                 <RadzenFormField Text="Name" Variant="Variant.Outlined">
                     <RadzenTextBox @bind-Value="_formName" Style="width:100%;" />
                 </RadzenFormField>
+
+                @* ── AI generation — fills Subject + HTML Body only. Single-shot,
+                   not a conversation: direct IAiCompletionService call, no
+                   AiAssistOrchestrator/AiToolRegistry/confirmation dialog involved,
+                   since there are no tools to call and nothing is written to the
+                   database until the user clicks Create/Save themselves — that
+                   existing button is already the human-in-the-loop gate. ── *@
+                <RadzenCard Variant="Variant.Outlined" class="rz-p-3">
+                    <RadzenStack Gap="0.5rem">
+                        <RadzenText TextStyle="TextStyle.Subtitle2">Generate with AI (optional)</RadzenText>
+                        <RadzenFormField Text="Campaign context" Variant="Variant.Outlined">
+                            <RadzenTextArea @bind-Value="_aiContext" Rows="2" Style="width:100%;"
+                                            Placeholder="e.g. Re-engagement email for dormant leads who haven't responded in 90 days. Casual, friendly tone. Offer a 15-minute call." />
+                        </RadzenFormField>
+                        <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
+                            @if (_generating)
+                            {
+                                <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Danger" Variant="Variant.Outlined"
+                                              Size="ButtonSize.Small" Click="@CancelGeneration" />
+                            }
+                            <RadzenButton Text="Generate with AI" Icon="auto_awesome" ButtonStyle="ButtonStyle.Light"
+                                          Size="ButtonSize.Small" IsBusy="@_generating"
+                                          Disabled="@(_generating || string.IsNullOrWhiteSpace(_aiContext))"
+                                          Click="@GenerateWithAiAsync" />
+                        </RadzenStack>
+                    </RadzenStack>
+                </RadzenCard>
 
                 <RadzenFormField Text="Subject" Variant="Variant.Outlined">
                     <RadzenTextBox @bind-Value="_formSubject" Style="width:100%;" />
@@ -147,6 +177,13 @@
     private string? _formError;
     private bool    _saving;
 
+    // AI generation state — separate from _saving/_formError's Save flow,
+    // but reusing _formError's existing alert box for generation failures
+    // rather than adding a second error UI.
+    private string _aiContext = string.Empty;
+    private bool   _generating;
+    private CancellationTokenSource? _genCts;
+
     private Guid _archivingId = Guid.Empty;
 
     protected override async Task OnInitializedAsync()
@@ -219,6 +256,122 @@
     }
 
     private void CloseForm() => _showForm = false;
+
+    // ── AI generation — Subject + HTML Body only, single-shot ──────────────
+    //
+    // Deliberately NOT using AiAssistOrchestrator/AiAssistSlidePanel: there
+    // are no tools to call here and nothing gets written to the database
+    // until the user clicks Create/Update themselves, so there's no
+    // multi-turn conversation and no write action needing AI-2's
+    // confirmation dialog. This is a direct, one-shot completion call.
+
+    private async Task GenerateWithAiAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_aiContext)) return;
+
+        _generating = true;
+        _formError = null;
+        _genCts = new CancellationTokenSource();
+        try
+        {
+            // NOTE: deliberately NOT asking for strict JSON output. Small
+            // locally-run models (this app defaults to llama3.1 via Ollama)
+            // are frequently unreliable at "return ONLY valid JSON, nothing
+            // else" — they can ramble or loop trying to satisfy a rigid
+            // format, taking far longer to generate than free-form text.
+            // Combined with Stream:false in OllamaCompletionService (the app
+            // gets zero bytes back until generation is FULLY complete), a
+            // slow-but-working generation is indistinguishable from a true
+            // hang and can blow through the 3-minute timeout with nothing
+            // to show for it. A simple delimited plain-text format is far
+            // more reliable for this class of model and just as easy to
+            // parse without needing real JSON.
+            var prompt =
+                $"Write a professional marketing email for this context: {_aiContext.Trim()}\n\n" +
+                "Respond in plain text using exactly this format, nothing else before or after it:\n\n" +
+                "SUBJECT: <the email subject line>\n" +
+                "---\n" +
+                "<the HTML email body>\n\n" +
+                "Rules:\n" +
+                "- Subject: concise, no more than ~60 characters\n" +
+                "- HTML body: valid HTML suitable for an email client — inline styles only " +
+                "(no <style> blocks, no external CSS, no <script> tags), a few short paragraphs, " +
+                "professional tone matching the context given\n" +
+                "- Do not invent specific names, dates, prices, or company facts that weren't " +
+                "given to you in the context above — keep any such details generic/placeholder";
+
+            var history = new List<AiChatMessage> { new("user", prompt) };
+            var result = await Completion.CompleteAsync(history, [], _genCts.Token);
+
+            if (result.RequestedToolName is not null)
+            {
+                _formError = "AI attempted to use a tool that isn't available for this feature. Try rephrasing the context.";
+                return;
+            }
+
+            var raw = (result.TextResponse ?? string.Empty).Trim();
+
+            // Parse "SUBJECT: ...\n---\n<body>" — tolerant of the model
+            // wrapping the body in ```html fences despite not being asked to.
+            const string subjectPrefix = "SUBJECT:";
+            const string separator = "---";
+
+            var subjectLineEnd = raw.IndexOf('\n');
+            var firstLine = subjectLineEnd >= 0 ? raw[..subjectLineEnd] : raw;
+
+            string? subject = null;
+            if (firstLine.TrimStart().StartsWith(subjectPrefix, StringComparison.OrdinalIgnoreCase))
+                subject = firstLine.TrimStart()[subjectPrefix.Length..].Trim();
+
+            var separatorIndex = raw.IndexOf(separator, StringComparison.Ordinal);
+            var htmlBody = separatorIndex >= 0
+                ? raw[(separatorIndex + separator.Length)..].Trim()
+                : null;
+
+            if (htmlBody is not null && htmlBody.StartsWith("```"))
+            {
+                var fenceNewline = htmlBody.IndexOf('\n');
+                var lastFence = htmlBody.LastIndexOf("```");
+                if (fenceNewline >= 0 && lastFence > fenceNewline)
+                    htmlBody = htmlBody[(fenceNewline + 1)..lastFence].Trim();
+            }
+
+            if (string.IsNullOrWhiteSpace(subject) || string.IsNullOrWhiteSpace(htmlBody))
+            {
+                _formError = "AI response could not be parsed — try rephrasing the campaign context and generating again.";
+                return;
+            }
+
+            _formSubject = subject;
+            _formHtmlBody = htmlBody;
+        }
+        catch (OperationCanceledException)
+        {
+            // User clicked Cancel, or the component was disposed mid-request —
+            // not a real error, nothing left to report.
+            _formError = "Generation cancelled.";
+        }
+        catch (Exception ex)
+        {
+            _formError = $"AI generation failed: {ex.Message}";
+        }
+        finally
+        {
+            _generating = false;
+            _genCts?.Dispose();
+            _genCts = null;
+        }
+    }
+
+    /// <summary>Lets the user back out of a hung Ollama call instead of being
+    /// stuck watching a spinner for the full 3-minute-per-attempt timeout.</summary>
+    private void CancelGeneration() => _genCts?.Cancel();
+
+    public void Dispose()
+    {
+        _genCts?.Cancel();
+        _genCts?.Dispose();
+    }
 
     // ── Save (Create or Update) ─────────────────────────────────────────────
 

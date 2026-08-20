@@ -16,27 +16,18 @@ namespace IESEnterprise.CustomerRelationship.Infrastructure.Messaging;
 
 /// <summary>
 /// Handles CampaignResponseRecorded cross-context event.
-/// Creates a CRM Lead and auto-qualifies or auto-disqualifies it based on ResponseType.
+/// Creates a CRM Lead from the responding contact and leaves it at New/initial
+/// status for a sales rep to review, complete, and qualify manually.
 ///
-/// Qualification rules:
-///   Interested, RequestedDemo, Clicked, LinkClicked, FormSubmitted → Qualify
-///   Unsubscribed, Bounced, SpamReported                            → Disqualify
-///   Everything else (e.g. Opened)                                  → Leave as New
+/// This consumer previously auto-qualified (and, at one point, even
+/// auto-converted to an Opportunity) based on ResponseType alone. Both of
+/// those steps have been removed by design — a campaign response only tells
+/// us the contact clicked/replied, not that the lead is sales-ready, and
+/// skipping the review step meant qualified/converted leads could carry
+/// incomplete or wrong information the rep never had a chance to correct.
 /// </summary>
 public sealed class CampaignResponseRecordedConsumer : IConsumer<CampaignResponseRecorded>
 {
-    // Response types that indicate buying intent → auto-qualify
-    private static readonly HashSet<string> QualifyingResponses = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "Interested", "RequestedDemo", "Clicked", "LinkClicked", "FormSubmitted"
-    };
-
-    // Response types that indicate disengagement → auto-disqualify
-    private static readonly HashSet<string> DisqualifyingResponses = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "Unsubscribed", "Bounced", "SpamReported"
-    };
-
     private readonly IMediator _mediator;
 
     public CampaignResponseRecordedConsumer(IMediator mediator)
@@ -50,24 +41,31 @@ public sealed class CampaignResponseRecordedConsumer : IConsumer<CampaignRespons
         // ── Idempotency guard ────────────────────────────────────────────────
         // Outbox delivery is at-least-once (CampaignOutboxPublisher retries on
         // failure). Without this check, a redelivered CampaignResponseRecorded
-        // would create a SECOND Lead, auto-qualify it, and auto-convert it to
-        // a SECOND Opportunity — a real data-integrity risk, not cosmetic.
+        // would create a SECOND Lead for the same response — a real
+        // data-integrity/duplication risk, not cosmetic.
         //
-        // The CampaignResponseId is embedded in the Lead's Description at
-        // creation time (see below). Checking for an existing Lead with that
-        // marker before creating a new one makes this consumer safe to
-        // re-deliver without any schema change.
-        var responseMarker = $"ResponseId={evt.CampaignResponseId}";
+        // CampaignResponseId is a real, indexed column on Lead (see Lead.cs) —
+        // an indexed lookup, not the old Description.Contains("ResponseId=...")
+        // string-scan this consumer used before that column existed.
+        //
+        // Known transition-period caveat: Leads created before this column was
+        // added only carry the old "[sys:...ResponseId=...]" marker in
+        // Description with CampaignResponseId left NULL. If one of THOSE
+        // specific responses is ever redelivered post-migration, this check
+        // won't find it and would create a duplicate Lead for that one old
+        // response. Not solved here — would need a one-time backfill of
+        // CampaignResponseId from the old Description marker for pre-existing
+        // rows if that risk needs closing.
         try
         {
-            var alreadyProcessed = await _mediator.Send(
-                new SystemFindLeadByResponseMarkerQuery(evt.TenantId, evt.BusinessUnitId, responseMarker), ct);
+            var existing = await _mediator.Send(
+                new SystemFindLeadByCampaignResponseIdQuery(evt.TenantId, evt.CampaignResponseId), ct);
 
-            if (alreadyProcessed)
+            if (existing is not null)
             {
                 Console.WriteLine(
                     $"[INFO] CampaignResponse {evt.CampaignResponseId} already processed " +
-                    "(Lead exists with matching marker) — skipping duplicate delivery.");
+                    $"(Lead {existing} exists with matching CampaignResponseId) — skipping duplicate delivery.");
                 return;
             }
         }
@@ -100,11 +98,32 @@ public sealed class CampaignResponseRecordedConsumer : IConsumer<CampaignRespons
                 $"[WARN] SystemGetContactQuery failed for ContactId={evt.ContactId}: {ex.Message}");
         }
 
-        // Build a human-readable description
+        // Build a human-readable description.
+        // The " responded {type} to campaign" sentence is load-bearing — do not
+        // remove or reorder it: LeadsPipeline.razor's ToItem() parses this exact
+        // pattern out of Description to populate the grid's Contact/Response
+        // columns for campaign-sourced leads. Notes is appended after it, not
+        // used as a replacement, so that parsing keeps working.
+        //
+        // CampaignName may be null if the caller didn't supply one — falls
+        // back to generic wording. CampaignId/ResponseId are intentionally
+        // NOT embedded anywhere in this string (previous versions of this
+        // consumer smuggled ResponseId into a hidden "[sys:...]" trailer here
+        // purely so the idempotency check could string-match it — that's no
+        // longer needed now that CampaignResponseId is a real, indexed column
+        // on Lead, set directly via SystemCreateLeadCommand below. Description
+        // is now purely human-readable, nothing hidden in it.
         var nameLabel = string.IsNullOrWhiteSpace(contactName) ? "Unknown contact" : contactName;
+        var campaignLabel = string.IsNullOrWhiteSpace(evt.CampaignName)
+            ? "campaign"                                  // graceful fallback — CampaignName
+                                                          // not yet threaded through from the
+                                                          // client on every caller
+            : $"campaign \"{evt.CampaignName.Trim()}\"";
         var description =
-            $"{nameLabel} responded {evt.ResponseType} to campaign. " +
-            $"CampaignId={evt.CampaignId} ResponseId={evt.CampaignResponseId}";
+            $"{nameLabel} responded {evt.ResponseType} to {campaignLabel}.";
+
+        if (!string.IsNullOrWhiteSpace(evt.Notes))
+            description += $" Notes: {evt.Notes.Trim()}";
 
         // Create the lead
         Guid leadId;
@@ -121,7 +140,8 @@ public sealed class CampaignResponseRecordedConsumer : IConsumer<CampaignRespons
                                             FirstName: contact?.FirstName,
                                             LastName: contact?.LastName,
                                             Email: contact?.Email,
-                                            JobTitle: contact?.JobTitle),
+                                            JobTitle: contact?.JobTitle,
+                                            CampaignResponseId: evt.CampaignResponseId),
                                         ct);
 
             Console.WriteLine(
@@ -134,79 +154,18 @@ public sealed class CampaignResponseRecordedConsumer : IConsumer<CampaignRespons
             throw; // let MassTransit retry / dead-letter
         }
 
-        // Auto-qualify or auto-disqualify based on response type
-        if (QualifyingResponses.Contains(evt.ResponseType))
-        {
-            try
-            {
-                await _mediator.Send(
-                    new SystemQualifyLeadCommand(
-                        TenantId: evt.TenantId,
-                        BusinessUnitId: evt.BusinessUnitId,
-                        LeadId: leadId,
-                        AccountId: accountId,
-                        // CampaignResponseRecorded has no user attribution (a contact, not a
-                        // user, triggered this). Guid.Empty is the system-actor sentinel,
-                        // consistent with other system-dispatched commands in this consumer.
-                        QualifiedByUserId: Guid.Empty),
-                    ct);
-
-                Console.WriteLine($"[INFO] Lead {leadId} auto-qualified (ResponseType={evt.ResponseType})");
-
-                // Full-cycle automation: a qualified nurture lead becomes an Opportunity
-                // immediately. AccountId is required by ConvertLeadCommand (the Lead must
-                // have an Account before conversion) -- already enforced by
-                // SystemQualifyLeadHandler above, so accountId is guaranteed non-null here.
-                try
-                {
-                    var opportunityId = await _mediator.Send(
-                        new SystemConvertLeadCommand(
-                            TenantId: evt.TenantId,
-                            BusinessUnitId: evt.BusinessUnitId,
-                            LeadId: leadId,
-                            OpportunityTitle: $"{nameLabel} — {evt.ResponseType}"),
-                        ct);
-
-                    Console.WriteLine(
-                        $"[INFO] Lead {leadId} auto-converted to Opportunity {opportunityId}");
-                }
-                catch (Exception ex)
-                {
-                    // Non-fatal -- lead exists and is qualified, just not converted.
-                    // Sales team can convert manually from the Leads screen.
-                    Console.WriteLine($"[WARN] Auto-convert failed for lead {leadId}: {ex.Message}");
-                }
-            }
-            catch (Exception ex)
-            {
-                // Non-fatal — lead exists, just not qualified
-                Console.WriteLine($"[WARN] Auto-qualify failed for lead {leadId}: {ex.Message}");
-            }
-        }
-        else if (DisqualifyingResponses.Contains(evt.ResponseType))
-        {
-            try
-            {
-                await _mediator.Send(
-                    new SystemDisqualifyLeadCommand(
-                        TenantId: evt.TenantId,
-                        BusinessUnitId: evt.BusinessUnitId,
-                        LeadId: leadId,
-                        Reason: $"Auto-disqualified: contact {evt.ResponseType.ToLower()}"),
-                    ct);
-
-                Console.WriteLine($"[INFO] Lead {leadId} auto-disqualified (ResponseType={evt.ResponseType})");
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"[WARN] Auto-disqualify failed for lead {leadId}: {ex.Message}");
-            }
-        }
-        else
-        {
-            Console.WriteLine(
-                $"[INFO] Lead {leadId} left as New (ResponseType={evt.ResponseType} is neutral)");
-        }
+        // Leads created from a campaign response are intentionally left at
+        // New/initial status, regardless of ResponseType. They previously
+        // auto-qualified (and, before that fix, even auto-converted to an
+        // Opportunity) based on ResponseType alone -- that's been removed.
+        // A campaign response only tells us the contact clicked/replied; it
+        // does not tell us the lead is actually sales-ready, and auto-
+        // qualifying skipped the step where a rep reviews/fills in the
+        // lead's captured details before deciding to qualify it themselves
+        // from the Leads screen (QualifyLeadCommand).
+        Console.WriteLine(
+            $"[INFO] Lead {leadId} created as New (ResponseType={evt.ResponseType}); " +
+            "left for manual review/qualification.");
     }
 }
 
@@ -216,7 +175,8 @@ public sealed record SystemCreateLeadCommand(
     string Description, string Source,
     Guid? AccountId = null, Guid? ContactId = null,
     string? FirstName = null, string? LastName = null,
-    string? Email = null, string? JobTitle = null) : ISystemCommand<Guid>;
+    string? Email = null, string? JobTitle = null,
+    Guid? CampaignResponseId = null) : ISystemCommand<Guid>;
 
 internal sealed class SystemCreateLeadHandler(ILeadRepository leadRepository)
     : IRequestHandler<SystemCreateLeadCommand, Guid>
@@ -231,7 +191,8 @@ internal sealed class SystemCreateLeadHandler(ILeadRepository leadRepository)
         var contactId = cmd.ContactId.HasValue ? new ContactId(cmd.ContactId.Value) : null;
 
         var lead = Lead.Create(tenantId, cmd.BusinessUnitId, cmd.Description, source, accountId, contactId,
-            firstName: cmd.FirstName, lastName: cmd.LastName, email: cmd.Email, jobTitle: cmd.JobTitle);
+            firstName: cmd.FirstName, lastName: cmd.LastName, email: cmd.Email, jobTitle: cmd.JobTitle,
+            campaignResponseId: cmd.CampaignResponseId);
         await leadRepository.AddAsync(lead, ct);
         return lead.Id.Value;
     }
@@ -347,33 +308,31 @@ internal sealed class SystemGetContactHandler(IContactRepository contactReposito
 // ── Idempotency check ─────────────────────────────────────────────────────────
 
 /// <summary>
-/// Checks whether a Lead already exists carrying the given response marker
-/// in its Description (e.g. "ResponseId={guid}"). Used by
-/// CampaignResponseRecordedConsumer to make message redelivery safe —
-/// without this, an at-least-once outbox redelivery would create duplicate
-/// Leads and duplicate Opportunities.
+/// Checks whether a Lead already exists for the given CampaignResponseId, via
+/// the real, indexed CampaignResponseId column on Lead (ILeadRepository.
+/// FindByCampaignResponseIdAsync). Used by CampaignResponseRecordedConsumer
+/// to make message redelivery safe — without this, an at-least-once outbox
+/// redelivery would create duplicate Leads and duplicate Opportunities.
 ///
-/// NOTE: This is a string-match approach using the existing Description
-/// field rather than a new schema column, to avoid a migration for a
-/// guard-rail concern. If lead volume per tenant grows very large, consider
-/// adding an indexed CampaignResponseId column to Leads in a future sprint
-/// for query performance — current approach is correct, not necessarily
-/// the fastest at scale.
+/// Supersedes the earlier SystemFindLeadByResponseMarkerQuery, which did a
+/// full-table Description.Contains("ResponseId=...") string scan across every
+/// Lead in the business unit — correct, but not the fastest at scale, and
+/// exactly the "if lead volume grows very large, add an indexed column"
+/// upgrade that query's own doc comment already called out as future work.
+/// Returns the matching Lead's Id (Guid?) so the caller can log which Lead it
+/// collided with, rather than a plain bool.
 /// </summary>
-public sealed record SystemFindLeadByResponseMarkerQuery(
-    Guid TenantId, Guid BusinessUnitId, string ResponseMarker) : ISystemCommand<bool>;
+public sealed record SystemFindLeadByCampaignResponseIdQuery(
+    Guid TenantId, Guid CampaignResponseId) : ISystemCommand<Guid?>;
 
-internal sealed class SystemFindLeadByResponseMarkerHandler(ILeadRepository leadRepository)
-    : IRequestHandler<SystemFindLeadByResponseMarkerQuery, bool>
+internal sealed class SystemFindLeadByCampaignResponseIdHandler(ILeadRepository leadRepository)
+    : IRequestHandler<SystemFindLeadByCampaignResponseIdQuery, Guid?>
 {
-    public async Task<bool> Handle(SystemFindLeadByResponseMarkerQuery q, CancellationToken ct)
+    public async Task<Guid?> Handle(SystemFindLeadByCampaignResponseIdQuery q, CancellationToken ct)
     {
-        var tenantId = new TenantId(q.TenantId);
+        var lead = await leadRepository.FindByCampaignResponseIdAsync(
+            q.CampaignResponseId, new TenantId(q.TenantId), ct);
 
-        // Confirmed against the real ILeadRepository interface —
-        // GetByBusinessUnitAsync(Guid businessUnitId, TenantId tenantId, ...)
-        var leads = await leadRepository.GetByBusinessUnitAsync(q.BusinessUnitId, tenantId, ct);
-
-        return leads.Any(l => l.Description.Contains(q.ResponseMarker, StringComparison.Ordinal));
+        return lead?.Id.Value;
     }
 }

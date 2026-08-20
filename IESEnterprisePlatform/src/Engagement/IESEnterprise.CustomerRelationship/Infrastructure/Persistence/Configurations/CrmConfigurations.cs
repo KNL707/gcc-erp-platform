@@ -179,6 +179,16 @@ internal sealed class LeadConfiguration : IEntityTypeConfiguration<Lead>
             .HasConversion<string>()
             .HasMaxLength(20);
 
+        // CampaignResponseId — real column for a Lead's campaign-response
+        // provenance, replacing the previous "ResponseId=..." string-embedded
+        // marker in Description. Indexed since CampaignResponseRecordedConsumer's
+        // idempotency check (FindByCampaignResponseIdAsync) hits this on every
+        // response recorded — this is exactly the "if lead volume grows very
+        // large, consider adding an indexed column" upgrade that was already
+        // flagged as future work when the string-match approach was built.
+        builder.Property(l => l.CampaignResponseId);
+        builder.HasIndex(l => l.CampaignResponseId).HasDatabaseName("IX_Leads_CampaignResponseId");
+
         builder.HasIndex(l => new { l.TenantId, l.Status }).HasDatabaseName("IX_Leads_Tenant_Status");
         builder.HasIndex(l => l.AccountId).HasDatabaseName("IX_Leads_AccountId");
     }

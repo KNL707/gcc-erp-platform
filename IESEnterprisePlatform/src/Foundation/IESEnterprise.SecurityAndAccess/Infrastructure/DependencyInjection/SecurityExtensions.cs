@@ -5,6 +5,7 @@ using IESEnterprise.SecurityAndAccess.Application.Validators;
 using IESEnterprise.SecurityAndAccess.Domain.Aggregates;
 using IESEnterprise.SecurityAndAccess.Domain.Ports.Repositories;
 using IESEnterprise.SecurityAndAccess.Infrastructure.Persistence;
+using IESEnterprise.SecurityAndAccess.Infrastructure.Persistence.Outbox;
 using IESEnterprise.SecurityAndAccess.Infrastructure.Persistence.Repositories;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -56,6 +57,7 @@ public static class SecurityExtensions
         services.AddScoped<IUserRepository, SqlServerUserRepository>();
         services.AddScoped<IApplicationRoleRepository, SqlServerApplicationRoleRepository>();
         services.AddScoped<IDataAccessPolicyRepository, SqlServerDataAccessPolicyRepository>();
+        services.AddScoped<IOutboxDispatcher,MassTransitOutboxDispatcher>();
 
         // SqlServerUserPreferencesStore confirmed working: table schema verified
         // (security.UserPreferences — UserId, TenantId, Theme, UpdatedAt columns

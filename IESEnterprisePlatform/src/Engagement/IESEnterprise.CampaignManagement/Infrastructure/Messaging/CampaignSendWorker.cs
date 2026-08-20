@@ -3,9 +3,11 @@ using IESEnterprise.CampaignManagement.Application.Services;
 using IESEnterprise.CampaignManagement.Domain.ValueObjects;
 using IESEnterprise.CampaignManagement.Infrastructure.Persistence;
 using IESEnterprise.CampaignManagement.Infrastructure.Persistence.Repositories;
+using IESEnterprise.CampaignManagement.Infrastructure.Services;
 using IESEnterprise.Platform.Multitenancy;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -59,6 +61,9 @@ public sealed class CampaignSendWorker(
         var connResolver = scope.ServiceProvider.GetRequiredService<ITenantConnectionResolver>();
         var loggerFactory = scope.ServiceProvider.GetRequiredService<ILoggerFactory>();
         var emailDispatcher = scope.ServiceProvider.GetRequiredService<IEmailDispatcher>();
+        // NEW — open tracking. Read once per poll cycle, passed down to
+        // ProcessCampaignAsync so it can build each recipient's pixel URL.
+        var configuration = scope.ServiceProvider.GetRequiredService<IConfiguration>();
 
         // NOTE: GetAllActiveAsync includes Readonly-status tenants (see
         // RLS_Standard_Pool_Plan_Tenancy_v2.md Session 1). TenantReadOnlySaveChangesInterceptor
@@ -73,7 +78,8 @@ public sealed class CampaignSendWorker(
             try
             {
                 await ProcessTenantAsync(
-                    tenant.TenantId.Value, tenant.Slug, connResolver, tenantStore, loggerFactory, emailDispatcher, ct);
+                    tenant.TenantId.Value, tenant.Slug, connResolver, tenantStore, loggerFactory,
+                    emailDispatcher, configuration, ct);
             }
             catch (Exception ex)
             {
@@ -93,6 +99,7 @@ public sealed class CampaignSendWorker(
         ITenantStore tenantStore,
         ILoggerFactory loggerFactory,
         IEmailDispatcher emailDispatcher,
+        IConfiguration configuration,
         CancellationToken ct)
     {
         var connString = connResolver.Resolve(tenantSlug, "marketing");
@@ -135,7 +142,7 @@ public sealed class CampaignSendWorker(
         {
             try
             {
-                await ProcessCampaignAsync(db, campaign, tenantId, emailDispatcher, ct);
+                await ProcessCampaignAsync(db, campaign, tenantId, tenantSlug, emailDispatcher, configuration, ct);
             }
             catch (Exception ex)
             {
@@ -153,7 +160,9 @@ public sealed class CampaignSendWorker(
         MarketingDbContext db,
         SingleSendCampaign campaign,
         TenantId tenantId,
+        string tenantSlug,
         IEmailDispatcher emailDispatcher,
+        IConfiguration configuration,
         CancellationToken ct)
     {
         var segment = await db.CampaignSegments
@@ -238,7 +247,17 @@ public sealed class CampaignSendWorker(
 
             try
             {
-                await emailDispatcher.SendDirectAsync(member.Email!, resolved.Subject!, resolved.HtmlBody!, tenantId.Value, ct);
+                // NEW — open tracking. Pixel must be injected per-recipient
+                // (using this attempt's own Id), not baked into the shared
+                // resolved.HtmlBody, or every recipient's pixel would point
+                // at the same attempt.
+                var trackingBaseUrl = configuration["Tracking:BaseUrl"];
+                var htmlBody = string.IsNullOrWhiteSpace(trackingBaseUrl)
+                    ? resolved.HtmlBody!
+                    : EmailTrackingHtml.InjectOpenTrackingPixel(
+                        resolved.HtmlBody!, trackingBaseUrl, tenantSlug, attempt.Id.Value);
+
+                await emailDispatcher.SendDirectAsync(member.Email!, resolved.Subject!, htmlBody, tenantId.Value, ct);
                 attempt.MarkSent();
             }
             catch (Exception ex)

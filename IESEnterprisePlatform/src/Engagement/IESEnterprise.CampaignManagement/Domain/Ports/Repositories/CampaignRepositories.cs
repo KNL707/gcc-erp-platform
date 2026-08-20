@@ -67,7 +67,13 @@ public interface ICampaignSendAttemptRepository
     Task<IReadOnlyList<CampaignSendAttempt>> GetByCampaignIdAsync(
         Guid campaignId, TenantId tenantId, CancellationToken ct);
 
+    /// <summary>NEW — open tracking. Looked up by the tracking-pixel endpoint
+    /// using the attempt id embedded in the pixel URL.</summary>
+    Task<CampaignSendAttempt?> GetByIdAsync(
+        CampaignSendAttemptId id, TenantId tenantId, CancellationToken ct);
+
     Task AddRangeAsync(IEnumerable<CampaignSendAttempt> attempts, CancellationToken ct);
 
     Task UpdateAsync(CampaignSendAttempt attempt, CancellationToken ct);
 }
+

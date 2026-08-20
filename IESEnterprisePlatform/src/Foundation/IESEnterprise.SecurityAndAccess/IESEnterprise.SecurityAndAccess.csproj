@@ -42,8 +42,4 @@
     <PackageReference Include="OpenIddict.EntityFrameworkCore.Models" Version="7.6.0" />
   </ItemGroup>
 
-  <ItemGroup>
-    <Folder Include="Infrastructure\Persistence\Outbox\" />
-  </ItemGroup>
-
 </Project>

@@ -451,5 +451,11 @@ internal sealed class CampaignSendAttemptConfiguration : IEntityTypeConfiguratio
         builder.Property(x => x.SentAt);
         builder.Property(x => x.ErrorMessage).HasMaxLength(2000);
         builder.Property(x => x.CreatedAt).IsRequired();
+
+        // NEW — open tracking (see CampaignSendAttempt.RecordOpen doc comment
+        // for caveats on Apple Mail Privacy Protection / Gmail image proxy).
+        builder.Property(x => x.OpenedAt);
+        builder.Property(x => x.LastOpenedAt);
+        builder.Property(x => x.OpenCount).IsRequired().HasDefaultValue(0);
     }
 }

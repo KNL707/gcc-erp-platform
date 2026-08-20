@@ -1,6 +1,7 @@
 using FluentValidation;
 using IESEnterprise.Api.Auth;
 using IESEnterprise.Api.Endpoints;
+using IESEnterprise.Api.Messaging;
 using IESEnterprise.Api.Seed;
 using IESEnterprise.AuditLog.Infrastructure.DependencyInjection;
 using IESEnterprise.AuditLog.Infrastructure.Messaging;
@@ -29,6 +30,7 @@ using MassTransit;
 using MediatR;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using OpenIddict.Abstractions;
@@ -37,8 +39,9 @@ using System.Security.Claims;
 using System.Threading.RateLimiting;
 
 
-var builder = WebApplication.CreateBuilder(args);
 
+var builder = WebApplication.CreateBuilder(args);
+Console.WriteLine("### BUILD MARKER — if you see this, you're running the new code ###");
 builder.AddServiceDefaults();
 builder.Services.AddMultitenancy();
 builder.Services.AddHttpContextAccessor();
@@ -88,23 +91,30 @@ builder.Services.AddMassTransit(x =>
     x.AddCampaignManagementConsumers();
     x.AddDelayedMessageScheduler();
     x.AddConsumer<TenantLifecycleAuditConsumer>();
-    // Session L6 — fixes the "only the seeded admin email works" bug: this
-    // consumer was never registered, so CreateUserHandler's domain event
-    // (User created -> outbox -> should populate the workspace directory)
-    // was firing but had no listener. Every normal, in-app-created user's
-    // outbox message just sat unconsumed forever — the User row existed
-    // correctly, but FindWorkspacesForEmailQuery (which reads ONLY the
-    // directory table, never security.Users directly) could never find
-    // them. admin@ies.local worked only because TenantAdminSeeder.cs has
-    // its own hand-built bypass around this exact pipeline (see that
-    // file's own comment on the directory-entry write). This registration
-    // closes the gap for every user created the normal way, going forward.
-    // NOTE: does NOT backfill users already created before this fix —
-    // their outbox messages may still be sitting unconsumed. If any
-    // already-created (non-admin-seeded) users still can't log in after
-    // this, they likely need either a manual directory backfill or an
-    // outbox redelivery — flag that separately if it comes up.
-    //x.AddConsumer<UserCreatedDirectoryConsumer>();
+
+    // NOTE — Session L6: a UserCreatedDirectoryConsumer registration was added
+    // and then removed here. It was based on a misread of TenantAdminSeeder.cs's
+    // own comment ("CreateUserHandler -> domain event -> outbox ->
+    // UserCreatedDirectoryConsumer"), which turned out to describe an INTENDED
+    // pipeline, not one that was actually built — the class doesn't exist
+    // anywhere in the codebase (confirmed via solution-wide search).
+    //
+    // A follow-up attempt to fix the underlying "only the seeded admin works"
+    // bug by swapping /account/login/identify to ResolveTenantIdByEmailQuery
+    // (bypassing the directory table entirely) was ALSO reverted — see that
+    // handler's own comment below — because it caused a live 500 crash
+    // (SecurityDbContext cannot be constructed before a tenant is resolved,
+    // and resolving the tenant is the whole point of that step). The
+    // directory-based lookup is very likely the only architecturally valid
+    // pre-auth cross-tenant mechanism in this system. The real fix is
+    // building the missing consumer for real, so the directory gets
+    // populated for every user, not just seeded admins — not routing around
+    // the directory. Not attempted here — needs the actual CreateUserHandler
+    // and its domain-event shape confirmed first, not guessed.
+    //
+    // If a real UserCreatedDirectoryConsumer is ever added, register it here
+    // — but confirm the class actually exists first.
+    x.AddConsumer<UserCreatedDirectoryConsumer>();
 
     x.AddEntityFrameworkOutbox<PlatformDbContext>(o =>
     {
@@ -341,6 +351,20 @@ builder.Services.AddRateLimiter(options =>
 var app = builder.Build();
 app.UseStaticFiles();
 
+var forwardedHeaderOptions = new ForwardedHeadersOptions
+{
+    ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto
+};
+// ngrok's forwarding source isn't a fixed known proxy IP, so trust is opened
+// up for local tunnel testing. TIGHTEN THIS for real production — restrict
+// KnownProxies/KnownNetworks to your actual load balancer/reverse proxy.
+forwardedHeaderOptions.KnownNetworks.Clear();
+forwardedHeaderOptions.KnownProxies.Clear();
+
+app.UseForwardedHeaders(forwardedHeaderOptions);
+
+app.UseHttpsRedirection(); // must come AFTER UseForwardedHeaders
+
 var seederLogger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("AdminUserSeeder");
 await AdminUserSeeder.SeedAsync(app.Services, seederLogger);
 
@@ -461,6 +485,35 @@ app.MapPost("/account/login/identify", async (HttpContext ctx) =>
 
     var mediator = ctx.RequestServices.GetRequiredService<IMediator>();
 
+    // ── SESSION L6 — REVERTED ────────────────────────────────────────────────
+    // A prior version of this handler called ResolveTenantIdByEmailQuery
+    // (IUserRepository.FindTenantIdByEmailAsync) instead of the directory
+    // lookup below, on the theory that it would fix regular (non-admin) users
+    // being unable to log in. That caused a WORSE regression: a live 500
+    // crash (InvalidOperationException: "Tenant has not been resolved for
+    // this request"), confirmed via stack trace, not just a theory.
+    //
+    // Root cause: SecurityDbContext's DI registration (SecurityExtensions.cs)
+    // reads ITenantContext.CurrentTenantSlug to pick which physical database
+    // to connect to (Isolated tenants each have their own DB; Standard/Pool
+    // tenants share one). At this exact point in the flow, no tenant is
+    // resolved yet — that is the whole question this step exists to answer.
+    // IUserRepository.FindTenantIdByEmailAsync's own IgnoreQueryFilters()
+    // only bypasses EF's row-level tenant filter INSIDE an already-connected
+    // database — it does nothing about which physical database to connect
+    // to in the first place. The query is structurally circular: it cannot
+    // run without a tenant already being known.
+    //
+    // TenantUserDirectoryEntry (Platform.Provisioning, backed by
+    // PlatformDbContext — the one database that does NOT require tenant
+    // resolution) is very likely the ONLY architecturally valid way to do a
+    // genuine cross-tenant, pre-auth lookup in this system, not an
+    // admin-only shortcut. Reverted to it below. The real, still-open
+    // problem — regular users aren't in this directory by current design —
+    // is a genuine architecture question, not something to route around in
+    // this handler. Needs a real decision on how regular users get into the
+    // directory (or an alternative resolution mechanism), not another
+    // client-code swap.
     var workspaces = await mediator.Send(new FindWorkspacesForEmailQuery(email), ctx.RequestAborted);
 
     if (workspaces.Count == 0)
@@ -490,6 +543,8 @@ app.MapPost("/account/login/identify", async (HttpContext ctx) =>
     }
 
     var tenantId = tenant.TenantId; // proceed exactly as the old code did from here
+
+    // ─────────────────────────────────────────────────────────────────────
 
     var sso = await mediator.Send(new GetTenantSsoConfigQuery(tenantId.Value), ctx.RequestAborted);
 

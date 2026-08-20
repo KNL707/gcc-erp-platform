@@ -309,7 +309,15 @@ internal sealed class RecordCampaignResponseHandler(ICampaignResponseRepository 
             cmd.CampaignId,
             cmd.ContactId,
             (ResponseType)cmd.ResponseType,
-            cmd.Notes);
+            cmd.Notes,
+            // ASSUMED: RecordCampaignResponseCommand needs a matching
+            // `string? CampaignName = null` property added (mirrors
+            // ApiClient.cs's RecordCampaignResponseRequest, which already has
+            // it). This file only declares the handler, not the command
+            // record itself — I don't have the file that declares it, so
+            // this line will not compile until that field is added there.
+            // See the accompanying note for the exact record to add/extend.
+            cmd.CampaignName);
 
         // CampaignResponse is immutable — AddAsync saves and dispatches outbox.
         // CampaignResponseRecorded → MassTransit → CRM creates Lead (nurture path).

@@ -2207,7 +2207,7 @@ public sealed record EnrollmentDto(Guid Id, Guid ContactId, string Status, DateT
 public sealed record EnrollContactRequest(Guid TenantId, Guid BusinessUnitId, Guid WorkflowCampaignId, Guid ContactId, string? ContactEmail = null);
 public sealed record ExitEnrollmentRequest(Guid TenantId, Guid BusinessUnitId, Guid CampaignEnrollmentId, string Reason);
 public sealed record CampaignResponseDto(Guid Id, Guid ContactId, Guid CampaignId, string ResponseType, string? Notes, DateTimeOffset RecordedAt);
-public sealed record RecordCampaignResponseRequest(Guid TenantId, Guid BusinessUnitId, Guid CampaignId, Guid ContactId, int ResponseType, string? Notes);
+public sealed record RecordCampaignResponseRequest(Guid TenantId, Guid BusinessUnitId, Guid CampaignId, Guid ContactId, int ResponseType, string? Notes, string? CampaignName = null);
 public sealed record WorkflowStepDto(Guid StepId, int Order, string Label, string ActionType);
 public sealed record StepTransitionDto(Guid TransitionId, Guid FromStepId, Guid ToStepId, string ConditionType);
 public sealed record WorkflowCampaignDetailDto(Guid Id, string Name, string? Description, string Status,

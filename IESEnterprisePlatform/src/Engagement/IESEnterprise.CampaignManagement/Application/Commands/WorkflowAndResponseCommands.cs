@@ -113,5 +113,5 @@ public sealed record RecordCampaignResponseCommand(
     Guid CampaignId,
     Guid ContactId,
     int ResponseType,    // maps to ResponseType enum
-    string? Notes = null)
+    string? Notes = null, string? CampaignName = null)
     : ICommand<Guid>, IBusinessUnitScoped;

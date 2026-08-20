@@ -14,7 +14,7 @@
 	  <Compile Remove="Infrastructure\Persistence\MarketingDbContextFactory.cs" />
 	</ItemGroup>
 
-	<!-- Locked package versions — rule 5.2: do NOT change these -->
+	<!-- Locked package versions ï¿½ rule 5.2: do NOT change these -->
 	<ItemGroup>
 		<PackageReference Include="MailKit" Version="4.17.0" />
 		<PackageReference Include="MediatR" Version="14.1.0" />

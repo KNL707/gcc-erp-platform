@@ -53,6 +53,14 @@ public sealed class Lead : AggregateRoot<LeadId>
     public int? ReadinessScore { get; private set; }
     public LeadPurchaseLikelihood? PurchaseLikelihood { get; private set; }
 
+    // Set when this Lead was created from a CampaignResponseRecorded event —
+    // a real, indexed column so CampaignResponseRecordedConsumer's idempotency
+    // check no longer has to string-scan Description for a "ResponseId=..."
+    // marker (see CampaignResponseRecordedConsumer.cs). Null for every Lead
+    // created any other way (manual entry, import, etc). Nullable/never set
+    // after creation — purely provenance, not something a rep edits.
+    public Guid? CampaignResponseId { get; private set; }
+
     // EF Core constructor
     private Lead() : base(new LeadId(Guid.NewGuid())) { }
 
@@ -73,7 +81,8 @@ public sealed class Lead : AggregateRoot<LeadId>
         string? country,
         string? city,
         decimal? estimatedBudget,
-        LeadPriority priority) : base(id)
+        LeadPriority priority,
+        Guid? campaignResponseId) : base(id)
     {
         TenantId = tenantId;
         BusinessUnitId = businessUnitId;
@@ -93,6 +102,7 @@ public sealed class Lead : AggregateRoot<LeadId>
         City = city;
         EstimatedBudget = estimatedBudget;
         Priority = priority;
+        CampaignResponseId = campaignResponseId;
     }
 
     public static Lead Create(
@@ -112,7 +122,11 @@ public sealed class Lead : AggregateRoot<LeadId>
         string? country = null,
         string? city = null,
         decimal? estimatedBudget = null,
-        LeadPriority priority = LeadPriority.Medium)
+        LeadPriority priority = LeadPriority.Medium,
+        // Set only by CampaignResponseRecordedConsumer's SystemCreateLeadHandler
+        // when this Lead originates from a campaign response. Null for every
+        // other caller.
+        Guid? campaignResponseId = null)
     {
         if (string.IsNullOrWhiteSpace(description))
             throw new CrmDomainException("Lead description is required.");
@@ -129,7 +143,8 @@ public sealed class Lead : AggregateRoot<LeadId>
             string.IsNullOrWhiteSpace(country) ? null : country.Trim(),
             string.IsNullOrWhiteSpace(city) ? null : city.Trim(),
             estimatedBudget,
-            priority);
+            priority,
+            campaignResponseId);
 
         lead.RaiseDomainEvent(new LeadCreated(
             lead.Id.Value, tenantId.Value, accountId?.Value,

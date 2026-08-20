@@ -547,7 +547,8 @@ public static class CampaignEndpoints
                 request.CampaignId,
                 request.ContactId,
                 request.ResponseType,
-                request.Notes), ct);
+                request.Notes,
+                request.CampaignName), ct);
             return Results.Ok(responseId);
         }).WithName("RecordCampaignResponse");
 
@@ -931,7 +932,8 @@ public sealed record RecordResponseApiRequest(
     Guid CampaignId,
     Guid ContactId,
     int ResponseType,
-    string? Notes);
+    string? Notes,
+    string? CampaignName = null);
 
 // AddWorkflowStepRequest — body for POST /workflow/steps
 // (may already exist — check before adding)

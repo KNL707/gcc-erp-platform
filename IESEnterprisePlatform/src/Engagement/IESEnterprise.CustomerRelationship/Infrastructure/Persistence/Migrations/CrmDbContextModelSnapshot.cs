@@ -147,6 +147,9 @@ namespace IESEnterprise.CustomerRelationship.Infrastructure.Persistence.Migratio
                     b.Property<Guid>("BusinessUnitId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<Guid?>("CampaignResponseId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("City")
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
@@ -239,6 +242,9 @@ namespace IESEnterprise.CustomerRelationship.Infrastructure.Persistence.Migratio
 
                     b.HasIndex("AccountId")
                         .HasDatabaseName("IX_Leads_AccountId");
+
+                    b.HasIndex("CampaignResponseId")
+                        .HasDatabaseName("IX_Leads_CampaignResponseId");
 
                     b.HasIndex("TenantId", "Status")
                         .HasDatabaseName("IX_Leads_Tenant_Status");

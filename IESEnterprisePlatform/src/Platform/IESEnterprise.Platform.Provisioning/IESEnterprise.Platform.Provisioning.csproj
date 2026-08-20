@@ -9,14 +9,13 @@
 		<AssemblyName>IESEnterprise.Platform.Provisioning</AssemblyName>
 		<GenerateDocumentationFile>true</GenerateDocumentationFile>
 		<!-- NU1903: transitive vulnerability in Microsoft.Build.Tasks.Core
-         pulled by EF Core Tools — build-time only, not shipped to production -->
+         pulled by EF Core Tools ï¿½ build-time only, not shipped to production -->
 		<NoWarn>NU1903</NoWarn>
 		<GenerateDocumentationFile>false</GenerateDocumentationFile>
 	</PropertyGroup>
 
 	<ItemGroup>
 	  <Compile Remove="Domain\Ports\Repositories\ProvisioningRepositories.cs" />
-	  <Compile Remove="Infrastructure\Messaging\UserCreatedDirectoryConsumer.cs" />
 	</ItemGroup>
 
 	<ItemGroup>

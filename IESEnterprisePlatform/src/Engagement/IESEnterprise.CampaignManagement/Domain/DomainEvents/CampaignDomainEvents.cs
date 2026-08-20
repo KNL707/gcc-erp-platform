@@ -138,6 +138,14 @@ public sealed record CampaignResponseRecorded(
     Guid ContactId,
     Guid CampaignId,
     string ResponseType,   // primitive string — not enum ref
+    string? Notes,         // carried through from CampaignResponse.Record() so
+                           // the CRM consumer can seed the Lead's Description
+                           // with real context instead of a generic sentence
+    string? CampaignName,  // client-supplied at the point of recording (the
+                           // picker already knows it) — self-contained event,
+                           // same philosophy as EnrollmentStepAdvanced's
+                           // ContactEmail: avoids a cross-context lookup from
+                           // the CRM consumer back into CampaignManagement
     DateTimeOffset OccurredAt) : IDomainEvent, ITenantScopedMessage;
 
 // ADR-004 compliance: CampaignManagement never touches CrmDbContext or the

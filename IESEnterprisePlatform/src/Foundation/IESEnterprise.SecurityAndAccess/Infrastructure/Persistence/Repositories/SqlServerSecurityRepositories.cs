@@ -3,6 +3,8 @@ using IESEnterprise.SecurityAndAccess.Application.Commands;
 using IESEnterprise.SecurityAndAccess.Domain.Aggregates;
 using IESEnterprise.SecurityAndAccess.Domain.Ports.Repositories;
 using IESEnterprise.SecurityAndAccess.Domain.ValueObjects;
+using IESEnterprise.SecurityAndAccess.Infrastructure.Persistence.Outbox;
+using Microsoft.AspNetCore.Components;
 using Microsoft.EntityFrameworkCore;
 
 namespace IESEnterprise.SecurityAndAccess.Infrastructure.Persistence.Repositories;
@@ -23,7 +25,7 @@ namespace IESEnterprise.SecurityAndAccess.Infrastructure.Persistence.Repositorie
 
 // ─── SqlServerUserRepository ──────────────────────────────────────────────────
 
-internal sealed class SqlServerUserRepository(SecurityDbContext db) : IUserRepository
+internal sealed class SqlServerUserRepository(SecurityDbContext db, IOutboxDispatcher dispatcher) : IUserRepository
 {
     public async Task<User?> FindByIdAsync(
         UserId id, TenantId tenantId, CancellationToken ct = default)
@@ -107,10 +109,12 @@ internal sealed class SqlServerUserRepository(SecurityDbContext db) : IUserRepos
         return new PagedResult<User>(items, totalCount, page, pageSize);
     }
 
+    
     public async Task AddAsync(User user, CancellationToken ct = default)
     {
         await db.Users.AddAsync(user, ct);
         await db.SaveChangesAsync(ct);
+        await dispatcher.DispatchAsync(user.DomainEvents, ct);   // ← was missing
         user.ClearDomainEvents();
     }
 
@@ -118,6 +122,7 @@ internal sealed class SqlServerUserRepository(SecurityDbContext db) : IUserRepos
     {
         db.Users.Update(user);
         await db.SaveChangesAsync(ct);
+        await dispatcher.DispatchAsync(user.DomainEvents, ct);   // ← was missing
         user.ClearDomainEvents();
     }
     public async Task<IReadOnlyList<User>> GetActiveByRoleIdAsync(
@@ -151,11 +156,12 @@ internal sealed class SqlServerUserRepository(SecurityDbContext db) : IUserRepos
 
         return rawTenantId == Guid.Empty ? null : new TenantId(rawTenantId);
     }
+
 }
 
 // ─── SqlServerApplicationRoleRepository ──────────────────────────────────────
 
-internal sealed class SqlServerApplicationRoleRepository(SecurityDbContext db) : IApplicationRoleRepository
+internal sealed class SqlServerApplicationRoleRepository(SecurityDbContext db, IOutboxDispatcher dispatcher) : IApplicationRoleRepository
 {
     //public async Task<IReadOnlyList<ApplicationRole>> GetByIdsAsync(
     //    IEnumerable<ApplicationRoleId> ids, CancellationToken ct = default)
@@ -225,12 +231,16 @@ internal sealed class SqlServerApplicationRoleRepository(SecurityDbContext db) :
     {
         await db.ApplicationRoles.AddAsync(role, ct);
         await db.SaveChangesAsync(ct);
+        await dispatcher.DispatchAsync(role.DomainEvents, ct);
+        role.ClearDomainEvents();
     }
 
     public async Task UpdateAsync(ApplicationRole role, CancellationToken ct = default)
     {
         db.ApplicationRoles.Update(role);
         await db.SaveChangesAsync(ct);
+        await dispatcher.DispatchAsync(role.DomainEvents, ct);
+        role.ClearDomainEvents();
     }
 
     public async Task DeleteAsync(ApplicationRole role, CancellationToken ct = default)
@@ -238,11 +248,12 @@ internal sealed class SqlServerApplicationRoleRepository(SecurityDbContext db) :
         db.ApplicationRoles.Remove(role);
         await db.SaveChangesAsync(ct);
     }
+
 }
 
 // ─── SqlServerDataAccessPolicyRepository ─────────────────────────────────────
 
-internal sealed class SqlServerDataAccessPolicyRepository(SecurityDbContext db) : IDataAccessPolicyRepository
+internal sealed class SqlServerDataAccessPolicyRepository(SecurityDbContext db, IOutboxDispatcher dispatcher) : IDataAccessPolicyRepository
 {
     // NOTE: DataAccessPolicy.TenantId.Value does not translate (confirmed via
     // InvalidOperationException — LINQ expression could not be translated).
@@ -274,6 +285,7 @@ internal sealed class SqlServerDataAccessPolicyRepository(SecurityDbContext db) 
     {
         await db.DataAccessPolicies.AddAsync(policy, ct);
         await db.SaveChangesAsync(ct);
+        await dispatcher.DispatchAsync(policy.DomainEvents, ct);
         policy.ClearDomainEvents();
     }
 
@@ -281,6 +293,7 @@ internal sealed class SqlServerDataAccessPolicyRepository(SecurityDbContext db) 
     {
         db.DataAccessPolicies.Update(policy);
         await db.SaveChangesAsync(ct);
+        await dispatcher.DispatchAsync(policy.DomainEvents, ct);
         policy.ClearDomainEvents();
     }
 

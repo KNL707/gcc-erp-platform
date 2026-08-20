@@ -28,10 +28,13 @@ public interface ILeadRepository
     Task<Lead?> FindByIdAsync(LeadId id, TenantId tenantId, CancellationToken ct = default);
     Task<IReadOnlyList<Lead>> GetByStatusAsync(LeadStatus status, Guid businessUnitId, TenantId tenantId, CancellationToken ct = default);
     Task AddAsync(Lead lead, CancellationToken ct = default);
-    Task UpdateAsync(Lead lead, CancellationToken ct = default); 
+    Task UpdateAsync(Lead lead, CancellationToken ct = default);
     Task<IReadOnlyList<Lead>> GetByBusinessUnitAsync(Guid businessUnitId, TenantId tenantId, CancellationToken ct = default); // ADD THIS
-    
 
+    // Used by CampaignResponseRecordedConsumer's idempotency check — an
+    // indexed lookup on the real CampaignResponseId column, replacing the
+    // previous Description.Contains("ResponseId=...") string-scan approach.
+    Task<Lead?> FindByCampaignResponseIdAsync(Guid campaignResponseId, TenantId tenantId, CancellationToken ct = default);
 }
 
 public interface IOpportunityRepository
@@ -43,5 +46,5 @@ public interface IOpportunityRepository
     Task AddAsync(Opportunity opportunity, CancellationToken ct = default);
     Task UpdateAsync(Opportunity opportunity, CancellationToken ct = default);
     Task<IReadOnlyList<Opportunity>> GetByBusinessUnitAsync(Guid businessUnitId, TenantId tenantId, CancellationToken ct);
-    
+
 }

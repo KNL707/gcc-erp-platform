@@ -248,6 +248,14 @@ internal sealed class SqlServerCampaignSendAttemptRepository(MarketingDbContext 
             .Where(x => x.TenantId == tenantId && x.CampaignId == campaignId)
             .ToListAsync(ct);
 
+    // NEW — open tracking. Was previously missing here entirely (accidentally
+    // added to SqlServerCampaignSegmentRepository instead, which doesn't even
+    // implement this interface — that's what CS0535 was pointing at).
+    public async Task<CampaignSendAttempt?> GetByIdAsync(
+        CampaignSendAttemptId id, TenantId tenantId, CancellationToken ct) =>
+        await db.CampaignSendAttempts
+            .FirstOrDefaultAsync(x => x.Id == id && x.TenantId == tenantId, ct);
+
     public async Task AddRangeAsync(IEnumerable<CampaignSendAttempt> attempts, CancellationToken ct)
     {
         await db.CampaignSendAttempts.AddRangeAsync(attempts, ct);
