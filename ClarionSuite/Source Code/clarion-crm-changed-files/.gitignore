@@ -1,0 +1,29 @@
+# Dependencies
+/node_modules
+
+# Next.js build output
+/.next/
+/out/
+
+# Cloudflare Workers build output / local state
+/.open-next/
+/.wrangler/
+cloudflare-env.d.ts
+
+# Local env files (contain secrets — never commit)
+.env
+.env.local
+.env.*.local
+
+# Interim demo-request storage (contains real contact info — never commit)
+/data/
+
+# Editor / OS
+.vscode/
+.vs/
+.DS_Store
+Thumbs.db
+
+# TypeScript build info
+*.tsbuildinfo
+next-env.d.ts
