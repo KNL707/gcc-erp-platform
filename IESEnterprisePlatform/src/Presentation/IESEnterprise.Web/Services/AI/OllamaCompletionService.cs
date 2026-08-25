@@ -8,7 +8,7 @@ namespace IESEnterprise.Web.Services.Ai;
 public sealed class OllamaCompletionService(IHttpClientFactory factory, IConfiguration config) : IAiCompletionService
 {
     private readonly HttpClient _http = factory.CreateClient("ollama");
-    private readonly string _model = config["Ai:OllamaModel"] ?? "llama3.1";
+    private readonly string _model = config["Ai:OllamaModel"] ?? "qwen3.5:9b";
     private readonly string _baseUrl = config["Ai:OllamaBaseUrl"] ?? "http://localhost:11434";
 
     private static readonly JsonSerializerOptions JsonOpts = new() { PropertyNameCaseInsensitive = true };

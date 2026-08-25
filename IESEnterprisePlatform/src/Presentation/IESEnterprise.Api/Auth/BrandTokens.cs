@@ -84,5 +84,5 @@ public static class BrandTokens
     /// documented FUTURE extension point — deliberately NOT built in this
     /// session. See BuildBannerHtml() (LoginHtml.cs) for the runtime fallback
     /// chain if this file is ever missing/broken.
-    public const string DefaultBannerPath = "/branding/ClarionSuite CRM Logo.png";
+    public const string DefaultBannerPath = "/branding/ClarionSphere CRM Login banner.png";
 }

@@ -64,16 +64,22 @@ builder.Services.AddHttpClient("ollama", c =>
 #pragma warning restore EXTEXP0001
 .AddResilienceHandler("ollama-isolated-pipeline", pipelineBuilder =>
 {
-    pipelineBuilder.AddTimeout(TimeSpan.FromMinutes(3));
-
-    pipelineBuilder.AddRetry(new HttpRetryStrategyOptions
-    {
-        MaxRetryAttempts = 2,
-        Delay = TimeSpan.FromSeconds(2),
-        BackoffType = DelayBackoffType.Exponential
-    });
-
-    pipelineBuilder.AddTimeout(TimeSpan.FromMinutes(10));
+    // Single, honest timeout for the whole operation. Confirmed live this
+    // session: a realistic subject+HTML email generation under qwen3.5:9b
+    // (partial CPU/GPU offload on an 8GB card) took 236.7s — 7 minutes
+    // gives comfortable headroom above that without leaving a slow request
+    // to hang indefinitely.
+    //
+    // Deliberately NO retry here. The two previous AddTimeout calls
+    // (3 min outer, 10 min inner) meant the OUTER 3-minute timeout was
+    // silently capping every attempt at exactly 180s — matching every
+    // "Execution Time: 180015ms" failure seen in the logs — while the
+    // 10-minute inner timeout never got a chance to matter. Retrying a
+    // slow-but-working LLM generation doesn't fix anything either: the
+    // model isn't failing, it's just taking real time to generate real
+    // output, so a retry just re-runs the same wait a second time instead
+    // of recovering from an actual transient fault.
+    pipelineBuilder.AddTimeout(TimeSpan.FromMinutes(7));
 });
 
 

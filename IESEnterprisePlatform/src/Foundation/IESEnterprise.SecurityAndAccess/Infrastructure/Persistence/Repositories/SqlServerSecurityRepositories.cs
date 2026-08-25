@@ -109,12 +109,14 @@ internal sealed class SqlServerUserRepository(SecurityDbContext db, IOutboxDispa
         return new PagedResult<User>(items, totalCount, page, pageSize);
     }
 
-    
     public async Task AddAsync(User user, CancellationToken ct = default)
     {
+        Console.WriteLine($"[DEBUG-2] AddAsync: before SaveChangesAsync, DomainEvents = {user.DomainEvents.Count}");
         await db.Users.AddAsync(user, ct);
         await db.SaveChangesAsync(ct);
-        await dispatcher.DispatchAsync(user.DomainEvents, ct);   // ← was missing
+        Console.WriteLine($"[DEBUG-2] AddAsync: SaveChangesAsync done, about to dispatch");
+        await dispatcher.DispatchAsync(user.DomainEvents, ct);
+        Console.WriteLine($"[DEBUG-2] AddAsync: DispatchAsync returned");
         user.ClearDomainEvents();
     }
 

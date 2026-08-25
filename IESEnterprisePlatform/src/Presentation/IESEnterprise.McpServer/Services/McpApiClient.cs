@@ -467,6 +467,41 @@ public sealed class McpApiClient(HttpClient httpClient)
         var qs = BuildQueryString(("tenantId", tenantId.ToString()));
         return GetAsync<ProductDetailDto>(bearerToken, tenantSlug, $"/api/sales/products/{productId}{qs}", ct);
     }
+
+    // =========================================================================
+    // CAMPAIGN — Email Templates
+    // Routes/shapes confirmed against the actual CampaignEndpoints.cs/ApiClient.cs
+    // uploaded this session. Base route is /api/campaigns (CampaignEndpoints.cs's
+    // own MapGroup), NOT /api/crm — do not assume the CRM prefix here.
+    // =========================================================================
+
+    public async Task<IReadOnlyList<EmailTemplateDto>?> ListEmailTemplatesAsync(
+        string bearerToken, string tenantSlug, Guid tenantId, Guid businessUnitId, CancellationToken ct = default)
+    {
+        var qs = BuildQueryString(("tenantId", tenantId.ToString()), ("businessUnitId", businessUnitId.ToString()));
+        return await GetAsync<IReadOnlyList<EmailTemplateDto>>(bearerToken, tenantSlug, $"/api/campaigns/templates{qs}", ct);
+    }
+
+    public Task<EmailTemplateDetailDto?> GetEmailTemplateAsync(
+        string bearerToken, string tenantSlug, Guid tenantId, Guid templateId, CancellationToken ct = default) =>
+        GetAsync<EmailTemplateDetailDto>(bearerToken, tenantSlug, $"/api/campaigns/templates/{templateId}?tenantId={tenantId}", ct);
+
+    public Task<Guid> CreateEmailTemplateAsync(
+        string bearerToken, string tenantSlug, CreateEmailTemplateRequest request, CancellationToken ct = default) =>
+        PostAsync<CreateEmailTemplateRequest, Guid>(bearerToken, tenantSlug, "/api/campaigns/templates", request, ct);
+
+    // Confirmed against CampaignEndpoints.cs: archive/unarchive both take
+    // only { TenantId, BusinessUnitId } in the body (SimpleApiRequest server-
+    // side) — no Name/Subject/etc. Mirrored here as EmailTemplateActionRequest
+    // to avoid a name collision with any other Simple*Request shape in this file.
+    public Task ArchiveEmailTemplateAsync(
+        string bearerToken, string tenantSlug, Guid templateId, EmailTemplateActionRequest request, CancellationToken ct = default) =>
+        PutAsync(bearerToken, tenantSlug, $"/api/campaigns/templates/{templateId}/archive", request, ct);
+
+    public Task UnarchiveEmailTemplateAsync(
+        string bearerToken, string tenantSlug, Guid templateId, EmailTemplateActionRequest request, CancellationToken ct = default) =>
+        PutAsync(bearerToken, tenantSlug, $"/api/campaigns/templates/{templateId}/unarchive", request, ct);
+
 }
 
 /// <summary>
@@ -672,3 +707,19 @@ public sealed record ProductDetailDto(
 public sealed record PriceBookSummaryDto(
     Guid PriceBookId, string Name, Guid? BusinessUnitId, bool IsActive, int EntryCount,
     DateTimeOffset EffectiveFrom, DateTimeOffset? EffectiveTo = null);
+
+
+public sealed record EmailTemplateDto(
+    Guid Id, string Name, string Subject, bool IsArchived, DateTimeOffset CreatedAt);
+
+public sealed record EmailTemplateDetailDto(
+    Guid Id, string Name, string Subject, string HtmlBody,
+    string? PlainTextFallback, bool IsArchived, DateTimeOffset CreatedAt);
+
+public sealed record CreateEmailTemplateRequest(
+    Guid TenantId, Guid BusinessUnitId, string Name, string Subject,
+    string HtmlBody, string? PlainTextFallback = null);
+
+// Mirrors ApiClient.cs's SimpleCampaignRequest — renamed here to avoid any
+// future ambiguity with other simple/action request shapes in this file.
+public sealed record EmailTemplateActionRequest(Guid TenantId, Guid BusinessUnitId);

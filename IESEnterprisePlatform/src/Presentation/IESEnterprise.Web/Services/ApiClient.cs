@@ -48,7 +48,6 @@ public sealed class ApiClient
         if (!string.IsNullOrWhiteSpace(token))
             request.Headers.Authorization =
                 new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
-        Console.WriteLine($"MCP-DEBUG-TOKEN: {token}");
     }
 
     private async Task<T?> GetAsync<T>(string url, CancellationToken ct = default)

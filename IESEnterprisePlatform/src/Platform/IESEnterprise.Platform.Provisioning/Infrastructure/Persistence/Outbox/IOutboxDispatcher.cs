@@ -26,7 +26,7 @@ public sealed class MassTransitOutboxDispatcher(IBus bus) : IOutboxDispatcher
     public async Task DispatchAsync(IEnumerable<IDomainEvent> domainEvents, CancellationToken ct = default)
     {
         foreach (var domainEvent in domainEvents)
-            await bus.Publish(domainEvent, ct);
+            await bus.Publish(domainEvent, domainEvent.GetType(), ct);
     }
 }
 
