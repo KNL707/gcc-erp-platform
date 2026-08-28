@@ -25,11 +25,13 @@ public static class BrandTokens
 {
     // ── Locked (brand guide) ────────────────────────────────────────────────
 
+    public const string AccentGradientEnd = "#C026D3";  // magenta, gradient end
+
     /// Primary Base — banner background, page background.
     public const string PrimaryBase = "#0B192C";
 
     /// Secondary Accent — primary CTA buttons, links, focus states.
-    public const string Accent = "#008080";
+    public const string Accent = "#4F46E5";
 
     /// System Neutral — reserved for body text/borders per the brand guide.
     /// Not currently used directly on the dark login/workspace screens (which
@@ -43,7 +45,7 @@ public static class BrandTokens
     /// base accent; every interactive element needs a distinguishable hover
     /// state, so this is a lightened derivative, not an independently
     /// specified brand color.
-    public const string AccentHover = "#00A3A3";
+    public const string AccentHover = "#5B52F0";
 
     /// Card surface — one shade lighter than PrimaryBase so the centered
     /// card reads as a distinct layer against the banner/page background,

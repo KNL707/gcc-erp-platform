@@ -47,7 +47,6 @@
 
 	<ItemGroup>
 	  <Folder Include="Application\DTOs\" />
-	  <Folder Include="Application\Ports\" />
 	  <Folder Include="Domain\Entities\" />
 	</ItemGroup>
 

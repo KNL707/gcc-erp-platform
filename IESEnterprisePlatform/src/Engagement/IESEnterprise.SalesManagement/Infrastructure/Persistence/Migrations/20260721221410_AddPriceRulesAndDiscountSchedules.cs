@@ -11,6 +11,39 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
+            // ── FIX (this session) ───────────────────────────────────────────
+            // Original Up() dropped PriceListItems/PriceLists directly, which
+            // fails with "Cannot DROP TABLE ... because it is being referenced
+            // by object 'TenantAccessPolicy'" — AddTenantRlsPolicySales (applied
+            // 2026-07-14, one week before this migration) bound BOTH tables into
+            // sales.TenantAccessPolicy, a SINGLE policy object covering all 10
+            // sales tables. There is no way to detach just these two tables from
+            // it, so the policy must be dropped in full, the schema restructure
+            // applied, then the policy recreated for the 8 surviving tables.
+            //
+            // This means all 10 sales tables briefly lose RLS protection for the
+            // duration of this migration. Acceptable for provisioning-time
+            // migration against a fresh/mid-migration tenant database with no
+            // live traffic — if this migration is ever re-run against a database
+            // with active sessions, that window is worth being aware of.
+            //
+            // fn_TenantAccessPredicate_ByPriceList becomes orphaned once
+            // PriceListItems is dropped (nothing left to reference it) and is
+            // dropped here too. The other four predicate functions
+            // (fn_TenantAccessPredicate, _ByQuote, _BySalesTerritory,
+            // _BySalesMethod) are untouched and reused as-is when the policy
+            // is recreated below.
+            //
+            // NOTE: the 6 new tables this migration creates (PriceBooks,
+            // PriceBookEntries, PriceRules, DiscountSchedules,
+            // DiscountScheduleTiers, PriceRuleConditions) are NOT added to RLS
+            // protection here — that's a separate, still-open piece of work
+            // (see R-1-style gap flagged in the Isolated-Tier Provisioning plan,
+            // P8 writeup). Do not assume these tables are tenant-isolated on
+            // Standard/Pool tier until that's addressed explicitly.
+            migrationBuilder.Sql("DROP SECURITY POLICY IF EXISTS sales.TenantAccessPolicy;");
+            migrationBuilder.Sql("DROP FUNCTION IF EXISTS sales.fn_TenantAccessPredicate_ByPriceList;");
+
             migrationBuilder.DropTable(
                 name: "PriceListItems",
                 schema: "sales");
@@ -225,11 +258,52 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
                 schema: "sales",
                 table: "PriceRules",
                 columns: new[] { "TenantId", "BusinessUnitId", "IsActive" });
+
+            // ── FIX (this session, continued) ────────────────────────────────
+            // Recreate sales.TenantAccessPolicy for the 8 surviving tables.
+            // Identical predicates to AddTenantRlsPolicySales's original policy,
+            // minus PriceLists/PriceListItems (dropped above) and the now-
+            // orphaned fn_TenantAccessPredicate_ByPriceList function.
+            migrationBuilder.Sql(@"
+                CREATE SECURITY POLICY sales.TenantAccessPolicy
+                ADD FILTER PREDICATE sales.fn_TenantAccessPredicate(TenantId) ON sales.Quotes,
+                ADD BLOCK PREDICATE sales.fn_TenantAccessPredicate(TenantId) ON sales.Quotes AFTER INSERT,
+                ADD BLOCK PREDICATE sales.fn_TenantAccessPredicate(TenantId) ON sales.Quotes AFTER UPDATE,
+                ADD FILTER PREDICATE sales.fn_TenantAccessPredicate(TenantId) ON sales.SalesMethods,
+                ADD BLOCK PREDICATE sales.fn_TenantAccessPredicate(TenantId) ON sales.SalesMethods AFTER INSERT,
+                ADD BLOCK PREDICATE sales.fn_TenantAccessPredicate(TenantId) ON sales.SalesMethods AFTER UPDATE,
+                ADD FILTER PREDICATE sales.fn_TenantAccessPredicate(TenantId) ON sales.SalesPipelineEntries,
+                ADD BLOCK PREDICATE sales.fn_TenantAccessPredicate(TenantId) ON sales.SalesPipelineEntries AFTER INSERT,
+                ADD BLOCK PREDICATE sales.fn_TenantAccessPredicate(TenantId) ON sales.SalesPipelineEntries AFTER UPDATE,
+                ADD FILTER PREDICATE sales.fn_TenantAccessPredicate(TenantId) ON sales.SalesTerritories,
+                ADD BLOCK PREDICATE sales.fn_TenantAccessPredicate(TenantId) ON sales.SalesTerritories AFTER INSERT,
+                ADD BLOCK PREDICATE sales.fn_TenantAccessPredicate(TenantId) ON sales.SalesTerritories AFTER UPDATE,
+                ADD FILTER PREDICATE sales.fn_TenantAccessPredicate_ByQuote(QuoteId) ON sales.QuoteLines,
+                ADD BLOCK PREDICATE sales.fn_TenantAccessPredicate_ByQuote(QuoteId) ON sales.QuoteLines AFTER INSERT,
+                ADD BLOCK PREDICATE sales.fn_TenantAccessPredicate_ByQuote(QuoteId) ON sales.QuoteLines AFTER UPDATE,
+                ADD FILTER PREDICATE sales.fn_TenantAccessPredicate_ByQuote(QuoteId) ON sales.QuoteApprovals,
+                ADD BLOCK PREDICATE sales.fn_TenantAccessPredicate_ByQuote(QuoteId) ON sales.QuoteApprovals AFTER INSERT,
+                ADD BLOCK PREDICATE sales.fn_TenantAccessPredicate_ByQuote(QuoteId) ON sales.QuoteApprovals AFTER UPDATE,
+                ADD FILTER PREDICATE sales.fn_TenantAccessPredicate_BySalesTerritory(SalesTerritoryId) ON sales.SalesRepresentatives,
+                ADD BLOCK PREDICATE sales.fn_TenantAccessPredicate_BySalesTerritory(SalesTerritoryId) ON sales.SalesRepresentatives AFTER INSERT,
+                ADD BLOCK PREDICATE sales.fn_TenantAccessPredicate_BySalesTerritory(SalesTerritoryId) ON sales.SalesRepresentatives AFTER UPDATE,
+                ADD FILTER PREDICATE sales.fn_TenantAccessPredicate_BySalesMethod(SalesMethodId) ON sales.SalesStages,
+                ADD BLOCK PREDICATE sales.fn_TenantAccessPredicate_BySalesMethod(SalesMethodId) ON sales.SalesStages AFTER INSERT,
+                ADD BLOCK PREDICATE sales.fn_TenantAccessPredicate_BySalesMethod(SalesMethodId) ON sales.SalesStages AFTER UPDATE
+                WITH (STATE = ON);");
         }
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            // ── FIX (this session) ───────────────────────────────────────────
+            // Mirror of the Up() fix: drop the 8-table policy before recreating
+            // PriceLists/PriceListItems below, then restore the ORIGINAL
+            // 10-table policy (with fn_TenantAccessPredicate_ByPriceList
+            // recreated) so a full rollback returns the schema to exactly the
+            // state AddTenantRlsPolicySales originally left it in.
+            migrationBuilder.Sql("DROP SECURITY POLICY IF EXISTS sales.TenantAccessPolicy;");
+
             migrationBuilder.DropTable(
                 name: "DiscountScheduleTiers",
                 schema: "sales");
@@ -329,6 +403,56 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
                 schema: "sales",
                 table: "PriceLists",
                 columns: new[] { "TenantId", "BusinessUnitId", "IsActive" });
+
+            // ── FIX (this session, continued) ────────────────────────────────
+            // Restore fn_TenantAccessPredicate_ByPriceList (dropped in Up())
+            // and recreate the ORIGINAL 10-table policy from
+            // AddTenantRlsPolicySales, now that PriceLists/PriceListItems
+            // exist again.
+            migrationBuilder.Sql(@"
+                CREATE FUNCTION sales.fn_TenantAccessPredicate_ByPriceList(@PriceListId uniqueidentifier)
+                RETURNS TABLE
+                WITH SCHEMABINDING
+                AS RETURN SELECT 1 AS fn_result
+                   WHERE IS_MEMBER('db_owner') = 1
+                      OR EXISTS (
+                          SELECT 1 FROM sales.PriceLists pl
+                          WHERE pl.Id = @PriceListId
+                            AND pl.TenantId = CAST(SESSION_CONTEXT(N'TenantId') AS uniqueidentifier));");
+
+            migrationBuilder.Sql(@"
+                CREATE SECURITY POLICY sales.TenantAccessPolicy
+                ADD FILTER PREDICATE sales.fn_TenantAccessPredicate(TenantId) ON sales.PriceLists,
+                ADD BLOCK PREDICATE sales.fn_TenantAccessPredicate(TenantId) ON sales.PriceLists AFTER INSERT,
+                ADD BLOCK PREDICATE sales.fn_TenantAccessPredicate(TenantId) ON sales.PriceLists AFTER UPDATE,
+                ADD FILTER PREDICATE sales.fn_TenantAccessPredicate(TenantId) ON sales.Quotes,
+                ADD BLOCK PREDICATE sales.fn_TenantAccessPredicate(TenantId) ON sales.Quotes AFTER INSERT,
+                ADD BLOCK PREDICATE sales.fn_TenantAccessPredicate(TenantId) ON sales.Quotes AFTER UPDATE,
+                ADD FILTER PREDICATE sales.fn_TenantAccessPredicate(TenantId) ON sales.SalesMethods,
+                ADD BLOCK PREDICATE sales.fn_TenantAccessPredicate(TenantId) ON sales.SalesMethods AFTER INSERT,
+                ADD BLOCK PREDICATE sales.fn_TenantAccessPredicate(TenantId) ON sales.SalesMethods AFTER UPDATE,
+                ADD FILTER PREDICATE sales.fn_TenantAccessPredicate(TenantId) ON sales.SalesPipelineEntries,
+                ADD BLOCK PREDICATE sales.fn_TenantAccessPredicate(TenantId) ON sales.SalesPipelineEntries AFTER INSERT,
+                ADD BLOCK PREDICATE sales.fn_TenantAccessPredicate(TenantId) ON sales.SalesPipelineEntries AFTER UPDATE,
+                ADD FILTER PREDICATE sales.fn_TenantAccessPredicate(TenantId) ON sales.SalesTerritories,
+                ADD BLOCK PREDICATE sales.fn_TenantAccessPredicate(TenantId) ON sales.SalesTerritories AFTER INSERT,
+                ADD BLOCK PREDICATE sales.fn_TenantAccessPredicate(TenantId) ON sales.SalesTerritories AFTER UPDATE,
+                ADD FILTER PREDICATE sales.fn_TenantAccessPredicate_ByPriceList(PriceListId) ON sales.PriceListItems,
+                ADD BLOCK PREDICATE sales.fn_TenantAccessPredicate_ByPriceList(PriceListId) ON sales.PriceListItems AFTER INSERT,
+                ADD BLOCK PREDICATE sales.fn_TenantAccessPredicate_ByPriceList(PriceListId) ON sales.PriceListItems AFTER UPDATE,
+                ADD FILTER PREDICATE sales.fn_TenantAccessPredicate_ByQuote(QuoteId) ON sales.QuoteLines,
+                ADD BLOCK PREDICATE sales.fn_TenantAccessPredicate_ByQuote(QuoteId) ON sales.QuoteLines AFTER INSERT,
+                ADD BLOCK PREDICATE sales.fn_TenantAccessPredicate_ByQuote(QuoteId) ON sales.QuoteLines AFTER UPDATE,
+                ADD FILTER PREDICATE sales.fn_TenantAccessPredicate_ByQuote(QuoteId) ON sales.QuoteApprovals,
+                ADD BLOCK PREDICATE sales.fn_TenantAccessPredicate_ByQuote(QuoteId) ON sales.QuoteApprovals AFTER INSERT,
+                ADD BLOCK PREDICATE sales.fn_TenantAccessPredicate_ByQuote(QuoteId) ON sales.QuoteApprovals AFTER UPDATE,
+                ADD FILTER PREDICATE sales.fn_TenantAccessPredicate_BySalesTerritory(SalesTerritoryId) ON sales.SalesRepresentatives,
+                ADD BLOCK PREDICATE sales.fn_TenantAccessPredicate_BySalesTerritory(SalesTerritoryId) ON sales.SalesRepresentatives AFTER INSERT,
+                ADD BLOCK PREDICATE sales.fn_TenantAccessPredicate_BySalesTerritory(SalesTerritoryId) ON sales.SalesRepresentatives AFTER UPDATE,
+                ADD FILTER PREDICATE sales.fn_TenantAccessPredicate_BySalesMethod(SalesMethodId) ON sales.SalesStages,
+                ADD BLOCK PREDICATE sales.fn_TenantAccessPredicate_BySalesMethod(SalesMethodId) ON sales.SalesStages AFTER INSERT,
+                ADD BLOCK PREDICATE sales.fn_TenantAccessPredicate_BySalesMethod(SalesMethodId) ON sales.SalesStages AFTER UPDATE
+                WITH (STATE = ON);");
         }
     }
 }

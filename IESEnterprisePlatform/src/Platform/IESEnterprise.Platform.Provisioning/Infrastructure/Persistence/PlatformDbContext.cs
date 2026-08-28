@@ -1,6 +1,7 @@
 using IESEnterprise.Platform.Provisioning.Domain.Aggregates;
 using IESEnterprise.Platform.Provisioning.Domain.ValueObjects;
 using IESEnterprise.Platform.Provisioning.Infrastructure.Persistence.Configurations;
+using IESEnterprise.Platform.Provisioning.Infrastructure.Services;
 using MassTransit;
 using MassTransit.EntityFrameworkCoreIntegration;
 using Microsoft.EntityFrameworkCore;
@@ -50,7 +51,7 @@ public sealed class PlatformDbContext : DbContext
     public DbSet<Tenant> Tenants => Set<Tenant>();
     public DbSet<TenantUserDirectoryEntry> TenantUserDirectoryEntries => Set<TenantUserDirectoryEntry>();
     public DbSet<PlatformOperator> PlatformOperators => Set<PlatformOperator>();
-
+    public DbSet<TenantSecret> TenantSecrets => Set<TenantSecret>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -66,6 +67,7 @@ public sealed class PlatformDbContext : DbContext
         //    Resolution plan). Same explicit-registration rule as above.
         modelBuilder.ApplyConfiguration(new TenantUserDirectoryEntryConfiguration());
         modelBuilder.ApplyConfiguration(new PlatformOperatorConfiguration());
+        modelBuilder.ApplyConfiguration(new TenantSecretConfiguration());
         // ── MassTransit Transactional Outbox ──────────────────────────────────
         modelBuilder.AddInboxStateEntity();
         modelBuilder.AddOutboxMessageEntity();

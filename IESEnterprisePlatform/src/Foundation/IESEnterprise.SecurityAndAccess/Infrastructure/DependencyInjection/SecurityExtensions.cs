@@ -58,7 +58,8 @@ public static class SecurityExtensions
         services.AddScoped<IApplicationRoleRepository, SqlServerApplicationRoleRepository>();
         services.AddScoped<IDataAccessPolicyRepository, SqlServerDataAccessPolicyRepository>();
         services.AddScoped<IOutboxDispatcher,MassTransitOutboxDispatcher>();
-
+        services.AddScoped<IPasswordResetTokenRepository, SqlServerPasswordResetTokenRepository>();
+        services.AddScoped<IPasswordResetTokenRepository, SqlServerPasswordResetTokenRepository>();
         // SqlServerUserPreferencesStore confirmed working: table schema verified
         // (security.UserPreferences — UserId, TenantId, Theme, UpdatedAt columns
         // all present), migration applied. Swapped in from the temporary

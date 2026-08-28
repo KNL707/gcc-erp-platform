@@ -39,9 +39,9 @@ public static class ProvisioningExtensions
         services.AddScoped<ITenantRepository>(
             sp => sp.GetRequiredService<SqlServerTenantRepository>());
         services.AddScoped<ITenantStore>(
-            sp => sp.GetRequiredService<SqlServerTenantRepository>());        
+            sp => sp.GetRequiredService<SqlServerTenantRepository>());
         services.AddScoped<IPlatformOperatorRepository, SqlServerPlatformOperatorRepository>();
-        
+
         // R2 — Subdomain-First Tenant Resolution: central directory read-model
         services.AddScoped<ITenantUserDirectoryRepository, SqlServerTenantUserDirectoryRepository>();
 
@@ -50,9 +50,16 @@ public static class ProvisioningExtensions
         // resolves to the single existing "Platform" connection regardless of
         // HostingRegion. Stateless / IConfiguration-backed, so Singleton is safe.
         services.AddSingleton<IRegionalConnectionStringProvider, SingleRegionConnectionStringProvider>();
-        
 
-        services.AddSingleton<IKeyVaultService, NullKeyVaultService>();
+
+        services.AddScoped<IKeyVaultService, SqlServerKeyVaultService>();
+
+        // P2 — Isolated-tier dedicated database creation. Stateless aside from
+        // its EF/config dependencies, but Scoped to match the rest of this
+        // registration's lifetime discipline (no reason to fight for Singleton
+        // here — it holds no per-request state that would benefit from it).
+        services.AddScoped<IIsolatedDatabaseProvisioner, SqlServerIsolatedDatabaseProvisioner>();
+
         // Note: TenantMigrationOrchestrator requires IMigrationRunnerFactory
         // which is only implemented in the Platform.MigrationRunner CLI tool.
         // The orchestrator is NOT registered here to avoid DI validation errors in the API.

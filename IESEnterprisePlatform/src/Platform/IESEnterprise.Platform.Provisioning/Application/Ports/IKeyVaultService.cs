@@ -1,10 +1,7 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Text;
+﻿namespace IESEnterprise.Platform.Provisioning.Application.Ports;
 
-namespace IESEnterprise.Platform.Provisioning.Application.Ports
+public interface IKeyVaultService
 {
-    internal interface IKeyVaultService
-    {
-    }
+    Task<string?> GetSecretAsync(string key, CancellationToken ct = default);
+    Task SetSecretAsync(string key, string value, CancellationToken ct = default);
 }

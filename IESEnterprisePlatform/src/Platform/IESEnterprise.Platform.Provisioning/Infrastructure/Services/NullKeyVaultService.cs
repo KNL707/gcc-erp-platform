@@ -1,26 +1,33 @@
 ﻿using System.Collections.Concurrent;
 using IESEnterprise.Platform.Provisioning.Application.Ports;
-using IESEnterprise.Platform.Provisioning.Domain.ValueObjects;
 
 namespace IESEnterprise.Platform.Provisioning.Infrastructure.Services;
 
+/// <summary>
+/// In-memory, non-durable IKeyVaultService — retained for unit tests that
+/// don't want real SQL Server access (per P1.5 session notes). NOT the DI
+/// default anymore — see ProvisioningExtensions.cs, which registers
+/// SqlServerKeyVaultService instead.
+///
+/// Fixed this session: this class had drifted out of sync with
+/// IKeyVaultService's current shape (GetSecretAsync/SetSecretAsync by plain
+/// string key), still implementing an older StoreSecretAsync/ResolveSecretAsync
+/// contract keyed by SecretRef/TenantId that no longer exists on the
+/// interface — a straight compile error (CS0535), not a design change.
+/// </summary>
 public sealed class NullKeyVaultService : IKeyVaultService
 {
-    private readonly ConcurrentDictionary<Guid, string> _secrets = new();
+    private readonly ConcurrentDictionary<string, string> _secrets = new();
 
-    public Task<SecretRef> StoreSecretAsync(
-        TenantId tenantId, string plaintextValue, CancellationToken ct = default)
+    public Task<string?> GetSecretAsync(string key, CancellationToken ct = default)
     {
-        var refId = Guid.NewGuid();
-        _secrets[refId] = plaintextValue;
-        return Task.FromResult(new SecretRef(refId.ToString()));
+        _secrets.TryGetValue(key, out var value);
+        return Task.FromResult(value);
     }
 
-    public Task<string> ResolveSecretAsync(SecretRef secretRef, CancellationToken ct = default)
+    public Task SetSecretAsync(string key, string value, CancellationToken ct = default)
     {
-        if (!Guid.TryParse(secretRef.Value, out var refId) || !_secrets.TryGetValue(refId, out var value))
-            throw new KeyNotFoundException($"No secret registered for ref '{secretRef.Value}'.");
-
-        return Task.FromResult(value);
+        _secrets[key] = value;
+        return Task.CompletedTask;
     }
 }

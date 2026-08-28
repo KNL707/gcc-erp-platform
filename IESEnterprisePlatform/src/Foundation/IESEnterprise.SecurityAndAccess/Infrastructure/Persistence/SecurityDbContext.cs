@@ -7,6 +7,7 @@ using IESEnterprise.SecurityAndAccess.Infrastructure.Persistence.Configurations;
 using IESEnterprise.SecurityAndAccess.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 
@@ -35,6 +36,7 @@ public class SecurityDbContext : DbContext, ISecurityQueryContext
     public DbSet<UserRoleAssignment> UserRoleAssignments => Set<UserRoleAssignment>();
     public DbSet<UserDataAccessPolicy> UserDataAccessPolicies => Set<UserDataAccessPolicy>();
     public DbSet<UserPreferencesRow> UserPreferences => Set<UserPreferencesRow>();
+    public DbSet<PasswordResetToken> PasswordResetTokens => Set<PasswordResetToken>();
 
     // ✅ ISecurityQueryContext — explicit interface implementation with AsNoTracking
     IQueryable<User> ISecurityQueryContext.Users => Users.AsNoTracking();
@@ -73,6 +75,30 @@ public class SecurityDbContext : DbContext, ISecurityQueryContext
         modelBuilder.ApplyConfiguration(new DataAccessPolicyConfiguration());
         modelBuilder.ApplyConfiguration(new UserRoleAssignmentConfiguration());
         modelBuilder.ApplyConfiguration(new UserDataAccessPolicyConfiguration());
+        modelBuilder.ApplyConfiguration(new PasswordResetTokenConfiguration());
+    }
+}
 
+public sealed class PasswordResetTokenConfiguration : IEntityTypeConfiguration<PasswordResetToken>
+{
+    public void Configure(EntityTypeBuilder<PasswordResetToken> builder)
+    {
+        builder.ToTable("PasswordResetTokens");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id)
+            .HasConversion(id => id.Value, v => new PasswordResetTokenId(v))
+            .HasColumnName("PasswordResetTokenId");
+        builder.Property(x => x.TenantId)
+            .HasConversion(id => id.Value, v => new TenantId(v))
+            .IsRequired();
+        builder.Property(x => x.UserId).IsRequired();
+        builder.Property(x => x.TokenHash).HasMaxLength(128).IsRequired(); // SHA256 base64
+        builder.Property(x => x.ExpiresAt).IsRequired();
+        builder.Property(x => x.IsUsed).IsRequired();
+        builder.Property(x => x.UsedAt);
+        builder.Property(x => x.CreatedAt).IsRequired();
+
+        builder.HasIndex(x => x.TokenHash).IsUnique();
+        builder.HasIndex(x => new { x.UserId, x.IsUsed });
     }
 }

@@ -18,7 +18,7 @@ namespace IESEnterprise.Platform.Provisioning.Infrastructure.Persistence.Migrati
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("platform")
-                .HasAnnotation("ProductVersion", "10.0.7")
+                .HasAnnotation("ProductVersion", "10.0.10")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -164,7 +164,7 @@ namespace IESEnterprise.Platform.Provisioning.Infrastructure.Persistence.Migrati
                     b.ToTable("Tenants", "platform");
                 });
 
-            modelBuilder.Entity("IESEnterprise.Platform.Provisioning.Domain.ReadModels.TenantUserDirectoryEntry", b =>
+            modelBuilder.Entity("IESEnterprise.Platform.Provisioning.Domain.Aggregates.TenantUserDirectoryEntry", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
@@ -196,6 +196,37 @@ namespace IESEnterprise.Platform.Provisioning.Infrastructure.Persistence.Migrati
                         .HasDatabaseName("UX_TenantUserDirectoryEntries_Email_TenantId");
 
                     b.ToTable("TenantUserDirectoryEntries", "platform");
+                });
+
+            modelBuilder.Entity("IESEnterprise.Platform.Provisioning.Infrastructure.Services.TenantSecret", b =>
+                {
+                    b.Property<string>("SecretKey")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<byte[]>("EncryptedValue")
+                        .IsRequired()
+                        .HasColumnType("varbinary(max)");
+
+                    b.Property<byte[]>("Nonce")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("varbinary(12)");
+
+                    b.Property<byte[]>("Tag")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("varbinary(16)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("SecretKey");
+
+                    b.ToTable("TenantSecrets", "platform");
                 });
 
             modelBuilder.Entity("MassTransit.EntityFrameworkCoreIntegration.InboxState", b =>

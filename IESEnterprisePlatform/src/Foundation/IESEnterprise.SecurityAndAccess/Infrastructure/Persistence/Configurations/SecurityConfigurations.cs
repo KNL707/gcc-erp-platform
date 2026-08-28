@@ -167,7 +167,7 @@ internal sealed class ApplicationRoleConfiguration : IEntityTypeConfiguration<Ap
 
         builder.Property(x => x.Name).IsRequired().HasMaxLength(100);
         builder.Property(x => x.Description).HasMaxLength(500);
-        builder.Property(x => x.ContextName).IsRequired().HasMaxLength(100);
+        builder.Property(x => x.ContextName).HasMaxLength(100);
         builder.Property(x => x.IsSystemRole).IsRequired();
 
         // FIX: Single HasConversion using named static converter
@@ -202,6 +202,8 @@ internal sealed class DataAccessPolicyConfiguration : IEntityTypeConfiguration<D
 
         builder.Property(x => x.Name).IsRequired().HasMaxLength(100);
         builder.Property(x => x.Description).HasMaxLength(500);
+        builder.Property(x => x.ContextName).HasMaxLength(100);
+
 
         builder.Property(x => x.AllowedBusinessUnitIds)
             .IsRequired()

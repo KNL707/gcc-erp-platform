@@ -1,4 +1,5 @@
-﻿using IESEnterprise.Platform.Provisioning.Domain.DomainEvents;
+﻿using IESEnterprise.Platform.Provisioning.Application.Ports;
+using IESEnterprise.Platform.Provisioning.Domain.DomainEvents;
 using IESEnterprise.Platform.Provisioning.Domain.Ports.Repositories;
 using MassTransit;
 using Microsoft.Extensions.Logging;
@@ -6,16 +7,35 @@ using Microsoft.Extensions.Logging;
 namespace IESEnterprise.Platform.Provisioning.Infrastructure.Messaging;
 
 /// <summary>
-/// Reacts to TenantApproved by beginning provisioning ONLY. Does not run
+/// Reacts to TenantApproved by beginning provisioning. Does not run
 /// migrations directly — TenantMigrationOrchestrator/IMigrationRunnerFactory
 /// are deliberately not registered in the API host (see ProvisioningExtensions.cs).
 /// BeginProvisioning() raises TenantProvisioningStarted via the outbox, which the
 /// separate MigrationRunner worker process consumes (TenantProvisioningStartedConsumer)
 /// to actually run migrations and, presumably, call MarkActive() — see that file
 /// for confirmation before assuming this hands off cleanly.
+///
+/// P3 CORRECTION (this session — do not revert without re-reading the P3
+/// investigation notes): the original plan for this fix assumed Isolated-tier
+/// tenants needed a per-context connstr--{slug}--{context} secret written to
+/// IKeyVaultService for every ContextRegistry.Phase1 context, mirroring how
+/// clarionsphere's missing "audit" secret was originally diagnosed. That
+/// diagnosis does not match what the connection-resolution code actually does:
+/// HybridTenantConnectionResolver.ResolveIsolatedTierConnection and
+/// AuditLogDbContextResolver both resolve purely from
+/// Tenant.DedicatedConnectionString — a single column on the Tenant aggregate —
+/// and ignore contextName entirely for Isolated tier. IKeyVaultService is not
+/// in this read path at all (it appears to back SSO client secrets instead,
+/// per GetTenantExternalIdentityProviderQuery's comment and the
+/// Sso_ClientSecretRef column). The real, simpler fix is: provision the
+/// dedicated database and set DedicatedConnectionString on the Tenant
+/// aggregate before BeginProvisioning() — nothing else is required for every
+/// context (including audit) to resolve correctly, since they all share the
+/// one connection string, one database, many schemas (ADR-001 silo model).
 /// </summary>
 public sealed class TenantApprovedConsumer(
     ITenantRepository tenantRepository,
+    IIsolatedDatabaseProvisioner databaseProvisioner,
     ILogger<TenantApprovedConsumer> logger) : IConsumer<TenantApproved>
 {
     public async Task Consume(ConsumeContext<TenantApproved> context)
@@ -40,11 +60,21 @@ public sealed class TenantApprovedConsumer(
             return;
         }
 
-        string? dedicatedConnectionString = tenant.Tier == IESEnterprise.Platform.Multitenancy.TenantTier.Isolated
-            ? throw new NotImplementedException(
-                "Isolated-tier connection string provisioning not yet wired — " +
-                "see TenantApprovedConsumer TODO.")
-            : null;
+        string? dedicatedConnectionString = null;
+
+        if (tenant.Tier == IESEnterprise.Platform.Multitenancy.TenantTier.Isolated)
+        {
+            // Idempotent — safe on MassTransit redelivery. If the database
+            // already exists (e.g. a prior attempt got this far before a
+            // later step failed), ProvisionDatabaseAsync returns the same
+            // connection string rather than erroring or duplicating.
+            dedicatedConnectionString =
+                await databaseProvisioner.ProvisionDatabaseAsync(tenant.Slug.Value, ct);
+
+            logger.LogInformation(
+                "TenantApprovedConsumer: dedicated database provisioned for Isolated tenant {Slug}.",
+                tenant.Slug.Value);
+        }
 
         tenant.BeginProvisioning(dedicatedConnectionString);
         await tenantRepository.UpdateAsync(tenant, ct);
