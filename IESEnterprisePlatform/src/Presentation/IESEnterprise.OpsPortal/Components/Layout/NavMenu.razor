@@ -16,7 +16,14 @@
                 <RadzenPanelMenuItem Text="Create Tenant"
                                      Icon="add"
                                      Click="@(_ => Nav.NavigateTo("/tenants/create"))" />
+                <RadzenPanelMenuItem Text="Approvals"
+                                     Icon="fact_check"
+                                     Click="@(_ => Nav.NavigateTo("/approvals", forceLoad: true))" />
             </RadzenPanelMenuItem>
+
+            <RadzenPanelMenuItem Text="Access Requests"
+                                 Icon="mail"
+                                 Click="@(_ => Nav.NavigateTo("/access-requests", forceLoad: true))" />
 
         </RadzenPanelMenu>
 

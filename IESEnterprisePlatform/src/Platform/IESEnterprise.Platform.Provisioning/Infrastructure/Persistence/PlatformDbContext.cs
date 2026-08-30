@@ -52,6 +52,7 @@ public sealed class PlatformDbContext : DbContext
     public DbSet<TenantUserDirectoryEntry> TenantUserDirectoryEntries => Set<TenantUserDirectoryEntry>();
     public DbSet<PlatformOperator> PlatformOperators => Set<PlatformOperator>();
     public DbSet<TenantSecret> TenantSecrets => Set<TenantSecret>();
+    public DbSet<AccessRequest> AccessRequests => Set<AccessRequest>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -68,6 +69,7 @@ public sealed class PlatformDbContext : DbContext
         modelBuilder.ApplyConfiguration(new TenantUserDirectoryEntryConfiguration());
         modelBuilder.ApplyConfiguration(new PlatformOperatorConfiguration());
         modelBuilder.ApplyConfiguration(new TenantSecretConfiguration());
+        modelBuilder.ApplyConfiguration(new AccessRequestConfiguration());
         // ── MassTransit Transactional Outbox ──────────────────────────────────
         modelBuilder.AddInboxStateEntity();
         modelBuilder.AddOutboxMessageEntity();

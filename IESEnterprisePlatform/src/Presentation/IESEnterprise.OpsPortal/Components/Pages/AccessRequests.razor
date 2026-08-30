@@ -1,0 +1,188 @@
+﻿@page "/access-requests"
+@attribute [Authorize]
+@inject IESEnterprise.OpsPortal.Services.OpsApiClient Api
+@inject NotificationService Notifications
+@inject DialogService Dialog
+
+<PageTitle>Access Requests — IES Ops Portal</PageTitle>
+
+<RadzenStack Gap="1.5rem">
+
+    <RadzenText TextStyle="TextStyle.H4">Access Requests</RadzenText>
+
+    @if (_loading)
+    {
+        <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" AlignItems="AlignItems.Center">
+            <RadzenProgressBarCircular ShowValue="false"
+                                       Mode="ProgressBarMode.Indeterminate"
+                                       Size="ProgressBarCircularSize.Small" />
+            <RadzenText>Loading access requests...</RadzenText>
+        </RadzenStack>
+    }
+    else if (_requests.Count == 0)
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Info" ShowIcon="true">No access requests submitted yet.</RadzenAlert>
+    }
+    else
+    {
+        @foreach (var request in _requests)
+        {
+            <RadzenCard>
+                <RadzenStack Gap="1rem">
+                    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center"
+                                 JustifyContent="JustifyContent.SpaceBetween">
+                        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
+                            <RadzenText TextStyle="TextStyle.Subtitle1">@request.FullName</RadzenText>
+                            <RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-text-secondary-color);">
+                                @request.Email — @request.CompanyName
+                            </RadzenText>
+                        </RadzenStack>
+                        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.75rem">
+                            <RadzenBadge BadgeStyle="@StatusBadge(request.Status)" Text="@request.Status" />
+                            <RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-text-secondary-color);">
+                                Submitted @request.SubmittedAt.ToString("dd MMM yyyy HH:mm") UTC
+                            </RadzenText>
+                        </RadzenStack>
+                    </RadzenStack>
+
+                    @if (!string.IsNullOrWhiteSpace(request.Message))
+                    {
+                        <RadzenText TextStyle="TextStyle.Body2">@request.Message</RadzenText>
+                    }
+                    else
+                    {
+                        <RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-text-secondary-color);">
+                            No message provided.
+                        </RadzenText>
+                    }
+
+                    @if (request.Status == "New")
+                    {
+                        <RadzenStack Orientation="Orientation.Horizontal" Gap="0.75rem">
+                            <RadzenButton Text="Mark Actioned" Icon="check_circle"
+                                          ButtonStyle="ButtonStyle.Success" IsBusy="_busyRequestId == request.Id"
+                                          Click="@(() => ConfirmActionedAsync(request))" />
+                            <RadzenButton Text="Mark Reviewed" Icon="visibility"
+                                          ButtonStyle="ButtonStyle.Primary" IsBusy="_busyRequestId == request.Id"
+                                          Click="@(() => ReviewedAsync(request))" />
+                            <RadzenButton Text="Dismiss" Icon="cancel"
+                                          ButtonStyle="ButtonStyle.Danger" IsBusy="_busyRequestId == request.Id"
+                                          Click="@(() => ConfirmDismissAsync(request))" />
+                        </RadzenStack>
+                    }
+                    else if (!string.IsNullOrWhiteSpace(request.Status) && request.ReviewedAt.HasValue)
+                    {
+                        <RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-text-secondary-color);">
+                            @request.Status on @request.ReviewedAt.Value.ToString("dd MMM yyyy HH:mm") UTC
+                        </RadzenText>
+                    }
+                </RadzenStack>
+            </RadzenCard>
+        }
+    }
+
+</RadzenStack>
+
+@code {
+    private IReadOnlyList<IESEnterprise.OpsPortal.Services.AccessRequestResponse> _requests = [];
+    private bool _loading;
+    private Guid? _busyRequestId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { await LoadAsync(); }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) when (ex.Message.Contains("prerender")) { }
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            var result = await Api.ListAccessRequestsAsync();
+            _requests = result ?? [];
+        }
+        catch (HttpRequestException)
+        {
+            // Circuit not ready yet during prerender — will retry on interactive render
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("=== ACCESS REQUESTS LOAD FAILURE ===");
+            Console.WriteLine(ex.ToString());
+            Console.WriteLine("=====================================");
+            Notifications.Notify(NotificationSeverity.Error, "Load failed", ex.Message);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task ConfirmActionedAsync(IESEnterprise.OpsPortal.Services.AccessRequestResponse request)
+    {
+        var ok = await Dialog.Confirm(
+            $"Mark '{request.FullName}' from {request.CompanyName} as actioned? This should only be done once you've created their tenant/account separately — this does NOT provision anything automatically.",
+            "Mark Actioned",
+            new ConfirmOptions { OkButtonText = "Mark Actioned", CancelButtonText = "Cancel" });
+        if (ok == true) await ActionedAsync(request);
+    }
+
+    private async Task ActionedAsync(IESEnterprise.OpsPortal.Services.AccessRequestResponse request)
+    {
+        _busyRequestId = request.Id;
+        try
+        {
+            await Api.MarkAccessRequestActionedAsync(request.Id);
+            Notifications.Notify(NotificationSeverity.Success, "Actioned", $"'{request.FullName}' marked as actioned.");
+            await LoadAsync();
+        }
+        catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Failed", ex.Message); }
+        finally { _busyRequestId = null; }
+    }
+
+    private async Task ReviewedAsync(IESEnterprise.OpsPortal.Services.AccessRequestResponse request)
+    {
+        _busyRequestId = request.Id;
+        try
+        {
+            await Api.MarkAccessRequestReviewedAsync(request.Id);
+            Notifications.Notify(NotificationSeverity.Success, "Reviewed", $"'{request.FullName}' marked as reviewed.");
+            await LoadAsync();
+        }
+        catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Failed", ex.Message); }
+        finally { _busyRequestId = null; }
+    }
+
+    private async Task ConfirmDismissAsync(IESEnterprise.OpsPortal.Services.AccessRequestResponse request)
+    {
+        var ok = await Dialog.Confirm(
+            $"Dismiss the request from '{request.FullName}'? This cannot be undone.",
+            "Dismiss Request",
+            new ConfirmOptions { OkButtonText = "Dismiss", CancelButtonText = "Cancel" });
+        if (ok == true) await DismissAsync(request);
+    }
+
+    private async Task DismissAsync(IESEnterprise.OpsPortal.Services.AccessRequestResponse request)
+    {
+        _busyRequestId = request.Id;
+        try
+        {
+            await Api.DismissAccessRequestAsync(request.Id);
+            Notifications.Notify(NotificationSeverity.Warning, "Dismissed", $"Request from '{request.FullName}' dismissed.");
+            await LoadAsync();
+        }
+        catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Failed", ex.Message); }
+        finally { _busyRequestId = null; }
+    }
+
+    private static BadgeStyle StatusBadge(string s) => s switch
+    {
+        "New" => BadgeStyle.Warning,
+        "Reviewed" => BadgeStyle.Info,
+        "Actioned" => BadgeStyle.Success,
+        "Dismissed" => BadgeStyle.Light,
+        _ => BadgeStyle.Light,
+    };
+}

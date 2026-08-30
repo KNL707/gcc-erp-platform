@@ -1,9 +1,10 @@
-using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
 using IESEnterprise.Platform.Multitenancy;
 using IESEnterprise.Platform.Provisioning.Domain.Aggregates;
 using IESEnterprise.Platform.Provisioning.Domain.Exceptions;
-using IESEnterprise.Platform.Provisioning.Domain.ValueObjects;
 using IESEnterprise.Platform.Provisioning.Domain.Ports.Repositories;
+using IESEnterprise.Platform.Provisioning.Domain.ValueObjects;
+using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
+using MediatR;
 
 
 namespace IESEnterprise.Platform.Provisioning.Application.Commands;
@@ -91,5 +92,18 @@ internal sealed class CreateTenantHandler(
             tenant.Id.Value,
             tenant.Slug.Value,
             tenant.Status.ToString());
+    }
+}
+
+public sealed record SubmitAccessRequestCommand(string FullName, string Email, string CompanyName, string? Message)
+    : IRequest<Guid>;
+
+internal sealed class SubmitAccessRequestHandler(IAccessRequestRepository repo) : IRequestHandler<SubmitAccessRequestCommand, Guid>
+{
+    public async Task<Guid> Handle(SubmitAccessRequestCommand cmd, CancellationToken ct)
+    {
+        var request = AccessRequest.Submit(cmd.FullName, cmd.Email, cmd.CompanyName, cmd.Message);
+        await repo.AddAsync(request, ct);
+        return request.Id.Value;
     }
 }

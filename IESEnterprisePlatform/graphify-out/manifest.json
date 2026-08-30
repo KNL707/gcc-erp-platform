@@ -5,13 +5,13 @@
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.CampaignManagement/Application/Commands/WorkflowAndResponseCommands.cs": {
-    "mtime": 1784754084.874351,
-    "ast_hash": "8274cbf8a56f8c7f30e227ea861cf383",
+    "mtime": 1787203830.4196148,
+    "ast_hash": "1ee044cd4d3a44020dca026c35e1b437",
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.CampaignManagement/Application/Handlers/CampaignCommandHandlers.cs": {
-    "mtime": 1784754084.8432412,
-    "ast_hash": "84e294e225a4f15f4481b0bf4adacee1",
+    "mtime": 1787203565.8317082,
+    "ast_hash": "9d75f8ca6c1873e033e595435e3be7f1",
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.CampaignManagement/Application/Handlers/CampaignQueryHandlers.cs": {
@@ -25,13 +25,13 @@
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.CampaignManagement/Domain/Aggregates/CampaignAggregates.cs": {
-    "mtime": 1784840280.118179,
-    "ast_hash": "2a2583e349a926b740114cb04ae9057e",
+    "mtime": 1787176704.0341413,
+    "ast_hash": "d5459b8654533bfc150f3dfe58d67b0e",
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.CampaignManagement/Domain/DomainEvents/CampaignDomainEvents.cs": {
-    "mtime": 1784754084.8823795,
-    "ast_hash": "92b82c04f1c3a4a725da9775f744c81a",
+    "mtime": 1787176729.9957,
+    "ast_hash": "b9188702d111dbab481c8d55228f3618",
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.CampaignManagement/Domain/Entities/WorkflowStepEntities.cs": {
@@ -45,8 +45,8 @@
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.CampaignManagement/Domain/Ports/Repositories/CampaignRepositories.cs": {
-    "mtime": 1784629433.229451,
-    "ast_hash": "ad04008d2d758b6fce06d52cf83501b9",
+    "mtime": 1787086577.440291,
+    "ast_hash": "4243c4157dbcb4cedf129ab731a02663",
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.CampaignManagement/Domain/ValueObjects/CampaignEnums.cs": {
@@ -60,13 +60,13 @@
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.CampaignManagement/IESEnterprise.CampaignManagement.csproj": {
-    "mtime": 1784717092.8362134,
-    "ast_hash": "74627cfaad4723294e57eec9ef99b4b2",
+    "mtime": 1787086102.2843213,
+    "ast_hash": "f54474ebb05d30f4e5b5a2b44b4e932b",
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.CampaignManagement/Infrastructure/DependencyInjection/CampaignManagementExtensions.cs": {
-    "mtime": 1784669070.6070719,
-    "ast_hash": "17e1c17a432f3e60468112a937185d61",
+    "mtime": 1787048845.3722522,
+    "ast_hash": "df915f8967a05f762fb360a42d162587",
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.CampaignManagement/Infrastructure/Messaging/CampaignResponseRecordedPublisher.cs": {
@@ -75,8 +75,8 @@
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.CampaignManagement/Infrastructure/Persistence/Configurations/MarketingDBConfigurations.cs": {
-    "mtime": 1785313868.6052177,
-    "ast_hash": "711734b42f727db5bb21b49cd6a25cd9",
+    "mtime": 1787085420.748122,
+    "ast_hash": "ce8a72c64d425a49cb2bef5ddd34ff7e",
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.CampaignManagement/Infrastructure/Persistence/MarketingDbContext.cs": {
@@ -95,8 +95,8 @@
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.CampaignManagement/Infrastructure/Persistence/Migrations/MarketingDbContextModelSnapshot.cs": {
-    "mtime": 1785314028.8543344,
-    "ast_hash": "418a440bb38e0cee5e3b0c8a4bf9cdcf",
+    "mtime": 1787086436.828047,
+    "ast_hash": "ac7cb0b7a1c25013a026b9ecec604af6",
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.CampaignManagement/Infrastructure/Persistence/Repositories/CampaignOutboxDispatcher.cs": {
@@ -105,13 +105,13 @@
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.CampaignManagement/Infrastructure/Persistence/Repositories/SqlServerCampaignRepositories.cs": {
-    "mtime": 1784668728.5885208,
-    "ast_hash": "8a336a86a959980c7ebe5c06e21a1555",
+    "mtime": 1787086390.1165013,
+    "ast_hash": "ee93a1fbdacf8f667fb730b999c684bf",
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.CustomerRelationship/Application/Commands/CrmCommands.cs": {
-    "mtime": 1784970642.6950028,
-    "ast_hash": "1226b33ecc888d765975314c368506aa",
+    "mtime": 1787040183.9338205,
+    "ast_hash": "b28151865ee800ad509c6f6163afe08c",
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.CustomerRelationship/Application/Commands/CrmCommandsExtended.cs": {
@@ -125,8 +125,8 @@
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.CustomerRelationship/Domain/Aggregates/Account.cs": {
-    "mtime": 1778322360.4181843,
-    "ast_hash": "472e1c193899052673f5c8deb3008781",
+    "mtime": 1787037702.539785,
+    "ast_hash": "a92e45c6e95078003757cd8509cc8673",
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.CustomerRelationship/Domain/Aggregates/Contact.cs": {
@@ -135,8 +135,8 @@
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.CustomerRelationship/Domain/Aggregates/Lead.cs": {
-    "mtime": 1784997146.031894,
-    "ast_hash": "d58116df9f1e234cfca72aa051bef709",
+    "mtime": 1787256937.7946074,
+    "ast_hash": "be29654b772cc2892566c7162cc5856a",
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.CustomerRelationship/Domain/Aggregates/Opportunity.cs": {
@@ -155,8 +155,8 @@
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.CustomerRelationship/Domain/Ports/Repositories/CrmRepositories.cs": {
-    "mtime": 1784970642.663273,
-    "ast_hash": "862c75ff718dafd431706dc6b0f77d34",
+    "mtime": 1787256991.6079006,
+    "ast_hash": "d01e6867f2e5892b3e4ff53f5e02688d",
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.CustomerRelationship/Domain/ValueObjects/CrmValueObjects.cs": {
@@ -180,8 +180,8 @@
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.CustomerRelationship/Infrastructure/Persistence/Configurations/CrmConfigurations.cs": {
-    "mtime": 1784841826.7462025,
-    "ast_hash": "1719f9ed57f7c019ca90946716d081b0",
+    "mtime": 1787256960.4177723,
+    "ast_hash": "0c2ea62878d3c2f358532271190ef5fb",
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.CustomerRelationship/Infrastructure/Persistence/CrmDbContext.cs": {
@@ -215,23 +215,23 @@
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.CustomerRelationship/Infrastructure/Persistence/Migrations/CrmDbContextModelSnapshot.cs": {
-    "mtime": 1784875359.707633,
-    "ast_hash": "b51d33c6dde596b277ba9224fbab6172",
+    "mtime": 1787257111.869594,
+    "ast_hash": "1edcc501204452ff44d98900cb55c2c4",
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.CustomerRelationship/Infrastructure/Persistence/Repositories/SqlServerCrmRepositories.cs": {
-    "mtime": 1784874027.3622367,
-    "ast_hash": "5f8603204d341fc0e6b3e9337db6240a",
+    "mtime": 1787257009.8880818,
+    "ast_hash": "ef9e6563b0bbfbd3f41304acaf83b7ae",
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.SalesManagement/Application/Commands/SalesCommands.cs": {
-    "mtime": 1785613636.5197735,
-    "ast_hash": "cacfc211acfcd1d574d55885261526f1",
+    "mtime": 1786271699.7439172,
+    "ast_hash": "758c371367be845d32347c00a0c5485e",
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.SalesManagement/Application/Queries/SalesQueries.cs": {
-    "mtime": 1785612027.887437,
-    "ast_hash": "12169966dd9bcd0b2ccd10ba300bdbc7",
+    "mtime": 1786189665.1212597,
+    "ast_hash": "171431f79cb40ba0da1ccdf0ac08ac60",
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.SalesManagement/Domain/Aggregates/PriceList.cs": {
@@ -240,8 +240,8 @@
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.SalesManagement/Domain/Aggregates/Quote.cs": {
-    "mtime": 1785613636.4873767,
-    "ast_hash": "7004f2a648b937f0c4f4ee6e933ec755",
+    "mtime": 1786284979.4564683,
+    "ast_hash": "4ed262807075fe77553ac84b6cca3569",
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.SalesManagement/Domain/Aggregates/SalesMethod.cs": {
@@ -280,18 +280,18 @@
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.SalesManagement/IESEnterprise.SalesManagement.csproj": {
-    "mtime": 1785497512.5294614,
-    "ast_hash": "b43d6f901a56267a934b4179584ec95f",
+    "mtime": 1785704224.3561375,
+    "ast_hash": "6b6d6138ca80bcba3742df7d8167cff4",
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.SalesManagement/Infrastructure/DependencyInjection/SalesManagementExtensions.cs": {
-    "mtime": 1785497512.4820712,
-    "ast_hash": "be0b7ae800bc09527662f9f693c2fce6",
+    "mtime": 1785827889.448882,
+    "ast_hash": "4ade71b2a74da19ebe053f3c6145a095",
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.SalesManagement/Infrastructure/Persistence/Configurations/SalesConfigurations.cs": {
-    "mtime": 1785493399.3969646,
-    "ast_hash": "df9f0a6ab6baabaf0c234cb837e35a3e",
+    "mtime": 1785844821.5008388,
+    "ast_hash": "8f2c722685f98798e5cca7067f26c6e8",
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.SalesManagement/Infrastructure/Persistence/Migrations/20260509095234_InitialSalesSchema.Designer.cs": {
@@ -305,18 +305,18 @@
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.SalesManagement/Infrastructure/Persistence/Migrations/SalesDbContextModelSnapshot.cs": {
-    "mtime": 1785609164.4951682,
-    "ast_hash": "64aff5fa13a545596b08c27aff13d1aa",
+    "mtime": 1785994808.7387474,
+    "ast_hash": "c2f35915cbced7a2ee7a5850a0b9b5f4",
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.SalesManagement/Infrastructure/Persistence/Repositories/SqlServerSalesRepositories.cs": {
-    "mtime": 1784877117.8615775,
-    "ast_hash": "d24f84c2349e0f82a61a2ebff3d14fcf",
+    "mtime": 1785844817.0603983,
+    "ast_hash": "f4d4c4ac00697830bf5e6b251e2924bf",
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.SalesManagement/Infrastructure/Persistence/SalesDbContext.cs": {
-    "mtime": 1785496486.629816,
-    "ast_hash": "001bef91a4ff030a10b2ef7784f05371",
+    "mtime": 1785826562.3879962,
+    "ast_hash": "33566ab349d3c679000b763d99b04ed8",
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.SalesManagement/Infrastructure/Persistence/SalesDbContextFactory.cs": {
@@ -440,8 +440,8 @@
     "semantic_hash": ""
   },
   "src/Foundation/IESEnterprise.EnterpriseStructure/Application/Queries/EnterpriseQueries.cs": {
-    "mtime": 1780660017.5326695,
-    "ast_hash": "470df34a5e3edbfa6d9b883b27c997ea",
+    "mtime": 1785690289.2487822,
+    "ast_hash": "72c468090c20240617fefb20285658a7",
     "semantic_hash": ""
   },
   "src/Foundation/IESEnterprise.EnterpriseStructure/Application/Validators/EnterpriseStructureValidators.cs": {
@@ -470,8 +470,8 @@
     "semantic_hash": ""
   },
   "src/Foundation/IESEnterprise.EnterpriseStructure/Domain/DomainEvents/EnterpriseEvents.cs": {
-    "mtime": 1779191702.940407,
-    "ast_hash": "d53f1587fbc680190628c4c61cc641ad",
+    "mtime": 1785686552.4922261,
+    "ast_hash": "1dfced7bb8eee5087793bccbb9edc61a",
     "semantic_hash": ""
   },
   "src/Foundation/IESEnterprise.EnterpriseStructure/Domain/Exceptions/EnterpriseExceptions.cs": {
@@ -480,13 +480,13 @@
     "semantic_hash": ""
   },
   "src/Foundation/IESEnterprise.EnterpriseStructure/Domain/Ports/Repositories/EnterpriseRepositories.cs": {
-    "mtime": 1779191675.3356125,
-    "ast_hash": "76531668cf28e4a6eeeb69c112dea7a8",
+    "mtime": 1785690289.2799573,
+    "ast_hash": "b9dc695eeddb0db0bfa9df76fc005059",
     "semantic_hash": ""
   },
   "src/Foundation/IESEnterprise.EnterpriseStructure/Domain/ValueObjects/EnterpriseStructureEnums.cs": {
-    "mtime": 1779224191.1014626,
-    "ast_hash": "a1d5979356a3200d40d42c94354a3310",
+    "mtime": 1785686415.6222572,
+    "ast_hash": "8e39a3ab7710f446c9d37ad3ba106e8e",
     "semantic_hash": ""
   },
   "src/Foundation/IESEnterprise.EnterpriseStructure/Domain/ValueObjects/EnterpriseValueObjects.cs": {
@@ -500,23 +500,23 @@
     "semantic_hash": ""
   },
   "src/Foundation/IESEnterprise.EnterpriseStructure/Infrastructure/DependencyInjection/EnterpriseStructureExtensions.cs": {
-    "mtime": 1783915507.6370094,
-    "ast_hash": "fa502faa0953be341a3dbd7f19c5b8d1",
+    "mtime": 1786045095.9118483,
+    "ast_hash": "13d9b67f409dd4ec2bb231c6245d8b5e",
     "semantic_hash": ""
   },
   "src/Foundation/IESEnterprise.EnterpriseStructure/Infrastructure/Persistence/Configurations/EnterpriseConfigurations.cs": {
-    "mtime": 1779634548.8449025,
-    "ast_hash": "c0faecacb09e9caafc2a9d97fcfec702",
+    "mtime": 1785685688.8203247,
+    "ast_hash": "30c5e6df92d0c0768f0513fad03fc148",
     "semantic_hash": ""
   },
   "src/Foundation/IESEnterprise.EnterpriseStructure/Infrastructure/Persistence/EnterpriseStructureDbContext.cs": {
-    "mtime": 1779223120.7808766,
-    "ast_hash": "0e8772afde5f30c087c2fe2f66f6b193",
+    "mtime": 1785688995.0260656,
+    "ast_hash": "ad88f51c34b538cfb663ce55d44774cb",
     "semantic_hash": ""
   },
   "src/Foundation/IESEnterprise.EnterpriseStructure/Infrastructure/Persistence/EnterpriseStructureDbContextFactory.cs": {
-    "mtime": 1783936117.1466095,
-    "ast_hash": "5e2a496dd06d20c3d5170756cd133d0e",
+    "mtime": 1786044451.6925886,
+    "ast_hash": "1ee4f84a41596f65168eef42fec9b399",
     "semantic_hash": ""
   },
   "src/Foundation/IESEnterprise.EnterpriseStructure/Infrastructure/Persistence/Migrations/20260430200301_InitialEnterpriseSchema.Designer.cs": {
@@ -540,13 +540,13 @@
     "semantic_hash": ""
   },
   "src/Foundation/IESEnterprise.EnterpriseStructure/Infrastructure/Persistence/Migrations/EnterpriseDbContextModelSnapshot.cs": {
-    "mtime": 1783936310.3634331,
-    "ast_hash": "e00d95234efaee756a65e7c48cc53f11",
+    "mtime": 1785689039.7894013,
+    "ast_hash": "c3d7255e5191d7b3c78696eb2a362491",
     "semantic_hash": ""
   },
   "src/Foundation/IESEnterprise.EnterpriseStructure/Infrastructure/Persistence/Repositories/SqlServerEnterpriseRepositories.cs": {
-    "mtime": 1779634519.5413725,
-    "ast_hash": "f45855ffb43c8959a7e91762cd634659",
+    "mtime": 1785690289.2799573,
+    "ast_hash": "17877d6e2c4161e6d6fb1161d82b1fb5",
     "semantic_hash": ""
   },
   "src/Foundation/IESEnterprise.SecurityAndAccess/Application/Behaviours/AuthorisationBehaviour.cs": {
@@ -565,8 +565,8 @@
     "semantic_hash": ""
   },
   "src/Foundation/IESEnterprise.SecurityAndAccess/Application/Handlers/SecurityCommandHandlers.cs": {
-    "mtime": 1783747397.871277,
-    "ast_hash": "ebcc7683f1f3c75074624e3555a0c29b",
+    "mtime": 1787629786.2005363,
+    "ast_hash": "ebf87aac4270134ab7f1929a01e2b0b7",
     "semantic_hash": ""
   },
   "src/Foundation/IESEnterprise.SecurityAndAccess/Application/Ports/SecurityPorts.cs": {
@@ -620,18 +620,18 @@
     "semantic_hash": ""
   },
   "src/Foundation/IESEnterprise.SecurityAndAccess/IESEnterprise.SecurityAndAccess.csproj": {
-    "mtime": 1784717092.8681216,
-    "ast_hash": "c17f22e150c9f852d9547d4c945de494",
+    "mtime": 1787174851.6412928,
+    "ast_hash": "a148064e2d3c62bdfb1ba708cccde9ee",
     "semantic_hash": ""
   },
   "src/Foundation/IESEnterprise.SecurityAndAccess/Infrastructure/DependencyInjection/SecurityExtensions.cs": {
-    "mtime": 1783915500.7866888,
-    "ast_hash": "d181e79dfaf79841dcce4c8bc2117eeb",
+    "mtime": 1787912287.8176303,
+    "ast_hash": "f7cca2e97f4b128694f1c9c4eafc7d51",
     "semantic_hash": ""
   },
   "src/Foundation/IESEnterprise.SecurityAndAccess/Infrastructure/Persistence/Configurations/SecurityConfigurations.cs": {
-    "mtime": 1784464360.259967,
-    "ast_hash": "01d681c8ccc2bfcdabe556a1f78a4891",
+    "mtime": 1787651210.8341534,
+    "ast_hash": "a74f19fecc5783cf2125f7c098ffdc8f",
     "semantic_hash": ""
   },
   "src/Foundation/IESEnterprise.SecurityAndAccess/Infrastructure/Persistence/Migrations/20260429124050_InitialSecuritySchema.Designer.cs": {
@@ -655,18 +655,18 @@
     "semantic_hash": ""
   },
   "src/Foundation/IESEnterprise.SecurityAndAccess/Infrastructure/Persistence/Migrations/SecurityDbContextModelSnapshot.cs": {
-    "mtime": 1784272346.8295548,
-    "ast_hash": "3d7812f319f94e95e804440dc0ab5c8c",
+    "mtime": 1787912356.4920387,
+    "ast_hash": "c9f8ff09c32dc06bc49400fff7cb4ce3",
     "semantic_hash": ""
   },
   "src/Foundation/IESEnterprise.SecurityAndAccess/Infrastructure/Persistence/Repositories/SqlServerSecurityRepositories.cs": {
-    "mtime": 1783244567.4719913,
-    "ast_hash": "5a24e11493e99debf325fddd34283f85",
+    "mtime": 1787629786.1862078,
+    "ast_hash": "af8ad2c9ade13c73e799cd05eea50a91",
     "semantic_hash": ""
   },
   "src/Foundation/IESEnterprise.SecurityAndAccess/Infrastructure/Persistence/SecurityDbContext.cs": {
-    "mtime": 1783263668.6360083,
-    "ast_hash": "9d60f26f4158b85219301f0405f08c8a",
+    "mtime": 1787908646.8779745,
+    "ast_hash": "7026ceca25bbb23fcae60aa2df2c2742",
     "semantic_hash": ""
   },
   "src/Foundation/IESEnterprise.SecurityAndAccess/Infrastructure/Persistence/SeededSecurityDbContextFactory.cs": {
@@ -675,8 +675,8 @@
     "semantic_hash": ""
   },
   "src/Foundation/IESEnterprise.SecurityAndAccess/Infrastructure/Services/SecurityServices.cs": {
-    "mtime": 1781469045.6023414,
-    "ast_hash": "bdb73d8de1ce0a89a1ba4da5f8362700",
+    "mtime": 1787174851.6254604,
+    "ast_hash": "d27513a4df926f1616ad459778520d18",
     "semantic_hash": ""
   },
   "src/Foundation/IESEnterprise.SecurityAndAccess/Infrastructure/SystemRoleSeeder.cs": {
@@ -760,8 +760,8 @@
     "semantic_hash": ""
   },
   "src/Platform/IESEnterprise.Platform.Multitenancy/TenantResolutionMiddleware.cs": {
-    "mtime": 1783683413.0612545,
-    "ast_hash": "df5f378f9135db8bd91d08219457f65d",
+    "mtime": 1788062927.567548,
+    "ast_hash": "63573148aa102f47c100426bcf3bdcbb",
     "semantic_hash": ""
   },
   "src/Platform/IESEnterprise.Platform.Multitenancy/TenantSchemaResolver.cs": {
@@ -785,8 +785,8 @@
     "semantic_hash": ""
   },
   "src/Platform/IESEnterprise.Platform.Provisioning/IESEnterprise.Platform.Provisioning.csproj": {
-    "mtime": 1784717092.885258,
-    "ast_hash": "a8edfaf00b2999028449f4f26dc0590d",
+    "mtime": 1787639533.5076425,
+    "ast_hash": "eb18e53b5779a380f8fdc6526d5d635b",
     "semantic_hash": ""
   },
   "src/Platform/IESEnterprise.Platform.Provisioning/Infrastructure/DevTenantSeeder.cs": {
@@ -815,8 +815,8 @@
     "semantic_hash": ""
   },
   "src/Platform/IESEnterprise.Platform.Provisioning/Infrastructure/Persistence/Migrations/PlatformDbContextModelSnapshot.cs": {
-    "mtime": 1783530089.8365822,
-    "ast_hash": "653a262e16cb9c6c1e47a1e6af78f457",
+    "mtime": 1787986035.1581666,
+    "ast_hash": "1e58d94e20860a79774076b2c4fb5232",
     "semantic_hash": ""
   },
   "src/Platform/IESEnterprise.Platform.Provisioning/Infrastructure/Persistence/PlatformDbContextFactory.cs": {
@@ -900,8 +900,8 @@
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.Api/Endpoints/CampaignEndpoints.cs": {
-    "mtime": 1784788341.9410448,
-    "ast_hash": "728837502ccb89cb06b43cd11981de42",
+    "mtime": 1787203844.3313851,
+    "ast_hash": "f307ec9e0c16d1312e2e428576634118",
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.Api/Endpoints/CrmEndpoints.cs": {
@@ -910,8 +910,8 @@
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.Api/Endpoints/EnterpriseEndpoints.cs": {
-    "mtime": 1780820632.6661189,
-    "ast_hash": "9cc47be91bddd346051bbcb377471601",
+    "mtime": 1785690289.335173,
+    "ast_hash": "1bce376aa06a5d33d0d5bbefbd5b33da",
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.Api/Endpoints/OpenIddictEndpoints.cs": {
@@ -930,13 +930,13 @@
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.Api/IESEnterprise.Api.csproj": {
-    "mtime": 1784717092.8918414,
+    "mtime": 1787134104.9756284,
     "ast_hash": "55bcb5d7a04cbcf5ec09b57fd8de5f49",
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.Api/Program.cs": {
-    "mtime": 1785511816.0048308,
-    "ast_hash": "30342c94e020b9505d8fe23c7e86d8af",
+    "mtime": 1788004719.2336092,
+    "ast_hash": "2539fbeb6d2360c7bb5b4d8564aa1eca",
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.Api/Properties/launchSettings.json": {
@@ -945,28 +945,28 @@
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.Api/Seed/AdminUserSeeder.cs": {
-    "mtime": 1784373912.5248816,
-    "ast_hash": "a3d9f655cf7b5354cf49fcd34aa2d6da",
+    "mtime": 1787036358.8932228,
+    "ast_hash": "838e75b7a3c38cb24256f654deedff57",
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.Api/appsettings.Development.json": {
-    "mtime": 1785609288.0032408,
-    "ast_hash": "ccc2ccb8d460681cde63a619fad0b4de",
+    "mtime": 1787986158.9170125,
+    "ast_hash": "11acf130cfe80eaed6d4477bbe1a93eb",
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.Api/appsettings.json": {
-    "mtime": 1783330291.995323,
-    "ast_hash": "8a37289f43bfb91595053391c4b534b6",
+    "mtime": 1787120271.8883617,
+    "ast_hash": "184cafa4aec525a085b3107bb3a8e1ca",
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.AppHost/AppHost.cs": {
-    "mtime": 1783334119.2194672,
-    "ast_hash": "1bd06c436e821448fffe91acf8b91a3c",
+    "mtime": 1786004595.1660337,
+    "ast_hash": "c38c105c2afce656bafe7f6ad4e0e5eb",
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.AppHost/IESEnterprise.AppHost.csproj": {
-    "mtime": 1784717092.8958607,
-    "ast_hash": "16b978fa18910724353edb74ad82f224",
+    "mtime": 1786004602.8173137,
+    "ast_hash": "8e2a2e615a8e66d05ab495bad2039926",
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.AppHost/Properties/launchSettings.json": {
@@ -1005,8 +1005,8 @@
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.OpsPortal/Components/Layout/NavMenu.razor": {
-    "mtime": 1779558634.4489279,
-    "ast_hash": "b2d6b34b68448ca72aa4c81c56521e6c",
+    "mtime": 1787987670.2701163,
+    "ast_hash": "706612e87a80e349e14afeee3f4c68a4",
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.OpsPortal/Components/Pages/Index.razor": {
@@ -1070,8 +1070,8 @@
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.OpsPortal/Services/OpsApiClient.cs": {
-    "mtime": 1784226076.148708,
-    "ast_hash": "55a5eb3c0abac3b51ae9c0e7f2e4d0b3",
+    "mtime": 1787987348.8885581,
+    "ast_hash": "b36789ffd1d8bcd50f17a15f9dcbd1e8",
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.OpsPortal/appsettings.Development.json": {
@@ -1110,13 +1110,13 @@
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.Web/Components/Layout/MainLayout.razor": {
-    "mtime": 1785313922.0284054,
-    "ast_hash": "08785944452e371e7d5c6ee255d34d37",
+    "mtime": 1786339268.6298862,
+    "ast_hash": "1d20a4cae16b68cc7bbfd10979611cfb",
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.Web/Components/Pages/CRM/AccountDetail.razor": {
-    "mtime": 1779993296.693472,
-    "ast_hash": "67f2f373a0cd5e7c618c0d75acff9800",
+    "mtime": 1787040183.9208004,
+    "ast_hash": "a3b74e5f04fb9943ab17b01256f43aeb",
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.Web/Components/Pages/CRM/AccountList.razor": {
@@ -1135,8 +1135,8 @@
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.Web/Components/Pages/CRM/LeadsPipeline.razor": {
-    "mtime": 1785046179.9692507,
-    "ast_hash": "9aaea5029e9a20f039b19bc4e046c23c",
+    "mtime": 1787173160.0445356,
+    "ast_hash": "9a4d5ca9b603063ab858e69eb93552ff",
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.Web/Components/Pages/CRM/OpportunitiesPipeline.razor": {
@@ -1150,8 +1150,8 @@
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.Web/Components/Pages/Campaigns/CampaignResponses.razor": {
-    "mtime": 1781119131.9324815,
-    "ast_hash": "cbe8573ff65f3a243ddaec1a851e86b8",
+    "mtime": 1787203137.6465883,
+    "ast_hash": "c7e5b1d938f8d53749f4af7ca5ca4ce8",
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.Web/Components/Pages/Campaigns/CampaignSegments.razor": {
@@ -1165,8 +1165,8 @@
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.Web/Components/Pages/Campaigns/CreateSingleSendCampaign.razor": {
-    "mtime": 1784978912.1737392,
-    "ast_hash": "71b39ef7e4454eecef5838e104ebf794",
+    "mtime": 1787046118.13076,
+    "ast_hash": "40d403019db61e62e8fca837e8c43fca",
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.Web/Components/Pages/Campaigns/CreateWorkflowCampaign.razor": {
@@ -1285,13 +1285,13 @@
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.Web/IESEnterprise.Web.csproj": {
-    "mtime": 1784717092.907784,
-    "ast_hash": "0b8655f0ca627a6a8999d9333d63cb57",
+    "mtime": 1786510730.9129865,
+    "ast_hash": "f5edb9bee0cd7d95e2859763fdd99493",
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.Web/Program.cs": {
-    "mtime": 1783682740.8986723,
-    "ast_hash": "a5d626f0fc876f22364f13ea12d3bad4",
+    "mtime": 1787568508.1090384,
+    "ast_hash": "019cae05406fe60ff1630a1f87867a1f",
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.Web/Properties/launchSettings.json": {
@@ -1300,8 +1300,8 @@
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.Web/Services/ApiClient.cs": {
-    "mtime": 1785613636.453406,
-    "ast_hash": "329fd6baeac215ee21cd0808af296586",
+    "mtime": 1787568246.8915203,
+    "ast_hash": "589144ef266015323436da7970956baa",
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.Web/Services/EnterpriseContext.cs": {
@@ -1315,8 +1315,8 @@
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.Web/appsettings.Development.json": {
-    "mtime": 1784310628.7585142,
-    "ast_hash": "f67339e9af5ea3c1f0dd668ef4050264",
+    "mtime": 1787549590.0066814,
+    "ast_hash": "78aa5a82a8109291543293f3ce66af01",
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.Web/appsettings.json": {
@@ -1460,8 +1460,8 @@
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.CustomerRelationship/Infrastructure/Messaging/CampaignResponseRecordedConsumer.cs": {
-    "mtime": 1785044942.031118,
-    "ast_hash": "e53ffd3469f678ad4e42d914e54f135e",
+    "mtime": 1787257056.8484485,
+    "ast_hash": "57c4a1c0829112f0acd8d0922812f7e0",
     "semantic_hash": ""
   },
   "src/Foundation/IESEnterprise.SecurityAndAccess/Infrastructure/Persistence/Migrations/20260614122315_UpdateSecuritySchemaForGlobalRoles.Designer.cs": {
@@ -1550,13 +1550,13 @@
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.CampaignManagement/Infrastructure/Services/SmtpEmailDispatcher.cs": {
-    "mtime": 1784671280.9879036,
-    "ast_hash": "5dc37f28b5429bb55c26f337205fb4f9",
+    "mtime": 1787062029.576883,
+    "ast_hash": "9c39957cc4a75ca1094ef76034a22087",
     "semantic_hash": ""
   },
   "src/Foundation/IESEnterprise.SecurityAndAccess/Application/Queries/GetLoginContextQuery.cs": {
-    "mtime": 1783247279.588347,
-    "ast_hash": "b5a5d9a7d9b3e99f2257e9bdd03bdaa5",
+    "mtime": 1786999603.5705235,
+    "ast_hash": "4ac2fa002627cca98f3fd77f237461ad",
     "semantic_hash": ""
   },
   "src/Platform/IESEnterprise.Platform.Multitenancy/AssemblyInfo.cs": {
@@ -1565,8 +1565,8 @@
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.Web/Components/Pages/Dashboard.razor": {
-    "mtime": 1785065878.87923,
-    "ast_hash": "b2013be00a3332e537dbd77b2d7968af",
+    "mtime": 1786436264.2655804,
+    "ast_hash": "cc6b015576390152620ebbcccb0c8bde",
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.Web/Components/Shared/ThemeSwitcher.razor": {
@@ -1640,8 +1640,8 @@
     "semantic_hash": ""
   },
   "src/AuditLog/IESEnterprise.AuditLog/Infrastructure/Persistence/Configurations/AuditEntryConfiguration.cs": {
-    "mtime": 1783376412.3181698,
-    "ast_hash": "ee1e1c711d592d158c9cfbb90ef13456",
+    "mtime": 1785651322.4078228,
+    "ast_hash": "c4ba3f8a620dc3619e6e739c3e5b3a98",
     "semantic_hash": ""
   },
   "src/AuditLog/IESEnterprise.AuditLog/Infrastructure/Persistence/Migrations/20260707061858_InitialAuditSchema.Designer.cs": {
@@ -1660,8 +1660,8 @@
     "semantic_hash": ""
   },
   "src/AuditLog/IESEnterprise.AuditLog/Infrastructure/Persistence/Reporsitories/SqlServerAuditEntryRepository.cs": {
-    "mtime": 1785224069.36097,
-    "ast_hash": "ac51766a48cf07d9de835f760f69e30f",
+    "mtime": 1785653059.3641458,
+    "ast_hash": "141d91939de6b144137c1c8c58291e37",
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.CampaignManagement/Infrastructure/Persistence/Migrations/20260625120300_AddMarketingOutboxTables.Designer.cs": {
@@ -1670,8 +1670,8 @@
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.CustomerRelationship/Application/Commands/CrmAttachmentCommands.cs": {
-    "mtime": 1783080590.6118882,
-    "ast_hash": "beb8327b8fb483fc40a8cf1d71a5a99e",
+    "mtime": 1786043540.530337,
+    "ast_hash": "833e97e507b91daf1f52b298ab170026",
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.CustomerRelationship/Application/StageDocumentRequirements.cs": {
@@ -1845,8 +1845,8 @@
     "semantic_hash": ""
   },
   "src/Platform/IESEnterprise.Platform.Provisioning/Application/Commands/ApproveTenantCommand.cs": {
-    "mtime": 1783669856.9730475,
-    "ast_hash": "517dedc116a485cb7c2013b111bc4183",
+    "mtime": 1787985256.1639485,
+    "ast_hash": "e024cce89472459412f5463f84e65ceb",
     "semantic_hash": ""
   },
   "src/Platform/IESEnterprise.Platform.Provisioning/Application/Commands/CreatePlatformOperatorCommand.cs": {
@@ -1855,8 +1855,8 @@
     "semantic_hash": ""
   },
   "src/Platform/IESEnterprise.Platform.Provisioning/Application/Commands/CreateTenantCommand.cs": {
-    "mtime": 1783374595.572913,
-    "ast_hash": "f5f54aa02ce1cf1592c5c802c58272b1",
+    "mtime": 1787985259.2667854,
+    "ast_hash": "034e6a09881967653f9c2de614d27b2c",
     "semantic_hash": ""
   },
   "src/Platform/IESEnterprise.Platform.Provisioning/Application/Commands/DeprovisionTenantCommand.cs": {
@@ -1875,8 +1875,8 @@
     "semantic_hash": ""
   },
   "src/Platform/IESEnterprise.Platform.Provisioning/Application/Ports/IKeyVaultService.cs": {
-    "mtime": 1783373278.759098,
-    "ast_hash": "bb77e5cc1ca9650fe64f8df3ad010225",
+    "mtime": 1787636596.0394738,
+    "ast_hash": "25153eb95592f2be0780e4057a9800ef",
     "semantic_hash": ""
   },
   "src/Platform/IESEnterprise.Platform.Provisioning/Application/Queries/FindWorkspacesForEmailQuery.cs": {
@@ -1930,8 +1930,8 @@
     "semantic_hash": ""
   },
   "src/Platform/IESEnterprise.Platform.Provisioning/Domain/Aggregates/TenantUserDirectoryEntry.cs": {
-    "mtime": 1783507596.1467202,
-    "ast_hash": "2617925c5f4db9f4add1f8d98338eee6",
+    "mtime": 1787027899.6444268,
+    "ast_hash": "49f00df463511b80439fa2113fdcd6b5",
     "semantic_hash": ""
   },
   "src/Platform/IESEnterprise.Platform.Provisioning/Domain/DomainEvents/PlatformOperatorDomainEvents.cs": {
@@ -1965,8 +1965,8 @@
     "semantic_hash": ""
   },
   "src/Platform/IESEnterprise.Platform.Provisioning/Domain/Ports/Repositories/ITenantUserDirectoryRepository.cs": {
-    "mtime": 1783511088.676843,
-    "ast_hash": "5dd2f3f2566d7ebc9cbfcec0610427e9",
+    "mtime": 1787036679.6803825,
+    "ast_hash": "2a76c9808b68f0c1473ec285d558614c",
     "semantic_hash": ""
   },
   "src/Platform/IESEnterprise.Platform.Provisioning/Domain/Ports/Repositories/ProvisioningRepositories.cs": {
@@ -2010,8 +2010,8 @@
     "semantic_hash": ""
   },
   "src/Platform/IESEnterprise.Platform.Provisioning/Infrastructure/DependencyInjection/ProvisioningExtensions.cs": {
-    "mtime": 1783751772.9683788,
-    "ast_hash": "913c06bfac2e840f313efa734860493b",
+    "mtime": 1787985970.113618,
+    "ast_hash": "ebd05a243a5530501dc5c865a1c0bc3a",
     "semantic_hash": ""
   },
   "src/Platform/IESEnterprise.Platform.Provisioning/Infrastructure/Messaging/ArchiveTenantAfterGracePeriodConsumer.cs": {
@@ -2020,8 +2020,8 @@
     "semantic_hash": ""
   },
   "src/Platform/IESEnterprise.Platform.Provisioning/Infrastructure/Messaging/TenantApprovedConsumer.cs": {
-    "mtime": 1783749199.5090528,
-    "ast_hash": "bd5e2ff6184d88de7c2909c98dd35433",
+    "mtime": 1787638352.918367,
+    "ast_hash": "77126c7e75bf2046a1814af9349db008",
     "semantic_hash": ""
   },
   "src/Platform/IESEnterprise.Platform.Provisioning/Infrastructure/Messaging/TenantSubmittedForApprovalConsumer.cs": {
@@ -2032,11 +2032,6 @@
   "src/Platform/IESEnterprise.Platform.Provisioning/Infrastructure/Messaging/TenantSuspendedConsumer.cs": {
     "mtime": 1783458842.40523,
     "ast_hash": "44ac7f3dc5490c55fb38bb5ab9d6b3c7",
-    "semantic_hash": ""
-  },
-  "src/Platform/IESEnterprise.Platform.Provisioning/Infrastructure/Messaging/UserCreatedDirectoryConsumer.cs": {
-    "mtime": 1783508495.9695296,
-    "ast_hash": "3f3b24e2b2fe2e94f61e3e34907459b6",
     "semantic_hash": ""
   },
   "src/Platform/IESEnterprise.Platform.Provisioning/Infrastructure/Persistence/Configurations/PlatformOperatorConfiguration.cs": {
@@ -2050,8 +2045,8 @@
     "semantic_hash": ""
   },
   "src/Platform/IESEnterprise.Platform.Provisioning/Infrastructure/Persistence/Configurations/TenantUserDirectoryEntryConfiguration.cs": {
-    "mtime": 1783508691.6277108,
-    "ast_hash": "b181cfd12fb3772c45bcc11572a75569",
+    "mtime": 1787040526.7093363,
+    "ast_hash": "13d534b1b5aea179072519eafcd430b3",
     "semantic_hash": ""
   },
   "src/Platform/IESEnterprise.Platform.Provisioning/Infrastructure/Persistence/Migrations/20260704134427_AddTenantGovernanceFields.Designer.cs": {
@@ -2105,13 +2100,13 @@
     "semantic_hash": ""
   },
   "src/Platform/IESEnterprise.Platform.Provisioning/Infrastructure/Persistence/Outbox/IOutboxDispatcher.cs": {
-    "mtime": 1783415692.9908543,
-    "ast_hash": "eeab921330cf154906cd33d1495ae7f3",
+    "mtime": 1787631362.7862515,
+    "ast_hash": "b17201adab55b408a2bbb338b700e5ee",
     "semantic_hash": ""
   },
   "src/Platform/IESEnterprise.Platform.Provisioning/Infrastructure/Persistence/PlatformDbContext.cs": {
-    "mtime": 1783530062.3912592,
-    "ast_hash": "de7baef877e7714ad3962990126b3eb7",
+    "mtime": 1787985970.1296427,
+    "ast_hash": "1a6414d7240620112087cba323938cf0",
     "semantic_hash": ""
   },
   "src/Platform/IESEnterprise.Platform.Provisioning/Infrastructure/Persistence/Repositories/SqlServerTenantRepository.cs": {
@@ -2120,8 +2115,8 @@
     "semantic_hash": ""
   },
   "src/Platform/IESEnterprise.Platform.Provisioning/Infrastructure/Persistence/Repositories/SqlServerTenantUserDirectoryRepository.cs": {
-    "mtime": 1783510794.5409937,
-    "ast_hash": "7478ebd5b320adc0dc7cd18b72a79f47",
+    "mtime": 1787036630.8422756,
+    "ast_hash": "11e604c1dbee2b2760e02af8e3523e5b",
     "semantic_hash": ""
   },
   "src/Platform/IESEnterprise.Platform.Provisioning/Infrastructure/Persistence/SingleRegionConnectionStringProvider.cs": {
@@ -2145,8 +2140,8 @@
     "semantic_hash": ""
   },
   "src/Platform/IESEnterprise.Platform.Provisioning/Infrastructure/Services/NullKeyVaultService.cs": {
-    "mtime": 1783374025.7336936,
-    "ast_hash": "7fdd5308307a6f205afe841f2f463d1f",
+    "mtime": 1787637349.2342904,
+    "ast_hash": "029e78667942f9a21d735239c3b65259",
     "semantic_hash": ""
   },
   "src/Platform/IESEnterprise.Platform.Provisioning/Infrastructure/TenantMigrationOrchestrator.cs": {
@@ -2165,8 +2160,8 @@
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.Api/Endpoints/SalesEndpoints.cs": {
-    "mtime": 1785613636.4707046,
-    "ast_hash": "b2f97f26b513178cb9b8b8719839275f",
+    "mtime": 1786285367.2728643,
+    "ast_hash": "9b5587018f86328550cdbed215ce7a99",
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.Api/Endpoints/TenantEndpoints.cs": {
@@ -2180,8 +2175,8 @@
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.Api/Pages/Workspace.cshtml": {
-    "mtime": 1783679251.0516548,
-    "ast_hash": "2d54896f5eea597f3c9a5ddfef92ae28",
+    "mtime": 1787027598.2796767,
+    "ast_hash": "47ef615a4434bc0a166f3dcd6e5b60b1",
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.Api/Pages/Workspace.cshtml.cs": {
@@ -2200,13 +2195,13 @@
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.Web/Components/Pages/CRM/LeadQualify.razor": {
-    "mtime": 1783188843.8597355,
-    "ast_hash": "201564a00b3df6d75162b2c27622b383",
+    "mtime": 1786799631.880133,
+    "ast_hash": "705415f45c143f218028385e551b0904",
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.Web/Components/Pages/CRM/OpportunityDetail.razor": {
-    "mtime": 1783226008.2712443,
-    "ast_hash": "b61bd7d0ee4fe664302d94a09d361228",
+    "mtime": 1786509733.3060496,
+    "ast_hash": "7a8d64c69f95af6f4b015f1063a34939",
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.Web/Components/Pages/Campaigns/DetailRow.razor": {
@@ -2215,8 +2210,8 @@
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.Web/Components/Pages/Campaigns/SingleSendCampaignDetail.razor": {
-    "mtime": 1784702618.5611184,
-    "ast_hash": "7c110a95e393579841d3bee284488619",
+    "mtime": 1787045803.436988,
+    "ast_hash": "9c5227fcd38c9608da209a6814288326",
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.Web/Components/Pages/Sales/SalesForecast.razor": {
@@ -2240,8 +2235,8 @@
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.Web/Components/Pages/Sales/SalesQuotes.razor": {
-    "mtime": 1785613427.7970333,
-    "ast_hash": "b2487f0f1f7909afbe5585134e6b6d4c",
+    "mtime": 1785704718.8842282,
+    "ast_hash": "667c2549634ff0456c0d98781b3688c7",
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.Web/Components/Pages/Sales/SalesTerritories.razor": {
@@ -2300,8 +2295,8 @@
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.CampaignManagement/Infrastructure/Messaging/CampaignSendWorker.cs": {
-    "mtime": 1784840352.4076698,
-    "ast_hash": "2d0b3310c1f19853c4478417e8dc8b85",
+    "mtime": 1787085343.6533425,
+    "ast_hash": "ff6471128a7ff9a406ff351ac06cf08d",
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.CampaignManagement/Infrastructure/Persistence/MarketingDbContextFactory.cs": {
@@ -2420,8 +2415,8 @@
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.SalesManagement/Application/Commands/ProductCatalogCommand.cs": {
-    "mtime": 1785482831.1811073,
-    "ast_hash": "4ac110d372d30a0edda4fa743d771870",
+    "mtime": 1786271703.6047685,
+    "ast_hash": "35aac3d65d075cffa59a1d5471fa3080",
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.SalesManagement/Domain/Aggregates/Discountschedule.cs": {
@@ -2440,8 +2435,8 @@
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.SalesManagement/Domain/Aggregates/Product.cs": {
-    "mtime": 1785408360.9202588,
-    "ast_hash": "f689c970911d4acba34b1611786cd989",
+    "mtime": 1785879339.0388172,
+    "ast_hash": "da2d6b2ea871cca10974ad2de2f577b9",
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.SalesManagement/Domain/Aggregates/ProductBundle.cs": {
@@ -2460,8 +2455,8 @@
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.SalesManagement/Domain/Aggregates/Tag.cs": {
-    "mtime": 1785408374.3269832,
-    "ast_hash": "3a6888c3098d34eac4b18489813c7e68",
+    "mtime": 1785825772.9350352,
+    "ast_hash": "0dc1258e28d6dd193c08cbf2562b29b0",
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.SalesManagement/Domain/DomainEvents/ProductDomainEvents.cs": {
@@ -2475,8 +2470,8 @@
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.SalesManagement/Domain/Ports/Repositories/ProductRepositories.cs": {
-    "mtime": 1785497512.5018241,
-    "ast_hash": "d4554661755efb21790c847ebec9bd45",
+    "mtime": 1785795579.3092737,
+    "ast_hash": "f992aaacdc794c33aa406559ffc8c887",
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.SalesManagement/Domain/Services/PricingEngine.cs": {
@@ -2490,8 +2485,8 @@
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.SalesManagement/Domain/ValueObjects/ProductValueObjects.cs": {
-    "mtime": 1785408376.3672678,
-    "ast_hash": "6a4f34b1f9356da2063d3360a9677900",
+    "mtime": 1785795583.3973508,
+    "ast_hash": "8d778879c6f216e263418e6b22269fe3",
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.SalesManagement/Infrastructure/Messaging/LeadConvertedConsumer.cs": {
@@ -2515,13 +2510,13 @@
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.SalesManagement/Infrastructure/Persistence/Configurations/ProductCategoryConfiguration.cs": {
-    "mtime": 1785482748.6700122,
-    "ast_hash": "e2398dfa938a4e4165dfebf7cade1a4e",
+    "mtime": 1785844821.4803996,
+    "ast_hash": "8116d2db8894dbcc8dd7e35799f9d512",
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.SalesManagement/Infrastructure/Persistence/Configurations/ProductDbConfigurations.cs": {
-    "mtime": 1785493259.743653,
-    "ast_hash": "b0add18adb2c2110bd0c7a0492224ba8",
+    "mtime": 1785994744.3449957,
+    "ast_hash": "c0edf3f4264c2a8b077afb76292ff9b1",
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.SalesManagement/Infrastructure/Persistence/Configurations/SalesCPQValueConverters.cs": {
@@ -2555,8 +2550,8 @@
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.SalesManagement/Infrastructure/Persistence/Migrations/20260721221410_AddPriceRulesAndDiscountSchedules.cs": {
-    "mtime": 1784672050.4943228,
-    "ast_hash": "a7c9c96bf3efc5f7f87979a5e7ca050b",
+    "mtime": 1787687707.2764628,
+    "ast_hash": "8ae5b0666a954c7c15713ce7fced0121",
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.SalesManagement/Infrastructure/Persistence/Migrations/20260722111814_AddQuoteDiscountTrackingFields.Designer.cs": {
@@ -2640,8 +2635,8 @@
     "semantic_hash": ""
   },
   "src/Engagement/IESEnterprise.SalesManagement/Infrastructure/Persistence/Repositories/SqlServerProductRepositories.cs": {
-    "mtime": 1785497512.5137017,
-    "ast_hash": "bd3a40c9819983459e491dae05bce2f6",
+    "mtime": 1786187691.9858024,
+    "ast_hash": "801f05b15d243b9505dd14261cb3f65b",
     "semantic_hash": ""
   },
   "src/Financial/IESEnterprise.FinancialLedger/Infrastructure/Persistence/Migrations/20260713194237_AddTenantRlsPolicyLedger.Designer.cs": {
@@ -2710,8 +2705,8 @@
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.Api/Endpoints/ProductCatalogEndpoints.cs": {
-    "mtime": 1785492348.5183053,
-    "ast_hash": "3676b637ae640d46f0473991d5cb3fcf",
+    "mtime": 1785995580.513625,
+    "ast_hash": "1b61bef095f22e8fa8c274237cd9fd83",
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.Api/Endpoints/TenantAdminSetupEndpoints.cs": {
@@ -2720,8 +2715,8 @@
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.Api/Seed/TenantAdminSeeder.cs": {
-    "mtime": 1784447937.6619642,
-    "ast_hash": "60e8258f05383a024e6171ceb873d63e",
+    "mtime": 1787036561.240086,
+    "ast_hash": "f82a01798e7b941b2ca1818018d31698",
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.OpsPortal/Components/Pages/Tenants/CreateAdminUserDialog.razor": {
@@ -2730,18 +2725,18 @@
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.Web/Components/Pages/Campaigns/EmailTemplates.razor": {
-    "mtime": 1785313509.9813468,
-    "ast_hash": "e2f34c8ebfb393a5efc297662c975d9c",
+    "mtime": 1787256892.0218368,
+    "ast_hash": "f2e97a50dffa572d052c76f6ec48cce9",
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.Web/Components/Pages/Sales/AddQuoteLineForm.razor": {
-    "mtime": 1785615101.5951858,
-    "ast_hash": "04cd0341c13a9d44fb2c765429ee288a",
+    "mtime": 1786306304.6844132,
+    "ast_hash": "a343667530f16677e4b630d50599d1cb",
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.Web/Components/Pages/Sales/PriceBooks.razor": {
-    "mtime": 1785597138.6641219,
-    "ast_hash": "7766942f4da9c00db0810e19ca342b90",
+    "mtime": 1786304178.1615088,
+    "ast_hash": "3dbbf190dc44e2917bd1f0a872ebd1c7",
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.Web/Components/Pages/Sales/PricingRules.razor": {
@@ -2750,8 +2745,8 @@
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.Web/Components/Pages/Sales/ProductCatalog.razor": {
-    "mtime": 1785606684.124681,
-    "ast_hash": "325251240e5eece642bb6a9946aa8459",
+    "mtime": 1786436871.5836153,
+    "ast_hash": "1ce9c45ade47b5e59bf705cbf36c35fe",
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.Web/Components/Pages/Sales/ProductDetail.razor": {
@@ -2760,8 +2755,8 @@
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.Web/Components/Pages/Sales/ProductWorkspace.razor": {
-    "mtime": 1785600961.845363,
-    "ast_hash": "f0c120cacbd08059a53f93eef70dc48a",
+    "mtime": 1786267691.044104,
+    "ast_hash": "32e674772586a1e1bbfaf2ea0be3b637",
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.Web/Components/Pages/Sales/QuoteDetail.razor": {
@@ -2770,8 +2765,8 @@
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.Web/Components/Pages/Sales/QuoteWorkspace.razor": {
-    "mtime": 1785612027.8494346,
-    "ast_hash": "76d4226bee85f5a2c363c2993985354d",
+    "mtime": 1786436869.636762,
+    "ast_hash": "dac15df2ffdd18d9eea1a5c4cf618d78",
     "semantic_hash": ""
   },
   "src/Presentation/IESEnterprise.Web/Components/Shared/InfoField.razor": {
@@ -2787,6 +2782,446 @@
   "src/Presentation/IESEnterprise.Web/Models/AddQuoteLineFormResult.cs": {
     "mtime": 1785601463.1900895,
     "ast_hash": "72ada563bb7af49c6828c044f63ad018",
+    "semantic_hash": ""
+  },
+  "src/Engagement/IESEnterprise.CampaignManagement/Infrastructure/Endpoints/EmailTrackingEndpoints.cs": {
+    "mtime": 1787085938.483061,
+    "ast_hash": "adf00caa5a64de8922b9dea231d3b443",
+    "semantic_hash": ""
+  },
+  "src/Engagement/IESEnterprise.CampaignManagement/Infrastructure/Persistence/Migrations/20260818205356_AddCampaignSendAttemptOpenTracking.Designer.cs": {
+    "mtime": 1787086436.828047,
+    "ast_hash": "ea2f670bb6d5ef48a1c6ebabdc918280",
+    "semantic_hash": ""
+  },
+  "src/Engagement/IESEnterprise.CampaignManagement/Infrastructure/Persistence/Migrations/20260818205356_AddCampaignSendAttemptOpenTracking.cs": {
+    "mtime": 1787086436.828047,
+    "ast_hash": "a2fa9aca72c0dff082b844be58d7eb66",
+    "semantic_hash": ""
+  },
+  "src/Engagement/IESEnterprise.CampaignManagement/Infrastructure/Services/ContactEmailResolver.cs": {
+    "mtime": 1787048845.3859677,
+    "ast_hash": "2de2ab5831f331c54756edd2043305bf",
+    "semantic_hash": ""
+  },
+  "src/Engagement/IESEnterprise.CampaignManagement/Infrastructure/Services/EmailTemplateRenderer.cs": {
+    "mtime": 1787048834.5842826,
+    "ast_hash": "5cac027b177cfebb114f9362955d544d",
+    "semantic_hash": ""
+  },
+  "src/Engagement/IESEnterprise.CampaignManagement/Infrastructure/Services/EmailTrackingHtml.cs": {
+    "mtime": 1787085304.853312,
+    "ast_hash": "f7b9008e70338fa955dcd58c2cf55c25",
+    "semantic_hash": ""
+  },
+  "src/Engagement/IESEnterprise.CustomerRelationship/Infrastructure/Persistence/Migrations/20260820201831_AddCampaignResponseIdToLeads.Designer.cs": {
+    "mtime": 1787257111.869594,
+    "ast_hash": "eaba64f483d5e550eade040255b36d8a",
+    "semantic_hash": ""
+  },
+  "src/Engagement/IESEnterprise.CustomerRelationship/Infrastructure/Persistence/Migrations/20260820201831_AddCampaignResponseIdToLeads.cs": {
+    "mtime": 1787257111.868633,
+    "ast_hash": "e1e23d52e00bcb9e4a4378fed839a41d",
+    "semantic_hash": ""
+  },
+  "src/Engagement/IESEnterprise.SalesManagement/Domain/Aggregates/ProductTag.cs": {
+    "mtime": 1785825696.0648112,
+    "ast_hash": "b2979d5160f6b9072b14faae460aa173",
+    "semantic_hash": ""
+  },
+  "src/Engagement/IESEnterprise.SalesManagement/Domain/Aggregates/UnitofMeasure.cs": {
+    "mtime": 1785823628.2665098,
+    "ast_hash": "ba9add4d5363fbb4627f9095fd0ab355",
+    "semantic_hash": ""
+  },
+  "src/Engagement/IESEnterprise.SalesManagement/Infrastructure/Persistence/Migrations/20260802171830_AddQuoteDocumentNumberFields.Designer.cs": {
+    "mtime": 1785691110.5102036,
+    "ast_hash": "96a11428eadb1b2925cbfb30e143e2fb",
+    "semantic_hash": ""
+  },
+  "src/Engagement/IESEnterprise.SalesManagement/Infrastructure/Persistence/Migrations/20260802171830_AddQuoteDocumentNumberFields.cs": {
+    "mtime": 1785691110.5091214,
+    "ast_hash": "6d27c7ce517e9d2eb5f82de69604ab49",
+    "semantic_hash": ""
+  },
+  "src/Engagement/IESEnterprise.SalesManagement/Infrastructure/Persistence/Migrations/20260804065652_AddUnitOfMeasureLookup.Designer.cs": {
+    "mtime": 1785826612.4627092,
+    "ast_hash": "0f66bb928015d075198e8fac4ee86830",
+    "semantic_hash": ""
+  },
+  "src/Engagement/IESEnterprise.SalesManagement/Infrastructure/Persistence/Migrations/20260804065652_AddUnitOfMeasureLookup.cs": {
+    "mtime": 1785826612.4627092,
+    "ast_hash": "b8289de55759b76b9ae5c540331cdcd2",
+    "semantic_hash": ""
+  },
+  "src/Engagement/IESEnterprise.SalesManagement/Infrastructure/Persistence/Migrations/20260806054008_AddIsBundleToProducts.Designer.cs": {
+    "mtime": 1785994808.7387474,
+    "ast_hash": "617679eddbe1435fbaf73ee9eb9b1426",
+    "semantic_hash": ""
+  },
+  "src/Engagement/IESEnterprise.SalesManagement/Infrastructure/Persistence/Migrations/20260806054008_AddIsBundleToProducts.cs": {
+    "mtime": 1785994808.7387474,
+    "ast_hash": "af50a1126166a2543142c19b2c8a4bb4",
+    "semantic_hash": ""
+  },
+  "src/Foundation/IESEnterprise.EnterpriseStructure/Domain/Aggregates/DocumentNumberingConfig.cs": {
+    "mtime": 1785686244.1495278,
+    "ast_hash": "75685d5ea6da7105f9c01e09833a54a5",
+    "semantic_hash": ""
+  },
+  "src/Foundation/IESEnterprise.EnterpriseStructure/Domain/DomainEvents/DocumentNumberingDomainEvents.cs": {
+    "mtime": 1785686607.2933853,
+    "ast_hash": "8583c2309d18407768a11eab2e3cdcd8",
+    "semantic_hash": ""
+  },
+  "src/Foundation/IESEnterprise.EnterpriseStructure/Infrastructure/Persistence/Configurations/DocumentNumberingConfigConfiguration.cs": {
+    "mtime": 1785686270.1441143,
+    "ast_hash": "1771c5e00fe33cf22cc683f3a333f267",
+    "semantic_hash": ""
+  },
+  "src/Foundation/IESEnterprise.EnterpriseStructure/Infrastructure/Persistence/Migrations/20260802164359_AddDocumentNumberingConfig.Designer.cs": {
+    "mtime": 1785689039.7894013,
+    "ast_hash": "39c5d4b4f400eabde90a784b2405d38f",
+    "semantic_hash": ""
+  },
+  "src/Foundation/IESEnterprise.EnterpriseStructure/Infrastructure/Persistence/Migrations/20260802164359_AddDocumentNumberingConfig.cs": {
+    "mtime": 1785689039.7894013,
+    "ast_hash": "652353cf2897f41991984c8b75968f11",
+    "semantic_hash": ""
+  },
+  "src/Foundation/IESEnterprise.SecurityAndAccess/Application/Commands/ForcedPasswordChangeCommand.cs": {
+    "mtime": 1786997963.7348387,
+    "ast_hash": "a6b8dac1e47e359942c2f664ef44019b",
+    "semantic_hash": ""
+  },
+  "src/Foundation/IESEnterprise.SecurityAndAccess/Application/Commands/PasswordResetCommands.cs": {
+    "mtime": 1787911619.063755,
+    "ast_hash": "0f6f6d8f89b4d3a14c6f15c3d9f07f34",
+    "semantic_hash": ""
+  },
+  "src/Foundation/IESEnterprise.SecurityAndAccess/Domain/Aggregates/PasswordResetToken.cs": {
+    "mtime": 1787912287.7920976,
+    "ast_hash": "14812881e89100372871e3a56ce371b9",
+    "semantic_hash": ""
+  },
+  "src/Foundation/IESEnterprise.SecurityAndAccess/Domain/Ports/Repositories/PasswordResetTokenRepositories.cs": {
+    "mtime": 1787912062.7314618,
+    "ast_hash": "210bebd7b237db8c3fd2d84c65b1eee8",
+    "semantic_hash": ""
+  },
+  "src/Foundation/IESEnterprise.SecurityAndAccess/Infrastructure/Persistence/Migrations/20260825094715_SyncSecurityModelPendingChanges.Designer.cs": {
+    "mtime": 1787651235.861529,
+    "ast_hash": "19d0139eb993125adfb360f575d1f8dd",
+    "semantic_hash": ""
+  },
+  "src/Foundation/IESEnterprise.SecurityAndAccess/Infrastructure/Persistence/Migrations/20260825094715_SyncSecurityModelPendingChanges.cs": {
+    "mtime": 1787651243.732142,
+    "ast_hash": "da1cea2c84e038225d2bbeb8053c4545",
+    "semantic_hash": ""
+  },
+  "src/Foundation/IESEnterprise.SecurityAndAccess/Infrastructure/Persistence/Migrations/20260828101916_AddPasswordResetTokens.Designer.cs": {
+    "mtime": 1787912356.4920387,
+    "ast_hash": "5066e3a1e316dba078c02b91a9fbb4bb",
+    "semantic_hash": ""
+  },
+  "src/Foundation/IESEnterprise.SecurityAndAccess/Infrastructure/Persistence/Migrations/20260828101916_AddPasswordResetTokens.cs": {
+    "mtime": 1787912356.4920387,
+    "ast_hash": "4ab73e9fc46a140583665fdae620acaf",
+    "semantic_hash": ""
+  },
+  "src/Foundation/IESEnterprise.SecurityAndAccess/Infrastructure/Persistence/Outbox/IOutboxDispatcher.cs": {
+    "mtime": 1787630910.526698,
+    "ast_hash": "a70c9cd5c4ecf07d9bab1a81c8979417",
+    "semantic_hash": ""
+  },
+  "src/Foundation/IESEnterprise.SecurityAndAccess/Infrastructure/Persistence/Repositories/SqlServerPasswordResetTokenRepositories.cs": {
+    "mtime": 1787912287.8075385,
+    "ast_hash": "d36095b251c78806e86e077506eb1b64",
+    "semantic_hash": ""
+  },
+  "src/Platform/IESEnterprise.Platform.Provisioning/Application/Commands/AccessRequestCommands.cs": {
+    "mtime": 1787986974.166213,
+    "ast_hash": "75956d4b3d114eb805f26d0b6fc8e0ca",
+    "semantic_hash": ""
+  },
+  "src/Platform/IESEnterprise.Platform.Provisioning/Application/Ports/IIsolatedDatabaseProvisioner.cs": {
+    "mtime": 1787636165.608888,
+    "ast_hash": "a57788d3d4c2b1f1ba5cbe2c0474a9cd",
+    "semantic_hash": ""
+  },
+  "src/Platform/IESEnterprise.Platform.Provisioning/Application/Queries/GetTenantStatusQuery.cs": {
+    "mtime": 1786962277.5083668,
+    "ast_hash": "346e87c700062dc23b08df4d1eedcd7b",
+    "semantic_hash": ""
+  },
+  "src/Platform/IESEnterprise.Platform.Provisioning/Domain/Aggregates/AccessRequest.cs": {
+    "mtime": 1787984537.9536574,
+    "ast_hash": "69af0a781a06377276c0ed2c1f91e77b",
+    "semantic_hash": ""
+  },
+  "src/Platform/IESEnterprise.Platform.Provisioning/Domain/Ports/Repositories/AccessRequestRepositories.cs": {
+    "mtime": 1787985970.1613955,
+    "ast_hash": "17891bbd464af30979a0de239edb96b1",
+    "semantic_hash": ""
+  },
+  "src/Platform/IESEnterprise.Platform.Provisioning/Infrastructure/Persistence/Configurations/AccessRequestConfiguration.cs": {
+    "mtime": 1787984989.023919,
+    "ast_hash": "c8e1569d0f2a609fb79c0360b008d1ff",
+    "semantic_hash": ""
+  },
+  "src/Platform/IESEnterprise.Platform.Provisioning/Infrastructure/Persistence/Configurations/TenantSecretConfiguration.cs": {
+    "mtime": 1787635003.0003655,
+    "ast_hash": "9d3cb56f87242897ae856a333f5c7cf4",
+    "semantic_hash": ""
+  },
+  "src/Platform/IESEnterprise.Platform.Provisioning/Infrastructure/Persistence/Migrations/20260825052126_AddTenantSecretsTable.Designer.cs": {
+    "mtime": 1787635286.2402527,
+    "ast_hash": "df293ba07b43579423a739561dbf0c05",
+    "semantic_hash": ""
+  },
+  "src/Platform/IESEnterprise.Platform.Provisioning/Infrastructure/Persistence/Migrations/20260825052126_AddTenantSecretsTable.cs": {
+    "mtime": 1787635286.2402527,
+    "ast_hash": "db6b017e52ea10b2a662777eee7e9c11",
+    "semantic_hash": ""
+  },
+  "src/Platform/IESEnterprise.Platform.Provisioning/Infrastructure/Persistence/Migrations/20260829064715_AddAccessRequests.Designer.cs": {
+    "mtime": 1787986035.1581666,
+    "ast_hash": "2fe4f4232f30cd86f05c24d7474d8695",
+    "semantic_hash": ""
+  },
+  "src/Platform/IESEnterprise.Platform.Provisioning/Infrastructure/Persistence/Migrations/20260829064715_AddAccessRequests.cs": {
+    "mtime": 1787986035.1581666,
+    "ast_hash": "cc1e06245663f82233bd9a2964888c6a",
+    "semantic_hash": ""
+  },
+  "src/Platform/IESEnterprise.Platform.Provisioning/Infrastructure/Persistence/Repositories/SqlServerAccessRequestRepositories.cs": {
+    "mtime": 1787985970.1456292,
+    "ast_hash": "4f5607382dd9f18b9cf60b3f6b4699f4",
+    "semantic_hash": ""
+  },
+  "src/Platform/IESEnterprise.Platform.Provisioning/Infrastructure/Services/SqlServerIsolatedDatabaseProvisioner.cs": {
+    "mtime": 1787636414.8368533,
+    "ast_hash": "db91e3cd3f18991ece08eb968eaa31b6",
+    "semantic_hash": ""
+  },
+  "src/Platform/IESEnterprise.Platform.Provisioning/Infrastructure/Services/SqlServerKeyVaultService.cs": {
+    "mtime": 1787635191.2870767,
+    "ast_hash": "04ab508e3561e51a0c1be3043972f44a",
+    "semantic_hash": ""
+  },
+  "src/Platform/IESEnterprise.Platform.Provisioning/Infrastructure/Services/TenantSecret.cs": {
+    "mtime": 1787634965.4160912,
+    "ast_hash": "d97dbb72112685ec9faa744202d21e20",
+    "semantic_hash": ""
+  },
+  "src/Presentation/IESEnterprise.Api/Auth/BrandTokens.cs": {
+    "mtime": 1787824246.2069957,
+    "ast_hash": "25289cfbb4b1c820605e75f524536186",
+    "semantic_hash": ""
+  },
+  "src/Presentation/IESEnterprise.Api/Endpoints/AccessRequestEndpoints.cs": {
+    "mtime": 1787986758.9608262,
+    "ast_hash": "15b058de25eff49cf1cc0233e5e7e164",
+    "semantic_hash": ""
+  },
+  "src/Presentation/IESEnterprise.Api/Messaging/UserCreatedDirectoryConsumer.cs": {
+    "mtime": 1787221773.823766,
+    "ast_hash": "e656eb0d21f86a0176c2327bf710fa1e",
+    "semantic_hash": ""
+  },
+  "src/Presentation/IESEnterprise.McpServer/IESEnterprise.McpServer.csproj": {
+    "mtime": 1786079121.9984362,
+    "ast_hash": "5ac61d99e6c4b72c6059ff6ca802d143",
+    "semantic_hash": ""
+  },
+  "src/Presentation/IESEnterprise.McpServer/McpToolContext.cs": {
+    "mtime": 1786269418.8215396,
+    "ast_hash": "d0189fa7bb6153a30d5ffb327c5ed87a",
+    "semantic_hash": ""
+  },
+  "src/Presentation/IESEnterprise.McpServer/Program.cs": {
+    "mtime": 1786097217.5048027,
+    "ast_hash": "abed5e881eebd032f5ce1b7060864b1c",
+    "semantic_hash": ""
+  },
+  "src/Presentation/IESEnterprise.McpServer/Prompts/CrmPrompts.cs": {
+    "mtime": 1786078864.303957,
+    "ast_hash": "7a221a9c13545caab33ed9193fa4b97c",
+    "semantic_hash": ""
+  },
+  "src/Presentation/IESEnterprise.McpServer/Properties/launchSettings.json": {
+    "mtime": 1786003950.1271982,
+    "ast_hash": "34875e1893382388b347c5a5954c0876",
+    "semantic_hash": ""
+  },
+  "src/Presentation/IESEnterprise.McpServer/Services/McpApiClient.cs": {
+    "mtime": 1787551252.8547025,
+    "ast_hash": "ff559daec16471670f496da129152134",
+    "semantic_hash": ""
+  },
+  "src/Presentation/IESEnterprise.McpServer/Services/McpTokenService.cs": {
+    "mtime": 1786006025.2909174,
+    "ast_hash": "4e129a2657ce474624c073ba22f82b22",
+    "semantic_hash": ""
+  },
+  "src/Presentation/IESEnterprise.McpServer/Tools/CampaignTools.cs": {
+    "mtime": 1787551073.2980475,
+    "ast_hash": "6f21b18ec2e173fdfc5872c497938bae",
+    "semantic_hash": ""
+  },
+  "src/Presentation/IESEnterprise.McpServer/Tools/CrmResources.cs": {
+    "mtime": 1786223390.4376552,
+    "ast_hash": "99024706ec9829641d61b9ac577cfbd0",
+    "semantic_hash": ""
+  },
+  "src/Presentation/IESEnterprise.McpServer/Tools/CrmTools.cs": {
+    "mtime": 1786223398.7249382,
+    "ast_hash": "009b49690dcd5e3b36dcf1d6d65379ef",
+    "semantic_hash": ""
+  },
+  "src/Presentation/IESEnterprise.McpServer/Tools/DiagnosticsTools.cs": {
+    "mtime": 1786011133.094071,
+    "ast_hash": "7f5917c873f8266046b6e16282210331",
+    "semantic_hash": ""
+  },
+  "src/Presentation/IESEnterprise.McpServer/Tools/SalesTools.cs": {
+    "mtime": 1786302618.6319518,
+    "ast_hash": "6cebaf5c45c3dd48c5d941a42ae1f878",
+    "semantic_hash": ""
+  },
+  "src/Presentation/IESEnterprise.McpServer/appsettings.Development.json": {
+    "mtime": 1786003950.0751822,
+    "ast_hash": "804b473502a4c415cf75db61c56c32aa",
+    "semantic_hash": ""
+  },
+  "src/Presentation/IESEnterprise.McpServer/appsettings.json": {
+    "mtime": 1786003950.0961814,
+    "ast_hash": "f7e65dde4e5533740a0d57ac9355c0e8",
+    "semantic_hash": ""
+  },
+  "src/Presentation/IESEnterprise.OpsPortal/Components/Pages/AccessRequests.razor": {
+    "mtime": 1788005197.4392712,
+    "ast_hash": "d0969f7068fb5db27bb851ad49df7298",
+    "semantic_hash": ""
+  },
+  "src/Presentation/IESEnterprise.Web/Auth/ActiveBusinessUnitAccessor.cs": {
+    "mtime": 1786302129.389993,
+    "ast_hash": "0af5e13a803d3701e81651079b8f1b6d",
+    "semantic_hash": ""
+  },
+  "src/Presentation/IESEnterprise.Web/Components/Pages/Ai/AiActionConfirmDialog.razor": {
+    "mtime": 1786269219.45845,
+    "ast_hash": "f2302288eccd8ef1a5acf6cb311c4947",
+    "semantic_hash": ""
+  },
+  "src/Presentation/IESEnterprise.Web/Components/Pages/Enterprise/DocumentNumbering.razor": {
+    "mtime": 1785705665.0651789,
+    "ast_hash": "130345f512825307a3a006789b97f40f",
+    "semantic_hash": ""
+  },
+  "src/Presentation/IESEnterprise.Web/Components/Pages/Sales/CreateProduct.razor": {
+    "mtime": 1786016273.991084,
+    "ast_hash": "8ca9c7b1b0bb5033f1c9d901b44e3856",
+    "semantic_hash": ""
+  },
+  "src/Presentation/IESEnterprise.Web/Components/Pages/Sales/PriceBookDetail.razor": {
+    "mtime": 1786304184.6871645,
+    "ast_hash": "82a70b29cf45a183585938a4b5319f35",
+    "semantic_hash": ""
+  },
+  "src/Presentation/IESEnterprise.Web/Components/Shared/AiAssistPanel.razor": {
+    "mtime": 1786355876.5368912,
+    "ast_hash": "a7362827eb4cab51600b8d994aabc8d2",
+    "semantic_hash": ""
+  },
+  "src/Presentation/IESEnterprise.Web/Components/Shared/AiAssistSlidePanel.razor": {
+    "mtime": 1786513998.1878963,
+    "ast_hash": "5abf3b5f6686603ff7722cec93fafe84",
+    "semantic_hash": ""
+  },
+  "src/Presentation/IESEnterprise.Web/Services/AI/AiAssistOrchestrator.cs": {
+    "mtime": 1786443334.2682917,
+    "ast_hash": "00cb1cd599279b76328a0a9a279f614e",
+    "semantic_hash": ""
+  },
+  "src/Presentation/IESEnterprise.Web/Services/AI/AiQuickAction.cs": {
+    "mtime": 1786345103.2184432,
+    "ast_hash": "bc7745c170f20ff5f7db30d6d8af98c2",
+    "semantic_hash": ""
+  },
+  "src/Presentation/IESEnterprise.Web/Services/AI/AiToolRegistry.cs": {
+    "mtime": 1786305101.7686276,
+    "ast_hash": "a3bbfcb6ddb1b89c0dd66f4890c0bb3b",
+    "semantic_hash": ""
+  },
+  "src/Presentation/IESEnterprise.Web/Services/AI/ClaudeCompletionService.cs": {
+    "mtime": 1786443426.1877,
+    "ast_hash": "8f32bae064997ec791abeca3cd84e453",
+    "semantic_hash": ""
+  },
+  "src/Presentation/IESEnterprise.Web/Services/AI/IAiCompletionService.cs": {
+    "mtime": 1786443334.24537,
+    "ast_hash": "66163448859faaa0e5071d0d66001edf",
+    "semantic_hash": ""
+  },
+  "src/Presentation/IESEnterprise.Web/Services/AI/IAiWriteConfirmationService.cs": {
+    "mtime": 1786267100.5701203,
+    "ast_hash": "c67d2b2fac019d6d29a6cb34cd1e6f6a",
+    "semantic_hash": ""
+  },
+  "src/Presentation/IESEnterprise.Web/Services/AI/McpWebClient.cs": {
+    "mtime": 1786269219.5244522,
+    "ast_hash": "e433386d5cbfe872a1296f1c028f4b82",
+    "semantic_hash": ""
+  },
+  "src/Presentation/IESEnterprise.Web/Services/AI/OllamaCompletionService.cs": {
+    "mtime": 1787549769.1799364,
+    "ast_hash": "13a3f10386e2b14e0a2b4ad6acbf848d",
+    "semantic_hash": ""
+  },
+  "src/Presentation/IESEnterprise.Web/Services/AI/RadzenDialogWriteConfirmationService.cs": {
+    "mtime": 1786269219.4734492,
+    "ast_hash": "86995cb4db61b646af7457a9d13e1f0f",
+    "semantic_hash": ""
+  },
+  "run_log.txt": {
+    "mtime": 1787637627.443875,
+    "ast_hash": "c03aa56a086c352f15227fe7758aafe2",
+    "semantic_hash": ""
+  },
+  "run_log2.txt": {
+    "mtime": 1787637727.8835702,
+    "ast_hash": "7b97141f812a734be365631e3d60a565",
+    "semantic_hash": ""
+  },
+  "src/Presentation/IESEnterprise.Api/test-pixel.png": {
+    "mtime": 1787135401.933147,
+    "ast_hash": "35774e65390728c6210209bf2d796d51",
+    "semantic_hash": ""
+  },
+  "src/Presentation/IESEnterprise.Api/wwwroot/branding/1ClarionSphere CRM Login banner.png": {
+    "mtime": 1787931337.1653059,
+    "ast_hash": "b6e0b967eb5d3b903d66038a8577bc7c",
+    "semantic_hash": ""
+  },
+  "src/Presentation/IESEnterprise.Api/wwwroot/branding/ClarionSphere CRM Login banner.png": {
+    "mtime": 1788008926.662328,
+    "ast_hash": "a1053f54709efa306e616e57496ff655",
+    "semantic_hash": ""
+  },
+  "src/Presentation/IESEnterprise.Api/wwwroot/branding/ClarionSphere CRM Login banner2.png": {
+    "mtime": 1787932568.4583607,
+    "ast_hash": "c6132760b0341f5aa0ee30610da8e798",
+    "semantic_hash": ""
+  },
+  "src/Presentation/IESEnterprise.Api/wwwroot/branding/ClarionSuite CRM Logo.png": {
+    "mtime": 1786882294.5170643,
+    "ast_hash": "7e8ba6334554a4b3013a7a72db3a5b39",
+    "semantic_hash": ""
+  },
+  "src/Presentation/IESEnterprise.Api/wwwroot/branding/logo-banner.svg": {
+    "mtime": 1786944082.958224,
+    "ast_hash": "948f2f1a3c52d97939f03ab59422e96b",
     "semantic_hash": ""
   }
 }

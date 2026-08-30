@@ -57,6 +57,7 @@ public sealed class TenantResolutionMiddleware
         "/connect",               // OpenIddict OIDC endpoints (/connect/authorize etc.)
         "/ops",                   // OpsPortal API — not tenant-scoped
         "/api/tenants",           // Provisioning endpoints — platform-level, not tenant-scoped
+         "/api/access-requests",  // no TenantId, no EF query filter dependency.
         "/_aspire",               // Aspire dashboard
         "/_blazor",               // Blazor Server SignalR hub
         "/_framework",            // Blazor framework JS bootstrap

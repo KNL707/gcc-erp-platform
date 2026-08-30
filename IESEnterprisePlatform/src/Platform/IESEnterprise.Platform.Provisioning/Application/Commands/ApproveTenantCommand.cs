@@ -28,3 +28,4 @@ internal sealed class ApproveTenantHandler(
         return Unit.Value;
     }
 }
+

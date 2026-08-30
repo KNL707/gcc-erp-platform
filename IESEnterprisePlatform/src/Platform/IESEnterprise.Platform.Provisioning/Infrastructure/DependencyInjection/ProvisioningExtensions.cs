@@ -45,6 +45,7 @@ public static class ProvisioningExtensions
         // R2 — Subdomain-First Tenant Resolution: central directory read-model
         services.AddScoped<ITenantUserDirectoryRepository, SqlServerTenantUserDirectoryRepository>();
 
+        services.AddScoped<IAccessRequestRepository, SqlServerAccessRequestRepository>();
 
         // Session 4 — regional connection string resolution. Stub only: always
         // resolves to the single existing "Platform" connection regardless of

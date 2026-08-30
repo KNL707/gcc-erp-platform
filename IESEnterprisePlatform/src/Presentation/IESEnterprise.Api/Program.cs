@@ -452,7 +452,7 @@ app.MapSalesEndpoints();
 app.MapProductCatalogEndpoints();
 app.MapSecurityEndpoints();
 app.MapWorkspaceLookupEndpoints();
-
+app.MapAccessRequestEndpoints();
 // ── GET /connect/authorize ────────────────────────────────────────────────────
 app.MapGet("/connect/authorize", async (HttpContext ctx) =>
 {
@@ -814,6 +814,51 @@ app.MapPost("/account/login/change-password", async (HttpContext ctx) =>
 
     return Results.Redirect(returnUrl);
 })
+.DisableAntiforgery();
+
+app.MapPost("/account/request-access", async (HttpContext ctx, IMediator mediator) =>
+{
+    var form = await ctx.Request.ReadFormAsync();
+    var fullName = form["fullName"].ToString().Trim();
+    var email = form["email"].ToString().Trim();
+    var companyName = form["companyName"].ToString().Trim();
+    var message = form["message"].ToString();
+
+    if (string.IsNullOrWhiteSpace(fullName) || string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(companyName))
+        return Results.Ok(new { success = false, message = "Please fill in all required fields." });
+
+    await mediator.Send(new SubmitAccessRequestCommand(fullName, email, companyName,
+        string.IsNullOrWhiteSpace(message) ? null : message), ctx.RequestAborted);
+
+    // Admin notification — confirmed in scope (Q6). Best-effort: a failed
+    // notification email must never block the submission itself succeeding.
+    try
+    {
+        var dispatcher = ctx.RequestServices.GetRequiredService<IESEnterprise.CampaignManagement.Application.Services.IEmailDispatcher>();
+        var adminEmail = ctx.RequestServices.GetRequiredService<IConfiguration>()["Tenancy:AccessRequestNotifyEmail"];
+        if (!string.IsNullOrWhiteSpace(adminEmail))
+        {
+            await dispatcher.SendDirectAsync(
+                adminEmail,
+                "New ClarionSphere access request",
+                $"<p><strong>{System.Net.WebUtility.HtmlEncode(fullName)}</strong> ({System.Net.WebUtility.HtmlEncode(email)}) " +
+                $"from <strong>{System.Net.WebUtility.HtmlEncode(companyName)}</strong> has requested access.</p>" +
+                $"<p>{System.Net.WebUtility.HtmlEncode(message ?? "(no message)")}</p>" +
+                "<p>Review in OpsPortal → Access Requests.</p>",
+                Guid.Empty, // no tenant — this is a platform-level notification
+                ctx.RequestAborted);
+        }
+    }
+    catch (Exception ex)
+    {
+        ctx.RequestServices.GetRequiredService<ILoggerFactory>()
+            .CreateLogger("RequestAccess").LogWarning(ex, "Access-request admin notification email failed to send.");
+    }
+
+    return Results.Ok(new { success = true, message = "Thanks — we'll be in touch." });
+})
+.RequireRateLimiting("WorkspaceLookup") // reused — same anonymous-abuse posture, no need for a new policy
+.AllowAnonymous()
 .DisableAntiforgery();
 
 // ── GET/POST /callback/login/external — external IdP redirects back here ────
@@ -1329,6 +1374,71 @@ static string BuildResetPasswordHtml(string token, string tenantId, string error
 
 app.MapGet("/account/forgot-password", () => Results.Content(BuildForgotPasswordHtml(), "text/html"));
 
+static string BuildRequestAccessHtml()
+{
+    var cardInner =
+        "<h1 class=\"card-heading\">Request access</h1>" +
+        "<div class=\"subtitle\">Tell us about your organization and we'll be in touch.</div>" +
+        "<div class=\"error\" id=\"error\" style=\"display:none\"></div>" +
+        "<div class=\"info\" id=\"info\" style=\"display:none\"></div>" +
+        "<form id=\"requestForm\">" +
+        "<div id=\"formFields\">" +
+        "<label for=\"fullName\">Full name</label>" +
+        "<div class=\"input-wrapper\"><input id=\"fullName\" name=\"fullName\" type=\"text\" required autofocus placeholder=\"Your full name\"/></div>" +
+        "<label for=\"email\">Work email</label>" +
+        "<div class=\"input-wrapper\"><input id=\"email\" name=\"email\" type=\"email\" required placeholder=\"you@company.com\"/></div>" +
+        "<label for=\"companyName\">Company name</label>" +
+        "<div class=\"input-wrapper\"><input id=\"companyName\" name=\"companyName\" type=\"text\" required placeholder=\"Your company\"/></div>" +
+        "<label for=\"message\">Message (optional)</label>" +
+        "<div class=\"input-wrapper\"><input id=\"message\" name=\"message\" type=\"text\" placeholder=\"Tell us a bit about your needs\"/></div>" +
+        "</div>" +
+        "<button type=\"submit\" id=\"submitBtn\" class=\"btn-primary\">Request access</button>" +
+        "</form>" +
+        "<div class=\"request-access\"><a href=\"/account/login\">Back to sign in</a></div>";
+
+    var script = """
+        <script>
+        (function () {
+          const form = document.getElementById('requestForm');
+          const formFields = document.getElementById('formFields');
+          const submitBtn = document.getElementById('submitBtn');
+          const errorDiv = document.getElementById('error');
+          const infoDiv = document.getElementById('info');
+
+          form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const resp = await fetch('/account/request-access', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+              body: new URLSearchParams({
+                fullName: document.getElementById('fullName').value.trim(),
+                email: document.getElementById('email').value.trim(),
+                companyName: document.getElementById('companyName').value.trim(),
+                message: document.getElementById('message').value.trim()
+              })
+            });
+            const data = await resp.json();
+
+            if (data.success) {
+              infoDiv.textContent = data.message;
+              infoDiv.style.display = 'block';
+              errorDiv.style.display = 'none';
+              formFields.style.display = 'none';
+              submitBtn.style.display = 'none';
+            } else {
+              errorDiv.textContent = data.message;
+              errorDiv.style.display = 'block';
+            }
+          });
+        })();
+        </script>
+        """;
+
+    return BuildAuthShellHtml("ClarionSphere — Request Access", cardInner, script);
+}
+
+app.MapGet("/account/request-access", () => Results.Content(BuildRequestAccessHtml(), "text/html"));
+
 
 app.Run();
 
@@ -1379,7 +1489,8 @@ static string BuildLoginPageHtml(string returnUrl)
         "<button type=\"button\" id=\"ssoButton\" class=\"btn-sso\" style=\"display:none\">" +
         "<svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#9ca3af\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z\"/></svg>" +
         " Sign in with SSO</button>" +
-        "</form>";
+        "</form>" +
+        "<div class=\"request-access\">New to ClarionSphere? <a href=\"/account/request-access\">Request access</a></div>";
     // Request Access block REMOVED entirely, per this round's instruction.
 
     var script = """

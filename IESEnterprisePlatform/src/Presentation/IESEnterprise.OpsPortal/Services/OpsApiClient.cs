@@ -168,6 +168,21 @@ public sealed class OpsApiClient
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<T>(_json, ct);
     }
+    // =========================================================================
+    // ACCESS REQUESTS (Session 5)
+    // =========================================================================
+    public Task<IReadOnlyList<AccessRequestResponse>?> ListAccessRequestsAsync(CancellationToken ct = default) =>
+    GetAsync<IReadOnlyList<AccessRequestResponse>>("/api/access-requests", ct);
+
+    public Task MarkAccessRequestReviewedAsync(Guid id, CancellationToken ct = default) =>
+        PostAsync($"/api/access-requests/{id}/mark-reviewed", ct);
+
+    public Task MarkAccessRequestActionedAsync(Guid id, CancellationToken ct = default) =>
+        PostAsync($"/api/access-requests/{id}/mark-actioned", ct);
+
+    public Task DismissAccessRequestAsync(Guid id, CancellationToken ct = default) =>
+        PostAsync($"/api/access-requests/{id}/dismiss", ct);
+
 }
 
 // ── DTOs — OpsPortal namespace, parallel to API contracts, never shared ───────
@@ -263,3 +278,9 @@ public sealed record CreateAdminResponse(
     IReadOnlyList<string> RolesAssigned,
     IReadOnlyList<string> RolesNotFound,
     bool PolicyAssigned);
+
+
+// DTO, bottom of file with the others:
+public sealed record AccessRequestResponse(
+    Guid Id, string FullName, string Email, string CompanyName, string? Message,
+    string Status, DateTimeOffset SubmittedAt, DateTimeOffset? ReviewedAt);
