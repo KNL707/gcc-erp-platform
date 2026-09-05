@@ -2,8 +2,10 @@
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.Configuration;
 
-namespace IESEnterprise.Web.Services.Ai;
+
+namespace IESEnterprise.Platform.AiFramework.Services.Ai;
 
 public sealed class ClaudeCompletionService : IAiCompletionService
 {

@@ -1,5 +1,7 @@
 ﻿using Radzen;
 using IESEnterprise.Web.Components.Pages.Ai;
+using IESEnterprise.Platform.AiFramework.Services.Ai;
+
 
 namespace IESEnterprise.Web.Services.Ai;
 

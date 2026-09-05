@@ -1,4 +1,4 @@
-﻿namespace IESEnterprise.Web.Services.Ai;
+﻿namespace IESEnterprise.Platform.AiFramework.Services.Ai;
 
 public interface IAiCompletionService
 {

@@ -2,6 +2,8 @@
 @using Microsoft.JSInterop;
 @using Radzen.Blazor
 @using Radzen.Blazor.Rendering;
+@using IESEnterprise.Web.Services
+@using IESEnterprise.Web.Services.Ai
 @inject IESEnterprise.Web.Auth.ICurrentUserContext UserContext
 @inject IESEnterprise.Web.Services.ApiClient Api
 @inject NavigationManager Nav
@@ -26,7 +28,14 @@ else
                 Couldn't load: @string.Join(", ", _failedWidgets). The rest of the dashboard loaded fine.
             </RadzenAlert>
         }
-
+        <RadzenButton Icon="auto_awesome" Text="Ask about this dashboard"
+                 ButtonStyle="ButtonStyle.Light" Click="OpenDashboardAssistant" />
+       <AiAssistSlidePanel @bind-IsOpen="_dashboardAssistantOpen"
+                    Title="Dashboard Assistant"
+                    AllowedTools="@DashboardAssistantTools"
+                    ContextPrimer="@_dashboardAssistantPrimer"
+                    HiddenSystemInstructions="@_dashboardHiddenInstructions"
+                    QuickActions="@_dashboardQuickActions" />
         <RadzenStack Orientation="Orientation.Horizontal"
                      JustifyContent="JustifyContent.SpaceBetween"
                      AlignItems="AlignItems.Center">
@@ -806,6 +815,84 @@ else
     private Dictionary<string, List<MonthlyOpportunityRow>> _monthlyByIndustry = new();
     private Dictionary<string, string> _monthlyIndustryFills = new();
     private List<AttentionRow> _attentionItems  = new();
+
+    // Zero tools by design, same reasoning as ProductCatalog.razor: every
+    // number the assistant needs is already loaded client-side by LoadAsync()
+    // — no reason to make the model fetch what we already have.
+    private static readonly IReadOnlySet<string> DashboardAssistantTools = new HashSet<string>();
+    private bool _dashboardAssistantOpen;
+    private string? _dashboardAssistantPrimer;
+    private string? _dashboardHiddenInstructions;
+    private List<AiQuickAction> _dashboardQuickActions = [];
+
+    private void OpenDashboardAssistant()
+    {
+        // ContextPrimer — the DATA, deliberately visible (same transparency
+        // rationale as ProductCatalog.razor's catalogHint). Only includes
+        // sections the current role can actually see (_showSales etc.),
+        // matching what's rendered on screen — never hand the model a
+        // number the user themselves isn't shown.
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine("Current dashboard KPI values:");
+
+        if (_showSales)
+        {
+            sb.AppendLine($"- Open Deals: {_openDealCount}");
+            sb.AppendLine($"- Pipeline Value: {FormatAed(_openPipelineValue)}");
+            sb.AppendLine($"- Won Deals: {FormatAed(_wonValue)}");
+            sb.AppendLine($"- Win Rate: {(_winRatePercent.HasValue ? $"{_winRatePercent:0.#}%" : "no closed deals yet")}");
+            sb.AppendLine($"- At-Risk Pipeline: {FormatAed(_atRiskPipelineValue)} ({_atRiskDealCount} overdue deal{(_atRiskDealCount == 1 ? "" : "s")})");
+            sb.AppendLine($"- Lead Conversion: {(_leadConversionPercent.HasValue ? $"{_leadConversionPercent:0.#}%" : "no leads yet")}");
+
+            if (_stageBreakdown.Count > 0)
+            {
+                sb.AppendLine("- Pipeline by stage:");
+                foreach (var s in _stageBreakdown)
+                    sb.AppendLine($"    {s.Stage}: {s.Count} deal(s), {FormatAed(s.Value)}");
+            }
+        }
+
+        if (_showCampaigns)
+            {
+                sb.AppendLine($"- Active Campaigns: {_activeCampaignCount}");
+                sb.AppendLine($"- Segments: {_segmentCount}");
+             }
+
+        if (_showFinance && !string.IsNullOrWhiteSpace(_ledgerStatus))
+            sb.AppendLine($"- Ledger: {_ledgerStatus} ({_ledgerCurrency})");
+
+        if (_showAdmin)
+            sb.AppendLine($"- Users: {_userCount}, Roles: {_roleCount}, Data Access Policies: {_policyCount}");
+
+        if (_attentionItems.Count > 0)
+            {
+                sb.AppendLine($"- Items needing attention ({_attentionItems.Count}):");
+                foreach (var a in _attentionItems.Take(10)) // cap — same "don't let this grow unbounded" caution as ProductCatalog's catalogHint
+                sb.AppendLine($"    {a.Title} — {a.Detail}"); // was $"    {a}" — printed the record's default ToString() (literal "AttentionRow { Title = ..., Detail = ... }") straight into the user-visible primer. Confirmed no custom ToString() exists (record declared plain at line 1516) — this was the exact risk the original comment flagged, not a hypothetical.
+            }
+
+        _dashboardAssistantPrimer = sb.ToString();
+
+                // HiddenSystemInstructions — format contract, never shown, learned
+                // from the exact readability bug found in ProductCatalog.razor
+                // (rule: schema/formatting instructions never mixed into the
+                // visible primer).
+        _dashboardHiddenInstructions =
+                "You are a dashboard analysis assistant for the IES Enterprise platform. You have been given " +
+                "the current KPI values from the dashboard the user is looking at. Answer questions about these " +
+                "numbers directly and conversationally — plain text, no JSON, no markdown fences. If asked about " +
+                "a metric not included above, say plainly that it isn't available on this dashboard rather than " +
+                "guessing or inventing a number.";
+
+        _dashboardQuickActions =
+        [
+                    new("Summarize", "Summarize what these numbers say about current sales health.", "summarize"),
+                    new("At-risk deals", "What should I do about the at-risk pipeline?", "warning"),
+        ];
+
+        _dashboardAssistantOpen = true;
+    }
+
 
     // ═══════════════════════════════════════════════════════════════════════
     // Tile layout — RadzenTileLayout (Radzen.Blazor 11.1.3, added in v11.0)

@@ -1,5 +1,6 @@
 ﻿using System.Text;
 using IESEnterprise.Web.Services.Ai;
+using IESEnterprise.Platform.AiFramework.Services.Ai;
 
 public sealed class AiAssistOrchestrator(
     AiToolRegistry tools,
@@ -82,10 +83,8 @@ public sealed class AiAssistOrchestrator(
             // Write-tool confirmation gate — blocks until user approves/rejects
             if (tools.IsWriteTool(pendingToolCall.RequestedToolName!))
             {
-                var pending = new AiPendingAction(
-                    pendingToolCall.RequestedToolName!,
-                    DescribeAction(pendingToolCall.RequestedToolName!, argsElement),
-                    argsElement);
+                var pending = await tools.BuildPendingActionAsync(
+                    pendingToolCall.RequestedToolName!, argsElement, ct);
 
                 var approved = await confirmation.ConfirmAsync(pending, ct);
                 if (!approved)
@@ -141,6 +140,4 @@ public sealed class AiAssistOrchestrator(
         return finalText.ToString();
     }
 
-    private static string DescribeAction(string toolName, System.Text.Json.JsonElement args) =>
-        $"{toolName}({string.Join(", ", args.EnumerateObject().Select(p => $"{p.Name}={p.Value}"))})";
 }

@@ -434,6 +434,7 @@ internal sealed class SetUserThemePreferenceHandler(IUserPreferencesStore prefer
     // "material" on every subsequent login.
     internal static readonly HashSet<string> AllowedThemes = new(StringComparer.OrdinalIgnoreCase)
     {
+        "clarionsphere",
         "material",   "material-dark",
         "standard",   "standard-dark",
         "default",    "dark",

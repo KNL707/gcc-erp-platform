@@ -1,10 +1,11 @@
-<Project Sdk="Microsoft.NET.Sdk.Web">
+﻿<Project Sdk="Microsoft.NET.Sdk.Web">
 
 	<PropertyGroup>
 		<TargetFramework>net10.0</TargetFramework>
 		<Nullable>enable</Nullable>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<NoWarn>NU1903;NU1510</NoWarn>
+		<NoWarn>NU1903;NU1510;EXTEXP0001</NoWarn>
 	  <UserSecretsId>bcaa8ca6-1515-408e-992b-b4ca937a119b</UserSecretsId>
   </PropertyGroup>
 
@@ -36,7 +37,9 @@
 	</ItemGroup>
 
 	<ItemGroup>		
+		<ProjectReference Include="..\..\AiOrchestration\IESEnterprise.AiOrchestration\IESEnterprise.AiOrchestration.csproj" />		
 		<ProjectReference Include="..\IESEnterprise.ServiceDefaults\IESEnterprise.ServiceDefaults.csproj" />
+		<ProjectReference Include="..\..\Platform\IESEnterprise.Platform.AiFramework\IESEnterprise.Platform.AiFramework.csproj" />
 		<ProjectReference Include="..\..\Platform\IESEnterprise.Platform.SharedKernel\IESEnterprise.Platform.SharedKernel.csproj" />
 		<ProjectReference Include="..\..\Platform\IESEnterprise.Platform.Provisioning\IESEnterprise.Platform.Provisioning.csproj" />
 		<ProjectReference Include="..\..\Foundation\IESEnterprise.EnterpriseStructure\IESEnterprise.EnterpriseStructure.csproj" />

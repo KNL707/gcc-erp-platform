@@ -1,0 +1,45 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+	<PropertyGroup>
+		<TargetFramework>net10.0</TargetFramework>
+		<Nullable>enable</Nullable>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+		<OutputType>Library</OutputType>
+		<GenerateDocumentationFile>false</GenerateDocumentationFile>
+		<NoWarn>NU1903;NU1510</NoWarn>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<PackageReference Include="MediatR" Version="14.1.0" />
+		<PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.10" />
+		<PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.10">
+			<PrivateAssets>all</PrivateAssets>
+			<IncludeAssets>runtime; build; native; contentfiles; analyzers</IncludeAssets>
+		</PackageReference>
+		<PackageReference Include="Microsoft.EntityFrameworkCore.Tools" Version="10.0.10">
+			<PrivateAssets>all</PrivateAssets>
+			<IncludeAssets>runtime; build; native; contentfiles; analyzers</IncludeAssets>
+		</PackageReference>
+		<PackageReference Include="MassTransit" Version="8.4.1" />
+		<PackageReference Include="MassTransit.EntityFrameworkCore" Version="8.4.1" />
+	</ItemGroup>
+
+	<ItemGroup>
+	  <ProjectReference Include="..\..\AuditLog\IESEnterprise.AuditLog\IESEnterprise.AuditLog.csproj" />
+	  <ProjectReference Include="..\..\Platform\IESEnterprise.Platform.AiFramework\IESEnterprise.Platform.AiFramework.csproj" />
+	  <ProjectReference Include="..\..\Platform\IESEnterprise.Platform.Multitenancy\IESEnterprise.Platform.Multitenancy.csproj" />
+	  <ProjectReference Include="..\..\Platform\IESEnterprise.Platform.SharedKernel\IESEnterprise.Platform.SharedKernel.csproj" />
+      <ProjectReference Include="..\..\Platform\IESEnterprise.Platform.Provisioning\IESEnterprise.Platform.Provisioning.csproj" />
+      <ProjectReference Include="..\..\Presentation\IESEnterprise.McpServer\IESEnterprise.McpServer.csproj" />
+	</ItemGroup>
+
+	<ItemGroup>
+	  <Folder Include="Application\Validators\" />
+	  <Folder Include="Application\Handlers\" />
+	  <Folder Include="Domain\Entities\" />
+	  <Folder Include="Domain\ValueObjects\" />
+	  <Folder Include="Infrastructure\Persistence\Migrations\" />
+	  <Folder Include="Infrastructure\Services\" />
+	  <Folder Include="Infrastructure\Endpoints\" />
+	</ItemGroup>
+</Project>

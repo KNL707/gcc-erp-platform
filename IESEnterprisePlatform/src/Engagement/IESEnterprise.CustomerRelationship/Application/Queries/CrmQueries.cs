@@ -1,9 +1,12 @@
+using IESEnterprise.CustomerRelationship.Application.Services.Ai;
 using IESEnterprise.CustomerRelationship.Domain.Aggregates;
 using IESEnterprise.CustomerRelationship.Domain.Exceptions;
 using IESEnterprise.CustomerRelationship.Domain.Ports.Repositories;
 using IESEnterprise.CustomerRelationship.Domain.ValueObjects;
+using IESEnterprise.Platform.Multitenancy;
 using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
+using System.Text.Json;
 
 namespace IESEnterprise.CustomerRelationship.Application.Queries;
 
@@ -41,7 +44,19 @@ public sealed record LeadResponse(
     decimal? EstimatedBudget = null,
     // Session 6 — qualification-stage fields:
     int? ReadinessScore = null,
-    string? PurchaseLikelihood = null);
+    string? PurchaseLikelihood = null,
+    // AI Platform Upgrade, Track A3 — AI Attributes pilot (Lead Fit Score).
+    // Populated ONLY by ListLeadsQueryHandler via a batch AiFieldValues
+    // lookup + `with` expression, post-MapToResponse. GetLeadQueryHandler's
+    // MapToResponse leaves these at their defaults (null/false) — this is
+    // deliberate, not an oversight: GetLeadQuery has no batch context to
+    // amortize a per-call AI lookup against, and this field's canonical,
+    // richer home is LeadDetailResponse (below) via GetLeadDetailQuery.
+    int? AiFitScore = null,
+    string? AiFitScoreRationale = null,
+    decimal? AiFitScoreConfidence = null,
+    bool AiFitScoreIsStale = false,
+    DateTimeOffset? AiFitScoreGeneratedAt = null);
 
 
 // ── Account queries ───────────────────────────────────────────────────────────
@@ -180,9 +195,15 @@ public sealed record ListLeadsQuery(Guid TenantId, Guid BusinessUnitId, string? 
     Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
 }
 
-internal sealed class ListLeadsQueryHandler(ILeadRepository repo)
+internal sealed class ListLeadsQueryHandler(
+    ILeadRepository repo,
+    IAiFieldValueRepository aiFieldValueRepository,
+    ITenantContext tenantContext)
     : IQueryHandler<ListLeadsQuery, IReadOnlyList<LeadResponse>>
 {
+    private const string AiEntityType = "Lead";
+    private const string AiFitScoreFieldKey = "fit_score";
+
     public async Task<IReadOnlyList<LeadResponse>> Handle(ListLeadsQuery q, CancellationToken ct)
     {
         IReadOnlyList<Lead> leads;
@@ -198,7 +219,36 @@ internal sealed class ListLeadsQueryHandler(ILeadRepository repo)
             leads = all.Where(l => l.Status != LeadStatus.Converted).ToList();
         }
 
-        return leads.Select(MapToResponse).ToList().AsReadOnly();
+        var responses = leads.Select(MapToResponse).ToList();
+        if (responses.Count == 0 || !tenantContext.IsResolved)
+            return responses.AsReadOnly();
+
+        // AI Platform Upgrade, Track A3 — batch-attach fit scores using the
+        // exact same client-side-lookup-dictionary shape (rule 5.26) this
+        // codebase already uses for accountNames/contactsById, just applied
+        // server-side since both the list and the lookup live in this one
+        // request. Deliberately swallows failures — a broken AI enrichment
+        // read must never fail the Leads grid, which has nothing else to do
+        // with AI. This is informational data, not load-bearing data.
+        try
+        {
+            var tenantId = new TenantId(q.TenantId);
+            var aiValues = await aiFieldValueRepository.GetByEntityIdsAsync(
+                AiEntityType, responses.Select(r => r.LeadId).ToList(), AiFitScoreFieldKey,
+                tenantId, tenantContext.CurrentTenantSlug, ct);
+
+            responses = responses
+                .Select(r => aiValues.TryGetValue(r.LeadId, out var av)
+                    ? AiFitScoreParsing.Apply(r, av)
+                    : r)
+                .ToList();
+        }
+        catch
+        {
+            // Intentionally swallowed — see comment above.
+        }
+
+        return responses.AsReadOnly();
     }
 
     // Shared projection — used by both GetLeadQueryHandler and ListLeadsQueryHandler
@@ -225,6 +275,57 @@ internal sealed class ListLeadsQueryHandler(ILeadRepository repo)
         l.EstimatedBudget,
         l.ReadinessScore,
         l.PurchaseLikelihood?.ToString());
+}
+
+// AI Platform Upgrade, Track A3 — shared, defensive parsing for the
+// AiFieldValues.ValueJson blob written by LeadFitScoreEnrichmentConsumer.
+// FieldKey/ValueJson shape are CONFIRMED against the real consumer/feature
+// files (not inferred): FieldKey = "fit_score", ValueJson =
+// JsonSerializer.Serialize(LeadFitScoreResult) with no custom naming
+// policy — i.e. PascalCase ("Score"/"Rationale"), not camelCase. A
+// malformed or legacy-shaped row must never throw past this boundary — a
+// bad AI row degrades to "no score shown", never a broken page.
+internal static class AiFitScoreParsing
+{
+    public static LeadResponse Apply(LeadResponse response, AiFieldValue value)
+    {
+        if (!TryParse(value, out var result)) return response;
+        return response with
+        {
+            AiFitScore = result!.Score,
+            AiFitScoreRationale = result.Rationale,
+            AiFitScoreConfidence = value.Confidence,
+            AiFitScoreIsStale = value.IsStale,
+            AiFitScoreGeneratedAt = value.GeneratedAt,
+        };
+    }
+
+    public static LeadDetailResponse Apply(LeadDetailResponse response, AiFieldValue value)
+    {
+        if (!TryParse(value, out var result)) return response;
+        return response with
+        {
+            AiFitScore = result!.Score,
+            AiFitScoreRationale = result.Rationale,
+            AiFitScoreConfidence = value.Confidence,
+            AiFitScoreIsStale = value.IsStale,
+            AiFitScoreGeneratedAt = value.GeneratedAt,
+        };
+    }
+
+    private static bool TryParse(AiFieldValue value, out LeadFitScoreResult? result)
+    {
+        try
+        {
+            result = JsonSerializer.Deserialize<LeadFitScoreResult>(value.ValueJson);
+            return result is not null;
+        }
+        catch (JsonException)
+        {
+            result = null;
+            return false;
+        }
+    }
 }
 
 // ── Lead detail (Session 6) ───────────────────────────────────────────────────
@@ -261,7 +362,13 @@ public sealed record LeadDetailResponse(
     string? ContactFullName,
     string? ContactJobTitle,
     string? ContactEmail,
-    string? ContactPhone);
+    string? ContactPhone,
+    // AI Platform Upgrade — Track A3: AI-generated fit score, read-only display
+    int? AiFitScore = null,
+    string? AiFitScoreRationale = null,
+    decimal? AiFitScoreConfidence = null,
+    bool AiFitScoreIsStale = false,
+    DateTimeOffset? AiFitScoreGeneratedAt = null);
 
 [Permission("Lead:Read")]
 public sealed record GetLeadDetailQuery(Guid TenantId, Guid LeadId) : IQuery<LeadDetailResponse>;
@@ -269,8 +376,12 @@ public sealed record GetLeadDetailQuery(Guid TenantId, Guid LeadId) : IQuery<Lea
 internal sealed class GetLeadDetailQueryHandler(
     ILeadRepository leadRepository,
     IAccountRepository accountRepository,
-    IContactRepository contactRepository) : IQueryHandler<GetLeadDetailQuery, LeadDetailResponse>
+    IContactRepository contactRepository,
+    IAiFieldValueRepository aiFieldValueRepository) : IQueryHandler<GetLeadDetailQuery, LeadDetailResponse>
 {
+    private const string AiEntityType = "Lead";
+    private const string AiFitScoreFieldKey = "fit_score";
+
     public async Task<LeadDetailResponse> Handle(GetLeadDetailQuery q, CancellationToken ct)
     {
         var tenantId = new TenantId(q.TenantId);
@@ -307,7 +418,7 @@ internal sealed class GetLeadDetailQueryHandler(
             }
         }
 
-        return new LeadDetailResponse(
+        var response = new LeadDetailResponse(
             lead.Id.Value,
             lead.BusinessUnitId,
             lead.FirstName,
@@ -337,6 +448,31 @@ internal sealed class GetLeadDetailQueryHandler(
             contactJobTitle,
             contactEmail,
             contactPhone);
+
+        // AI Platform Upgrade, Track A3 — AI Attributes pilot (Lead Fit Score).
+        // Uses FindByEntityForRequestAsync — reuses this request's already-
+        // open, ambient CrmDbContext instead of opening a second one via
+        // ICrmDbContextResolver. Single shared parsing path (AiFitScoreParsing)
+        // — do not reimplement JSON parsing here; if LeadFitScoreResult's
+        // shape ever changes, this and ListLeadsQueryHandler must never be
+        // able to silently drift out of sync with each other. The ENTIRE
+        // AI section (repo call AND parse) is inside one try/catch — a
+        // transient AI-side failure must never break the rest of this page,
+        // which has real Lead/Account/Contact data to show regardless.
+        try
+        {
+            var aiValue = await aiFieldValueRepository.FindByEntityForRequestAsync(
+                AiEntityType, lead.Id.Value, AiFitScoreFieldKey, tenantId, ct);
+
+            if (aiValue is not null)
+                response = AiFitScoreParsing.Apply(response, aiValue);
+        }
+        catch
+        {
+            // Intentionally swallowed — see comment above.
+        }
+
+        return response;
     }
 }
 

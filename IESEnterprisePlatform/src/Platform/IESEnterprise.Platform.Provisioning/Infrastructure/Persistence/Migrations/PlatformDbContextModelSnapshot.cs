@@ -77,6 +77,11 @@ namespace IESEnterprise.Platform.Provisioning.Infrastructure.Persistence.Migrati
                         .HasColumnType("uniqueidentifier")
                         .HasColumnName("TenantId");
 
+                    b.Property<bool>("AiEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
                     b.Property<int?>("ApiRateLimitPerMinute")
                         .HasColumnType("int")
                         .HasColumnName("Quota_ApiRateLimitPerMinute");
@@ -150,6 +155,10 @@ namespace IESEnterprise.Platform.Provisioning.Infrastructure.Persistence.Migrati
                         .IsRequired()
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)");
+
+                    b.Property<string>("PreferredAiProvider")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
 
                     b.Property<DateTimeOffset>("ProvisionedAt")
                         .HasColumnType("datetimeoffset");

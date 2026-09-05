@@ -5,6 +5,7 @@
 @using Radzen
 @using Radzen.Blazor
 @inject IESEnterprise.Web.Services.ApiClient Api
+@inject IESEnterprise.Web.Services.Ai.GlobalAssistantBridge Bridge
 @inject NotificationService Notifications
 @inject NavigationManager Nav
 
@@ -20,7 +21,7 @@
         </div>
         <RadzenButton Text="New Lead" Icon="person_add" ButtonStyle="ButtonStyle.Primary"
                       Style="border-radius:8px;font-weight:600;padding:.5rem 1.1rem;"
-                      Click="@(() => _showCreate = true)" />
+                      Click="@(() => _showCreate = true)" />       
     </div>
 
     @if (ClaimError is not null)
@@ -163,6 +164,31 @@
                 <RadzenDataGridColumn TItem="LeadItem" Property="Priority" Title="Priority" Width="100px">
                     <Template Context="lead">
                         <span class="priority-badge priority-@lead.Priority.ToLowerInvariant()">@lead.Priority</span>
+                    </Template>
+                </RadzenDataGridColumn>
+
+                @* AI Platform Upgrade, Track A3 — AI Attributes pilot (Lead Fit Score).
+                   AI-suggested value, visually distinct from the rep-entered Priority
+                   badge above — never conflate an AI guess with the sales rep's own
+                   judgment call. Stale rows (source Lead fields edited since the
+                   score was generated) render muted with a dashed border. *@
+                <RadzenDataGridColumn TItem="LeadItem" Property="AiFitScore" Title="AI Fit Score" Width="130px">
+                    <Template Context="lead">
+                        <RadzenButton Icon="auto_awesome" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                                      Click="@(() => AskAiAboutLead(lead))" title="Ask AI about this lead" />
+                        @if (lead.AiFitScore.HasValue)
+                        {
+                            <span class="ai-fit-score-badge @(lead.AiFitScoreIsStale ? "ai-fit-score-stale" : "")"
+                                  title="@lead.AiFitScoreRationale">
+                                @lead.AiFitScore.Value
+                                @if (lead.AiFitScoreIsStale)
+                                { <span class="ai-fit-score-stale-dot" title="Lead updated since this score was generated">●</span> }
+                            </span>
+                        }
+                        else
+                        {
+                            <span class="cell-dash">—</span>
+                        }
                     </Template>
                 </RadzenDataGridColumn>
 
@@ -720,6 +746,15 @@
     .priority-medium       { background: #fef3c7; color: #92400e; }
     .priority-low          { background: #d1fae5; color: #065f46; }
 
+    /* ── AI Fit Score (AI Platform Upgrade, Track A3) ──
+       Deliberately a different shape (rounded rect, not a pill) and a
+       distinct indigo accent from the Priority badges above — this is an
+       AI suggestion, not the rep's own judgment call, and must never read
+       as the same kind of thing at a glance. */
+    .ai-fit-score-badge      { display: inline-flex; align-items: center; gap: .3rem; font-size: .75rem; font-weight: 700; padding: .18rem .5rem; border-radius: 6px; background: #eef2ff; color: #3730a3; border: 1px solid #c7d2fe; }
+    .ai-fit-score-stale      { background: transparent; color: var(--rz-text-disabled-color, #9ca3af); border: 1px dashed var(--rz-border-disabled-color, #d1d5db); }
+    .ai-fit-score-stale-dot  { font-size: .5rem; margin-left: .1rem; color: #d97706; }
+
     /* ── Status pills ── */
     .status-pill         { display: inline-flex; align-items: center; gap: .3rem; font-size: .67rem; font-weight: 800; padding: .22rem .65rem; border-radius: 999px; text-transform: uppercase; letter-spacing: .06em; white-space: nowrap; }
     .status-pill::before { content: ""; display: block; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .5; }
@@ -951,6 +986,14 @@
         }
     }
 
+    private void AskAiAboutLead(LeadItem lead)
+    {
+        Bridge.RequestOpen(
+            $"The user wants to discuss Lead {lead.LeadId} ({lead.DisplayName}). " +
+            "Use crm_get_lead_detail to look up its current details before answering — " +
+            "don't rely on the name alone.");
+    }
+
     // Session 9 — visual/UX pass: AccountId → Name lookup, built once per load.
     private Dictionary<Guid, string> _accountNames = new();
 
@@ -1112,7 +1155,11 @@
             l.JobTitle,
             l.Country,
             l.Priority ?? "Medium",
-            l.EstimatedBudget);
+            l.EstimatedBudget,
+            // AI Platform Upgrade, Track A3 — AI Attributes pilot (Lead Fit Score).
+            l.AiFitScore,
+            l.AiFitScoreRationale,
+            l.AiFitScoreIsStale);
     }
 
     // ── Dialog openers ───────────────────────────────────────────────────────
@@ -1383,5 +1430,9 @@
         string? JobTitle,
         string? Country,
         string  Priority,
-        decimal? EstimatedBudget);
+        decimal? EstimatedBudget,
+        // AI Platform Upgrade, Track A3 — AI Attributes pilot (Lead Fit Score).
+        int?    AiFitScore,
+        string? AiFitScoreRationale,
+        bool    AiFitScoreIsStale);
 }

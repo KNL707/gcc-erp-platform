@@ -18,8 +18,15 @@
     top: 0;
     right: 0;
     height: 100%;
-    width: 460px;
-    max-width: 90vw;
+    /* Was a fixed 460px — too narrow for tabular AI output (see the
+       Oldest-Opportunities table screenshot). Scales with viewport like a
+       literal 50vw would, but bounded: never narrower than the original
+       460px, never wider than 760px. An unbounded 50vw is ~960px on a
+       1920px monitor — at that point it's not a chat panel anymore, and
+       960px-wide body text is genuinely harder to read (well past the
+       ~60-90 characters/line comfortable reading width), not easier. */
+    width: clamp(460px, 50vw, 760px);
+    max-width: 92vw;
     background: var(--rz-base-100, #fff);
     box-shadow: -6px 0 20px rgba(0, 0, 0, 0.18);
     transform: translateX(100%);
@@ -40,3 +47,57 @@
     right: 0.75rem;
     z-index: 2;
 }
+
+/* Markdig-rendered assistant replies (tables/bold/lists) — Markdig's raw
+   HTML output has no styling of its own; without this, a rendered <table>
+   inside a 460px-wide bubble looks worse than the unrendered text did. */
+.ai-bubble-markdown {
+    font-size: 0.85rem;
+    line-height: 1.45;
+}
+
+    .ai-bubble-markdown p {
+        margin: 0 0 0.5rem 0;
+    }
+
+        .ai-bubble-markdown p:last-child {
+            margin-bottom: 0;
+        }
+
+    .ai-bubble-markdown ul,
+    .ai-bubble-markdown ol {
+        margin: 0.3rem 0 0.5rem 0;
+        padding-left: 1.2rem;
+    }
+
+    .ai-bubble-markdown table {
+        width: 100%;
+        border-collapse: collapse;
+        margin: 0.4rem 0 0.6rem 0;
+        font-size: 0.78rem;
+        table-layout: fixed;
+    }
+
+        .ai-bubble-markdown th,
+        .ai-bubble-markdown td {
+            border: 1px solid var(--rz-border-color, #e2e8f0);
+            padding: 0.3rem 0.45rem;
+            text-align: left;
+            word-break: break-word;
+        }
+
+        .ai-bubble-markdown th {
+            background: var(--rz-base-300, rgba(0, 0, 0, 0.04));
+            font-weight: 700;
+        }
+
+    .ai-bubble-markdown strong {
+        font-weight: 700;
+    }
+
+    .ai-bubble-markdown code {
+        background: var(--rz-base-300, rgba(0, 0, 0, 0.06));
+        border-radius: 4px;
+        padding: 0.05rem 0.3rem;
+        font-size: 0.78rem;
+    }

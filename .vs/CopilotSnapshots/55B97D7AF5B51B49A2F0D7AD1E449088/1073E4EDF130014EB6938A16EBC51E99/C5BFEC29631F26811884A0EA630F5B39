@@ -1,0 +1,357 @@
+﻿using IESEnterprise.AiOrchestration.Domain.Aggregates;
+using IESEnterprise.AiOrchestration.Domain.Ports.Repositories;
+using IESEnterprise.AiOrchestration.Domain.DomainEvents;
+using IESEnterprise.AuditLog.Application.Commands;
+using IESEnterprise.McpServer.Services;
+using IESEnterprise.Platform.AiFramework.Services.Ai;
+using IESEnterprise.Platform.Multitenancy;
+using MassTransit;
+using MediatR;
+using Microsoft.Extensions.Logging;
+using System.Text.Json;
+
+namespace IESEnterprise.AiOrchestration.Infrastructure.Messaging;
+
+/// <summary>
+/// Executes an APPROVED AiWorkflowRun's steps in order, stopping on first
+/// failure. Calls tools via McpApiClient directly — NOT AiToolRegistry,
+/// which requires a live Blazor circuit and cannot run in this consumer.
+/// Uses the ORIGINAL REQUESTER's bearer token (stored on the run at draft
+/// time, AG5 addition to AiWorkflowRun.cs) so every tool call goes through
+/// the exact same AuthorisationBehaviour/[Permission] enforcement a human
+/// using the chat assistant would face — no elevated/service credential.
+///
+/// Tenant context populated by TenantContextConsumeFilter — AiWorkflowRunApproved
+/// already implements ITenantScopedMessage (AG1), confirmed, no change needed
+/// (unlike LeadCreated/LeadQualified in A2, which needed retrofitting).
+/// </summary>
+public sealed class AiWorkflowRunApprovedConsumer(
+    IAiWorkflowRunRepository runRepository,
+    McpApiClient mcpApiClient,
+    ITenantContext tenantContext,
+    IMediator mediator,
+    ILogger<AiWorkflowRunApprovedConsumer> logger)
+    : IConsumer<AiWorkflowRunApproved>
+{
+    public async Task Consume(ConsumeContext<AiWorkflowRunApproved> context)
+    {
+        var ct = context.CancellationToken;
+
+        if (!tenantContext.IsResolved)
+        {
+            logger.LogError(
+                "AiWorkflowRunApprovedConsumer: tenant context unresolved for run {RunId} — skipping.",
+                context.Message.AiWorkflowRunId);
+            return;
+        }
+
+        var run = await runRepository.FindByIdAsync(
+            new AiWorkflowRunId(context.Message.AiWorkflowRunId), tenantContext.CurrentTenantId,
+            tenantContext.CurrentTenantSlug, ct);
+
+        if (run is null)
+        {
+            logger.LogError("AiWorkflowRunApprovedConsumer: run {RunId} not found — skipping.",
+                context.Message.AiWorkflowRunId);
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(run.RequesterBearerToken))
+        {
+            logger.LogError(
+                "AiWorkflowRunApprovedConsumer: run {RunId} has no stored bearer token — cannot execute " +
+                "without an elevated/service credential, which this executor deliberately never uses.", run.Id.Value);
+            run.MarkExecuting();
+            run.MarkFailed("No requester bearer token available at execution time — cannot proceed without an elevated credential.");
+            await runRepository.UpdateAsync(run, tenantContext.CurrentTenantSlug, ct);
+            return;
+        }
+
+        run.MarkExecuting();
+        await runRepository.UpdateAsync(run, tenantContext.CurrentTenantSlug, ct);
+
+        foreach (var step in run.Steps.OrderBy(s => s.SequenceOrder))
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            try
+            {
+                var resultJson = await InvokeToolAsync(
+                    step.ToolName, step.ArgsJson, run.RequesterBearerToken,
+                    tenantContext.CurrentTenantSlug, tenantContext.CurrentTenantId.Value, run.BusinessUnitId, ct);
+
+                sw.Stop();
+                step.MarkSucceeded(resultJson);
+
+                // Real domain-effect audit entry — closer to a lifecycle
+                // event than a raw AI-call log (AG5 constraint: "use
+                // judgment"). Direct RecordAuditEntryCommand, not
+                // IAiCallAuditSink — this is a TOOL EXECUTION, not an AI
+                // provider call.
+                await mediator.Send(new RecordAuditEntryCommand(
+                    TenantId: tenantContext.CurrentTenantId.Value, TenantSlug: tenantContext.CurrentTenantSlug,
+                    BusinessUnitId: run.BusinessUnitId, SourceContext: "AiOrchestration",
+                    Action: "AiWorkflowStepExecuted", ActorUserId: run.ApprovedByUserId ?? run.RequestedByUserId,
+                    ActorDisplayName: "AI Workflow Executor", ActorEmail: string.Empty,
+                    EntityType: "AiWorkflowStep", EntityId: step.Id.Value.ToString(),
+                    EntityDescription: $"{step.ToolName} (run {run.Id.Value})",
+                    DetailsJson: JsonSerializer.Serialize(new { step.ToolName, step.ArgsJson, resultJson, latencyMs = sw.ElapsedMilliseconds })),
+                    ct);
+            }
+            catch (Exception ex)
+            {
+                sw.Stop();
+                step.MarkFailed(ex.Message);
+
+                await mediator.Send(new RecordAuditEntryCommand(
+                    TenantId: tenantContext.CurrentTenantId.Value, TenantSlug: tenantContext.CurrentTenantSlug,
+                    BusinessUnitId: run.BusinessUnitId, SourceContext: "AiOrchestration",
+                    Action: "AiWorkflowStepFailed", ActorUserId: run.ApprovedByUserId ?? run.RequestedByUserId,
+                    ActorDisplayName: "AI Workflow Executor", ActorEmail: string.Empty,
+                    EntityType: "AiWorkflowStep", EntityId: step.Id.Value.ToString(),
+                    EntityDescription: $"{step.ToolName} (run {run.Id.Value})",
+                    DetailsJson: JsonSerializer.Serialize(new { step.ToolName, step.ArgsJson, error = ex.Message, latencyMs = sw.ElapsedMilliseconds })),
+                    ct);
+
+                // Remaining steps stay Pending, per constraint — no
+                // continue-past-failure.
+                run.MarkFailed($"Step {step.SequenceOrder} ('{step.ToolName}') failed: {ex.Message}");
+                await runRepository.UpdateAsync(run, tenantContext.CurrentTenantSlug, ct);
+
+                logger.LogWarning(ex,
+                    "AiWorkflowRunApprovedConsumer: run {RunId} stopped at step {Step} ({Tool}) — remaining steps left Pending.",
+                    run.Id.Value, step.SequenceOrder, step.ToolName);
+                return;
+            }
+        }
+
+        run.MarkCompleted();
+        await runRepository.UpdateAsync(run, tenantContext.CurrentTenantSlug, ct);
+    }
+
+    /// <summary>
+    /// Dispatches tool invocations by name to the appropriate McpApiClient methods.
+    /// Tool names match those registered in AiToolRegistry (e.g., "crm_list_leads",
+    /// "crm_convert_lead", "sales_create_quote"). Arguments are deserialized from
+    /// argsJson (a JSON string) and passed as typed parameters to the specific
+    /// McpApiClient method. Results are serialized back to JSON strings for storage.
+    /// </summary>
+    private async Task<string?> InvokeToolAsync(
+        string toolName, string argsJson, string bearerToken, string tenantSlug,
+        Guid tenantId, Guid businessUnitId, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(argsJson) || argsJson == "{}")
+        {
+            argsJson = "{}";
+        }
+
+        using var doc = JsonDocument.Parse(argsJson);
+        var args = doc.RootElement;
+
+        static Guid? OptGuid(JsonElement e, string name) =>
+            e.TryGetProperty(name, out var v) && v.ValueKind != JsonValueKind.Null ? v.GetGuid() : null;
+
+        static string? OptStr(JsonElement e, string name) =>
+            e.TryGetProperty(name, out var v) && v.ValueKind != JsonValueKind.Null ? v.GetString() : null;
+
+        static int? OptInt(JsonElement e, string name) =>
+            e.TryGetProperty(name, out var v) && v.ValueKind != JsonValueKind.Null ? v.GetInt32() : null;
+
+        static bool OptBool(JsonElement e, string name) =>
+            e.TryGetProperty(name, out var v) && v.GetBoolean();
+
+        // CRM — Reads
+        if (toolName == "crm_list_leads")
+        {
+            var result = await mcpApiClient.ListLeadsAsync(
+                bearerToken, tenantSlug, tenantId, businessUnitId,
+                status: OptStr(args, "statusFilter"), ct: ct);
+            return JsonSerializer.Serialize(result);
+        }
+
+        if (toolName == "crm_get_lead_detail")
+        {
+            var leadId = args.GetProperty("leadId").GetGuid();
+            var result = await mcpApiClient.GetLeadDetailAsync(
+                bearerToken, tenantSlug, tenantId, leadId, ct);
+            return JsonSerializer.Serialize(result);
+        }
+
+        if (toolName == "crm_list_accounts")
+        {
+            var result = await mcpApiClient.ListAccountsAsync(
+                bearerToken, tenantSlug, tenantId, businessUnitId, ct);
+            return JsonSerializer.Serialize(result);
+        }
+
+        if (toolName == "crm_list_contacts")
+        {
+            var result = await mcpApiClient.ListContactsForPickerAsync(
+                bearerToken, tenantSlug, tenantId, businessUnitId, ct);
+            return JsonSerializer.Serialize(result);
+        }
+
+        if (toolName == "crm_list_opportunity_attachments")
+        {
+            var opportunityId = args.GetProperty("opportunityId").GetGuid();
+            var result = await mcpApiClient.ListOpportunityAttachmentsAsync(
+                bearerToken, tenantSlug, tenantId, businessUnitId, opportunityId,
+                stage: OptStr(args, "stage"), ct: ct);
+            return JsonSerializer.Serialize(result);
+        }
+
+        if (toolName == "crm_get_pipeline_snapshot")
+        {
+            var result = await mcpApiClient.ListOpportunitiesAsync(
+                bearerToken, tenantSlug, tenantId, businessUnitId, ct);
+            return JsonSerializer.Serialize(result);
+        }
+
+        // CRM — Writes
+        if (toolName == "crm_create_lead")
+        {
+            var request = new IESEnterprise.McpServer.Services.CreateLeadRequest(
+                Description: args.GetProperty("description").GetString()!,
+                Source: args.GetProperty("source").GetString()!,
+                AccountId: OptGuid(args, "accountId"),
+                ContactId: OptGuid(args, "contactId"),
+                FirstName: OptStr(args, "firstName"),
+                LastName: OptStr(args, "lastName"),
+                Email: OptStr(args, "email"),
+                Phone: OptStr(args, "phone"),
+                Company: OptStr(args, "company"),
+                JobTitle: OptStr(args, "jobTitle"),
+                Country: OptStr(args, "country"),
+                City: OptStr(args, "city"),
+                Priority: OptStr(args, "priority") ?? "Medium",
+                EstimatedBudget: OptDec(args, "estimatedBudget"));
+            var result = await mcpApiClient.CreateLeadAsync(bearerToken, tenantSlug, request, ct);
+            return JsonSerializer.Serialize(result);
+        }
+
+        if (toolName == "crm_convert_lead")
+        {
+            var leadId = args.GetProperty("leadId").GetGuid();
+            var request = new IESEnterprise.McpServer.Services.ConvertLeadRequest(
+                OpportunityTitle: args.GetProperty("opportunityTitle").GetString()!,
+                AccountId: OptGuid(args, "accountId"),
+                Currency: OptStr(args, "currency"),
+                EstimatedValue: OptDec(args, "estimatedValue"),
+                ExpectedCloseDate: OptDateTimeOffset(args, "expectedCloseDate"),
+                CreateAccount: OptBool(args, "createAccount"),
+                NewAccountName: OptStr(args, "newAccountName"),
+                NewAccountType: OptStr(args, "newAccountType") ?? "Prospect",
+                CreateContact: OptBool(args, "createContact"),
+                ContactFirstName: OptStr(args, "contactFirstName"),
+                ContactLastName: OptStr(args, "contactLastName"),
+                ContactEmail: OptStr(args, "contactEmail"),
+                ContactPhone: OptStr(args, "contactPhone"));
+            var result = await mcpApiClient.ConvertLeadAsync(bearerToken, tenantSlug, leadId, request, ct);
+            return JsonSerializer.Serialize(result);
+        }
+
+        if (toolName == "crm_set_lead_qualification")
+        {
+            var leadId = args.GetProperty("leadId").GetGuid();
+            var request = new IESEnterprise.McpServer.Services.SetLeadQualificationDetailsRequest(
+                ReadinessScore: OptInt(args, "readinessScore"),
+                PurchaseLikelihood: OptStr(args, "purchaseLikelihood"),
+                AccountId: OptGuid(args, "accountId"));
+            await mcpApiClient.SetLeadQualificationDetailsAsync(
+                bearerToken, tenantSlug, tenantId, leadId, request, ct);
+            return "{}";
+        }
+
+        if (toolName == "crm_advance_opportunity_stage")
+        {
+            var opportunityId = args.GetProperty("opportunityId").GetGuid();
+            var request = new IESEnterprise.McpServer.Services.AdvanceStageRequest(
+                NextStage: args.GetProperty("nextStage").GetString()!,
+                Notes: OptStr(args, "notes"));
+            await mcpApiClient.AdvanceOpportunityStageAsync(bearerToken, tenantSlug, opportunityId, request, ct);
+            return "{}";
+        }
+
+        if (toolName == "crm_upload_opportunity_attachment")
+        {
+            // Note: This tool would require multipart file upload handling, which is complex to
+            // wire from JSON args. For now, returning an unsupported error. In a full implementation,
+            // the workflow would need to store the file data separately (e.g., via an intermediate
+            // storage mechanism) and this method would retrieve it.
+            throw new NotImplementedException(
+                $"Tool '{toolName}' requires file upload handling not yet implemented in the consumer.");
+        }
+
+        // Sales — Reads
+        if (toolName == "sales_list_products")
+        {
+            var result = await mcpApiClient.ListProductsAsync(
+                bearerToken, tenantSlug, tenantId, businessUnitId,
+                statusFilter: OptStr(args, "statusFilter"), ct: ct);
+            return JsonSerializer.Serialize(result);
+        }
+
+        if (toolName == "sales_get_product_detail")
+        {
+            var productId = args.GetProperty("productId").GetGuid();
+            var result = await mcpApiClient.GetProductDetailAsync(
+                bearerToken, tenantSlug, tenantId, productId, ct);
+            return JsonSerializer.Serialize(result);
+        }
+
+        if (toolName == "sales_list_price_books")
+        {
+            var result = await mcpApiClient.ListPriceBooksAsync(
+                bearerToken, tenantSlug, tenantId, businessUnitId, ct);
+            return JsonSerializer.Serialize(result);
+        }
+
+        if (toolName == "sales_get_price_book_entries")
+        {
+            var priceBookId = args.GetProperty("priceBookId").GetGuid();
+            var result = await mcpApiClient.GetPriceBookEntriesAsync(
+                bearerToken, tenantSlug, tenantId, priceBookId, ct);
+            return JsonSerializer.Serialize(result);
+        }
+
+        if (toolName == "sales_get_quote_detail")
+        {
+            var quoteId = args.GetProperty("quoteId").GetGuid();
+            var result = await mcpApiClient.GetQuoteDetailAsync(
+                bearerToken, tenantSlug, tenantId, quoteId, ct);
+            return JsonSerializer.Serialize(result);
+        }
+
+        // Sales — Writes
+        if (toolName == "sales_create_quote")
+        {
+            var request = new IESEnterprise.McpServer.Services.CreateQuoteRequest(
+                OpportunityId: args.GetProperty("opportunityId").GetGuid(),
+                TenantId: tenantId,
+                BusinessUnitId: businessUnitId);
+            var result = await mcpApiClient.CreateQuoteAsync(bearerToken, tenantSlug, request, ct);
+            return JsonSerializer.Serialize(result);
+        }
+
+        if (toolName == "sales_add_quote_line")
+        {
+            var quoteId = args.GetProperty("quoteId").GetGuid();
+            var request = new IESEnterprise.McpServer.Services.AddQuoteLineRequest(
+                ProductId: args.GetProperty("productId").GetGuid(),
+                Quantity: args.GetProperty("quantity").GetDecimal(),
+                TenantId: tenantId,
+                BusinessUnitId: businessUnitId);
+            await mcpApiClient.AddQuoteLineAsync(bearerToken, tenantSlug, quoteId, request, ct);
+            return "{}";
+        }
+
+        // Unsupported tool
+        throw new InvalidOperationException($"Unknown or unsupported tool: '{toolName}'");
+    }
+
+    private static decimal? OptDec(JsonElement e, string name) =>
+        e.TryGetProperty(name, out var v) && v.ValueKind != JsonValueKind.Null ? v.GetDecimal() : null;
+
+    private static DateTimeOffset? OptDateTimeOffset(JsonElement e, string name) =>
+        e.TryGetProperty(name, out var v) && v.ValueKind != JsonValueKind.Null ? v.GetDateTimeOffset() : null;
+
+}

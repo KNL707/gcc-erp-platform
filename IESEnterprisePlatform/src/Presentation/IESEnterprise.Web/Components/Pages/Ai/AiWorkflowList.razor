@@ -1,0 +1,62 @@
+﻿@page "/ai/workflows"
+@attribute [Authorize]
+@using IESEnterprise.Web.Services
+@inject ApiClient Api
+@inject IESEnterprise.Web.Auth.ICurrentUserContext UserContext
+@inject NavigationManager Nav
+@inject NotificationService Notifications
+
+<PageTitle>AI Workflows — IES Enterprise</PageTitle>
+
+<RadzenStack Gap="1.5rem">
+    <RadzenText TextStyle="TextStyle.H4">AI Workflows Pending Review</RadzenText>
+
+    @if (_loading)
+    {
+        <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate" Size="ProgressBarCircularSize.Small" />
+    }
+    else if (_runs is null || _runs.Count == 0)
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Info" ShowIcon="true">No pending drafts.</RadzenAlert>
+    }
+    else
+    {
+        @foreach (var run in _runs)
+        {
+            <RadzenCard Style="cursor:pointer;" Click="@(() => Nav.NavigateTo($"/ai/workflows/{run.RunId}/review"))">
+                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center">
+                    <RadzenStack Gap="0.25rem">
+                        <RadzenText TextStyle="TextStyle.Subtitle1">@run.Goal</RadzenText>
+                        <RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-text-secondary-color);">
+                            @run.CreatedAt.ToString("dd MMM yyyy HH:mm") UTC — @run.StepCount step(s)
+                        </RadzenText>
+                    </RadzenStack>
+                    <RadzenBadge Text="@run.Status" BadgeStyle="BadgeStyle.Warning" />
+                </RadzenStack>
+            </RadzenCard>
+        }
+    }
+</RadzenStack>
+
+@code {
+    private IReadOnlyList<AiWorkflowRunSummaryDto>? _runs;
+    private bool _loading;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!RendererInfo.IsInteractive) return;
+        if (UserContext is IESEnterprise.Web.Auth.BlazorCurrentUserContext ctx)
+            await ctx.InitialiseAsync();
+
+        _loading = true;
+        try
+        {
+            _runs = await Api.ListMyAiWorkflowRunsAsync(UserContext.TenantId.Value, UserContext.TenantSlug, UserContext.UserId);
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Load failed", ex.Message);
+        }
+        finally { _loading = false; }
+    }
+}

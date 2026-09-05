@@ -1,0 +1,101 @@
+/* ClarionSphere theme override — layered on top of the "standard-dark" base
+   theme (structural typography/spacing/shadows come from that base; every
+   color below overrides Radzen's documented CSS custom properties).
+
+   Variable names confirmed against Radzen's own docs (blazor.radzen.com/colors,
+   /typography) rather than guessed — getting these wrong fails silently (no
+   error, override just has no visible effect), so they were verified before
+   writing this file.
+
+   This file is loaded via a conditional <link> in App.razor, ONLY when
+   ThemeService.Theme == "clarionsphere" — see App.razor and ThemeSwitcher.razor
+   for the selection wiring. It always loads AFTER the base theme's own
+   stylesheet, so these values win the cascade without needing !important.
+
+   Values are the exact ClarionSphere palette used by the Api project's
+   BrandTokens.cs (login screen) — kept in sync manually, since Web has no
+   shared BrandTokens file of its own (confirmed: "there is no BrandTokens.cs
+   in web").
+
+   NOTE: this covers the core documented variable set (color scale + text
+   colors). If a specific component still doesn't visually match after this
+   loads, it likely reads a more specific derived variable not covered here —
+   flag it for a targeted follow-up rather than assuming this file is wrong. */
+
+:root {
+    /* ── Primary — indigo, from BrandTokens.Accent / GradientStart ────────── */
+    --rz-primary: #6D5BF3;
+    --rz-primary-lighter: #C7BFFF;
+    --rz-primary-light: #8471FF;
+    --rz-primary-dark: #4F46E5;
+    --rz-primary-darker: #3730A3;
+
+    /* ── Secondary — orange, from BrandTokens.AccentOrange ─────────────────── */
+    --rz-secondary: #F97316;
+    --rz-secondary-lighter: #FED7AA;
+    --rz-secondary-light: #FB923C;
+    --rz-secondary-dark: #C2410C;
+    --rz-secondary-darker: #7C2D12;
+
+    /* ── Functional colors — conventional, not brand-specific; kept legible ── */
+    --rz-info: #38BDF8;
+    --rz-info-lighter: #BAE6FD;
+    --rz-info-light: #7DD3FC;
+    --rz-info-dark: #0284C7;
+    --rz-info-darker: #075985;
+
+    --rz-success: #22C55E;
+    --rz-success-lighter: #BBF7D0;
+    --rz-success-light: #4ADE80;
+    --rz-success-dark: #15803D;
+    --rz-success-darker: #14532D;
+
+    --rz-warning: #FACC15;
+    --rz-warning-lighter: #FEF08A;
+    --rz-warning-light: #FDE047;
+    --rz-warning-dark: #A16207;
+    --rz-warning-darker: #713F12;
+
+    /* Matches BrandTokens.Danger / DangerBorder exactly. */
+    --rz-danger: #FCA5A5;
+    --rz-danger-lighter: #FEE2E2;
+    --rz-danger-light: #F87171;
+    --rz-danger-dark: #EF4444;
+    --rz-danger-darker: #7F1D1D;
+
+    /* ── Base scale — purple-tinted near-black, from BrandTokens ────────────
+       Same 50→900 light-to-dark ordering the base theme already uses; only
+       the hue changes (neutral grey → purple-navy), so whichever step the
+       base theme treats as "background" vs "text" continues to work
+       correctly without needing to know that mapping explicitly. */
+    --rz-white: #FFFFFF;
+    --rz-base-50: #F1F1F7;
+    --rz-base-100: #E4E4F0;
+    --rz-base-200: #C7C7DE;
+    --rz-base-300: #94A3B8;
+    --rz-base-400: #6B6B8A;
+    --rz-base-500: #4A4A66;
+    --rz-base-600: #363652;
+    --rz-base-700: #262640;
+    --rz-base-800: #171728;
+    --rz-base-900: #0B0A1A;
+    --rz-black: #05040D;
+
+    --rz-base: #12111F;
+    --rz-base-lighter: #1A1930;
+    --rz-base-light: #171728;
+    --rz-base-dark: #0B0A1A;
+    --rz-base-darker: #05040D;
+
+    /* ── Text ────────────────────────────────────────────────────────────── */
+    --rz-text-color: #F1F1F7;
+    --rz-text-secondary-color: #94A3B8;
+    --rz-text-tertiary-color: #6B6B8A;
+    --rz-text-disabled-color: #4A4A66;
+    /* Text rendered ON TOP of primary-colored surfaces (buttons etc.) —
+       white reads cleanly against the indigo/magenta gradient. */
+    --rz-text-contrast-color: #FFFFFF;
+
+    /* ── Shape ───────────────────────────────────────────────────────────── */
+    --rz-border-radius: 8px;
+}

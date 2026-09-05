@@ -1,3 +1,4 @@
+@implements IDisposable
 @inherits LayoutComponentBase
 @inject ICurrentUserContext CurrentUser
 @inject NavigationManager Nav
@@ -7,21 +8,30 @@
 @inject ThemeService ThemeService
 @inject AuthenticationStateProvider AuthStateProvider
 @inject IESEnterprise.Web.Auth.ActiveBusinessUnitAccessor ActiveBuAccessor
+@inject IESEnterprise.Web.Services.Ai.AiToolRegistry ToolRegistry
+@inject IESEnterprise.Web.Services.Ai.GlobalAssistantBridge Bridge
+@using IESEnterprise.Web.Services.Ai
 @using IESEnterprise.Web.Auth
 @using IESEnterprise.Web.Components.Shared
 @using Microsoft.AspNetCore.Components.Authorization
 
 <RadzenLayout>
 
-    <RadzenHeader>
+    <RadzenHeader>       
         <RadzenStack Orientation="Orientation.Horizontal"
                      AlignItems="AlignItems.Center"
                      JustifyContent="JustifyContent.SpaceBetween"
                      Style="width:100%; padding: 0 1rem;">
             <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap=".25rem">
                 <RadzenSidebarToggle Click="@(() => _sidebarExpanded = !_sidebarExpanded)" />
-                <RadzenText TextStyle="TextStyle.H6" Style="color:white; margin:0;">IES Enterprise</RadzenText>
+                <RadzenText TextStyle="TextStyle.H6" Style="color:white; margin:0;">ClarionSphere</RadzenText>
             </RadzenStack>
+            <RadzenButton Icon="auto_awesome"
+                          ButtonStyle="ButtonStyle.Light"
+                          Variant="Variant.Text"
+                          Shade="Shade.Default"
+                          Click="@OpenGlobalAssistant"
+                          title="Ask AI" />
             <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="1rem">
                 @if (_businessUnits.Count > 1)
                 {
@@ -66,9 +76,9 @@
 
         @* ── Brand ─────────────────────────────────────────────────────────── *@
         <div class="sb-brand">
-            <div class="sb-logo">IE</div>
+            <div class="sb-logo"><img src="/branding/clarionsphere-icon.png" alt="ClarionSphere" /></div>
             <div class="sb-brand-text">
-                <div class="sb-name">IES Enterprise</div>
+                <div class="sb-name">ClarionSphere</div>
                 <div class="sb-tenant">@CurrentUser.TenantSlug</div>
             </div>
             <button class="sb-toggle" @onclick="ToggleAll" title="@(_allExpanded ? "Collapse all" : "Expand all")">
@@ -114,6 +124,13 @@
                     {
                         <RadzenPanelMenuItem Text="Leads" Icon="trending_up" Path="/crm/leads" />
                         <RadzenPanelMenuItem Text="Opportunities" Icon="monetization_on" Path="/crm/opportunities" />
+                    }
+                    @* AI Workflows (AG4) — gated by IsAdmin as a conservative
+                       placeholder; no dedicated AI role exists yet. Revisit once
+                       a real permission convention for this track is decided. *@
+                    @if (IsAdmin)
+                    {
+                            <RadzenPanelMenuItem Text="AI Workflows" Icon="auto_awesome" Path="/ai/workflows" />
                     }
                 </RadzenPanelMenuItem>
             }
@@ -202,6 +219,23 @@
 
 </RadzenLayout>
 
+@* AI Platform Upgrade — W2: global assistant entry point, reachable from
+   every module. Remounts on navigation via @key="Nav.Uri" — this is
+   deliberate, not an oversight: AiAssistSlidePanel builds its orchestrator
+   (and therefore its tool scope) once in OnInitialized, so a persistent
+   instance would never re-resolve role/DAP scope or route context after
+   first open. Forcing remount on route change gives it the same
+   "fresh per visit" behavior every existing per-screen panel already has,
+   rather than silently going stale. Side effect: navigating away while the
+   panel is open closes it — consistent with how per-screen panels already
+   behave today (they cease to exist off-screen), not a new limitation. *@
+<AiAssistSlidePanel @key="Nav.Uri"
+                    @ref="_globalAssistantPanelRef"
+                    @bind-IsOpen="_globalAssistantOpen"
+                    AllowedTools="@ToolRegistry.ResolveAllowedToolNames()"
+                    ContextPrimer="@GlobalAssistantContextPrimer()"
+                    QuickActions="@_globalAssistantQuickActions" />
+
 <RadzenNotification />
 <RadzenDialog />
 
@@ -219,7 +253,7 @@
         width: 36px;
         height: 36px;
         border-radius: 8px;
-        background: linear-gradient(135deg, #6366f1, #4f46e5);
+        background: linear-gradient(135deg, #4F46E5, #C026D3);
         color: #fff;
         font-size: .75rem;
         font-weight: 800;
@@ -227,7 +261,14 @@
         align-items: center;
         justify-content: center;
         flex-shrink: 0;
-        box-shadow: 0 2px 8px rgba(99,102,241,.4);
+        box-shadow: 0 2px 8px rgba(79,70,229,.4);
+        overflow: hidden;
+    }
+
+    .sb-logo img {
+        width: 24px;
+        height: 24px;
+        object-fit: contain;
     }
 
     .sb-brand-text { flex: 1; min-width: 0; }
@@ -269,7 +310,7 @@
         width: 32px;
         height: 32px;
         border-radius: 50%;
-        background: linear-gradient(135deg, #6366f1, #4f46e5);
+        background: linear-gradient(135deg, #4F46E5, #C026D3);
         color: #fff;
         font-size: .75rem;
         font-weight: 700;
@@ -281,6 +322,59 @@
 </style>
 
 @code {
+
+    // ══════════════════════════════════════════════════════════════════
+    // W2: Global assistant entry point
+    //
+    // AllowedTools comes from AiToolRegistry.ResolveAllowedToolNames() (W1) —
+    // resolved fresh every remount, never a hardcoded per-screen list. This is
+    // the generic/global panel; the four existing per-screen panels
+    // (OpportunityDetail, QuoteWorkspace, ProductCatalog, LeadQualify) are
+    // KEPT, not retired — each has real, deterministic screen-specific logic
+    // (health checks, structured JSON reply parsing, form pre-fill) wrapped
+    // around the same shared AiAssistSlidePanel shell. This global instance
+    // exists for everywhere those don't reach, not as a replacement for them.
+    // ══════════════════════════════════════════════════════════════════
+
+    private bool _globalAssistantOpen;
+    private List<AiQuickAction> _globalAssistantQuickActions = [];
+
+    private void OpenGlobalAssistant() => _globalAssistantOpen = true;
+
+
+    private AiAssistSlidePanel? _globalAssistantPanelRef;
+
+    /// <summary>
+    /// Coarse, route-prefix-derived context hint — MainLayout has no
+    /// screen-specific record data to prime with (that's what the four
+    /// per-screen panels are for). Deliberately shallow: "you're on the Leads
+    /// screen," not "you're looking at Lead X" — matches this layout's own
+    /// scope, not pretending to know more than it does.
+    /// </summary>
+    private string? GlobalAssistantContextPrimer()
+    {
+        var path = new Uri(Nav.Uri).AbsolutePath;
+
+        var label = path switch
+        {
+            var p when p.StartsWith("/crm/leads") => "the Leads screen",
+            var p when p.StartsWith("/crm/opportunities") => "the Opportunities screen",
+            var p when p.StartsWith("/crm/accounts") => "the Accounts screen",
+            var p when p.StartsWith("/crm/contacts") => "the Contacts screen",
+            var p when p.StartsWith("/sales/quotes") => "the Quotes screen",
+            var p when p.StartsWith("/sales/products") => "the Product Catalog",
+            var p when p.StartsWith("/sales/price-books") => "the Price Books screen",
+            var p when p.StartsWith("/sales/pipeline") => "the Sales Pipeline",
+            var p when p.StartsWith("/campaigns") => "the Campaigns section",
+            var p when p.StartsWith("/finance") => "the Finance section",
+            _ => null,
+        };
+
+        return label is null
+            ? "You are a general assistant for the ClarionSphere platform. The user has not navigated to a screen with specific context available."
+            : $"The user currently has {label} open. You only have the tools listed — you do not have direct visibility into what's on their screen beyond this.";
+    }
+
     private bool[] _expanded = [false, false, false, false, false, false];
     private bool _allExpanded = false;
     private bool _sidebarExpanded = true;
@@ -346,6 +440,29 @@
         for (int i = 0; i < _expanded.Length; i++)
             _expanded[i] = _allExpanded;
     }
+
+    
+    protected override void OnInitialized()
+    {
+        Bridge.OpenRequested += HandleGlobalAssistantOpenRequest;
+    }
+
+    private async void HandleGlobalAssistantOpenRequest(string primingText)
+    {
+        _globalAssistantOpen = true;
+        _globalAssistantPanelRef?.ResetConversation();
+        StateHasChanged();
+
+        if (_globalAssistantPanelRef is not null)
+            await _globalAssistantPanelRef.SendAsync(primingText);
+    }
+
+    public void Dispose()
+    {
+        Bridge.OpenRequested -= HandleGlobalAssistantOpenRequest;
+    }
+
+
 
     protected override async Task OnInitializedAsync()
     {

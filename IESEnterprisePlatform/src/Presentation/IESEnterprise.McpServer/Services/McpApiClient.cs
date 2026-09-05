@@ -502,7 +502,78 @@ public sealed class McpApiClient(HttpClient httpClient)
         string bearerToken, string tenantSlug, Guid templateId, EmailTemplateActionRequest request, CancellationToken ct = default) =>
         PutAsync(bearerToken, tenantSlug, $"/api/campaigns/templates/{templateId}/unarchive", request, ct);
 
+    public Task<IReadOnlyList<CampaignSegmentDto>?> ListSegmentsAsync(
+    string bearerToken, string tenantSlug, Guid tenantId, Guid businessUnitId, CancellationToken ct = default) =>
+    GetAsync<IReadOnlyList<CampaignSegmentDto>>(bearerToken, tenantSlug,
+        $"/api/campaigns/segments?tenantId={tenantId}&businessUnitId={businessUnitId}", ct);
+
+    public Task<IReadOnlyList<SingleSendCampaignDto>?> ListSingleSendCampaignsAsync(
+        string bearerToken, string tenantSlug, Guid tenantId, Guid businessUnitId, CancellationToken ct = default) =>
+        GetAsync<IReadOnlyList<SingleSendCampaignDto>>(bearerToken, tenantSlug,
+            $"/api/campaigns/single-send?tenantId={tenantId}&businessUnitId={businessUnitId}", ct);
+
+    public Task<SingleSendCampaignDetailDto?> GetSingleSendCampaignAsync(
+        string bearerToken, string tenantSlug, Guid tenantId, Guid businessUnitId, Guid campaignId, CancellationToken ct = default) =>
+        GetAsync<SingleSendCampaignDetailDto>(bearerToken, tenantSlug,
+            $"/api/campaigns/single-send/{campaignId}?tenantId={tenantId}&businessUnitId={businessUnitId}", ct);
+
+    public Task<CampaignSendStatusDto?> GetSendStatusAsync(
+        string bearerToken, string tenantSlug, Guid tenantId, Guid campaignId, CancellationToken ct = default) =>
+        GetAsync<CampaignSendStatusDto>(bearerToken, tenantSlug,
+            $"/api/campaigns/single-send/{campaignId}/send-status?tenantId={tenantId}", ct);
+
+    public Task<IReadOnlyList<WorkflowCampaignDto>?> ListWorkflowCampaignsAsync(
+        string bearerToken, string tenantSlug, Guid tenantId, Guid businessUnitId, CancellationToken ct = default) =>
+        GetAsync<IReadOnlyList<WorkflowCampaignDto>>(bearerToken, tenantSlug,
+            $"/api/campaigns/workflows?tenantId={tenantId}&businessUnitId={businessUnitId}", ct);
+
+    public Task<WorkflowCampaignDetailDto?> GetWorkflowCampaignAsync(
+        string bearerToken, string tenantSlug, Guid tenantId, Guid campaignId, CancellationToken ct = default) =>
+        GetAsync<WorkflowCampaignDetailDto>(bearerToken, tenantSlug,
+            $"/api/campaigns/workflow/{campaignId}?tenantId={tenantId}", ct);
+
 }
+
+public sealed record CampaignSegmentDto(
+    Guid Id, string Name, string Description, string SourceType,
+    string ExternalReferenceId, bool IsArchived, DateTimeOffset CreatedAt);
+
+public sealed record SingleSendCampaignDto(
+    Guid Id, string Name, string Status, bool IsAbTest, Guid SegmentId,
+    DateTimeOffset? ScheduledAt, string? WinningLabel, DateTimeOffset CreatedAt);
+
+public sealed record SingleSendCampaignDetailDto(
+    Guid Id,
+    string Name,
+    string Status,
+    bool IsAbTest,
+    Guid SegmentId,
+    string? SegmentName,
+    DateTime? ScheduledAt,
+    DateTime CreatedAt,
+    string VariantATemplateId,
+    string VariantALabel,
+    decimal VariantASplitRatio,
+    string? VariantBTemplateId,
+    string? VariantBLabel,
+    decimal? VariantBSplitRatio);
+
+public sealed record CampaignSendStatusDto(int Total, int Queued, int Sent, int Failed);
+
+public sealed record WorkflowCampaignDto(
+    Guid Id, string Name, string Description, string Status,
+    Guid SegmentId, int StepCount, DateTimeOffset CreatedAt);
+
+public sealed record WorkflowStepDto(Guid StepId, int Order, string Label, string ActionType);
+
+public sealed record StepTransitionDto(Guid TransitionId, Guid FromStepId, Guid ToStepId, string ConditionType);
+
+public sealed record WorkflowCampaignDetailDto(
+    Guid Id, string Name, string? Description, string Status,
+    int StepCount, DateTimeOffset CreatedAt,
+    IReadOnlyList<WorkflowStepDto> Steps,
+    IReadOnlyList<StepTransitionDto> Transitions);
+
 
 /// <summary>
 /// Thrown when IESEnterprise.Api returns a non-success status. Carries the

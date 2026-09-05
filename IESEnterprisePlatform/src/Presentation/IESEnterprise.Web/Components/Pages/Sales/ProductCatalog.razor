@@ -132,6 +132,7 @@
                     Title="Product Search Assistant"
                     AllowedTools="@ProductAssistantTools"
                     ContextPrimer="@_assistantPrimer"
+                    HiddenSystemInstructions="@_hiddenSystemInstructions"
                     QuickActions="@_assistantQuickActions"
                     OnAssistantReply="@HandleAssistantReplyAsync" />
 
@@ -167,6 +168,7 @@
 
     private bool _assistantOpen;
     private string? _assistantPrimer;
+    private string? _hiddenSystemInstructions = "You are a product catalog assistant. You will be given a list of products and their attributes. When the user describes what they are looking for, you will return a JSON object with matching product IDs and a short explanation. Do not include any markdown or extra text.";
     private List<AiQuickAction> _assistantQuickActions = [];
 
     private bool _aiFilterActive;
@@ -229,14 +231,33 @@
             $"| Family: {FamilyName(p.ProductFamilyId)} | Lifecycle: {p.LifecycleStatus} " +
             $"| Bundle: {(p.IsBundleParent ? "yes" : "no")} | Active: {p.IsActive} | ProductId: {p.ProductId}"));
 
+        // _assistantPrimer =
+        //     $"Here is the full product catalog currently loaded ({_products.Count} products):\n{catalogHint}\n\n" +
+        //     "When the user describes what they're looking for, reply with ONLY raw JSON — no markdown fences — " +
+        //     "shaped as {\"matchingProductIds\":[\"<guid>\", ...],\"explanation\":\"<one short sentence>\"}. " +
+        //     "Only include ProductIds that are actually in the list above — never invent one. If nothing matches, " +
+        //     "return an empty matchingProductIds array and explain why in the explanation field. " +
+        //     "There is no price field available — if asked to filter by price, say so in the explanation " +
+        //     "and ignore the price criterion rather than guessing.";
+
+        // ContextPrimer: the DATA — genuinely useful for a user to see
+                // ("here's what the assistant was told"), per the component's
+                // documented transparency contract.
         _assistantPrimer =
-            $"Here is the full product catalog currently loaded ({_products.Count} products):\n{catalogHint}\n\n" +
-            "When the user describes what they're looking for, reply with ONLY raw JSON — no markdown fences — " +
-            "shaped as {\"matchingProductIds\":[\"<guid>\", ...],\"explanation\":\"<one short sentence>\"}. " +
-            "Only include ProductIds that are actually in the list above — never invent one. If nothing matches, " +
-            "return an empty matchingProductIds array and explain why in the explanation field. " +
-            "There is no price field available — if asked to filter by price, say so in the explanation " +
-            "and ignore the price criterion rather than guessing.";
+        $"Here is the full product catalog currently loaded ({_products.Count} products):\n{catalogHint}";
+        
+                // HiddenSystemInstructions: the FORMAT CONTRACT — machine-facing
+                // plumbing a user has no reason to read. Previously baked into
+                // _assistantPrimer, which made every first reply an unreadable
+                // wall of JSON-schema instructions (confirmed live bug).
+        _hiddenSystemInstructions =
+        "You are a product catalog assistant. When the user describes what they're looking for, " +
+        "reply with ONLY raw JSON — no markdown fences — shaped as " +
+        "{\"matchingProductIds\":[\"<guid>\", ...],\"explanation\":\"<one short sentence>\"}. " +
+        "Only include ProductIds that are actually in the catalog list you were given — never invent one. " +
+        "If nothing matches, return an empty matchingProductIds array and explain why. " +
+        "There is no price field available — if asked to filter by price, say so in the explanation " +
+        "and ignore the price criterion rather than guessing.";
 
         _assistantQuickActions =
         [

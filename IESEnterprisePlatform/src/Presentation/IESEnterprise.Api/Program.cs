@@ -1,16 +1,20 @@
 using FluentValidation;
+using IESEnterprise.AiOrchestration.Infrastructure.DependencyInjection;
 using IESEnterprise.Api.Auth;
 using IESEnterprise.Api.Endpoints;
 using IESEnterprise.Api.Messaging;
 using IESEnterprise.Api.Seed;
+using IESEnterprise.Api.Services.Ai;
 using IESEnterprise.AuditLog.Infrastructure.DependencyInjection;
 using IESEnterprise.AuditLog.Infrastructure.Messaging;
+using IESEnterprise.Platform.AiFramework.Services.Ai; 
 using IESEnterprise.CampaignManagement.Infrastructure.DependencyInjection;
 using IESEnterprise.CampaignManagement.Infrastructure.Messaging;
 using IESEnterprise.CustomerRelationship.Infrastructure.DependencyInjection;
 using IESEnterprise.CustomerRelationship.Infrastructure.Messaging;
 using IESEnterprise.EnterpriseStructure.Infrastructure.Extensions;
 using IESEnterprise.FinancialLedger.Infrastructure.DependencyInjection;
+using IESEnterprise.Platform.AiFramework.Services.Ai;
 using IESEnterprise.Platform.Multitenancy;
 using IESEnterprise.Platform.Provisioning.Application.Commands;
 using IESEnterprise.Platform.Provisioning.Application.Ports;
@@ -36,6 +40,7 @@ using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using OpenIddict.Abstractions;
 using OpenIddict.Server.AspNetCore;
+using Polly;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
 
@@ -92,6 +97,7 @@ builder.Services.AddMassTransit(x =>
     x.AddCampaignManagementConsumers();
     x.AddDelayedMessageScheduler();
     x.AddConsumer<TenantLifecycleAuditConsumer>();
+    x.AddConsumer<LeadFitScoreEnrichmentConsumer>();
 
     // NOTE — Session L6: a UserCreatedDirectoryConsumer registration was added
     // and then removed here. It was based on a misread of TenantAdminSeeder.cs's
@@ -146,6 +152,31 @@ builder.Services.AddScoped<IArchiveExportService, NullArchiveExportService>();
 builder.Services.AddProvisioning(builder.Configuration);
 builder.Services.AddMemoryCache();
 builder.Services.AddAuditLog(builder.Configuration);
+builder.Services.AddAiOrchestration(builder.Configuration);
+
+
+// ── AI Framework (F1/F2) — Api-side registration ────────────────────────
+// Mirrors Web/Program.cs's block. Needed because A2's consumer and AG3's
+// handler both run under Api's MediatR/MassTransit host, not Web's Blazor
+// circuit — AiProviderFallbackChain was previously only wired in Web.
+builder.Services.AddScoped<IAiCompletionService, OllamaCompletionService>();
+if (!string.IsNullOrWhiteSpace(builder.Configuration["Ai:AnthropicApiKey"]))
+    {
+    builder.Services.AddScoped<IAiCompletionService, ClaudeCompletionService>();
+    }
+builder.Services.AddScoped<IAiCallAuditSink, AiCallAuditSink>();
+builder.Services.AddScoped<AiProviderFallbackChain>();
+
+builder.Services.AddHttpClient("ollama", c =>
+{
+    c.BaseAddress = new Uri(builder.Configuration["Ai:OllamaBaseUrl"] ?? "http://localhost:11434");
+    c.Timeout = TimeSpan.FromMinutes(10);
+    })
+#pragma warning disable EXTEXP0001
+.RemoveAllResilienceHandlers()
+#pragma warning restore EXTEXP0001
+.AddResilienceHandler("ollama-isolated-pipeline", p => p.AddTimeout(TimeSpan.FromMinutes(7))); 
+
 
 // ── OpenIddict ────────────────────────────────────────────────────────────────
 // NOTE (Session 5): this Server/Validation registration is unchanged — it's how
@@ -453,6 +484,7 @@ app.MapProductCatalogEndpoints();
 app.MapSecurityEndpoints();
 app.MapWorkspaceLookupEndpoints();
 app.MapAccessRequestEndpoints();
+app.MapAiWorkflowEndpoints();
 // ── GET /connect/authorize ────────────────────────────────────────────────────
 app.MapGet("/connect/authorize", async (HttpContext ctx) =>
 {
@@ -1730,6 +1762,7 @@ file static class LoginCss
             background: #0e0b1f;
             display: flex;
             flex-direction: column;
+            justify-content: center;
             padding: 52px 52px 48px;
             position: relative;
             overflow: hidden;
@@ -1759,13 +1792,13 @@ file static class LoginCss
             display: flex;
             flex-direction: column;
             align-items: center;
-            margin-bottom: 32px;
+            margin-bottom: 8px;
             position: relative;
             z-index: 1;
         }
 
         .brand-logo-block img {
-            width: 340px;
+            width: 560px;
             max-width: 100%;
             mix-blend-mode: lighten;
         }
@@ -1773,7 +1806,7 @@ file static class LoginCss
         .brand-tagline-block {
             position: relative;
             z-index: 1;
-            margin-bottom: 32px;
+            margin-bottom: 48px;
             padding-left: 16px;
             border-left: 3px solid #7c3aed;
         }
@@ -2157,8 +2190,7 @@ file static class BrandPanel
           <div class="brand-logo-block">
             <img src="{BrandTokens.DefaultBannerPath}" alt="ClarionSphere — Clarity Across the Sphere"
                  onerror="this.style.display='none'"/>
-          </div>
-          <div style="flex:1"></div>
+          </div>          
           <div class="brand-tagline-block">
             <h1>Enterprise Clarity. Controlled Data.<br/>Confident Decisions.</h1>
           </div>

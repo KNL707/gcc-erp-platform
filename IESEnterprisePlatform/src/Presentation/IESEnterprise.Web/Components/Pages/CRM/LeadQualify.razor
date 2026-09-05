@@ -175,6 +175,49 @@
             }
 
             @* ── Qualification assessment ────────────────────────────────────── *@
+            @* AI Platform Upgrade, Track A3 — AI Attributes pilot (Lead Fit Score).
+               Deliberately its own card, visually distinct from the
+               Qualification Assessment card below — this is an AI
+               suggestion, never to be conflated with the rep's own
+               Readiness Score / Purchase Likelihood judgment call.
+               CRITICAL: this card uses "lq-card rz-mb-4" only, matching the
+               Qualification Assessment / Link-to-Account cards below it —
+               NEVER "lq-equal-col" (that class's height:100% is scoped
+               exclusively to the Contact/Account row above and must not be
+               reused here; see the documented incident in this file's own
+               <style> block). *@
+            <RadzenCard class="lq-card rz-mb-4">
+                <div class="lq-card-title">AI Suggested Fit Score</div>
+                @if (_lead.AiFitScore.HasValue)
+                {
+                    <div class="lq-ai-fit-row @(_lead.AiFitScoreIsStale ? "lq-ai-fit-stale" : "")">
+                        <div class="lq-ai-fit-score">@_lead.AiFitScore</div>
+                        <div class="lq-ai-fit-details">
+                            <div class="lq-card-secondary">@_lead.AiFitScoreRationale</div>
+                            @if (_lead.AiFitScoreIsStale)
+                            {
+                                <div class="lq-ai-fit-stale-note">
+                                    This lead has been updated since this score was generated —
+                                    treat it as informational until it refreshes.
+                                </div>
+                            }
+                            else if (_lead.AiFitScoreGeneratedAt.HasValue)
+                            {
+                                <div class="lq-card-secondary">
+                                    Generated @_lead.AiFitScoreGeneratedAt.Value.ToString("dd MMM yy, HH:mm")
+                                    @if (_lead.AiFitScoreConfidence.HasValue)
+                                    { <text> · @((_lead.AiFitScoreConfidence.Value * 100).ToString("N0"))% confidence</text> }
+                                </div>
+                            }
+                        </div>
+                    </div>
+                }
+                else
+                {
+                    <div class="lq-card-secondary">No AI score yet — recalculates automatically as this lead is updated.</div>
+                }
+            </RadzenCard>
+
             <RadzenCard class="lq-card rz-mb-4">
                 <div class="lq-card-title">Qualification Assessment</div>
 
@@ -290,6 +333,13 @@
     .lq-card-primary   { font-size: .92rem; font-weight: 700; color: var(--rz-text-color); }
     .lq-card-secondary { font-size: .75rem; color: var(--rz-text-secondary-color); margin-top: .1rem; }
     .lq-card-details   { margin-top: .6rem; display: flex; flex-direction: column; gap: .45rem; }
+
+    /* ── AI Fit Score (AI Platform Upgrade, Track A3) ── */
+    .lq-ai-fit-row        { display: flex; align-items: flex-start; gap: 1rem; }
+    .lq-ai-fit-score      { flex: 0 0 auto; font-size: 1.8rem; font-weight: 800; color: #3730a3; background: #eef2ff; border: 1px solid #c7d2fe; border-radius: 10px; padding: .3rem .9rem; line-height: 1; }
+    .lq-ai-fit-details    { flex: 1 1 auto; padding-top: .2rem; }
+    .lq-ai-fit-stale .lq-ai-fit-score { color: var(--rz-text-disabled-color, #9ca3af); background: transparent; border: 1px dashed var(--rz-border-disabled-color, #d1d5db); }
+    .lq-ai-fit-stale-note { font-size: .72rem; color: #b45309; margin-top: .2rem; }
     .lq-detail-row     { display: flex; justify-content: space-between; font-size: .78rem; }
     .lq-detail-label   { color: var(--rz-text-secondary-color); font-weight: 600; }
     .lq-detail-val     { color: var(--rz-text-color); text-align: right; }

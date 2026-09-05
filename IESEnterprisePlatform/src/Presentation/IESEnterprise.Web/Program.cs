@@ -1,3 +1,4 @@
+using IESEnterprise.Platform.AiFramework.Services.Ai;   
 using IESEnterprise.Web.Auth;
 using IESEnterprise.Web.Components;
 using IESEnterprise.Web.Components.Shared;
@@ -7,6 +8,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.Http.Resilience;
+using Microsoft.Extensions.Options;
 using OpenIddict.Client;
 using OpenIddict.Client.AspNetCore;
 using Polly;
@@ -36,7 +38,8 @@ builder.Services.AddScoped<TenantSlugAccessor>();
 builder.Services.AddScoped<BearerTokenAccessor>();
 builder.Services.AddScoped<ICurrentUserContext>(sp =>
     new BlazorCurrentUserContext(
-        sp.GetRequiredService<AuthenticationStateProvider>()));
+        sp.GetRequiredService<AuthenticationStateProvider>(),
+        sp.GetRequiredService<BearerTokenAccessor>()));
 
 builder.Services.AddScoped<IESEnterprise.Web.Services.EnterpriseContext>();
 
@@ -54,6 +57,31 @@ builder.Services.AddScoped<AiToolRegistry>(sp => new AiToolRegistry(
 builder.Services.AddScoped<IAiCompletionService, OllamaCompletionService>();
 builder.Services.AddScoped<AiAssistOrchestrator>();
 builder.Services.AddScoped<IAiWriteConfirmationService, RadzenDialogWriteConfirmationService>();
+builder.Services.AddScoped<GlobalAssistantBridge>();
+// ── AI Feature Framework (Session F1) — additive only, nothing above this
+//    block was changed. AiAssistOrchestrator's own registration (above)
+//    and its streaming chat behaviour are completely untouched.
+//
+//    UPDATE (Session F2): IAiCallAuditSink is now registered below, so
+//    AiProviderFallbackChain resolves cleanly via DI. However,
+//    AiCallAuditSink.RecordAsync itself still throws NotImplementedException
+//    when actually CALLED — it depends on a new ApiClient method and a new
+//    Api endpoint that were not available when F2 ran (see the file-level
+//    comment in AiCallAuditSink.cs for exactly what's needed to finish it).
+//    Any concrete IAiFeature<,> (Track A/W/AG) wired up before that lands
+//    will get a clean DI graph but a runtime exception the first time it
+//    tries to write an audit entry — that exception is caught inside
+//    AiCallAuditSink itself and logged, NOT rethrown to the caller, so the
+//    underlying AI feature call still succeeds; only its audit trail is
+//    missing until the real wiring lands.
+//
+//    Provider count today: exactly ONE (OllamaCompletionService, see the
+//    registration above). ClaudeCompletionService stays commented out —
+//    this session does not re-enable it. AiProviderFallbackChain is written
+//    to support N providers, so re-enabling Claude later is a pure
+//    DI-registration change with no code changes needed in the chain itself.
+builder.Services.AddScoped<AiProviderFallbackChain>();
+builder.Services.AddScoped<IAiCallAuditSink, AiCallAuditSink>();
 builder.Services.AddHttpClient("ollama", c =>
 {
     c.BaseAddress = new Uri("http://localhost:11434");
@@ -97,6 +125,7 @@ builder.Services.AddHttpClient("api", (sp, client) =>
       .LogInformation(">>> API BASE URL: {Url}", apiBaseUrl);
 
     client.BaseAddress = new Uri(apiBaseUrl);
+    client.Timeout = TimeSpan.FromMinutes(8.5);
 })
 .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
 {
@@ -104,9 +133,25 @@ builder.Services.AddHttpClient("api", (sp, client) =>
         HttpClientHandler.DangerousAcceptAnyServerCertificateValidator,
     AllowAutoRedirect = false
 })
-.AddStandardResilienceHandler();
+//.AddStandardResilienceHandler();
+.AddStandardResilienceHandler(options =>
+{
+        // Default ~10s attempt / ~30s total is fine for ordinary CRUD calls,
+        // but AI Workflow draft creation (POST /api/ai/workflows) blocks on a
+        // real Ollama generation server-side — confirmed up to ~4 minutes in
+        // this project's own history (v16 §10.3). Widen specifically so that
+        // long-running AI calls don't get killed client-side before Api's own
+        // 7-minute Ollama budget even has a chance to matter.
+    options.AttemptTimeout.Timeout = TimeSpan.FromMinutes(8);
+    options.TotalRequestTimeout.Timeout = TimeSpan.FromMinutes(8);
+    options.CircuitBreaker.SamplingDuration = TimeSpan.FromMinutes(17); // must be >= 2x AttemptTimeout, per Polly's own constraint
+    options.Retry.MaxRetryAttempts = 1;
+    options.Retry.Delay = TimeSpan.FromSeconds(5);
+});
 
 builder.Services.AddScoped<ApiClient>();
+
+
 
 // ── Cookie + OpenIddict Client authentication ─────────────────────────────────
 //

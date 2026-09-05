@@ -1,7 +1,8 @@
 @page "/campaigns/templates"
 @attribute [Authorize]
 @implements IDisposable
-@using IESEnterprise.Web.Services.Ai
+@using IESEnterprise.Platform.AiFramework.Services.Ai
+
 @inject IESEnterprise.Web.Services.ApiClient Api
 @inject IESEnterprise.Web.Auth.ICurrentUserContext UserContext
 @inject NotificationService Notifications

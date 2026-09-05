@@ -1,70 +1,75 @@
 ﻿namespace IESEnterprise.Api.Auth;
 
 /// <summary>
-/// ClarionSuite brand token single source of truth — Session L1.
+/// ClarionSphere brand token single source of truth.
 ///
-/// Locked values (do not change without design sign-off):
-///   PrimaryBase, Accent, NeutralText — per the approved brand guide.
-///
-/// Everything else below (AccentHover, CardSurface, BorderColor, Danger*,
-/// TextSecondary, TextOnDark) is DERIVED — not independently specified in
-/// the brand guide. If the brand guide is ever updated with explicit values
-/// for these, replace the derived value here and both consuming screens
-/// pick it up automatically.
+/// SESSION NOTE (rebrand): the previous "ClarionSuite" brand guide (Session L1)
+/// locked PrimaryBase/Accent/NeutralText and said not to change them without
+/// design sign-off. The approved ClarionSphere mock (split-screen login,
+/// gradient CTA, orange tagline accent) supersedes that guide entirely — this
+/// is that sign-off. Accent in particular changes from the old solid teal
+/// (#008080) to an indigo derived from the new gradient CTA, because a single
+/// flat accent color no longer matches the approved design. If a genuinely new
+/// brand guide surfaces later, treat these as the new locked baseline going
+/// forward, same as before.
 ///
 /// Consumed by:
-///   - LoginCss (Program.cs, file-scoped class) — email + password login screens
-///   - Workspace.cshtml / WorkspaceModel — workspace-picker screen
-///
-/// "Background Neutral / clean workspace" hex from the brand guide is NOT
-/// included here — it was illegible in the uploaded brand guide image and
-/// must not be guessed into production CSS. Get the exact value confirmed,
-/// then add it as a new constant here.
+///   - LoginCss / LoginBanner / LeftPanel (Program.cs, file-scoped classes) —
+///     the unified login/change-password/read-only-notice screen shell
+///   - Workspace.cshtml / WorkspaceModel — workspace-picker screen (not yet
+///     restyled to this palette — out of scope for the login rebuild; pick up
+///     when that screen is next touched)
 /// </summary>
 public static class BrandTokens
 {
-    // ── Locked (brand guide) ────────────────────────────────────────────────
+    // ── Core palette (ClarionSphere) ────────────────────────────────────────
 
-    public const string AccentGradientEnd = "#C026D3";  // magenta, gradient end
+    /// Page/panel base — near-black navy-purple background.
+    public const string PrimaryBase = "#0B0A1A";
 
-    /// Primary Base — banner background, page background.
-    public const string PrimaryBase = "#0B192C";
+    /// Primary interactive accent — links, focus rings, checkbox check color.
+    /// Derived from GradientStart; single-color contexts (a solid CTA doesn't
+    /// exist in this design, only the gradient one) use this instead.
+    public const string Accent = "#6D5BF3";
 
-    /// Secondary Accent — primary CTA buttons, links, focus states.
-    public const string Accent = "#4F46E5";
+    /// Hover/active variant of Accent.
+    public const string AccentHover = "#8471FF";
 
-    /// System Neutral — reserved for body text/borders per the brand guide.
-    /// Not currently used directly on the dark login/workspace screens (which
-    /// use TextOnDark/TextSecondary instead for contrast reasons) — kept here
-    /// for any future light-background surface that needs it.
+    /// Orange accent — tagline text, left-panel headline rule, small highlight
+    /// accents. Matches the approved mock's "CLARITY ACROSS THE SPHERE" tagline
+    /// and the vertical accent bar next to the headline.
+    public const string AccentOrange = "#F97316";
+
+    /// Gradient CTA — start (indigo) and end (magenta/fuchsia) stops for the
+    /// primary "Sign in" / "Continue" button, per the mock.
+    public const string GradientStart = "#4F46E5";
+    public const string GradientEnd = "#C026D3";
+
+    /// System Neutral — reserved for any future light-background surface.
+    /// Not used on the dark login/workspace screens.
     public const string NeutralText = "#1E293B";
 
-    // ── Derived — not in the brand guide, flag for design review if wanted ──
+    // ── Derived surfaces ─────────────────────────────────────────────────────
 
-    /// Hover/active variant of Accent. The brand guide only specifies the
-    /// base accent; every interactive element needs a distinguishable hover
-    /// state, so this is a lightened derivative, not an independently
-    /// specified brand color.
-    public const string AccentHover = "#5B52F0";
+    /// Card surface — the right-panel sign-in card, one shade lighter than
+    /// PrimaryBase so it reads as a distinct layer.
+    public const string CardSurface = "#12111F";
 
-    /// Card surface — one shade lighter than PrimaryBase so the centered
-    /// card reads as a distinct layer against the banner/page background,
-    /// matching the approved mockup's visual hierarchy.
-    public const string CardSurface = "#13233B";
-
-    /// Border color for inputs and card edges — a muted midpoint between
-    /// PrimaryBase and NeutralText.
-    public const string BorderColor = "#2A3B52";
+    /// Border color for inputs and card edges.
+    public const string BorderColor = "#262640";
 
     /// Muted/secondary text — subtitles, helper text, placeholders.
     public const string TextSecondary = "#94A3B8";
 
-    /// Primary text color for use on the dark banner/card backgrounds.
-    public const string TextOnDark = "#E2E8F0";
+    /// Primary text color on dark banner/card backgrounds.
+    public const string TextOnDark = "#F1F1F7";
 
-    /// Error/danger state colors. NOT part of the ClarionSuite brand guide —
-    /// no on-brand error color was specified, so this is a conventional red.
-    /// Flag for design review if a branded error treatment is wanted later.
+    /// Translucent overlay laid over the left panel's decorative background so
+    /// text stays legible regardless of what's behind it.
+    public const string PanelOverlay = "rgba(11,10,26,0.55)";
+
+    /// Error/danger state colors. Not part of the brand guide — conventional
+    /// red, flag for design review if a branded error treatment is wanted.
     public const string Danger = "#FCA5A5";
     public const string DangerBg = "#3B1F1F";
     public const string DangerBorder = "#7F1D1D";
@@ -76,15 +81,17 @@ public static class BrandTokens
 
     // ── Banner asset ─────────────────────────────────────────────────────────
 
-    /// Default banner logo path — Session L1's "simple version" of the
-    /// swappable-banner requirement. Served via app.UseStaticFiles() from
-    /// wwwroot/branding/logo-banner.svg. Ops can replace that file directly
-    /// with zero code change to rebrand — every tenant sees the same banner.
+    /// Banner logo path — served via app.UseStaticFiles() from
+    /// wwwroot/branding/ClarionSphere CRM Login banner.png. Ops can replace
+    /// that file directly with zero code change to rebrand further.
     ///
-    /// Per-tenant banner resolution (reading a path from Tenant/
-    /// BrandingSettings config, falling back to this default) is a
-    /// documented FUTURE extension point — deliberately NOT built in this
-    /// session. See BuildBannerHtml() (LoginHtml.cs) for the runtime fallback
-    /// chain if this file is ever missing/broken.
+    /// ACTION NEEDED: place the approved logo lockup PNG at this exact path
+    /// (wwwroot/branding/ClarionSphere CRM Login banner.png) before deploying —
+    /// this constant already points at the ClarionSphere filename, but the
+    /// physical file itself was not part of this code change.
+    ///
+    /// Per-tenant banner resolution remains a documented FUTURE extension
+    /// point — not built here. See LoginBanner (Program.cs) for the runtime
+    /// fallback chain if this file is missing/broken.
     public const string DefaultBannerPath = "/branding/ClarionSphere CRM Login banner.png";
 }

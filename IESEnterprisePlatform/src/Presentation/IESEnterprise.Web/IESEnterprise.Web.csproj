@@ -31,17 +31,19 @@
 		<PackageReference Include="OpenIddict.EntityFrameworkCore" Version="7.6.0" />
 		<PackageReference Include="OpenIddict.EntityFrameworkCore.Models" Version="7.6.0" />
 		<PackageReference Include="Radzen.Blazor" Version="11.1.6" />
+		<PackageReference Include="Markdig" Version="1.1.3" />
 	</ItemGroup>
 
 	<ItemGroup>
-		<ProjectReference Include="..\..\Platform\IESEnterprise.Platform.Provisioning\IESEnterprise.Platform.Provisioning.csproj" />
 		<ProjectReference Include="..\IESEnterprise.Api\IESEnterprise.Api.csproj" />
 		<ProjectReference Include="..\IESEnterprise.McpServer\IESEnterprise.McpServer.csproj" />
 		<ProjectReference Include="..\IESEnterprise.ServiceDefaults\IESEnterprise.ServiceDefaults.csproj" />
 
 		<!-- Platform -->
+		<ProjectReference Include="..\..\Platform\IESEnterprise.Platform.Provisioning\IESEnterprise.Platform.Provisioning.csproj" />
 		<ProjectReference Include="..\..\Platform\IESEnterprise.Platform.SharedKernel\IESEnterprise.Platform.SharedKernel.csproj" />
 		<ProjectReference Include="..\..\Platform\IESEnterprise.Platform.Multitenancy\IESEnterprise.Platform.Multitenancy.csproj" />
+		<ProjectReference Include="..\..\Platform\IESEnterprise.Platform.AiFramework\IESEnterprise.Platform.AiFramework.csproj" />
 
 		<!-- Foundation -->
 		<ProjectReference Include="..\..\Foundation\IESEnterprise.SecurityAndAccess\IESEnterprise.SecurityAndAccess.csproj" />

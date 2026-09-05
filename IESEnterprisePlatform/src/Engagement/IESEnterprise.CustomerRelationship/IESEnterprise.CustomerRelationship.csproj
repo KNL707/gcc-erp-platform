@@ -11,8 +11,10 @@
 		<NoWarn>NU1903;NU1510</NoWarn>
 	</PropertyGroup>
 	<ItemGroup>
+		<ProjectReference Include="..\..\AuditLog\IESEnterprise.AuditLog\IESEnterprise.AuditLog.csproj" />
 		<ProjectReference Include="..\..\Platform\IESEnterprise.Platform.SharedKernel\IESEnterprise.Platform.SharedKernel.csproj" />
 		<ProjectReference Include="..\..\Platform\IESEnterprise.Platform.Multitenancy\IESEnterprise.Platform.Multitenancy.csproj" />
+		<ProjectReference Include="..\..\Platform\IESEnterprise.Platform.AiFramework\IESEnterprise.Platform.AiFramework.csproj" />
 		<ProjectReference Include="..\IESEnterprise.CampaignManagement\IESEnterprise.CampaignManagement.csproj" />
 	</ItemGroup>
 	<ItemGroup>

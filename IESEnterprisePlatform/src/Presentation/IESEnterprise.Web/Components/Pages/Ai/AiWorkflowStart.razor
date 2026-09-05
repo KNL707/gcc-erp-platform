@@ -1,0 +1,52 @@
+﻿@page "/ai/workflows/start"
+@attribute [Authorize]
+@using IESEnterprise.Web.Services
+@inject ApiClient Api
+@inject IESEnterprise.Web.Auth.ICurrentUserContext UserContext
+@inject IESEnterprise.Web.Auth.ActiveBusinessUnitAccessor ActiveBuAccessor
+@inject IESEnterprise.Web.Auth.BearerTokenAccessor TokenAccessor
+@inject NavigationManager Nav
+@inject NotificationService Notifications
+
+<PageTitle>Start AI Workflow — IES Enterprise</PageTitle>
+
+<RadzenStack Gap="1.5rem" Style="max-width:640px;">
+    <RadzenText TextStyle="TextStyle.H4">Describe what you want done</RadzenText>
+
+    <RadzenFormField Text="Goal">
+        <RadzenTextArea @bind-Value="_goal" Rows="4" Style="width:100%;"
+                        Placeholder="e.g. Mark the ACME lead as highly qualified with a readiness score of 85, then advance the linked opportunity to the Negotiation stage." />
+    </RadzenFormField>
+
+    <RadzenButton Text="Draft Workflow" Icon="auto_awesome" ButtonStyle="ButtonStyle.Primary"
+                  IsBusy="_busy" Disabled="string.IsNullOrWhiteSpace(_goal)" Click="CreateDraftAsync" />
+</RadzenStack>
+
+@code {
+    private string _goal = string.Empty;
+    private bool _busy;
+
+    private async Task CreateDraftAsync()
+    {
+        _busy = true;
+        try
+        {
+            var request = new CreateAiWorkflowDraftRequest(
+                TenantId: UserContext.TenantId.Value,
+                TenantSlug: UserContext.TenantSlug,
+                BusinessUnitId: ActiveBuAccessor.BusinessUnitId,
+                RequestedByUserId: UserContext.UserId,
+                RequestedByUserRoles: UserContext.Roles,
+                BearerToken: TokenAccessor.Token,
+                Goal: _goal.Trim());
+
+            var runId = await Api.CreateAiWorkflowDraftAsync(request);
+            Nav.NavigateTo($"/ai/workflows/{runId}/review");
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Draft creation failed", ex.Message);
+        }
+        finally { _busy = false; }
+    }
+}

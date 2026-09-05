@@ -1,8 +1,10 @@
-﻿using System.Text.Json;
+﻿using DocumentFormat.OpenXml.Wordprocessing;
+using IESEnterprise.Platform.AiFramework.Services.Ai;
+using IESEnterprise.McpServer;
 using IESEnterprise.McpServer.Services;
 using IESEnterprise.McpServer.Tools;
-using IESEnterprise.McpServer;
 using IESEnterprise.Web.Auth;
+using System.Text.Json;
 
 namespace IESEnterprise.Web.Services.Ai;
 
@@ -14,8 +16,44 @@ public sealed class AiToolRegistry(
     private readonly McpApiClient _api = new(factory.CreateClient("api"));
 
     private readonly Dictionary<string, (string Description, bool IsWrite, string Schema,
-        Func<JsonElement, CancellationToken, Task<object?>> Invoke)> _tools = new();
+        Func<JsonElement, CancellationToken, Task<object?>> Invoke,
+        Func<JsonElement, CancellationToken, Task<AiPendingAction>>? BuildPendingAction)> _tools = new();
+    private static readonly string[] SuperAdminRoleNames =
+        [
+            "Tenant / Platform Admin",
+            "Security Administrator",
+            "CRM System Administrator",
+        ];
 
+      private static readonly (string RoleNameContains, string ToolPrefix)[] RoleScopeMap =
+      [
+            ("crm", "crm_"),
+            ("sales", "sales_"),
+            ("campaign", "campaign_"),
+            ("marketing", "marketing_"),
+      ];
+    /// <summary>
+    /// Resolves the tool names the CURRENT user's roles allow, by prefix
+    /// convention. Public so W2 can call this instead of a per-screen
+    /// AllowedTools list (W1 constraint: this session only builds the
+    /// resolution, does not remove the old per-screen mechanism).
+    /// </summary>
+    public IReadOnlySet<string> ResolveAllowedToolNames()
+    {
+        var roles = currentUser.Roles;
+
+        if (roles.Any(r => SuperAdminRoleNames.Contains(r, StringComparer.OrdinalIgnoreCase)))
+            return _tools.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        var allowedPrefixes = RoleScopeMap
+            .Where(m => roles.Any(r => r.Contains(m.RoleNameContains, StringComparison.OrdinalIgnoreCase)))
+            .Select(m => m.ToolPrefix)
+            .ToList();
+
+        return _tools.Keys
+            .Where(name => allowedPrefixes.Any(p => name.StartsWith(p, StringComparison.OrdinalIgnoreCase)))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+    }
     public AiToolRegistry Build()
     {
         McpToolContext Ctx() => new(tokenAccessor.Token
@@ -23,10 +61,27 @@ public sealed class AiToolRegistry(
         string Slug() => slugAccessor.Slug
             ?? throw new InvalidOperationException("No tenant slug available for this circuit.");
         Guid Tenant() => currentUser.TenantId.Value;
-        Guid Bu() => buAccessor.BusinessUnitId != Guid.Empty
-            ? buAccessor.BusinessUnitId
-            : throw new InvalidOperationException(
+        Guid Bu()
+        {
+            var bu = buAccessor.BusinessUnitId;
+                        if (bu == Guid.Empty)
+                throw new InvalidOperationException(
                 "No active Business Unit selected — MainLayout has not populated ActiveBusinessUnitAccessor yet.");
+            
+                        // W1 defense-in-depth (session constraint): re-validate the active
+                        // BU is actually in the user's AllowedBusinessUnitIds, rather than
+                        // trusting ActiveBusinessUnitAccessor alone. Centralized here since
+                        // every tool already calls Bu() — covers all of them in one place
+                        // instead of repeating this per Register() call.
+                        if (currentUser.AllowedBusinessUnitIds.Count > 0
+                            && !currentUser.AllowedBusinessUnitIds.Contains(bu))
+                            {
+                throw new InvalidOperationException(
+                $"Active Business Unit '{bu}' is not in the current user's allowed set — refusing tool dispatch.");
+                            }
+            
+                        return bu;
+        }
 
         static Guid? OptGuid(JsonElement e, string name) =>
             e.TryGetProperty(name, out var v) && v.ValueKind != JsonValueKind.Null ? v.GetGuid() : null;
@@ -38,6 +93,22 @@ public sealed class AiToolRegistry(
             e.TryGetProperty(name, out var v) && v.ValueKind != JsonValueKind.Null ? v.GetInt32() : null;
         static bool OptBool(JsonElement e, string name) =>
             e.TryGetProperty(name, out var v) && v.GetBoolean();
+
+        static string SummarizeHtml(string html)
+        {
+            // Remove HTML tags and decode entities, then truncate to reasonable preview length
+            var withoutTags = System.Text.RegularExpressions.Regex.Replace(html, "<[^>]*>", " ");
+            var decoded = System.Net.WebUtility.HtmlDecode(withoutTags);
+            var trimmed = System.Text.RegularExpressions.Regex.Replace(decoded, @"\s+", " ").Trim();
+            return Truncate(trimmed, 200);
+        }
+
+        static string Truncate(string text, int maxLength)
+        {
+            if (text == null || text.Length <= maxLength)
+                return text ?? string.Empty;
+            return text.Substring(0, maxLength) + "...";
+        }
 
         // ── CRM — read ────────────────────────────────────────────────────
 
@@ -102,26 +173,85 @@ public sealed class AiToolRegistry(
                 estimatedBudget: OptDec(a, "estimatedBudget"), ct: ct));
 
         Register("crm_convert_lead",
-            "Converts a qualified lead into an Opportunity. If createContact is true, a Contact is auto-created " +
-            "from the lead's own captured fields — even with no name data, producing a placeholder-named Contact. " +
-            "Tell the user this will happen before calling this tool, not after.",
-            isWrite: true,
-            Schema(("leadId", "string", true), ("opportunityTitle", "string", true), ("accountId", "string", false),
-                   ("currency", "string", false), ("estimatedValue", "number", false), ("expectedCloseDate", "string", false),
-                   ("createAccount", "boolean", false), ("newAccountName", "string", false), ("newAccountType", "string", false),
-                   ("createContact", "boolean", false), ("contactFirstName", "string", false), ("contactLastName", "string", false),
-                   ("contactEmail", "string", false), ("contactPhone", "string", false)),
-            async (a, ct) => await CrmTools.CrmConvertLead(
-                context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(),
-                leadId: a.GetProperty("leadId").GetGuid(), opportunityTitle: a.GetProperty("opportunityTitle").GetString()!,
-                accountId: OptGuid(a, "accountId"), currency: OptStr(a, "currency"), estimatedValue: OptDec(a, "estimatedValue"),
-                expectedCloseDate: a.TryGetProperty("expectedCloseDate", out var ecd) && ecd.ValueKind != JsonValueKind.Null
-                    ? ecd.GetDateTimeOffset() : null,
-                createAccount: OptBool(a, "createAccount"), newAccountName: OptStr(a, "newAccountName"),
-                newAccountType: OptStr(a, "newAccountType") ?? "Prospect",
-                createContact: OptBool(a, "createContact"), contactFirstName: OptStr(a, "contactFirstName"),
-                contactLastName: OptStr(a, "contactLastName"), contactEmail: OptStr(a, "contactEmail"),
-                contactPhone: OptStr(a, "contactPhone"), ct: ct));
+        "Converts a qualified lead into an Opportunity. If createContact is true, a Contact is auto-created " +
+        "from the lead's own captured fields — even with no name data, producing a placeholder-named Contact. " +
+        "Tell the user this will happen before calling this tool, not after.",
+        isWrite: true,
+        Schema(("leadId", "string", true), ("opportunityTitle", "string", true), ("accountId", "string", false),
+               ("currency", "string", false), ("estimatedValue", "number", false), ("expectedCloseDate", "string", false),
+               ("createAccount", "boolean", false), ("newAccountName", "string", false), ("newAccountType", "string", false),
+               ("createContact", "boolean", false), ("contactFirstName", "string", false), ("contactLastName", "string", false),
+               ("contactEmail", "string", false), ("contactPhone", "string", false)),
+        async (a, ct) => await CrmTools.CrmConvertLead(
+            context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(),
+            leadId: a.GetProperty("leadId").GetGuid(), opportunityTitle: a.GetProperty("opportunityTitle").GetString()!,
+            accountId: OptGuid(a, "accountId"), currency: OptStr(a, "currency"), estimatedValue: OptDec(a, "estimatedValue"),
+            expectedCloseDate: a.TryGetProperty("expectedCloseDate", out var ecd) && ecd.ValueKind != JsonValueKind.Null
+                ? ecd.GetDateTimeOffset() : null,
+            createAccount: OptBool(a, "createAccount"), newAccountName: OptStr(a, "newAccountName"),
+            newAccountType: OptStr(a, "newAccountType") ?? "Prospect",
+            createContact: OptBool(a, "createContact"), contactFirstName: OptStr(a, "contactFirstName"),
+            contactLastName: OptStr(a, "contactLastName"), contactEmail: OptStr(a, "contactEmail"),
+            contactPhone: OptStr(a, "contactPhone"), ct: ct),
+        buildPendingAction: async (a, ct) =>
+        {
+            var leadId = a.GetProperty("leadId").GetGuid();
+            var current = await CrmTools.CrmGetLeadDetail(
+                context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), leadId: leadId, ct: ct);
+
+            var groups = new List<AiEntityDiffGroup>
+            {
+                new("Lead", leadId, IsNewEntity: false,
+                [
+                    new AiFieldDiff("Status", current?.Status ?? "Qualified", "Converted"),
+                ])
+            };
+
+            var opportunityTitle = a.GetProperty("opportunityTitle").GetString()!;
+            var estValue = OptDec(a, "estimatedValue");
+            var opportunityDiffs = new List<AiFieldDiff> { new("Title", null, opportunityTitle) };
+            if (estValue.HasValue)
+                opportunityDiffs.Add(new AiFieldDiff("Estimated Value", null,
+                    $"{OptStr(a, "currency") ?? ""} {estValue.Value:N0}".Trim()));
+            var closeDate = a.TryGetProperty("expectedCloseDate", out var ecdEl) && ecdEl.ValueKind != JsonValueKind.Null
+                ? ecdEl.GetDateTimeOffset() : (DateTimeOffset?)null;
+            if (closeDate.HasValue)
+                opportunityDiffs.Add(new AiFieldDiff("Expected Close Date", null, closeDate.Value.ToString("dd MMM yyyy")));
+            groups.Add(new AiEntityDiffGroup("Opportunity", null, IsNewEntity: true, opportunityDiffs));
+
+            var createAccount = OptBool(a, "createAccount");
+            if (createAccount)
+            {
+                var accountName = OptStr(a, "newAccountName") ?? current?.Company ?? opportunityTitle;
+                groups.Add(new AiEntityDiffGroup("Account", null, IsNewEntity: true,
+                [
+                    new AiFieldDiff("Name", null, accountName),
+                    new AiFieldDiff("Type", null, OptStr(a, "newAccountType") ?? "Prospect"),
+                ]));
+            }
+
+            var createContact = OptBool(a, "createContact");
+            // Mirrors the server's own condition (rule 5.25/#49): a Contact is
+            // only auto-created when requested AND the lead genuinely has none.
+            var willCreateContact = createContact && current?.ContactId is null;
+            if (willCreateContact)
+            {
+                var fn = OptStr(a, "contactFirstName") ?? current?.FirstName ?? "Unknown";
+                var ln = OptStr(a, "contactLastName") ?? current?.LastName ?? "";
+                groups.Add(new AiEntityDiffGroup("Contact", null, IsNewEntity: true,
+                [
+                    new AiFieldDiff("Name", null, $"{fn} {ln}".Trim()),
+                    new AiFieldDiff("Email", null, OptStr(a, "contactEmail") ?? current?.Email ?? "(none)"),
+                    new AiFieldDiff("Phone", null, OptStr(a, "contactPhone") ?? current?.Phone ?? "(none)"),
+                ]));
+            }
+
+            return new AiPendingAction(
+                "crm_convert_lead", groups,
+                willCreateContact
+                    ? "This conversion will also auto-create a Contact from the lead's own captured data (rule #49)."
+                    : "Converts this qualified lead into a new Opportunity.");
+        });
 
         Register("crm_set_lead_qualification",
             "Sets a lead's Readiness Score (0-100) and Purchase Likelihood (Low/Medium/High). Linking a new " +
@@ -136,20 +266,66 @@ public sealed class AiToolRegistry(
                     leadId: a.GetProperty("leadId").GetGuid(), readinessScore: OptInt(a, "readinessScore"),
                     purchaseLikelihood: OptStr(a, "purchaseLikelihood"), accountId: OptGuid(a, "accountId"), ct: ct);
                 return null;
-            });
-
-        Register("crm_advance_opportunity_stage",
-            "Advances an Opportunity to a new stage. Fails with a specific message naming a required document tag " +
-            "if the stage-gate requirement isn't met — read that message and call crm_upload_opportunity_attachment first.",
-            isWrite: true,
-            Schema(("opportunityId", "string", true), ("newStage", "string", true)),
-            async (a, ct) =>
+            },
+            buildPendingAction: async (a, ct) =>
             {
-                await CrmTools.CrmAdvanceOpportunityStage(
-                    context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(),
-                    opportunityId: a.GetProperty("opportunityId").GetGuid(), newStage: a.GetProperty("newStage").GetString()!,
-                    changedByUserId: currentUser.UserId, changedByUserName: currentUser.DisplayName, ct: ct);
-                return null;
+                var leadId = a.GetProperty("leadId").GetGuid();
+                var current = await CrmTools.CrmGetLeadDetail(
+                    context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), leadId: leadId, ct: ct);
+
+                var proposedScore = OptInt(a, "readinessScore");
+                var proposedLikelihood = OptStr(a, "purchaseLikelihood");
+                var proposedAccountId = OptGuid(a, "accountId");
+
+                var leadDiffs = new List<AiFieldDiff>();
+                if (proposedScore.HasValue)
+                    leadDiffs.Add(new AiFieldDiff("Readiness Score",
+                        current?.ReadinessScore?.ToString() ?? "(not set)", proposedScore.Value.ToString()));
+                if (!string.IsNullOrWhiteSpace(proposedLikelihood))
+                    leadDiffs.Add(new AiFieldDiff("Purchase Likelihood",
+                        current?.PurchaseLikelihood ?? "(not set)", proposedLikelihood));
+
+                var isNewAccountLink = proposedAccountId.HasValue && proposedAccountId != current?.AccountId;
+                if (isNewAccountLink)
+                    leadDiffs.Add(new AiFieldDiff("Linked Account",
+                        current?.AccountName ?? "(none)", proposedAccountId.ToString()!));
+
+                var groups = new List<AiEntityDiffGroup> { new("Lead", leadId, IsNewEntity: false, leadDiffs) };
+
+                // Mirrors the server's own condition (rule 5.29/#49) exactly: linking
+                // a new Account when the lead has no Contact yet.
+                var willAutoCreateContact = isNewAccountLink && current?.ContactId is null;
+                if (willAutoCreateContact)
+                {
+                    var fn = current?.FirstName ?? "Unknown";
+                    var ln = current?.LastName ?? "";
+                    groups.Add(new AiEntityDiffGroup("Contact", null, IsNewEntity: true,
+                    [
+                        new AiFieldDiff("Name", null, $"{fn} {ln}".Trim()),
+                        new AiFieldDiff("Email", null, current?.Email ?? "(none)"),
+                        new AiFieldDiff("Phone", null, current?.Phone ?? "(none)"),
+                    ]));
+                }
+
+                return new AiPendingAction(
+                    "crm_set_lead_qualification", groups,
+                    willAutoCreateContact
+                        ? "Linking this Account will also create a new Contact since the lead has none yet (rule #49)."
+                        : "Updates this lead's qualification fields.");
+        });
+
+            Register("crm_advance_opportunity_stage",
+                "Advances an Opportunity to a new stage. Fails with a specific message naming a required document tag " +
+                "if the stage-gate requirement isn't met — read that message and call crm_upload_opportunity_attachment first.",
+                isWrite: true,
+                Schema(("opportunityId", "string", true), ("newStage", "string", true)),
+                async (a, ct) =>
+                {
+                    await CrmTools.CrmAdvanceOpportunityStage(
+                        context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(),
+                        opportunityId: a.GetProperty("opportunityId").GetGuid(), newStage: a.GetProperty("newStage").GetString()!,
+                        changedByUserId: currentUser.UserId, changedByUserName: currentUser.DisplayName, ct: ct);
+                    return null;
             });
 
         Register("crm_upload_opportunity_attachment",
@@ -226,6 +402,177 @@ public sealed class AiToolRegistry(
                     priceBookId: a.GetProperty("priceBookId").GetGuid(), productId: OptGuid(a, "productId"), ct: ct);
                 return null;
             });
+        Register("sales_set_quote_price_book",
+    "Sets or changes an existing Quote's Price Book. Do this BEFORE adding lines if you want them " +
+    "priced against a specific book — do not assume a price book passed at quote creation is still " +
+    "in effect without confirming.",
+    isWrite: true,
+    Schema(("quoteId", "string", true), ("priceBookId", "string", true)),
+    async (a, ct) =>
+    {
+        await SalesTools.SalesSetQuotePriceBook(
+            context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(),
+            quoteId: a.GetProperty("quoteId").GetGuid(), priceBookId: a.GetProperty("priceBookId").GetGuid(), ct: ct);
+        return null;
+    });
+
+        Register("campaign_list_email_templates",
+            "Lists email templates for the current tenant/business unit, including archived ones — check IsArchived on each result.",
+            isWrite: false,
+            Schema(),
+            async (a, ct) => await CampaignTools.CampaignListEmailTemplates(
+                context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(), ct: ct));
+
+        Register("campaign_get_email_template",
+            "Gets a single email template's full content, including HtmlBody and PlainTextFallback.",
+            isWrite: false,
+            Schema(("templateId", "string", true)),
+            async (a, ct) => await CampaignTools.CampaignGetEmailTemplate(
+                context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(),
+                templateId: a.GetProperty("templateId").GetGuid(), ct: ct));
+
+        Register("campaign_create_email_template",
+            "Creates a new email template. htmlBody must be valid HTML suitable for an email client — inline " +
+            "styles only, no <style> blocks, no external CSS, no <script> tags. This tool does NOT generate " +
+            "content itself — draft the subject and HTML body yourself before calling this.",
+            isWrite: true,
+            Schema(("name", "string", true), ("subject", "string", true), ("htmlBody", "string", true),
+                   ("plainTextFallback", "string", false)),
+            async (a, ct) => await CampaignTools.CampaignCreateEmailTemplate(
+                context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(),
+                name: a.GetProperty("name").GetString()!, subject: a.GetProperty("subject").GetString()!,
+                htmlBody: a.GetProperty("htmlBody").GetString()!, plainTextFallback: OptStr(a, "plainTextFallback"), ct: ct),
+            buildPendingAction: async (a, ct) =>
+            {
+                var name = a.GetProperty("name").GetString()!;
+                var subject = a.GetProperty("subject").GetString()!;
+                var htmlBody = a.GetProperty("htmlBody").GetString()!;
+                var plainText = OptStr(a, "plainTextFallback");
+
+                var diffs = new List<AiFieldDiff>
+                {
+                            new("Name", null, name),
+                            new("Subject", null, subject),
+                            new("HTML Body (stripped preview)", null, SummarizeHtml(htmlBody)),
+                };
+                if (!string.IsNullOrWhiteSpace(plainText))
+                    diffs.Add(new AiFieldDiff("Plain Text Fallback", null, Truncate(plainText, 200)));
+
+                return new AiPendingAction(
+                    "campaign_create_email_template",
+                    [new AiEntityDiffGroup("Email Template", null, IsNewEntity: true, diffs)],
+                    "Creates a new reusable email template. HTML body is shown here as stripped plain text " +
+                    "for readability — the real template stores the full HTML you provided.");
+        });
+
+        Register("campaign_archive_email_template",
+            "Archives an email template so it no longer appears as selectable for new campaigns.",
+            isWrite: true,
+            Schema(("templateId", "string", true)),
+            async (a, ct) =>
+            {
+                await CampaignTools.CampaignArchiveEmailTemplate(
+                    context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(),
+                    templateId: a.GetProperty("templateId").GetGuid(), ct: ct);
+                return null;
+            },
+            buildPendingAction: async (a, ct) =>
+            {
+                var templateId = a.GetProperty("templateId").GetGuid();
+                var current = await CampaignTools.CampaignGetEmailTemplate(
+                    context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), templateId: templateId, ct: ct);
+
+                var wasArchived = current?.IsArchived == true;
+                var diffs = new List<AiFieldDiff>
+                {
+                            new("Name", current?.Name ?? "(unknown)", current?.Name ?? "(unknown)"),
+                            new("Archived", wasArchived ? "Yes" : "No", "Yes"),
+                };
+
+                return new AiPendingAction(
+                    "campaign_archive_email_template",
+                    [new AiEntityDiffGroup("Email Template", templateId, IsNewEntity: false, diffs)],
+                    wasArchived
+                        ? "This template is already archived — this action would have no effect."
+                        : "This template will no longer be selectable for new campaigns.");
+        });
+
+        Register("campaign_unarchive_email_template",
+                "Restores a previously archived email template.",
+                isWrite: true,
+                Schema(("templateId", "string", true)),
+                async (a, ct) =>
+                {
+                    await CampaignTools.CampaignUnarchiveEmailTemplate(
+                        context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(),
+                        templateId: a.GetProperty("templateId").GetGuid(), ct: ct);
+                    return null;
+                },
+                buildPendingAction: async (a, ct) =>
+                {
+                    var templateId = a.GetProperty("templateId").GetGuid();
+                    var current = await CampaignTools.CampaignGetEmailTemplate(
+                        context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), templateId: templateId, ct: ct);
+
+                    var wasArchived = current?.IsArchived == true;
+                    var diffs = new List<AiFieldDiff>
+                    {
+                                new("Name", current?.Name ?? "(unknown)", current?.Name ?? "(unknown)"),
+                                new("Archived", wasArchived ? "Yes" : "No", "No"),
+                    };
+
+                    return new AiPendingAction(
+                        "campaign_unarchive_email_template",
+                        [new AiEntityDiffGroup("Email Template", templateId, IsNewEntity: false, diffs)],
+                        wasArchived
+                            ? "This template will become selectable for new campaigns again."
+                            : "This template is not currently archived — this action would have no effect.");
+        });
+        Register("campaign_list_segments",
+    "Lists campaign segments (audience lists) for the current tenant/business unit.",
+    isWrite: false,
+    Schema(),
+    async (a, ct) => await CampaignTools.CampaignListSegments(
+        context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(), ct: ct));
+
+        Register("campaign_list_single_send_campaigns",
+            "Lists single-send email campaigns (including A/B tests) for the current tenant/business unit.",
+            isWrite: false,
+            Schema(),
+            async (a, ct) => await CampaignTools.CampaignListSingleSendCampaigns(
+                context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(), ct: ct));
+
+        Register("campaign_get_single_send_campaign",
+            "Gets full detail for a single single-send campaign, including its target segment and status.",
+            isWrite: false,
+            Schema(("campaignId", "string", true)),
+            async (a, ct) => await CampaignTools.CampaignGetSingleSendCampaign(
+                context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(),
+                campaignId: a.GetProperty("campaignId").GetGuid(), ct: ct));
+
+        Register("campaign_get_send_status",
+            "Gets send-progress status for a single-send campaign — recipients sent/opened/failed. Only " +
+            "meaningful once the campaign has been scheduled or sent.",
+            isWrite: false,
+            Schema(("campaignId", "string", true)),
+            async (a, ct) => await CampaignTools.CampaignGetSendStatus(
+                context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(),
+                campaignId: a.GetProperty("campaignId").GetGuid(), ct: ct));
+
+        Register("campaign_list_workflow_campaigns",
+            "Lists workflow (multi-step, automated) campaigns for the current tenant/business unit.",
+            isWrite: false,
+            Schema(),
+            async (a, ct) => await CampaignTools.CampaignListWorkflowCampaigns(
+                context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(), ct: ct));
+
+        Register("campaign_get_workflow_campaign",
+            "Gets full detail for a single workflow campaign, including its steps and transitions.",
+            isWrite: false,
+            Schema(("campaignId", "string", true)),
+            async (a, ct) => await CampaignTools.CampaignGetWorkflowCampaign(
+                context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(),
+                campaignId: a.GetProperty("campaignId").GetGuid(), ct: ct));
 
         return this;
     }
@@ -238,14 +585,56 @@ public sealed class AiToolRegistry(
     }
 
     private void Register(string name, string description, bool isWrite, string schema,
-        Func<JsonElement, CancellationToken, Task<object?>> invoke) =>
-        _tools[name] = (description, isWrite, schema, invoke);
+    Func<JsonElement, CancellationToken, Task<object?>> invoke,
+    Func<JsonElement, CancellationToken, Task<AiPendingAction>>? buildPendingAction = null) =>
+    _tools[name] = (description, isWrite, schema, invoke, buildPendingAction);
 
     public IReadOnlyList<AiToolDefinition> ListDefinitions() =>
         _tools.Select(t => new AiToolDefinition(t.Key, t.Value.Description, t.Value.Schema)).ToList();
 
-    public bool IsWriteTool(string name) => _tools.TryGetValue(name, out var t) && t.IsWrite;
+    public bool IsWriteTool(string name) => 
+        _tools.TryGetValue(name, out var t) && t.IsWrite;
+
+    public async Task<AiPendingAction> BuildPendingActionAsync(string name, JsonElement args, CancellationToken ct)
+    {
+        if (!_tools.TryGetValue(name, out var t))
+            throw new InvalidOperationException($"Unknown tool: {name}");
+
+        if (t.BuildPendingAction is not null)
+            return await t.BuildPendingAction(args, ct);
+
+        // No diff builder registered yet for this write tool — fall back to a
+        // single "unknown entity" group showing raw args as proposed-only rows.
+        // Matches the plan's own "creation, not a blank diff" framing for tools
+        // that genuinely can't cheaply resolve a before-state.
+        var fallbackDiffs = args.EnumerateObject()
+            .Select(p => new AiFieldDiff(p.Name, null, p.Value.ToString()))
+            .ToList();
+
+        return new AiPendingAction(
+            name,
+            [new AiEntityDiffGroup("Unknown", null, IsNewEntity: true, fallbackDiffs)],
+            "No structured before/after is available yet for this action — showing raw parameters.");
+    }
 
     public Task<object?> InvokeAsync(string name, JsonElement args, CancellationToken ct) =>
-        _tools.TryGetValue(name, out var t) ? t.Invoke(args, ct) : throw new InvalidOperationException($"Unknown tool: {name}");
+        InvokeAsyncCore(name, args, ct);
+    //_tools.TryGetValue(name, out var t) ? t.Invoke(args, ct) : throw new InvalidOperationException($"Unknown tool: {name}");
+    private Task<object?> InvokeAsyncCore(string name, JsonElement args, CancellationToken ct)
+    {
+        if (!_tools.TryGetValue(name, out var t))
+            throw new InvalidOperationException($"Unknown tool: {name}");
+
+        // W1: independent scoping check at the dispatch boundary — does NOT
+        // replace the calling AiAssistOrchestrator's own AllowedTools
+        // allow-list (still in place; screen-level scoping is W2's job to
+        // migrate off of, not this session's). This is defense in depth per
+       // the session constraint — a screen's old AllowedTools might
+        // (incorrectly) permit something the user's real role doesn't.
+        if (!ResolveAllowedToolNames().Contains(name))
+            throw new InvalidOperationException(
+                $"Tool '{name}' is not available to the current user's role/data access scope.");
+
+        return t.Invoke(args, ct);
+    }
 }

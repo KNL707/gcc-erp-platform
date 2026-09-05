@@ -1,4 +1,6 @@
 ﻿@using IESEnterprise.Web.Services.Ai
+@using IESEnterprise.Platform.AiFramework.Services.Ai
+@using Markdig
 @implements IDisposable
 @inject AiToolRegistry ToolRegistry
 @inject IAiCompletionService Completion
@@ -29,9 +31,24 @@
             @foreach (var message in DisplayMessages)
             {
                 var isAssistant = message.Role == "assistant";
+                var displayText = MessageFormatter?.Invoke(message) ?? message.Content;
                 <div style="display:flex; justify-content:@(isAssistant ? "flex-start" : "flex-end"); margin-bottom:0.5rem;">
-                    <div style="@BubbleStyle(isAssistant)">
-                        @(MessageFormatter?.Invoke(message) ?? message.Content)
+                    <div style="@BubbleStyle(isAssistant)" class="@(isAssistant ? "ai-bubble-markdown" : "")">
+                        @if (isAssistant)
+                        {
+                            @* Model output is rendered as markdown (tables, bold, lists) rather
+                               than shown as literal pipe/asterisk text. RenderMarkdown disables
+                               raw HTML passthrough — the model's own text is never a trusted
+                               source of arbitrary HTML, even though today's tool results are
+                               grounded in this tenant's own data. User-typed messages below are
+                               intentionally left as plain text — no reason to interpret a
+                               person's own typed prompt as markdown. *@
+                            @((MarkupString)RenderMarkdown(displayText))
+                        }
+                        else
+                        {
+                            @displayText
+                        }
                     </div>
                 </div>
             }
@@ -55,6 +72,11 @@
                           Disabled="@(_busy || string.IsNullOrWhiteSpace(_input))"
                           Click="@(() => SendAsync(_input))" />
         </div>
+
+        @if (!string.IsNullOrWhiteSpace(DisclaimerText))
+        {
+            <div class="ai-disclaimer">@DisclaimerText</div>
+        }
     </div>
 
 </div>
@@ -90,6 +112,21 @@
     [Parameter] public string? ContextPrimer { get; set; }
 
     /// <summary>
+    /// System-level formatting/behavior instructions for this panel's model
+    /// calls — never rendered in the UI (unlike ContextPrimer, which is
+    /// deliberately shown). Added to stop a real production crash: Dashboard.razor
+    /// was passing this parameter to a component that never declared it, which
+    /// throws System.InvalidOperationException during Blazor's parameter
+    /// binding and kills the whole circuit — not just this panel. That crash,
+    /// not a data-loading bug, is why the dashboard was showing all zeros.
+    /// NOT YET WIRED into the actual model call — SendAsync below delegates
+    /// to AiAssistOrchestrator.SendAsync(toSend, ct), and I don't have that
+    /// file's signature. This stops the crash; it does not yet make the
+    /// dashboard's "no markdown fences" instruction actually reach the model.
+    /// See the TODO at the SendAsync call site below.
+    /// </summary>
+    [Parameter] public string? HiddenSystemInstructions { get; set; }
+    /// <summary>
     /// Fires with the assistant's raw final text after every completed turn.
     /// The panel has no opinion on what a reply "means" — a host screen
     /// (e.g. QuoteWorkspace) can inspect it for a structured payload and
@@ -104,6 +141,17 @@
     /// actual conversation history the model sees.
     /// </summary>
     [Parameter] public Func<AiChatMessage, string>? MessageFormatter { get; set; }
+
+    /// <summary>
+    /// Trust/governance line shown under the input box, matching the same
+    /// footer-disclaimer pattern most AI chat UIs use — but this one is
+    /// deliberately a true, specific claim about how this system actually
+    /// behaves (every AI-proposed action pauses for human confirmation,
+    /// per the AI Assist ground rules), not generic "AI can be wrong"
+    /// boilerplate. Configurable per host screen; set to null/empty to hide.
+    /// </summary>
+    [Parameter] public string? DisclaimerText { get; set; } =
+        "AI can make mistakes — your review always has the final say.";
 
     [Parameter] public bool IsOpen { get; set; }
     [Parameter] public EventCallback<bool> IsOpenChanged { get; set; }
@@ -156,6 +204,12 @@
             }
 
             _input = "";
+            // TODO: HiddenSystemInstructions is accepted as a parameter (crash
+            // fix, see its own doc comment above) but not actually delivered
+            // to the model here — _orchestrator.SendAsync only takes (text, ct).
+            // Need AiAssistOrchestrator.cs to know whether it has a system-role
+            // overload already, or needs one added, before this can be wired
+            // for real. Until then, HiddenSystemInstructions is inert.
             var reply = await _orchestrator.SendAsync(toSend, _cts.Token);
             await OnAssistantReply.InvokeAsync(reply);
         }
@@ -188,12 +242,43 @@
 
     private static string BubbleStyle(bool isAssistant) =>
     isAssistant
-        ? "background:var(--rz-base-200);padding:0.5rem 0.75rem;border-radius:0.75rem;max-width:85%;"
-        : "background:var(--rz-primary);color:white;padding:0.5rem 0.75rem;border-radius:0.75rem;max-width:85%;";
+        ? "background:var(--rz-base-200);color:var(--rz-text-color);padding:0.5rem 0.75rem;border-radius:0.75rem;max-width:85%;"
+        : "background:var(--rz-primary);color:var(--rz-primary-contrast-color, white);padding:0.5rem 0.75rem;border-radius:0.75rem;max-width:85%;";
+
+    // Built once, not per-render. UsePipeTables/UseAdvancedExtensions gives us
+    // GFM-style "| a | b |" tables (what Ollama/Claude naturally emit) plus
+    // bold/lists/etc. DisableHtml() is the important part, not a nice-to-have:
+    // Markdig's default pipeline passes raw <html> through verbatim, which
+    // would make model output (grounded in this tenant's own CRM/Sales data,
+    // not a fully trusted source) able to inject arbitrary markup. With
+    // DisableHtml(), any literal HTML in the model's text renders as escaped
+    // text instead of live markup.
+    private static readonly MarkdownPipeline MarkdownPipelineInstance =
+        new MarkdownPipelineBuilder()
+            .UseAdvancedExtensions()
+            .DisableHtml()
+            .Build();
+
+    private static string RenderMarkdown(string? text) =>
+        Markdown.ToHtml(text ?? string.Empty, MarkdownPipelineInstance);
 
     private async Task Close()
     {
         IsOpen = false;
         await IsOpenChanged.InvokeAsync(false);
+    }
+    /// <summary>
+    /// Discards the current conversation and rebuilds the orchestrator fresh.
+    /// Used by GlobalAssistantBridge-driven "ask about record X" flows so a
+    /// new per-record question never silently glues onto unrelated prior
+    /// history from the same (persistent, CSS-hidden-not-unmounted) panel
+    /// instance. NOT called by anything else — existing per-screen panels'
+    /// "conversation persists across close/reopen" behavior is unchanged.
+    /// </summary>
+    public void ResetConversation()
+    {
+        _orchestrator = new AiAssistOrchestrator(ToolRegistry, Completion, Confirmation, AllowedTools);
+        _primed = false;
+        _error = null;
     }
 }

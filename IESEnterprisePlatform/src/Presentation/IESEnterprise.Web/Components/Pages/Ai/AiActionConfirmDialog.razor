@@ -1,25 +1,49 @@
 ﻿@using System.Text.Json
+@using IESEnterprise.Platform.AiFramework.Services.Ai
 @using IESEnterprise.Web.Services.Ai
 @inject Radzen.DialogService DialogService
 
 <div class="ai-confirm-dialog">
     <RadzenStack Gap="1rem">
         <RadzenText TextStyle="TextStyle.Body1">
-            The assistant wants to perform this action:
+            @FriendlyToolName(Action.ToolName)
         </RadzenText>
 
-        <RadzenCard Variant="Variant.Outlined" class="ai-confirm-action">
-            <strong>@FriendlyToolName(Action.ToolName)</strong>
-            <RadzenStack Gap="0.25rem" class="rz-mt-2">
-                @foreach (var prop in Action.Arguments.EnumerateObject())
-                {
-                    <div class="ai-confirm-arg">
-                        <span class="ai-confirm-arg-name">@prop.Name:</span>
-                        <span class="ai-confirm-arg-value">@prop.Value.ToString()</span>
-                    </div>
-                }
-            </RadzenStack>
-        </RadzenCard>
+        @if (!string.IsNullOrWhiteSpace(Action.Rationale))
+        {
+            <RadzenText TextStyle="TextStyle.Caption" class="ai-confirm-rationale">
+                @Action.Rationale
+            </RadzenText>
+        }
+
+        @foreach (var group in Action.EntityGroups)
+        {
+            <RadzenCard Variant="Variant.Outlined" class="ai-confirm-group">
+                <div class="ai-confirm-group-header">
+                    <strong>@group.EntityType</strong>
+                    @if (group.IsNewEntity)
+                    {
+                        <span class="ai-confirm-new-badge">New</span>
+                    }
+                </div>
+                <RadzenStack Gap="0.4rem" class="rz-mt-2">
+                    @foreach (var diff in group.Diffs)
+                    {
+                        <div class="ai-confirm-diff-row">
+                            <span class="ai-confirm-diff-label">@diff.FieldLabel</span>
+                            <span class="ai-confirm-diff-values">
+                                @if (diff.CurrentValue is not null)
+                                {
+                                    <span class="ai-confirm-diff-old">@diff.CurrentValue</span>
+                                    <span class="ai-confirm-diff-arrow">→</span>
+                                }
+                                <span class="ai-confirm-diff-new">@(diff.ProposedValue ?? "(none)")</span>
+                            </span>
+                        </div>
+                    }
+                </RadzenStack>
+            </RadzenCard>
+        }
 
         <RadzenText TextStyle="TextStyle.Caption">
             This is a real change to your data. Review the values above before approving.
@@ -35,11 +59,6 @@
 @code {
     [Parameter, EditorRequired] public AiPendingAction Action { get; set; } = null!;
 
-    // Deliberately explicit, not reflection-derived from tool names — a
-    // mistranslated raw tool name in front of a user approving a real write
-    // is worse than a short hardcoded map. Extend this list as new write
-    // tools are added to AiToolRegistry; do not let it silently fall back
-    // to the raw name without noticing new tools need an entry here too.
     private static string FriendlyToolName(string toolName) => toolName switch
     {
         "crm_create_lead" => "Create a new Lead",
@@ -49,6 +68,6 @@
         "crm_upload_opportunity_attachment" => "Upload Document to Opportunity",
         "sales_create_quote" => "Create a new Quote",
         "sales_add_quote_line" => "Add Line to Quote",
-        _ => toolName // fallback — but treat any hit here as a signal this map is stale
+        _ => toolName
     };
 }

@@ -23,9 +23,10 @@ public sealed class CrmDbContext : DbContext
     public DbSet<Opportunity> Opportunities => Set<Opportunity>();
     public DbSet<OpportunityStageHistory> OpportunityStageHistories { get; set; } = null!;
     public DbSet<CrmOutboxMessage> CrmOutboxMessages => Set<CrmOutboxMessage>();
-
     // Opportunity Pipeline Stage Attachments enhancement — Session 2
     public DbSet<OpportunityStageAttachment> OpportunityStageAttachments => Set<OpportunityStageAttachment>();
+    // AI Platform Upgrade — Track A pilot (crm.AiFieldValues)
+    public DbSet<AiFieldValue> AiFieldValues => Set<AiFieldValue>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -37,5 +38,6 @@ public sealed class CrmDbContext : DbContext
         modelBuilder.ApplyConfiguration(new OpportunityStageAttachmentConfiguration());
         modelBuilder.ApplyConfiguration(new OpportunityStageHistoryConfiguration());
         modelBuilder.ApplyConfiguration(new CrmOutboxMessageConfiguration());
+        modelBuilder.ApplyConfiguration(new AiFieldValueConfiguration());
     }
 }

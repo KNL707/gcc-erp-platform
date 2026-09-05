@@ -3,6 +3,7 @@
 @using IESEnterprise.Web.Models
 @using IESEnterprise.Web.Components.Shared
 @using IESEnterprise.Web.Components.Pages.Sales
+@using IESEnterprise.Platform.AiFramework.Services.Ai
 @using Radzen
 @using Radzen.Blazor
 @using IESEnterprise.Web.Services.Ai
@@ -14,9 +15,11 @@
 <div class="quote-workspace">
 
     <AiAssistSlidePanel @bind-IsOpen="_assistantOpen"
+                        @ref="_assistantPanelRef"
                         Title="@($"Assistant — {_quote?.QuoteNumber ?? "Quote"}")"
                         AllowedTools="@QuoteAssistantTools"
                         ContextPrimer="@_assistantPrimer"
+                        HiddenSystemInstructions="@_hiddenSystemInstructions"
                         QuickActions="@_assistantQuickActions"
                         OnAssistantReply="@HandleAssistantReplyAsync"
                         MessageFormatter="@FormatAssistantMessage" />
@@ -665,7 +668,9 @@ else
 
     private bool _assistantOpen;
     private string? _assistantPrimer;
+    private string? _hiddenSystemInstructions = "You are a quote assistant. You will be given a list of quote details and their attributes. When the user describes what they are looking for, you will return a JSON object with matching quote IDs and a short explanation. Do not include any markdown or extra text.";
     private List<AiQuickAction> _assistantQuickActions = [];
+    private AiAssistSlidePanel? _assistantPanelRef;
 
     private void OpenAssistantAsync()
     {
@@ -675,8 +680,11 @@ else
         var checkSummary = string.Join("; ", checks.Select(c => $"{(c.Passed ? "OK" : "ISSUE")}: {c.Message}"));
 
         _assistantPrimer =
-            $"You are assisting with Quote {_quote.QuoteNumber} ({_quote.Status}), {_quote.Lines.Count(l => l.ParentQuoteLineId is null)} line(s). " +
+            $"You are assisting with Quote {_quote.QuoteNumber} (internal QuoteId: {_quote.Id}, status {_quote.Status}), " +
+            $"{_quote.Lines.Count(l => l.ParentQuoteLineId is null)} line(s). " +
             $"Precomputed health checks: {checkSummary}. " +
+            "Always use the internal QuoteId above for any quote-detail tool calls about THIS quote — " +
+            "never pass the human-readable QuoteNumber where an ID is expected. " +
             "If the user asks you to add/suggest a product line, reply with ONLY raw JSON — no markdown fences — " +
             "shaped exactly as {\"productId\":\"<guid>\",\"quantity\":<int>,\"description\":\"<optional>\"}, or " +
             "{\"error\":\"<why>\"} if you can't confidently match one. For anything else, reply in plain helpful prose.";
@@ -686,6 +694,7 @@ else
             new("Explain Quote Health", "Summarize the health check results in one sentence and tell me the most important thing to fix.", "health_and_safety")
         ];
 
+        _assistantPanelRef?.ResetConversation();
         _assistantOpen = true;
     }
 

@@ -1,0 +1,152 @@
+﻿using IESEnterprise.AiOrchestration.Domain.Aggregates;
+using IESEnterprise.AiOrchestration.Domain.Ports.Repositories;
+using IESEnterprise.AiOrchestration.Domain.DomainEvents;
+using IESEnterprise.AuditLog.Application.Commands;
+using IESEnterprise.McpServer.Services;
+using IESEnterprise.Platform.AiFramework.Services.Ai;
+using IESEnterprise.Platform.Multitenancy;
+using MassTransit;
+using MediatR;
+using Microsoft.Extensions.Logging;
+using System.Text.Json;
+
+namespace IESEnterprise.AiOrchestration.Infrastructure.Messaging;
+
+/// <summary>
+/// Executes an APPROVED AiWorkflowRun's steps in order, stopping on first
+/// failure. Calls tools via McpApiClient directly — NOT AiToolRegistry,
+/// which requires a live Blazor circuit and cannot run in this consumer.
+/// Uses the ORIGINAL REQUESTER's bearer token (stored on the run at draft
+/// time, AG5 addition to AiWorkflowRun.cs) so every tool call goes through
+/// the exact same AuthorisationBehaviour/[Permission] enforcement a human
+/// using the chat assistant would face — no elevated/service credential.
+///
+/// Tenant context populated by TenantContextConsumeFilter — AiWorkflowRunApproved
+/// already implements ITenantScopedMessage (AG1), confirmed, no change needed
+/// (unlike LeadCreated/LeadQualified in A2, which needed retrofitting).
+/// </summary>
+public sealed class AiWorkflowRunApprovedConsumer(
+    IAiWorkflowRunRepository runRepository,
+    McpApiClient mcpApiClient,
+    ITenantContext tenantContext,
+    IMediator mediator,
+    ILogger<AiWorkflowRunApprovedConsumer> logger)
+    : IConsumer<AiWorkflowRunApproved>
+{
+    public async Task Consume(ConsumeContext<AiWorkflowRunApproved> context)
+    {
+        var ct = context.CancellationToken;
+
+        if (!tenantContext.IsResolved)
+        {
+            logger.LogError(
+                "AiWorkflowRunApprovedConsumer: tenant context unresolved for run {RunId} — skipping.",
+                context.Message.AiWorkflowRunId);
+            return;
+        }
+
+        var run = await runRepository.FindByIdAsync(
+            new AiWorkflowRunId(context.Message.AiWorkflowRunId), tenantContext.CurrentTenantId,
+            tenantContext.CurrentTenantSlug, ct);
+
+        if (run is null)
+        {
+            logger.LogError("AiWorkflowRunApprovedConsumer: run {RunId} not found — skipping.",
+                context.Message.AiWorkflowRunId);
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(run.RequesterBearerToken))
+        {
+            logger.LogError(
+                "AiWorkflowRunApprovedConsumer: run {RunId} has no stored bearer token — cannot execute " +
+                "without an elevated/service credential, which this executor deliberately never uses.", run.Id.Value);
+            run.MarkExecuting();
+            run.MarkFailed("No requester bearer token available at execution time — cannot proceed without an elevated credential.");
+            await runRepository.UpdateAsync(run, tenantContext.CurrentTenantSlug, ct);
+            return;
+        }
+
+        run.MarkExecuting();
+        await runRepository.UpdateAsync(run, tenantContext.CurrentTenantSlug, ct);
+
+        foreach (var step in run.Steps.OrderBy(s => s.SequenceOrder))
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            try
+            {
+                var resultJson = await InvokeToolAsync(
+                    step.ToolName, step.ArgsJson, run.RequesterBearerToken,
+                    tenantContext.CurrentTenantSlug, tenantContext.CurrentTenantId.Value, run.BusinessUnitId, ct);
+
+                sw.Stop();
+                step.MarkSucceeded(resultJson);
+
+                // Real domain-effect audit entry — closer to a lifecycle
+                // event than a raw AI-call log (AG5 constraint: "use
+                // judgment"). Direct RecordAuditEntryCommand, not
+                // IAiCallAuditSink — this is a TOOL EXECUTION, not an AI
+                // provider call.
+                await mediator.Send(new RecordAuditEntryCommand(
+                    TenantId: tenantContext.CurrentTenantId.Value, TenantSlug: tenantContext.CurrentTenantSlug,
+                    BusinessUnitId: run.BusinessUnitId, SourceContext: "AiOrchestration",
+                    Action: "AiWorkflowStepExecuted", ActorUserId: run.ApprovedByUserId ?? run.RequestedByUserId,
+                    ActorDisplayName: "AI Workflow Executor", ActorEmail: string.Empty,
+                    EntityType: "AiWorkflowStep", EntityId: step.Id.Value.ToString(),
+                    EntityDescription: $"{step.ToolName} (run {run.Id.Value})",
+                    DetailsJson: JsonSerializer.Serialize(new { step.ToolName, step.ArgsJson, resultJson, latencyMs = sw.ElapsedMilliseconds })),
+                    ct);
+            }
+            catch (Exception ex)
+            {
+                sw.Stop();
+                step.MarkFailed(ex.Message);
+
+                await mediator.Send(new RecordAuditEntryCommand(
+                    TenantId: tenantContext.CurrentTenantId.Value, TenantSlug: tenantContext.CurrentTenantSlug,
+                    BusinessUnitId: run.BusinessUnitId, SourceContext: "AiOrchestration",
+                    Action: "AiWorkflowStepFailed", ActorUserId: run.ApprovedByUserId ?? run.RequestedByUserId,
+                    ActorDisplayName: "AI Workflow Executor", ActorEmail: string.Empty,
+                    EntityType: "AiWorkflowStep", EntityId: step.Id.Value.ToString(),
+                    EntityDescription: $"{step.ToolName} (run {run.Id.Value})",
+                    DetailsJson: JsonSerializer.Serialize(new { step.ToolName, step.ArgsJson, error = ex.Message, latencyMs = sw.ElapsedMilliseconds })),
+                    ct);
+
+                // Remaining steps stay Pending, per constraint — no
+                // continue-past-failure.
+                run.MarkFailed($"Step {step.SequenceOrder} ('{step.ToolName}') failed: {ex.Message}");
+                await runRepository.UpdateAsync(run, tenantContext.CurrentTenantSlug, ct);
+
+                logger.LogWarning(ex,
+                    "AiWorkflowRunApprovedConsumer: run {RunId} stopped at step {Step} ({Tool}) — remaining steps left Pending.",
+                    run.Id.Value, step.SequenceOrder, step.ToolName);
+                return;
+            }
+        }
+
+        run.MarkCompleted();
+        await runRepository.UpdateAsync(run, tenantContext.CurrentTenantSlug, ct);
+    }
+
+    /// <summary>
+    /// ⚠️ UNCONFIRMED CALL SURFACE: McpApiClient's real methods are all named
+    /// per-endpoint (ListLeadsAsync, GetLeadDetailAsync, etc.) — I have never
+    /// seen a generic "InvokeToolByNameAsync(name, argsJson)" method on it. If
+    /// one doesn't exist, this needs either (a) a new generic method added to
+    /// McpApiClient, or (b) a switch/dictionary mapping tool name -> the
+    /// specific typed McpApiClient method + arg-deserialization, mirroring
+    /// AiToolRegistry.Build()'s own Register() calls structurally (not by
+    /// reference — AG1's own no-cross-context-type-reference rule). Left as
+    /// a single seam here rather than guessing McpApiClient's exact generic
+    /// signature.
+    /// </summary>
+    private Task<string?> InvokeToolAsync(
+         string toolName, string argsJson, string bearerToken, string tenantSlug,
+         Guid tenantId, Guid businessUnitId, CancellationToken ct) =>
+    {
+        _ = mcpApiClient; // referenced to satisfy CS9113 — still a placeholder, see doc comment above
+         throw new NotImplementedException(
+             "Wire to McpApiClient's real per-tool methods or a confirmed generic invoke method — not available this session.");
+    }
+
+}

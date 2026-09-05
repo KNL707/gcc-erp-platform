@@ -1,4 +1,5 @@
 ﻿using IESEnterprise.AuditLog.Infrastructure.Persistence;
+using IESEnterprise.AiOrchestration.Infrastructure.Persistence;
 using IESEnterprise.CampaignManagement.Infrastructure.Persistence;
 using IESEnterprise.CustomerRelationship.Infrastructure.Persistence;
 using IESEnterprise.EnterpriseStructure.Infrastructure.Persistence;
@@ -111,8 +112,10 @@ internal sealed class SqlMigrationRunner(
             // shape as ledger/crm/sales, no tenantContext needed.
             "audit" => new AuditLogDbContext(
                 BuildOptions<AuditLogDbContext>(connectionString, schema), schemaResolver),
-
-            _ => throw new ArgumentException(
+            "aiorch" => new AiOrchestrationDbContext(
+                 BuildOptions<AiOrchestrationDbContext>(connectionString, schema), schemaResolver),
+            
+                        _ => throw new ArgumentException(
                 $"Context '{contextName}' is registered in ContextRegistry but not wired for " +
                 "migration in SqlMigrationRunner. Add a case here when a new Phase 1 context ships.",
                 nameof(contextName))

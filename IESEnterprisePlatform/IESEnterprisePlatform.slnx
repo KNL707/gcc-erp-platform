@@ -1,5 +1,8 @@
 <Solution>
   <Folder Name="/src/" />
+  <Folder Name="/src/AiOrchestration/">
+    <Project Path="src/AiOrchestration/IESEnterprise.AiOrchestration/IESEnterprise.AiOrchestration.csproj" Id="90aa7511-082a-4be3-b824-7ccb2f28550b" />
+  </Folder>
   <Folder Name="/src/AuditLog/">
     <Project Path="src/AuditLog/IESEnterprise.AuditLog/IESEnterprise.AuditLog.csproj" />
   </Folder>
@@ -19,6 +22,7 @@
     <Project Path="src/Foundation/IESEnterprise.SecurityAndAccess/IESEnterprise.SecurityAndAccess.csproj" />
   </Folder>
   <Folder Name="/src/Platform/">
+    <Project Path="src/Platform/IESEnterprise.Platform.AiFramework/IESEnterprise.Platform.AiFramework.csproj" />
     <Project Path="src/Platform/IESEnterprise.Platform.MigrationRunner/IESEnterprise.Platform.MigrationRunner.csproj" />
     <Project Path="src/Platform/IESEnterprise.Platform.Multitenancy/IESEnterprise.Platform.Multitenancy.csproj" />
     <Project Path="src/Platform/IESEnterprise.Platform.Provisioning/IESEnterprise.Platform.Provisioning.csproj" />

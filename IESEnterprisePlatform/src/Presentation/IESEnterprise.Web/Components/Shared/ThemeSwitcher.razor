@@ -34,14 +34,23 @@
    (<RadzenProfileMenuItem Text="Logout" Value="logout" />). Value carries
    data without triggering navigation; Path is left unset on every item here.
 
-   THEME LIST — all 10 confirmed FREE themes per Radzen's official GitHub
-   README (github.com/radzenhq/radzen-blazor) and live theme-service demo
-   (blazor.radzen.com/theme-service): Material, Material Dark, Standard,
+   THEME LIST — the 10 confirmed FREE Radzen themes per Radzen's official
+   GitHub README (github.com/radzenhq/radzen-blazor) and live theme-service
+   demo (blazor.radzen.com/theme-service): Material, Material Dark, Standard,
    Standard Dark, Default, Dark (Default's dark variant — officially just
    named "Dark", not "Default Dark"), Humanistic, Humanistic Dark, Software,
-   Software Dark. Material 3 (+ Dark/Expressive variants) and Fluent (+ Dark)
-   are Pro-only and deliberately excluded — do not add them without
-   confirming a license first.
+   Software Dark — PLUS one 11th custom entry, "clarionsphere". Material 3
+   (+ Dark/Expressive variants) and Fluent (+ Dark) are Pro-only and
+   deliberately excluded — do not add them without confirming a license first.
+
+   "clarionsphere" is NOT a real Radzen-shipped theme — it's a color override
+   (wwwroot/css/clarionsphere-theme.css) layered on top of the "standard-dark"
+   base theme. ThemeService.Theme still stores the literal string
+   "clarionsphere" (same as any other value here — this component doesn't
+   special-case it), but App.razor guards that specific value before handing
+   it to <RadzenTheme Theme="...">, since that component only understands
+   Radzen's own built-in theme names. See App.razor's head block for the
+   guard + conditional stylesheet link.
 *@
 @inject ThemeService ThemeService
 @inject ApiClient Api
@@ -82,6 +91,7 @@
 
     private readonly List<ThemeOption> _freeThemes =
     [
+        new("clarionsphere",   "ClarionSphere"),
         new("material",        "Material"),
         new("material-dark",   "Material Dark"),
         new("standard",        "Standard"),

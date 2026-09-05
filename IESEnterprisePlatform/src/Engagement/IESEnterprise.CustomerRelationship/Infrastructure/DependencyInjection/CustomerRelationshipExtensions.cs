@@ -1,9 +1,11 @@
 using IESEnterprise.CustomerRelationship.Application.Commands;
+using IESEnterprise.CustomerRelationship.Application.Services.Ai;
 using IESEnterprise.CustomerRelationship.Domain.Ports.Repositories;
 using IESEnterprise.CustomerRelationship.Infrastructure.Import;
 using IESEnterprise.CustomerRelationship.Infrastructure.Messaging;
 using IESEnterprise.CustomerRelationship.Infrastructure.Persistence;
 using IESEnterprise.CustomerRelationship.Infrastructure.Persistence.Repositories;
+using IESEnterprise.Platform.AiFramework.Services.Ai;
 using IESEnterprise.Platform.Multitenancy;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -73,7 +75,12 @@ public static class CustomerRelationshipExtensions
         services.AddScoped<IOpportunityStageHistoryRepository, SqlServerOpportunityStageHistoryRepository>();
         services.AddScoped<PoolTenantConnectionInterceptor>();
         services.AddScoped<CrmOutboxDispatcher>();
-
+        services.AddScoped<IAiFieldValueRepository, SqlServerAiFieldValueRepository>();
+        services.AddScoped<ICrmDbContextResolver, CrmDbContextResolver>();
+        services.AddScoped<IAiCallAuditSink, ApiSideAiCallAuditSink>();
+        services.AddScoped<LeadFitScoreFeature>();
+        services.AddScoped<LeadFitScoreEnrichmentConsumer>();
+        services.AddScoped<AiProviderFallbackChain>();
         // ── MediatR ────────────────────────────────────────────────────────────
         services.AddMediatR(cfg =>
             cfg.RegisterServicesFromAssemblyContaining<CreateAccountHandler>());

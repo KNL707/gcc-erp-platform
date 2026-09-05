@@ -1,0 +1,779 @@
+﻿@inherits IESEnterprise.Web.Components.TenantAwareComponentBase
+@using IESEnterprise.Web.Services
+@using IESEnterprise.Web.Models
+@using IESEnterprise.Web.Components.Shared
+@using IESEnterprise.Web.Components.Pages.Sales
+@using IESEnterprise.Platform.AiFramework.Services.Ai
+@using Radzen
+@using Radzen.Blazor
+@using IESEnterprise.Web.Services.Ai
+@inject AiToolRegistry ToolRegistry
+@inject IAiCompletionService Completion
+@inject IAiWriteConfirmationService Confirmation
+
+
+<div class="quote-workspace">
+
+    <AiAssistSlidePanel @bind-IsOpen="_assistantOpen"
+                        @ref="_assistantPanelRef"
+                        Title="@($"Assistant — {_quote?.QuoteNumber ?? "Quote"}")"
+                        AllowedTools="@QuoteAssistantTools"
+                        ContextPrimer="@_assistantPrimer"
+                        QuickActions="@_assistantQuickActions"
+                        OnAssistantReply="@HandleAssistantReplyAsync"
+                        MessageFormatter="@FormatAssistantMessage" />
+
+@if (_loading)
+{
+    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem" class="rz-p-4">
+        <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate" Size="ProgressBarCircularSize.Small" />
+        <RadzenText TextStyle="TextStyle.Body2">Loading quote…</RadzenText>
+    </RadzenStack>
+}
+else if (_quote is null)
+{
+    <RadzenAlert AlertStyle="AlertStyle.Danger" Variant="Variant.Flat" Shade="Shade.Lighter">
+        Quote could not be loaded.
+    </RadzenAlert>
+}
+else
+{
+    @if (ShowBreadcrumbAndBack)
+    {
+        <RadzenBreadCrumb class="rz-mb-2">
+            <RadzenBreadCrumbItem Text="Quotes" Path="/sales/quotes" />
+            <RadzenBreadCrumbItem Text="@_quote.QuoteNumber" />
+        </RadzenBreadCrumb>
+    }
+
+    @* ── Header bar ──────────────────────────────────────────────────────── *@
+    <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween"
+                 AlignItems="AlignItems.Center" class="rz-mb-3" Wrap="FlexWrap.Wrap" Gap="0.75rem">
+
+        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.75rem">
+            <RadzenIcon Icon="description" Style="font-size:2rem;color:var(--rz-primary);" />
+            <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
+                <RadzenText TextStyle="TextStyle.H5" class="rz-my-0">@_quote.QuoteNumber</RadzenText>
+                <RadzenBadge Text="@_quote.Status" BadgeStyle="@StatusBadgeStyle(_quote.Status)" />
+            </RadzenStack>
+        </RadzenStack>
+
+        <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" Wrap="FlexWrap.Wrap">
+            <RadzenButton Text="Add Products" Icon="add_shopping_cart"
+                          ButtonStyle="ButtonStyle.Primary"
+                          Disabled="@(_quote.Status != "Draft")"
+                          Click="@(() => _addLineExpanded = true)" />
+
+            <RadzenButton Text="Submit for Approval" ButtonStyle="ButtonStyle.Light"
+                          Disabled="@(_quote.Status != "Draft" || !_quote.Lines.Any())"
+                          Click="@SubmitForApprovalAsync" />
+
+            <RadzenButton Text="Clone" Icon="content_copy" ButtonStyle="ButtonStyle.Light"
+                          Click="@CloneAsync" />
+
+            @* NOTE: RadzenSplitButton.Click in Radzen 11.1.3 is a plain EventCallback
+               (no item argument) — the clicked RadzenSplitButtonItem is not delivered
+               through this event in the version this codebase confirmed working
+               elsewhere. Wrapping in a lambda that passes null and letting
+               OnMoreItemClick resolve "which item" itself (it currently doesn't —
+               see the TODO on OnMoreItemClick below) is the minimal compile fix.
+               CONFIRM against the actual installed RadzenSplitButton source whether
+               a per-item click/select event exists before relying on this for
+               anything beyond the single "Approve" item currently wired. *@
+            <RadzenSplitButton Text="More" ButtonStyle="ButtonStyle.Light" Click="@(() => OnMoreItemClick(null))">
+                <ChildContent>
+                    <RadzenSplitButtonItem Text="Approve" Value="approve"
+                                            Disabled="@(_quote.Status != "Issued")" />
+                    <RadzenSplitButtonItem Text="Reject (not yet available)" Value="reject" Disabled="true" />
+                    <RadzenSplitButtonItem Text="Export (not yet available)" Value="export" Disabled="true" />
+                </ChildContent>
+            </RadzenSplitButton>
+
+            <RadzenButton Text="AI Assistant" Icon="auto_awesome" ButtonStyle="ButtonStyle.Light"
+                            Click="@OpenAssistantAsync" />
+        </RadzenStack>
+    </RadzenStack>
+
+    @* ── Info strip — InfoField isn't self-column-wrapped, so wrap each ────── *@
+    <RadzenRow class="rz-mb-3" Gap="1rem">
+        <RadzenColumn Size="12" SizeMD="2"><InfoField Label="Customer" Value="@(_accountName ?? "—")" /></RadzenColumn>
+        <RadzenColumn Size="12" SizeMD="2"><InfoField Label="Opportunity" Value="@(_quote.OpportunityId is null ? "Standalone" : (_opportunityTitle ?? "—"))" /></RadzenColumn>
+            <RadzenColumn Size="12" SizeMD="2">
+                @if (_quote.Status == "Draft" && _quote.PriceBookId is null && !_quote.Lines.Any())
+                {
+                    <RadzenText TextStyle="TextStyle.Caption" class="rz-mb-1">Price Book</RadzenText>
+                    <RadzenDropDown TValue="Guid?" @bind-Value="_selectedPriceBookId"
+                                    Data="@_priceBooks" TextProperty="Name" ValueProperty="PriceBookId"
+                                    Style="width:100%" Placeholder="Select a price book..."
+                                    Change="@SetPriceBookAsync" />
+                }
+                else
+                {
+                    <InfoField Label="Price Book" Value="@(_priceBookName ?? "—")" />
+                }
+            </RadzenColumn>
+            <RadzenColumn Size="12" SizeMD="2"><InfoField Label="Sales Rep" Value="@(_quote.SalesRepUserId is null ? "—" : "Name lookup not available yet")" /></RadzenColumn>
+    </RadzenRow>
+
+    @* ── KPI row ─────────────────────────────────────────────────────────── *@
+    <RadzenRow class="rz-mb-3" Gap="1rem">
+        <RadzenColumn Size="12" SizeMD="2">
+            <KpiCard Label="Subtotal" Value="@_quote.TotalAmount.ToString("C2")" />
+        </RadzenColumn>
+        <RadzenColumn Size="12" SizeMD="2">
+            <KpiCard Label="Line Discount" Value="@($"{_quote.TotalDiscountPercent:0.##}%")"
+                     SubText="from catalog list price" ValueColor="var(--rz-warning)" />
+        </RadzenColumn>
+        <RadzenColumn Size="12" SizeMD="2">
+            <KpiCard Label="Header Discount / Markup"
+                     Value="@($"{_quote.AdditionalDiscountPercent ?? 0:0.##}% / {_quote.MarkupPercent ?? 0:0.##}%")" />
+        </RadzenColumn>
+        <RadzenColumn Size="12" SizeMD="2">
+            <KpiCard Label="Tax" Value="Pending" SubText="rate source not yet configured" ValueColor="var(--rz-text-tertiary-color)" />
+        </RadzenColumn>
+        <RadzenColumn Size="12" SizeMD="2">
+            <KpiCard Label="Total" Value="@_quote.CustomerTotal.ToString("C2")" ValueColor="var(--rz-success)" Emphasized="true" />
+        </RadzenColumn>
+        <RadzenColumn Size="12" SizeMD="2">
+            <KpiCard Label="Approval Status" Value="@ApprovalStatusText(_quote.Status)" />
+        </RadzenColumn>
+    </RadzenRow>
+
+    @* ── Quote Health (deterministic — computed in C#, LLM only narrates it) ── *@
+    <RadzenCard class="rz-mb-3">
+        <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center" class="rz-mb-2">
+            <RadzenText TextStyle="TextStyle.H6" class="rz-my-0">Quote Health</RadzenText>
+            <RadzenButton Text="Explain" Icon="auto_awesome" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                            Click="@OpenAssistantAsync" />
+        </RadzenStack>
+
+        <RadzenStack Gap="0.35rem">
+            @foreach (var check in ComputeQuoteHealth())
+            {
+                <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
+                    <RadzenIcon Icon="@(check.Passed ? "check_circle" : "error")"
+                                Style="@($"color:{(check.Passed ? "var(--rz-success)" : "var(--rz-danger)")};font-size:1.1rem;")" />
+                    <RadzenText TextStyle="TextStyle.Body2" class="rz-my-0">@check.Message</RadzenText>
+                </RadzenStack>
+            }
+        </RadzenStack>        
+    </RadzenCard>
+
+        @* ── Quote Lines grid ────────────────────────────────────────────────── *@
+    <RadzenCard class="rz-mb-3">
+        <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween"
+                     AlignItems="AlignItems.Center" class="rz-mb-2">
+            <RadzenText TextStyle="TextStyle.H6" class="rz-my-0">
+                Quote Lines (@_quote.Lines.Count(l => l.ParentQuoteLineId is null))
+            </RadzenText>
+            <RadzenButton Text ="@(_addLineExpanded ? "Cancel" : "+ Add Line")"
+                          ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                              Disabled="@(_quote.Status != "Draft" || _quote.PriceBookId is null)"
+                          Click="@(() => _addLineExpanded = !_addLineExpanded)" />
+        </RadzenStack>
+
+        @if (_addLineExpanded)
+        {
+                <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" class="rz-mb-2" AlignItems="AlignItems.Center">
+                    <RadzenTextBox @bind-Value="_naturalLanguageInput" Placeholder="e.g. add 10 Enterprise Routers" Style="width:320px" />
+                    <RadzenButton Text="Suggest" Icon="auto_awesome" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                                  Disabled="@(_resolvingSuggestion || string.IsNullOrWhiteSpace(_naturalLanguageInput))"
+                                  Click="@ResolveLineSuggestionAsync" />
+                    @if (_resolvingSuggestion)
+                    {
+                        <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate" Size="ProgressBarCircularSize.ExtraSmall" />
+                    }
+                </RadzenStack>
+                @if (!string.IsNullOrWhiteSpace(_suggestionError))
+                {
+                    <RadzenAlert AlertStyle="AlertStyle.Warning" AllowClose="true" Size="AlertSize.Small" class="rz-mb-2">@_suggestionError</RadzenAlert>
+                }
+
+                <AddQuoteLineForm @ref="_addLineFormRef"
+                                    Products="_products"
+                                    OnAdd="@AddLineAsync"
+                                    OnAddBundle="@AddBundleAsync"
+                                    OnCancel="@(() => { _addLineExpanded = false; return Task.CompletedTask; })" />
+                <hr class="rz-my-3" />
+        }
+
+        <RadzenDataGrid TItem="QuoteLineDto"
+                         Data="@_quote.Lines.Where(l => l.ParentQuoteLineId is null)"
+                         AllowColumnResize="true"
+                         AllowColumnReorder="true"
+                         AllowColumnPicking="true"
+                         Density="Density.Compact">
+            <Columns>
+                <RadzenDataGridColumn TItem="QuoteLineDto" Title="Product" Property="Description" Width="220px" />
+                <RadzenDataGridColumn TItem="QuoteLineDto" Title="SKU" Width="110px">
+                    <Template Context="line">@(ProductLookup(line.ProductId)?.ProductCode ?? "—")</Template>
+                </RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="QuoteLineDto" Title="Type" Width="110px">
+                    <Template Context="line">
+                        @if (HasChildren(line.Id))
+                        {
+                            <RadzenBadge Text="Bundle" BadgeStyle="BadgeStyle.Info" />
+                        }
+                        else
+                        {
+                            @(ProductLookup(line.ProductId)?.PricingMethod ?? "Manual")
+                        }
+                    </Template>
+                </RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="QuoteLineDto" Title="Qty" Property="Quantity" Width="70px" TextAlign="TextAlign.Center" />
+                <RadzenDataGridColumn TItem="QuoteLineDto" Title="List Price" Width="110px" TextAlign="TextAlign.Right">
+                    <Template Context="line">@((line.ListUnitPrice ?? line.UnitPrice).ToString("C2"))</Template>
+                </RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="QuoteLineDto" Title="Discount %" Width="100px" TextAlign="TextAlign.Right">
+                    <Template Context="line">@(LineDiscountPercent(line).ToString("0.#"))%</Template>
+                </RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="QuoteLineDto" Title="Net Price" Property="UnitPrice" FormatString="{0:C2}" Width="110px" TextAlign="TextAlign.Right" />
+                <RadzenDataGridColumn TItem="QuoteLineDto" Title="Total Price" Width="120px" TextAlign="TextAlign.Right">
+                    <Template Context="line">@((line.Quantity * line.UnitPrice).ToString("C2"))</Template>
+                </RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="QuoteLineDto" Title="Status" Width="90px">
+                    <Template Context="line"><RadzenBadge Text="Active" BadgeStyle="BadgeStyle.Success" /></Template>
+                </RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="QuoteLineDto" Title="Actions" Width="110px" Sortable="false" Filterable="false">
+                        <Template Context="line">
+                            @if (_editingLineId == line.Id)
+                            {
+                                <RadzenStack Orientation="Orientation.Horizontal" Gap="0.25rem" AlignItems="AlignItems.Center">
+                                    <RadzenNumeric TValue="int" @bind-Value="_editingQuantity" Min="1" Style="width:70px" />
+                                    <RadzenButton Icon="check" ButtonStyle="ButtonStyle.Success" Size="ButtonSize.ExtraSmall"
+                                                  Click="@(() => SaveLineQuantityAsync(line.Id))" />
+                                    <RadzenButton Icon="close" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.ExtraSmall"
+                                                  Click="@(() => _editingLineId = null)" />
+                                </RadzenStack>
+                            }
+                            else
+                            {
+                                <RadzenStack Orientation="Orientation.Horizontal" Gap="0.25rem">
+                                    <RadzenButton Icon="edit" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.ExtraSmall"
+                                                  Disabled="@(_quote.Status != "Draft")"
+                                                  Click="@(() => StartEditQuantity(line))" />
+                                    <RadzenButton Icon="delete" ButtonStyle="ButtonStyle.Danger" Size="ButtonSize.ExtraSmall"
+                                                  Disabled="@(_quote.Status != "Draft")"
+                                                  Click="@(() => DeleteLineAsync(line.Id))" />
+                                </RadzenStack>
+                            }
+                        </Template>
+                    </RadzenDataGridColumn>
+            </Columns>
+
+
+            @* ── Bundle child nesting — same hierarchy-Template mechanism already
+                 proven in SalesQuotes.razor's row expansion, one level deeper ── *@
+            <Template Context="parentLine">
+                @{
+                    var children = _quote.Lines.Where(l => l.ParentQuoteLineId == parentLine.Id).ToList();
+                }
+                @if (children.Count > 0)
+                {
+                    <RadzenDataGrid TItem="QuoteLineDto" Data="@children" Density="Density.Compact" class="rz-ml-4">
+                        <Columns>
+                            <RadzenDataGridColumn TItem="QuoteLineDto" Title="Component" Property="Description" Width="220px" />
+                            <RadzenDataGridColumn TItem="QuoteLineDto" Title="SKU" Width="110px">
+                                <Template Context="c">@(ProductLookup(c.ProductId)?.ProductCode ?? "—")</Template>
+                            </RadzenDataGridColumn>
+                            <RadzenDataGridColumn TItem="QuoteLineDto" Title="Qty" Property="Quantity" Width="70px" TextAlign="TextAlign.Center" />
+                            <RadzenDataGridColumn TItem="QuoteLineDto" Title="Net Price" Property="UnitPrice" FormatString="{0:C2}" Width="110px" TextAlign="TextAlign.Right" />
+                            <RadzenDataGridColumn TItem="QuoteLineDto" Title="Total Price" Width="120px" TextAlign="TextAlign.Right">
+                                <Template Context="c">@((c.Quantity * c.UnitPrice).ToString("C2"))</Template>
+                            </RadzenDataGridColumn>
+                        </Columns>
+                    </RadzenDataGrid>
+                }
+                else
+                {
+                    <RadzenText TextStyle="TextStyle.Caption" class="rz-ml-4">No components.</RadzenText>
+                }
+            </Template>
+        </RadzenDataGrid>
+    </RadzenCard>
+
+    @* ── Tabs ────────────────────────────────────────────────────────────── *@
+    <RadzenTabs>
+        <Tabs>
+            <RadzenTabsItem Text="Pricing">
+                <RadzenRow Gap="2rem">
+                    <RadzenColumn Size="12" SizeMD="4">
+                        <RadzenText TextStyle="TextStyle.Subtitle2">Pricing Summary</RadzenText>
+                        <RadzenStack Gap="0.35rem">
+                            <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween">
+                                <span>Subtotal</span><span>@_quote.TotalAmount.ToString("C2")</span>
+                            </RadzenStack>
+                            <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween">
+                                <span>Header Discount / Markup</span>
+                                    <span>@((_quote.AdditionalDiscountPercent ?? 0).ToString("0.##"))% / @((_quote.MarkupPercent ?? 0).ToString("0.##"))%</span>
+                                </RadzenStack>
+                            <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween">
+                                <span>Tax</span><span>Pending</span>
+                            </RadzenStack>
+                        </RadzenStack>
+                    </RadzenColumn>
+                    <RadzenColumn Size="12" SizeMD="4">
+                        <RadzenText TextStyle="TextStyle.Subtitle2">Total</RadzenText>
+                        <RadzenText TextStyle="TextStyle.H4" style="color:var(--rz-success)">@_quote.CustomerTotal.ToString("C2")</RadzenText>
+                    </RadzenColumn>
+                </RadzenRow>
+            </RadzenTabsItem>
+
+            <RadzenTabsItem Text="Approvals">
+                @if (_quote.Status == "Draft")
+                {
+                    <RadzenText TextStyle="TextStyle.Body2">Not required yet — issue the quote first.</RadzenText>
+                }
+                else
+                {
+                    <RadzenText TextStyle="TextStyle.Body2">
+                        Discount authority required for @_quote.TotalDiscountPercent.ToString("0.#")%: computed server-side on approval.
+                    </RadzenText>
+                }
+            </RadzenTabsItem>
+
+            <RadzenTabsItem Text="Notes">
+                <RadzenText TextStyle="TextStyle.Body2">@(_quote.Notes ?? "No notes recorded.")</RadzenText>
+                <RadzenButton Text="Edit Notes" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                              Disabled="true" class="rz-mt-2" title="Not yet available — no update command exists for Notes" />
+            </RadzenTabsItem>
+                <RadzenTabsItem Text="Documents">
+                    <RadzenText TextStyle="TextStyle.Body2">Coming soon.</RadzenText>
+                </RadzenTabsItem>
+
+                <RadzenTabsItem Text="Audit History">
+                    <RadzenText TextStyle="TextStyle.Body2">Coming soon.</RadzenText>
+                </RadzenTabsItem>
+
+                <RadzenTabsItem Text="History">
+                    <RadzenText TextStyle="TextStyle.Body2">Coming soon.</RadzenText>
+                </RadzenTabsItem>
+        </Tabs>
+    </RadzenTabs>
+}
+</div>
+
+@code {
+    [Parameter] public Guid QuoteId { get; set; }
+    [Parameter] public bool ShowBreadcrumbAndBack { get; set; } = false;
+    [Parameter] public EventCallback<Guid> OnCloned { get; set; }
+
+    [Inject] private ApiClient Api { get; set; } = null!;
+    [Inject] private NotificationService NotificationService { get; set; } = null!;
+    [Inject] private DialogService DialogService { get; set; } = null!;
+
+    private Guid? _editingLineId;
+    private int _editingQuantity;
+
+    private bool _loading = true;
+    private bool _addLineExpanded = false;
+    private QuoteDetailDto? _quote;
+    private IReadOnlyList<ProductSummaryDto> _products = [];
+    private IReadOnlyList<PriceBookSummaryDto> _priceBooks = [];
+    private string? _accountName;
+    private string? _opportunityTitle;
+    // private string? _priceListName;
+
+    private Guid? _selectedPriceBookId;
+    private string? _priceBookName;
+
+    private AddQuoteLineForm? _addLineFormRef;
+
+    // Natural-language "add a line" quick-suggest box state. Backing method
+    // (ResolveLineSuggestionAsync) is referenced by the markup above but was
+    // never defined in this file prior to this fix — see the TODO stub below;
+    // it needs IAiCompletionService's real shape confirmed before it can be
+    // implemented for real, so it currently fails safely with an error message
+    // rather than silently doing nothing.
+    private string _naturalLanguageInput = string.Empty;
+    private bool _resolvingSuggestion=false;
+    private string? _suggestionError;
+
+    // Deterministic quote-health checks. Pure C#, no LLM involved, reproducible
+    // on every render. Only checks confirmed fields on QuoteDetailDto — do not
+    // add a ValidUntil/approval-threshold check until those fields/config are
+    // actually confirmed to exist (see TODOs below; guessing here previously
+    // caused N2, do not repeat that mistake).
+    private List<(bool Passed, string Message)> ComputeQuoteHealth()
+    {
+        if (_quote is null) return [];
+
+        var checks = new List<(bool Passed, string Message)>
+        {
+            (_quote.PriceBookId is not null, "Price Book is set"),
+            (_quote.Lines.Where(l => l.ParentQuoteLineId is null).Any(),
+                "Quote has at least one line"),
+            (_quote.Lines.All(l => l.UnitPrice > 0m || l.ListUnitPrice is null),
+                "All lines appear priced (no zero-price manual lines detected)"),
+        };
+
+        if (_quote.ValidUntil is DateOnly validUntil)
+        {
+            var expired = validUntil < DateOnly.FromDateTime(DateTime.UtcNow);
+            checks.Add((!expired, expired
+                ? $"Valid Until ({validUntil:d}) has passed — this quote has expired"
+                : $"Valid Until ({validUntil:d}) has not passed"));
+        }
+        else
+        {
+            checks.Add((false, "No Valid Until date is set on this quote"));
+        }
+
+        // TODO: add an "exceeds approval threshold" check once a real threshold
+        // config source is confirmed — no such config exists yet in this codebase.
+
+        return checks;
+    }
+
+    private void StartEditQuantity(QuoteLineDto line)
+    {
+        _editingLineId = line.Id;
+        _editingQuantity = line.Quantity;
+    }
+
+    private async Task SaveLineQuantityAsync(Guid lineId)
+    {
+        try
+        {
+            await Api.UpdateQuoteLineQuantityAsync(QuoteId, lineId, new UpdateQuoteLineQuantityRequest(
+                TenantId, BusinessUnitId, _editingQuantity));
+            _editingLineId = null;
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            NotificationService.Notify(NotificationSeverity.Error, "Could not update quantity", ex.Message);
+        }
+    }
+
+    private async Task DeleteLineAsync(Guid lineId)
+    {
+        var confirmed = await DialogService.Confirm(
+            "Remove this line from the quote?", "Confirm Delete",
+            new ConfirmOptions { OkButtonText = "Remove", CancelButtonText = "Cancel" });
+        if (confirmed != true) return;
+
+        try
+        {
+            await Api.RemoveQuoteLineAsync(QuoteId, lineId, TenantId, BusinessUnitId);
+            await LoadAsync();
+            NotificationService.Notify(NotificationSeverity.Success, "Line removed.");
+        }
+        catch (Exception ex)
+        {
+            NotificationService.Notify(NotificationSeverity.Error, "Could not remove line", ex.Message);
+        }
+    }
+
+    protected override async Task OnTenantLoadAsync()
+    {
+        _loading = true;
+        await LoadAsync();
+        _loading = false;
+    }
+
+    private async Task LoadAsync()
+    {
+        _quote = await Api.GetQuoteDetailAsync(TenantId, QuoteId);
+        if (_quote is null) return;
+
+        var priceBooksTask = Api.ListPriceBooksAsync(TenantId, BusinessUnitId);
+        var productsTask = _quote.PriceBookId is Guid pbId
+            ? Api.ListProductsForPriceBookAsync(pbId, TenantId)
+            : Task.FromResult<IReadOnlyList<ProductSummaryDto>?>([]);
+        await Task.WhenAll(priceBooksTask, productsTask);
+
+        _priceBooks = priceBooksTask.Result ?? [];
+        _products = productsTask.Result ?? [];
+        _priceBookName = _quote.PriceBookId is Guid id
+            ? _priceBooks.FirstOrDefault(p => p.PriceBookId == id)?.Name
+            : null;
+
+        // ASSUMED — AccountResponse's field names (used here as AccountId/Name).
+        // Confirmed the METHOD/route (ListAccountsAsync -> /api/crm/accounts) but
+        // not the DTO's actual property names — please correct if wrong.
+        if (_quote.AccountId is Guid accId)
+        {
+            var accounts = await Api.ListAccountsAsync(TenantId, BusinessUnitId);
+            _accountName = accounts?.FirstOrDefault(a => a.AccountId == accId)?.Name;
+        }
+
+        // ASSUMED — OpportunitySummaryDto's field names (OpportunityId/Title).
+        if (_quote.OpportunityId is Guid oppId)
+        {
+            var opportunities = await Api.ListOpportunitiesAsync(TenantId, BusinessUnitId);
+            _opportunityTitle = opportunities?.FirstOrDefault(o => o.OpportunityId == oppId)?.Title;
+        }
+        // No PriceBookId exists at the Quote header level today — _priceListName
+        // stays null deliberately.
+    }
+
+    private async Task SetPriceBookAsync()
+    {
+        if (_selectedPriceBookId is null) return;
+        try
+        {
+            await Api.SetQuotePriceBookAsync(QuoteId, new SetQuotePriceBookRequest(
+                TenantId, BusinessUnitId, _selectedPriceBookId.Value));
+            await LoadAsync();
+            NotificationService.Notify(NotificationSeverity.Success, "Price Book set.");
+        }
+        catch (Exception ex)
+        {
+            NotificationService.Notify(NotificationSeverity.Error, "Could not set Price Book", ex.Message);
+        }
+    }
+
+    private ProductSummaryDto? ProductLookup(Guid? productId) =>
+        productId is Guid id ? _products.FirstOrDefault(p => p.ProductId == id) : null;
+
+    private bool HasChildren(Guid lineId) =>
+        _quote!.Lines.Any(l => l.ParentQuoteLineId == lineId);
+
+    private decimal LineDiscountPercent(QuoteLineDto line)
+    {
+        if (line.ListUnitPrice is not decimal list || list == 0m) return 0m;
+        return Math.Round((1m - (line.UnitPrice / list)) * 100m, 1);
+    }
+
+    private static string ApprovalStatusText(string status) => status switch
+    {
+        "Draft" => "Not Required",
+        "Issued" => "Pending",
+        "Accepted" => "Approved",
+        "Rejected" => "Rejected",
+        "Expired" => "Expired",
+        _ => status
+    };
+
+    private static BadgeStyle StatusBadgeStyle(string status) => status switch
+    {
+        "Draft" => BadgeStyle.Light,
+        "Issued" => BadgeStyle.Warning,
+        "Accepted" => BadgeStyle.Success,
+        "Rejected" => BadgeStyle.Danger,
+        "Expired" => BadgeStyle.Secondary,
+        _ => BadgeStyle.Light
+    };
+
+    // AddQuoteLineFormResult fields per the real AddQuoteLineForm.razor:
+    // (Description, Quantity, UnitPrice=0m, ProductId, PriceBookId)
+    private async Task AddLineAsync(AddQuoteLineFormResult result)
+    {
+        await Api.AddQuoteLineAsync(QuoteId, new AddQuoteLineRequest(
+            TenantId, BusinessUnitId,
+            result.Description, result.Quantity, result.UnitPrice,
+            result.ProductId,
+            _quote?.PriceBookId));
+        _addLineExpanded = false;
+        await LoadAsync();
+    }
+
+    // Bundle products go through the dedicated AddBundleToQuoteCommand, not
+    // AddQuoteLineAsync in a loop — that was the earlier (wrong) approach.
+    // This command adds the bundle's own line plus one true CHILD line per
+    // required component (ParentQuoteLineId set correctly), and applies the
+    // bundle's RollUpPricingBehavior (Sum vs ParentPriceOnly) so components
+    // don't silently double the quote total. Requires the quote to already
+    // have a PriceBookId set (same requirement as any priced line) — if not,
+    // this throws server-side with a clear message rather than silently
+    // falling back to manual/unpriced lines.
+    private async Task AddBundleAsync((Guid ProductBundleId, int Quantity) bundleSelection)
+    {
+        if (_quote?.PriceBookId is null)
+        {
+            NotificationService.Notify(NotificationSeverity.Error, "Error",
+                "This quote has no Price Book selected — set one before adding a bundle.");
+            return;
+        }
+
+        try
+        {
+            await Api.AddBundleToQuoteAsync(QuoteId, new AddBundleToQuoteRequest(
+                TenantId, BusinessUnitId, bundleSelection.ProductBundleId, _quote.PriceBookId.Value,
+                bundleSelection.Quantity));
+            _addLineExpanded = false;
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            NotificationService.Notify(NotificationSeverity.Error, "Could not add bundle", ex.Message);
+        }
+    }
+
+    private async Task SubmitForApprovalAsync()
+    {
+        try
+        {
+            await Api.IssueQuoteAsync(QuoteId, new IssueQuoteRequest(TenantId, BusinessUnitId));
+            await LoadAsync();
+            NotificationService.Notify(NotificationSeverity.Success, "Quote submitted for approval.");
+        }
+        catch (Exception ex)
+        {
+            NotificationService.Notify(NotificationSeverity.Error, "Could not submit quote", ex.Message);
+        }
+    }
+
+    private async Task CloneAsync()
+    {
+        try
+        {
+            var newId = await Api.CloneQuoteAsync(QuoteId, new CloneQuoteRequest(TenantId, BusinessUnitId));
+            NotificationService.Notify(NotificationSeverity.Success, "Quote cloned.");
+            if (OnCloned.HasDelegate) await OnCloned.InvokeAsync(newId);
+        }
+        catch (Exception ex)
+        {
+            NotificationService.Notify(NotificationSeverity.Error, "Clone failed", ex.Message);
+        }
+    }
+
+    // NOTE: RadzenSplitButton's Click event does not deliver the clicked
+    // RadzenSplitButtonItem in the Radzen version this project is pinned to
+    // (11.1.3) — see the markup comment above the RadzenSplitButton itself.
+    // Because only one enabled item ("Approve") exists today, this handler
+    // ignores its argument and always attempts the Approve action. If a
+    // second real (non-disabled) item is added later, this needs a proper
+    // per-item click/select binding confirmed against the actual installed
+    // Radzen.Blazor source — do not guess the API shape at that point.
+    private async Task OnMoreItemClick(RadzenSplitButtonItem? item)
+    {
+        try
+        {
+            await Api.ApproveQuoteAsync(QuoteId, new ApproveQuoteRequest(TenantId, BusinessUnitId));
+            await LoadAsync();
+            NotificationService.Notify(NotificationSeverity.Success, "Quote approved.");
+        }
+        catch (Exception ex)
+        {
+            NotificationService.Notify(NotificationSeverity.Error, "Approval failed", ex.Message);
+        }
+    }
+
+    // TODO: real implementation needs IAiCompletionService's confirmed shape
+    // (method name/signature was never provided — do not guess it here).
+    // Fails safely with a visible error rather than silently no-op'ing.
+    private Task ResolveLineSuggestionAsync()
+    {
+        _suggestionError = "Natural-language line suggestions are not wired up yet.";
+        return Task.CompletedTask;
+    }
+
+    private static readonly IReadOnlySet<string> QuoteAssistantTools = new HashSet<string>
+    {
+        "sales_get_quote_detail", "sales_list_products", "sales_get_product_detail", "sales_get_price_book_entries"
+    };
+
+    private bool _assistantOpen;
+    private string? _assistantPrimer;
+    private List<AiQuickAction> _assistantQuickActions = [];
+    private AiAssistSlidePanel? _assistantPanelRef;
+
+    private void OpenAssistantAsync()
+    {
+        if (_quote is null) return;
+
+        var checks = ComputeQuoteHealth();
+        var checkSummary = string.Join("; ", checks.Select(c => $"{(c.Passed ? "OK" : "ISSUE")}: {c.Message}"));
+
+        _assistantPrimer =
+            $"You are assisting with Quote {_quote.QuoteNumber} (internal QuoteId: {_quote.Id}, status {_quote.Status}), " +
+            $"{_quote.Lines.Count(l => l.ParentQuoteLineId is null)} line(s). " +
+            $"Precomputed health checks: {checkSummary}. " +
+            "Always use the internal QuoteId above for any quote-detail tool calls about THIS quote — " +
+            "never pass the human-readable QuoteNumber where an ID is expected. " +
+            "If the user asks you to add/suggest a product line, reply with ONLY raw JSON — no markdown fences — " +
+            "shaped exactly as {\"productId\":\"<guid>\",\"quantity\":<int>,\"description\":\"<optional>\"}, or " +
+            "{\"error\":\"<why>\"} if you can't confidently match one. For anything else, reply in plain helpful prose.";
+
+        _assistantQuickActions =
+        [
+            new("Explain Quote Health", "Summarize the health check results in one sentence and tell me the most important thing to fix.", "health_and_safety")
+        ];
+
+        _assistantPanelRef?.ResetConversation();
+        _assistantOpen = true;
+    }
+
+    // Friendlier display for a raw line-suggestion JSON reply — doesn't alter
+    // what the model actually saw/said, only what's rendered in the bubble.
+    private string FormatAssistantMessage(AiChatMessage message)
+    {
+        if (message.Role != "assistant" || string.IsNullOrWhiteSpace(message.Content))
+            return message.Content ?? "";
+
+        var json = ExtractJsonPayload(message.Content);
+        if (json is null) return message.Content;
+
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(json);
+            if (doc.RootElement.TryGetProperty("productId", out var pidEl) &&
+                Guid.TryParse(pidEl.GetString(), out var pid))
+            {
+                var name = ProductLookup(pid)?.Name ?? "that product";
+                var qty = doc.RootElement.TryGetProperty("quantity", out var q) ? q.GetInt32() : 1;
+                return $"Found: {name} × {qty} — added to the line form below for you to review.";
+            }
+            if (doc.RootElement.TryGetProperty("error", out var errEl))
+                return $"Couldn't resolve that: {errEl.GetString()}";
+        }
+        catch { /* not JSON — show as-is */ }
+
+        return message.Content;
+    }
+
+    // Detects a line-suggestion JSON reply and pre-fills the Add Line form —
+    // never submits it. The human still clicks the form's own Add button,
+    // which still enforces PriceBookId (N2 fix) regardless of what this resolves.
+    private async Task HandleAssistantReplyAsync(string reply)
+    {
+        var json = ExtractJsonPayload(reply);
+        if (json is null) return;
+
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            if (!root.TryGetProperty("productId", out var pidEl) ||
+                !Guid.TryParse(pidEl.GetString(), out var productId) ||
+                !_products.Any(p => p.ProductId == productId))
+                return; // not a (valid) line suggestion — nothing to do
+
+            var quantity = root.TryGetProperty("quantity", out var q) ? q.GetInt32() : 1;
+            var description = root.TryGetProperty("description", out var d) ? d.GetString() : null;
+
+            _addLineExpanded = true;
+            StateHasChanged();
+            if (_addLineFormRef is not null)
+                await _addLineFormRef.ApplySuggestionAsync(productId, quantity, description);
+        }
+        catch { /* not parseable — ignore, panel already shows the raw reply */ }
+    }
+
+    // Defensive extraction: strips ```json ... ``` / ``` ... ``` fences if the
+    // model wraps its answer despite instructions not to, and finds the outermost
+    // {...} span as a last resort. Returns null if nothing parseable is found —
+    // caller treats that as a clean failure, never a guess.
+    private static string? ExtractJsonPayload(string raw)
+    {
+        var text = raw.Trim();
+
+        if (text.StartsWith("```"))
+        {
+            var firstNewline = text.IndexOf('\n');
+            if (firstNewline >= 0) text = text[(firstNewline + 1)..];
+            var fenceEnd = text.LastIndexOf("```", StringComparison.Ordinal);
+            if (fenceEnd >= 0) text = text[..fenceEnd];
+            text = text.Trim();
+        }
+
+        if (text.StartsWith('{') && text.EndsWith('}'))
+            return text;
+
+        var start = text.IndexOf('{');
+        var end = text.LastIndexOf('}');
+        return (start >= 0 && end > start) ? text[start..(end + 1)] : null;
+    }
+}

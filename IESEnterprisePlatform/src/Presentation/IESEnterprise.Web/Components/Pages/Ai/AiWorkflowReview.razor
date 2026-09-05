@@ -1,0 +1,170 @@
+﻿@page "/ai/workflows/{RunId:guid}/review"
+@attribute [Authorize]
+@using IESEnterprise.Web.Services
+@inject IESEnterprise.Web.Services.ApiClient Api
+@inject IESEnterprise.Web.Auth.ICurrentUserContext UserContext
+@inject IESEnterprise.Web.Auth.ActiveBusinessUnitAccessor ActiveBuAccessor
+@inject NavigationManager Nav
+@inject NotificationService Notifications
+@inject DialogService Dialog
+
+<PageTitle>Review AI Workflow — IES Enterprise</PageTitle>
+
+<RadzenStack Gap="1.5rem">
+
+    @if (_loading)
+    {
+        <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" AlignItems="AlignItems.Center">
+            <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate" Size="ProgressBarCircularSize.Small" />
+            <RadzenText>Loading draft...</RadzenText>
+        </RadzenStack>
+    }
+    else if (_run is null)
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Danger" ShowIcon="true">Workflow run not found.</RadzenAlert>
+    }
+    else
+    {
+        <RadzenCard>
+            <RadzenStack Gap="0.5rem">
+                <RadzenText TextStyle="TextStyle.H5">@_run.Goal</RadzenText>
+                <RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-text-secondary-color);">
+                    Requested @_run.CreatedAt.ToString("dd MMM yyyy HH:mm") UTC — Status: @_run.Status
+                </RadzenText>
+            </RadzenStack>
+        </RadzenCard>
+
+        @if (_run.DroppedStepWarnings.Count > 0)
+        {
+            <RadzenAlert AlertStyle="AlertStyle.Warning" ShowIcon="true" Title="Some proposed steps were removed">
+                <RadzenStack Gap="0.25rem">
+                    @foreach (var w in _run.DroppedStepWarnings)
+                    {
+                        <RadzenText TextStyle="TextStyle.Body2">@w</RadzenText>
+                    }
+                </RadzenStack>
+            </RadzenAlert>
+        }
+
+        @if (_run.Steps.Count == 0)
+        {
+            <RadzenAlert AlertStyle="AlertStyle.Info" ShowIcon="true">No steps to review.</RadzenAlert>
+        }
+        else
+        {
+            @foreach (var step in _run.Steps.OrderBy(s => s.SequenceOrder))
+            {
+                <RadzenCard>
+                    <RadzenStack Gap="0.5rem">
+                        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
+                            <RadzenBadge Text="@step.SequenceOrder.ToString()" BadgeStyle="BadgeStyle.Light" />
+                            <RadzenText TextStyle="TextStyle.Subtitle2">@step.ToolName</RadzenText>
+                            <RadzenBadge Text="@step.Status" BadgeStyle="@StepBadge(step.Status)" />
+                        </RadzenStack>
+                        <RadzenText TextStyle="TextStyle.Body2">@step.Rationale</RadzenText>
+                        @* Fallback args-summary — W3's diff/preview component not yet built; revisit *@
+                        <RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-text-secondary-color); font-family:monospace;">
+                            @step.ArgsJson
+                        </RadzenText>
+                    </RadzenStack>
+                </RadzenCard>
+            }
+
+            @if (_run.Status == "Draft")
+            {
+                <RadzenStack Orientation="Orientation.Horizontal" Gap="0.75rem">
+                    <RadzenButton Text="Approve All" Icon="check_circle" ButtonStyle="ButtonStyle.Success"
+                                  IsBusy="_busy" Click="ConfirmApproveAsync" />
+                    <RadzenButton Text="Reject" Icon="cancel" ButtonStyle="ButtonStyle.Danger"
+                                  IsBusy="_busy" Click="RejectAsync" />
+                </RadzenStack>
+            }
+        }
+    }
+
+</RadzenStack>
+
+@code {
+    [Parameter] public Guid RunId { get; set; }
+
+    private AiWorkflowRunDto? _run;
+    private bool _loading;
+    private bool _busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Matches MainLayout's own SSR-prerender guard — calling
+        // InitialiseAsync() during static prerender caches an unauthenticated
+        // principal, poisoning TenantId/UserId for the whole circuit lifetime.
+        if (!RendererInfo.IsInteractive) return;
+
+        if (UserContext is IESEnterprise.Web.Auth.BlazorCurrentUserContext ctx)
+            await ctx.InitialiseAsync();
+
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            _run = await Api.GetAiWorkflowRunAsync(UserContext.TenantId.Value, RunId);
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Load failed", ex.Message);
+        }
+        finally { _loading = false; }
+    }
+
+    private async Task ConfirmApproveAsync()
+    {
+        var ok = await Dialog.Confirm(
+            "Approve this workflow? Approved steps will begin executing shortly.",
+            "Approve Workflow",
+            new ConfirmOptions { OkButtonText = "Approve", CancelButtonText = "Cancel" });
+        if (ok != true) return;
+
+        _busy = true;
+        try
+        {
+            await Api.ApproveAiWorkflowRunAsync(
+                UserContext.TenantId.Value, UserContext.TenantSlug, ActiveBuAccessor.BusinessUnitId,
+                RunId, UserContext.UserId, UserContext.Roles);
+            Notifications.Notify(NotificationSeverity.Success, "Approved", "Workflow approved — execution will begin shortly.");
+            await LoadAsync();
+        }
+        catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Approve failed", ex.Message); }
+        finally { _busy = false; }
+    }
+
+    private async Task RejectAsync()
+    {
+        // Reuses RejectionReasonDialog — same component already used for
+        // this exact purpose elsewhere in the app (rule reuse, not invention).
+        var reason = await Dialog.OpenAsync<RejectionReasonDialog>("Reject Workflow",
+            new Dictionary<string, object?> { { "Message", "This is terminal — the run cannot be re-approved." } });
+
+        if (reason is not string r || string.IsNullOrWhiteSpace(r)) return;
+
+        _busy = true;
+        try
+        {
+            await Api.RejectAiWorkflowRunAsync(
+                UserContext.TenantId.Value, UserContext.TenantSlug, ActiveBuAccessor.BusinessUnitId, RunId, r);
+            Notifications.Notify(NotificationSeverity.Warning, "Rejected", "Workflow rejected.");
+            await LoadAsync();
+        }
+        catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Reject failed", ex.Message); }
+        finally { _busy = false; }
+    }
+
+    private static BadgeStyle StepBadge(string status) => status switch
+    {
+        "Succeeded" => BadgeStyle.Success,
+        "Failed" => BadgeStyle.Danger,
+        "Skipped" => BadgeStyle.Light,
+        _ => BadgeStyle.Info, // Pending
+    };
+}

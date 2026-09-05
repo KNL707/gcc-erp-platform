@@ -480,6 +480,39 @@ public sealed class Tenant : AggregateRoot<TenantId>
         LastModifiedAt = DateTimeOffset.UtcNow;
     }
 
+    // ── AI provider configuration (Session F2 — additive only, no domain
+    //    event, same idiom as SetHostingRegion/SetQuotas/SetBillingInfo
+    //    above). Deliberately two flat columns, not a rich VO — there is
+    //    no invariant here beyond "AiEnabled defaults true so existing
+    //    tenants are unaffected by this column's introduction." ──
+
+    /// <summary>
+    /// Soft provider-preference hint for this Tenant (e.g. "Ollama",
+    /// "Claude"). Null means no preference — AiProviderFallbackChain falls
+    /// back to registration order. This is a HINT, never an enforcement —
+    /// the chain still falls through to another registered provider if the
+    /// preferred one fails, per Session F1's design.
+    /// </summary>
+    public string? PreferredAiProvider { get; private set; }
+
+    /// <summary>
+    /// Tenant-level kill switch for all AI features. Defaults to true so
+    /// existing tenants are unaffected when this column is introduced.
+    /// When false, AiProviderFallbackChain must refuse the call before
+    /// reaching any provider — see Session F2's change to that class.
+    /// </summary>
+    public bool AiEnabled { get; private set; } = true;
+
+    /// <summary>Sets AI provider configuration for this Tenant.</summary>
+    public void SetAiProviderConfig(string? preferredProvider, bool aiEnabled)
+    {
+        PreferredAiProvider = string.IsNullOrWhiteSpace(preferredProvider)
+            ? null
+            : preferredProvider.Trim();
+        AiEnabled = aiEnabled;
+        LastModifiedAt = DateTimeOffset.UtcNow;
+    }
+
     /// <summary>The UTC date-time this Tenant was deprovisioned, if applicable.</summary>
     public DateTimeOffset? DeprovisionedAt { get; private set; }
 

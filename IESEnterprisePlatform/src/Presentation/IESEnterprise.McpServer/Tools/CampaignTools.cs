@@ -69,4 +69,56 @@ public static class CampaignTools
         var request = new EmailTemplateActionRequest(tenantId, businessUnitId);
         await api.UnarchiveEmailTemplateAsync(context.RequireBearerToken(), tenantSlug, templateId, request, ct);
     }
+
+    [McpServerTool, Description("Lists campaign segments (audience lists) for a tenant/business unit.")]
+    public static async Task<IReadOnlyList<CampaignSegmentDto>> CampaignListSegments(
+    McpToolContext context, McpApiClient api,
+    string tenantSlug, Guid tenantId, Guid businessUnitId, CancellationToken ct = default)
+    {
+        var result = await api.ListSegmentsAsync(
+            context.RequireBearerToken(), tenantSlug, tenantId, businessUnitId, ct);
+        return result ?? [];
+    }
+
+    [McpServerTool, Description("Lists single-send email campaigns (including A/B tests) for a tenant/business unit.")]
+    public static async Task<IReadOnlyList<SingleSendCampaignDto>> CampaignListSingleSendCampaigns(
+        McpToolContext context, McpApiClient api,
+        string tenantSlug, Guid tenantId, Guid businessUnitId, CancellationToken ct = default)
+    {
+        var result = await api.ListSingleSendCampaignsAsync(
+            context.RequireBearerToken(), tenantSlug, tenantId, businessUnitId, ct);
+        return result ?? [];
+    }
+
+    [McpServerTool, Description("Gets full detail for a single single-send campaign, including its target segment and status.")]
+    public static Task<SingleSendCampaignDetailDto?> CampaignGetSingleSendCampaign(
+        McpToolContext context, McpApiClient api,
+        string tenantSlug, Guid tenantId, Guid businessUnitId, Guid campaignId, CancellationToken ct = default) =>
+        api.GetSingleSendCampaignAsync(
+            context.RequireBearerToken(), tenantSlug, tenantId, businessUnitId, campaignId, ct);
+
+    [McpServerTool, Description(
+        "Gets send-progress status for a single-send campaign — how many recipients sent/opened/failed. " +
+        "Only meaningful once the campaign has been scheduled or sent; a Draft campaign has no send status yet.")]
+    public static Task<CampaignSendStatusDto?> CampaignGetSendStatus(
+        McpToolContext context, McpApiClient api,
+        string tenantSlug, Guid tenantId, Guid campaignId, CancellationToken ct = default) =>
+        api.GetSendStatusAsync(context.RequireBearerToken(), tenantSlug, tenantId, campaignId, ct);
+
+    [McpServerTool, Description("Lists workflow (multi-step, automated) campaigns for a tenant/business unit.")]
+    public static async Task<IReadOnlyList<WorkflowCampaignDto>> CampaignListWorkflowCampaigns(
+        McpToolContext context, McpApiClient api,
+        string tenantSlug, Guid tenantId, Guid businessUnitId, CancellationToken ct = default)
+    {
+        var result = await api.ListWorkflowCampaignsAsync(
+            context.RequireBearerToken(), tenantSlug, tenantId, businessUnitId, ct);
+        return result ?? [];
+    }
+
+    [McpServerTool, Description("Gets full detail for a single workflow campaign, including its steps and transitions.")]
+    public static Task<WorkflowCampaignDetailDto?> CampaignGetWorkflowCampaign(
+        McpToolContext context, McpApiClient api,
+        string tenantSlug, Guid tenantId, Guid campaignId, CancellationToken ct = default) =>
+        api.GetWorkflowCampaignAsync(context.RequireBearerToken(), tenantSlug, tenantId, campaignId, ct);
+
 }

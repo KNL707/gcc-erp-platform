@@ -31,6 +31,7 @@ public static class ContextRegistry
             ["sales"] = "sales",        // SalesManagement
             ["marketing"] = "marketing",    // CampaignManagement
             ["audit"] = "audit",        // AuditLog 
+            ["aiorch"] = "aiorch",      // AiOrchestration — AI Platform Upgrade, Track AG
             // Phase 2 — Stubs exist, schemas created at provisioning
             ["ar"] = "ar",          // AccountsReceivable
             ["ap"] = "ap",          // AccountsPayable
@@ -51,7 +52,7 @@ public static class ContextRegistry
 
     /// <summary>Context short names active in Phase 1.</summary>
     public static IReadOnlyCollection<string> Phase1 =>
-        ["enterprise", "security", "ledger", "crm", "sales", "marketing", "audit"];
+        ["enterprise", "security", "ledger", "crm", "sales", "marketing", "audit", "aiorch"];
 
     /// <summary>Context short names introduced in Phase 2.</summary>
     public static IReadOnlyCollection<string> Phase2 =>

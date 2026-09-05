@@ -1,0 +1,90 @@
+﻿using IESEnterprise.CustomerRelationship.Application.Services.Ai;
+using IESEnterprise.CustomerRelationship.Domain.Aggregates;
+using IESEnterprise.CustomerRelationship.Domain.DomainEvents;
+using IESEnterprise.CustomerRelationship.Domain.Ports.Repositories;
+using IESEnterprise.CustomerRelationship.Domain.ValueObjects;
+using IESEnterprise.Platform.AiFramework.Services.Ai;
+using IESEnterprise.Platform.Multitenancy;
+using MassTransit;
+using Microsoft.Extensions.Logging;
+using System.Text.Json;
+
+namespace IESEnterprise.CustomerRelationship.Infrastructure.Messaging;
+
+/// <summary>
+/// Background enrichment — degrades silently on any AI failure. A Lead that
+/// never gets a fit score is a non-event, never surfaced as an error to the
+/// user who created it. TenantContextConsumeFilter populates tenantContext
+/// before Consume() runs (LeadCreated/LeadQualified implement
+/// ITenantScopedMessage — see CrmEvents.cs diff).
+///
+/// NOTE: crm.AiFieldValues has zero RLS protection on Pool-tier tenants —
+/// same gap A1 flagged, unresolved (TD-2). This consumer's writes inherit
+/// that gap; not newly introduced by A2.
+/// </summary>
+public sealed class LeadFitScoreEnrichmentConsumer(
+    LeadFitScoreFeature feature,
+    ILeadRepository leadRepository,
+    IAiFieldValueRepository fieldValueRepository,
+    ITenantContext tenantContext,
+    ILogger<LeadFitScoreEnrichmentConsumer> logger)
+    : IConsumer<LeadCreated>, IConsumer<LeadQualified>
+{
+    public Task Consume(ConsumeContext<LeadCreated> context) =>
+        EnrichAsync(context.Message.LeadId, context.CancellationToken);
+
+    public Task Consume(ConsumeContext<LeadQualified> context) =>
+        EnrichAsync(context.Message.LeadId, context.CancellationToken);
+
+    private async Task EnrichAsync(Guid leadId, CancellationToken ct)
+    {
+        if (!tenantContext.IsResolved)
+        {
+            logger.LogError(
+                "LeadFitScoreEnrichmentConsumer: tenant context unresolved for lead {LeadId} — skipping.", leadId);
+            return;
+        }
+
+        try
+        {
+            var lead = await leadRepository.FindByIdAsync(
+                new LeadId(leadId), tenantContext.CurrentTenantId, ct);
+
+            if (lead is null)
+            {
+                logger.LogWarning("LeadFitScoreEnrichmentConsumer: lead {LeadId} not found — skipping.", leadId);
+                return;
+            }
+
+            var featureCtx = new AiFeatureContext(
+                tenantContext.CurrentTenantId.Value, lead.BusinessUnitId, Guid.Empty,
+                PreferredProvider: null, MaxTokens: 512, ConfidenceThreshold: null);
+
+            var result = await feature.RunAsync(lead, featureCtx, ct);
+
+            if (!result.Succeeded || result.Value is null)
+            {
+                logger.LogInformation(
+                    "LeadFitScoreEnrichmentConsumer: fit score generation failed for lead {LeadId} ({Model}): {Error}",
+                    leadId, result.ModelUsed, result.Error);
+                return;
+            }
+
+            var valueJson = JsonSerializer.Serialize(result.Value);
+            var aiValue = AiFieldValue.Create(
+                tenantContext.CurrentTenantId, lead.BusinessUnitId,
+                "Lead", leadId, "fit_score", valueJson, result.Confidence, result.ModelUsed);
+
+            // Direct CrmDbContext injection inside SqlServerAiFieldValueRepository
+            // (confirmed — CRM does NOT use the resolver pattern; AddDbContext
+            // + TenantContextConsumeFilter already handles this, see
+            // CustomerRelationshipExtensions.cs). No tenantSlug parameter.
+            await fieldValueRepository.UpsertAsync(aiValue, ct);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex,
+                "LeadFitScoreEnrichmentConsumer: unhandled failure enriching lead {LeadId} — skipped.", leadId);
+        }
+    }
+}

@@ -1,4 +1,5 @@
-﻿using IESEnterprise.Api.Endpoints;
+﻿using IESEnterprise.AiOrchestration.Application.Queries;
+using IESEnterprise.Api.Endpoints;
 using IESEnterprise.CampaignManagement.Application.Commands;
 using IESEnterprise.SalesManagement.Application.Commands;
 using IESEnterprise.SalesManagement.Application.Queries;
@@ -21,7 +22,7 @@ public sealed class ApiClient
     private readonly HttpClient _http;
     private readonly TenantSlugAccessor _slugAccessor;
     private readonly BearerTokenAccessor _tokenAccessor;
-
+    private readonly HttpClient _httpHeavy;
     private static readonly JsonSerializerOptions _json = new()
     {
         PropertyNameCaseInsensitive = true,
@@ -29,13 +30,31 @@ public sealed class ApiClient
         Converters = { new JsonStringEnumConverter() }
     };
 
-    public ApiClient(IHttpClientFactory factory, TenantSlugAccessor slugAccessor, BearerTokenAccessor tokenAccessor)
+        public ApiClient(IHttpClientFactory factory, TenantSlugAccessor slugAccessor, BearerTokenAccessor tokenAccessor)
     {
         _http = factory.CreateClient("api");
+        _httpHeavy = factory.CreateClient("api-heavy"); // <-- NEW: Resolve the heavy client
         _slugAccessor = slugAccessor;
         _tokenAccessor = tokenAccessor;
     }
 
+    // ── AI Workflow (AG3/AG4) ────────────────────────────────────────────────
+    public Task<AiWorkflowRunDto?> GetAiWorkflowRunAsync(Guid tenantId, Guid runId, CancellationToken ct = default) =>
+        GetAsync<AiWorkflowRunDto>($"/api/ai/workflows/{runId}?tenantId={tenantId}&tenantSlug={Uri.EscapeDataString(_slugAccessor.Slug ?? "")}", ct);
+
+    public Task<Guid> CreateAiWorkflowDraftAsync(CreateAiWorkflowDraftRequest request, CancellationToken ct = default) =>
+        PostStructAsync<CreateAiWorkflowDraftRequest, Guid>("/api/ai/workflows", request, ct);
+
+    public Task ApproveAiWorkflowRunAsync(Guid tenantId, string tenantSlug, Guid businessUnitId, Guid runId, Guid approvedByUserId, IReadOnlyList<string> approvedByUserRoles, CancellationToken ct = default) =>
+        PostAsync($"/api/ai/workflows/{runId}/approve",
+            new ApproveAiWorkflowRunRequest(tenantId, tenantSlug, businessUnitId, approvedByUserId, approvedByUserRoles), ct);
+
+    public Task RejectAiWorkflowRunAsync(Guid tenantId, string tenantSlug, Guid businessUnitId, Guid runId, string reason, CancellationToken ct = default) =>
+        PostAsync($"/api/ai/workflows/{runId}/reject",
+            new RejectAiWorkflowRunRequest(tenantId, tenantSlug, businessUnitId, reason), ct);
+    public Task<IReadOnlyList<AiWorkflowRunSummaryDto>?> ListMyAiWorkflowRunsAsync(Guid tenantId, string tenantSlug, Guid userId, CancellationToken ct = default) =>
+        GetAsync<IReadOnlyList<AiWorkflowRunSummaryDto>>($"/api/ai/workflows?tenantId={tenantId}&tenantSlug={Uri.EscapeDataString(tenantSlug)}&requestedByUserId={userId}", ct);
+    
     // ── Helpers ───────────────────────────────────────────────────────────────
 
     private void AddTenantHeader(HttpRequestMessage request)
@@ -841,6 +860,34 @@ public sealed class ApiClient
         var qs = BuildQueryString(("tenantId", tenantId.ToString()));
         return GetAsync<IReadOnlyList<AuditEntrySummaryDto>>(
             $"/api/sales/products/{productId}/audit-entries{qs}", ct);
+    }
+
+    // Session F2 — AI Call Audit Logging
+    public async Task<Guid> RecordAiCallAuditAsync(
+        Guid tenantId, string tenantSlug, Guid? businessUnitId,
+        string sourceContext, string action, Guid actorUserId,
+        string actorDisplayName, string actorEmail,
+        string entityType, string entityId, string entityDescription,
+        CancellationToken ct = default)
+    {
+        var auditDto = new
+        {
+            TenantId = tenantId,
+            TenantSlug = tenantSlug,
+            BusinessUnitId = businessUnitId,
+            SourceContext = sourceContext,
+            Action = action,
+            ActorUserId = actorUserId,
+            ActorDisplayName = actorDisplayName,
+            ActorEmail = actorEmail,
+            EntityType = entityType,
+            EntityId = entityId,
+            EntityDescription = entityDescription,
+            DetailsJson = (string?)null
+        };
+
+        return await PostStructAsync<object, Guid>(
+            "/api/auditlog/record-ai-call", auditDto, ct);
     }
 
     public Task ActivateProductAsync(
@@ -1713,7 +1760,15 @@ public sealed record LeadSummaryDto(
     decimal? EstimatedBudget = null,
     // Session 6 — qualification-stage fields:
     int? ReadinessScore = null,
-    string? PurchaseLikelihood = null);
+    string? PurchaseLikelihood = null,
+    // AI Platform Upgrade, Track A3 — AI Attributes pilot (Lead Fit Score).
+    // Field names match LeadResponse's server-side names exactly — default
+    // System.Text.Json binding, no [JsonPropertyName] needed.
+    int? AiFitScore = null,
+    string? AiFitScoreRationale = null,
+    decimal? AiFitScoreConfidence = null,
+    bool AiFitScoreIsStale = false,
+    DateTimeOffset? AiFitScoreGeneratedAt = null);
 
 // Session 6 — flattened lead detail with joined Account + Contact fields.
 // Used by the Lead detail/qualify screen (Session 7) in a single API call.
@@ -1746,7 +1801,13 @@ public sealed record LeadDetailDto(
     string? ContactFullName,
     string? ContactJobTitle,
     string? ContactEmail,
-    string? ContactPhone);
+    string? ContactPhone,
+    // AI Platform Upgrade, Track A3 — AI Attributes pilot (Lead Fit Score).
+    int? AiFitScore = null,
+    string? AiFitScoreRationale = null,
+    decimal? AiFitScoreConfidence = null,
+    bool AiFitScoreIsStale = false,
+    DateTimeOffset? AiFitScoreGeneratedAt = null);
 
 
 public sealed record UpdateLeadDetailsApiRequest(
@@ -2311,3 +2372,17 @@ public sealed record SegmentMemberDto(Guid ContactId, DateTimeOffset AddedAt);
 public sealed record AddSegmentMembersRequest(
     Guid TenantId, Guid BusinessUnitId, IReadOnlyList<SegmentMemberInput> Members);
 public sealed record SegmentMemberInput(Guid ContactId, string? Email);
+
+// ── AI Workflow (AG3/AG4) ────────────────────────────────────────────────
+public sealed record AiWorkflowStepDto(int SequenceOrder, string ToolName, string ArgsJson, string Rationale, string Status);
+public sealed record AiWorkflowRunDto(
+    Guid RunId, string Goal, string Status, Guid RequestedByUserId, DateTimeOffset CreatedAt,
+    IReadOnlyList<string> DroppedStepWarnings, IReadOnlyList<AiWorkflowStepDto> Steps);
+
+public sealed record CreateAiWorkflowDraftRequest(
+    Guid TenantId, string TenantSlug, Guid BusinessUnitId, Guid RequestedByUserId,
+    IReadOnlyList<string> RequestedByUserRoles, string? BearerToken, string Goal);
+public sealed record ApproveAiWorkflowRunRequest(
+    Guid TenantId, string TenantSlug, Guid BusinessUnitId, Guid ApprovedByUserId, IReadOnlyList<string> ApprovedByUserRoles);
+public sealed record RejectAiWorkflowRunRequest(Guid TenantId, string TenantSlug, Guid BusinessUnitId, string Reason);
+public sealed record AiWorkflowRunSummaryDto(Guid RunId, string Goal, string Status, DateTimeOffset CreatedAt, int StepCount);

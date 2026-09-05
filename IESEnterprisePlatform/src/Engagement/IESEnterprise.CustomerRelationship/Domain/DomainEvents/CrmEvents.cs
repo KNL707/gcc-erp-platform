@@ -41,7 +41,7 @@ public sealed record LeadCreated(
     string? FirstName = null,
     string? LastName = null,
     string? Email = null,
-    string? Company = null) : IDomainEvent;
+    string? Company = null) : IDomainEvent, ITenantScopedMessage;
 
 /// <summary>
 /// Published when a Lead is qualified and ready to become an Opportunity.
@@ -56,13 +56,13 @@ public sealed record LeadQualified(
     string Description,
     string Source,
     Guid QualifiedByUserId,
-    DateTimeOffset OccurredAt) : IDomainEvent;
+    DateTimeOffset OccurredAt) : IDomainEvent, ITenantScopedMessage;
 
 public sealed record LeadDisqualified(
     Guid LeadId,
     Guid TenantId,
     string Reason,
-    DateTimeOffset OccurredAt) : IDomainEvent;
+    DateTimeOffset OccurredAt) : IDomainEvent, ITenantScopedMessage;
 
 /// <summary>
 /// Published when a Qualified Lead is converted to an Opportunity.

@@ -62,11 +62,15 @@ public sealed class BlazorCurrentUserContext : ICurrentUserContext
     ];
 
     private readonly AuthenticationStateProvider _authStateProvider;
+    private readonly BearerTokenAccessor _tokenAccessor;
     private ClaimsPrincipal? _principal;
 
-    public BlazorCurrentUserContext(AuthenticationStateProvider authStateProvider)
+    public BlazorCurrentUserContext(
+        AuthenticationStateProvider authStateProvider,
+        BearerTokenAccessor tokenAccessor)
     {
         _authStateProvider = authStateProvider;
+        _tokenAccessor = tokenAccessor;
     }
 
     // ── Synchronous principal access ──────────────────────────────────────────
@@ -166,6 +170,8 @@ public sealed class BlazorCurrentUserContext : ICurrentUserContext
         // OpenIddictEndpoints when the user has DataAccessPolicies with explicit BU lists.
         // If the claim is absent (unrestricted "All Access" policy), the list is empty
         // and MainLayout falls back to the single bu_id claim value.
+        _tokenAccessor.Token = _principal.FindFirstValue("urn:oidc:access_token");
+
         var allowedBusClaim = _principal?.FindFirst("allowed_bus");
 
         if (allowedBusClaim is not null && !string.IsNullOrWhiteSpace(allowedBusClaim.Value))

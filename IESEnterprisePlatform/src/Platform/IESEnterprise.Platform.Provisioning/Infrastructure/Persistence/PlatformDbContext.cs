@@ -63,6 +63,9 @@ public sealed class PlatformDbContext : DbContext
         // ApplyConfigurationsFromAssembly silently skips internal sealed classes
         // at EF Core 10 design-time (rule 5.13).
         modelBuilder.ApplyConfiguration(new TenantConfiguration());
+        // Session F2 — separate config for the 2 AI-provider-config columns
+        // added to Tenant this session (see TenantAiConfigConfiguration.cs).
+        modelBuilder.ApplyConfiguration(new TenantAiConfigConfiguration());
 
         // ── TenantUserDirectoryEntry read-model (R2 — Subdomain-First Tenant
         //    Resolution plan). Same explicit-registration rule as above.
