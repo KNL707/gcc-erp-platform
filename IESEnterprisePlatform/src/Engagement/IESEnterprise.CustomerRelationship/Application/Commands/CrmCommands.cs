@@ -143,7 +143,8 @@ public sealed record CreateLeadCommand(
 
 internal sealed class CreateLeadHandler(
     ILeadRepository leadRepository,
-    IContactRepository contactRepository) : ICommandHandler<CreateLeadCommand, Guid>
+    IContactRepository contactRepository,
+    IAccountRepository accountRepository) : ICommandHandler<CreateLeadCommand, Guid>
 {
     public async Task<Guid> Handle(CreateLeadCommand command, CancellationToken ct)
     {
@@ -159,12 +160,36 @@ internal sealed class CreateLeadHandler(
         var contactId = command.ContactId.HasValue ? new ContactId(command.ContactId.Value) : null;
         var description = command.Description;
 
+        // Denormalized intake fields — start from whatever the caller sent,
+        // then backfill from the linked Contact/Account below when a field
+        // is missing. Kept as local mutable variables (not command.Xxx)
+        // specifically so the "Existing Contact" UI mode — which hides these
+        // inputs entirely and sends them blank — still results in a fully
+        // populated Lead row instead of NULLs.
+        var firstName = command.FirstName;
+        var lastName = command.LastName;
+        var email = command.Email;
+        var phone = command.Phone;
+        var company = command.Company;
+        var jobTitle = command.JobTitle;
+
         // Existing Contact picker (Phase 2, Session 7 UI): when a Contact is supplied,
         // its Account is authoritative — it overrides any AccountId passed separately,
         // since a Contact can only ever belong to one Account. We also build a
         // fallback Description from the Contact's name when the caller didn't supply
         // one (the Existing Contact UI mode hides the name fields entirely, so the
         // endpoint may forward an empty string here).
+        //
+        // Denormalization fix: the Existing Contact UI mode never sends
+        // FirstName/LastName/Email/Phone/JobTitle/Company at all — those inputs
+        // are hidden client-side because the Contact already has this data — but
+        // CreateLeadHandler was still passing that blank pass-through straight
+        // into Lead.Create(), leaving the Lead's own copies genuinely NULL in the
+        // database. Backfill each field from the linked Contact (and, for
+        // Company, the linked Account's Name) here, once, at creation time. This
+        // is a deliberate one-time snapshot, not a live join — if the Contact's
+        // details change later, this Lead's copy does not automatically follow;
+        // an explicit edit via UpdateLeadDetailsCommand always wins over it.
         if (contactId is not null)
         {
             var contact = await contactRepository.FindByIdAsync(contactId, tenantId, ct)
@@ -174,15 +199,28 @@ internal sealed class CreateLeadHandler(
 
             if (string.IsNullOrWhiteSpace(description))
                 description = contact.FullName;
+
+            if (string.IsNullOrWhiteSpace(firstName)) firstName = contact.FirstName;
+            if (string.IsNullOrWhiteSpace(lastName)) lastName = contact.LastName;
+            if (string.IsNullOrWhiteSpace(email)) email = contact.Email?.Value;
+            if (string.IsNullOrWhiteSpace(phone)) phone = contact.Phone?.Value;
+            if (string.IsNullOrWhiteSpace(jobTitle)) jobTitle = contact.JobTitle;
+
+            if (string.IsNullOrWhiteSpace(company))
+            {
+                var account = await accountRepository.FindByIdAsync(accountId, tenantId, ct)
+                    ?? throw new AccountNotFoundException(accountId);
+                company = account.Name;
+            }
         }
 
         var lead = Lead.Create(
             tenantId, command.BusinessUnitId,
             description, source,
             accountId, contactId,
-            command.FirstName, command.LastName,
-            command.Email, command.Phone, command.Company,
-            command.JobTitle, command.Country, command.City,
+            firstName, lastName,
+            email, phone, company,
+            jobTitle, command.Country, command.City,
             command.EstimatedBudget, priority);
 
         await leadRepository.AddAsync(lead, ct);

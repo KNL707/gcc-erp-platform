@@ -490,6 +490,12 @@
                                        Placeholder="Al Rashidi" class="rz-w-full" />
                     </div>
                 </div>
+                @if (_selected?.ContactId.HasValue == true)
+                {
+                    <div class="field-hint" style="margin-top:-0.5rem;margin-bottom:0.75rem;color:#6b7280;font-size:0.8rem;">
+                        Name is managed on the linked Contact — edit it from the Contact record.
+                    </div>
+                }
                 <div class="field-group">
                     <label>Email</label>
                     <RadzenTextBox Name="EditEmail" @bind-Value="_editEmail" Placeholder="ahmed@company.ae" class="rz-w-full" />
@@ -1167,8 +1173,30 @@
     private void OpenEdit(LeadItem lead)
     {
         _selected               = lead;
-        _editFirstName          = lead.FirstName ?? string.Empty;
-        _editLastName           = lead.LastName ?? string.Empty;
+
+        // Leads created via "Existing Contact" mode never populate the Lead's
+        // own FirstName/LastName — that data lives on the linked Contact, so
+        // lead.FirstName/LastName come back genuinely empty here. Since the
+        // First/Last Name inputs are then Disabled (correct — name edits for
+        // a linked lead belong on the Contact, not here), an empty + disabled
+        // RadzenTextBox falls through to its Placeholder text ("Ahmed" /
+        // "Al Rashidi"), which reads as captured data having vanished when it
+        // hasn't — it's just displayed on the Contact instead. Fall back to
+        // the already-resolved lead.ContactName (built in ToItem via the
+        // _contactsById lookup, rule 5.26) so the real name shows.
+        if (string.IsNullOrWhiteSpace(lead.FirstName) && string.IsNullOrWhiteSpace(lead.LastName)
+            && lead.ContactId.HasValue && !string.IsNullOrWhiteSpace(lead.ContactName))
+        {
+            var parts = lead.ContactName.Trim().Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
+            _editFirstName = parts.Length > 0 ? parts[0] : string.Empty;
+            _editLastName  = parts.Length > 1 ? parts[1] : string.Empty;
+        }
+        else
+        {
+            _editFirstName = lead.FirstName ?? string.Empty;
+            _editLastName  = lead.LastName ?? string.Empty;
+        }
+
         _editEmail              = lead.Email ?? string.Empty;
         _editPhone              = lead.Phone ?? string.Empty;
         _editCompany            = lead.Company ?? string.Empty;
