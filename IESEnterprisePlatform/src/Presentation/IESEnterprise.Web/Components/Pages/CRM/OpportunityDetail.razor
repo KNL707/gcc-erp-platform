@@ -226,7 +226,7 @@
                             }
                         }
                     </div>
-                </RadzenTabsItem>
+                </RadzenTabsItem>                
 
                 @* ══════════════ TAB 3 — HISTORY (approximated from stage-history read-model) ══════════════ *@
                 <RadzenTabsItem Text="History">
@@ -271,6 +271,13 @@
                                 }
                             </div>
                         }
+                    </div>
+                </RadzenTabsItem>
+                @* ══════════════ TAB 3 — Activity (approximated from Activity read-model) ══════════════ *@
+                <RadzenTabsItem Text="Activity">
+                    <div class="od-panel">
+                        <ActivityTimeline TenantId="@TenantId" BusinessUnitId="@BusinessUnitId"
+                                          RelatedEntityType="Opportunity" RelatedEntityId="@OpportunityId" />
                     </div>
                 </RadzenTabsItem>
 

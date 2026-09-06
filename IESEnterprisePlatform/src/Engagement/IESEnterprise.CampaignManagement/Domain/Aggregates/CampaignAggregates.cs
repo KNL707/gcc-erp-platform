@@ -120,6 +120,17 @@ public sealed class CampaignSegment : AggregateRoot<CampaignSegmentId>
 // Supports standard send and A/B test (VariantA + VariantB).
 // ─────────────────────────────────────────────────────────────────────────────
 
+// WA-2 (Productivity Gap Closure Plan, Track 5) — NOTE: this enum belongs in
+// the Domain/ValueObjects enums file alongside SingleSendStatus/SegmentSource
+// per rule 5.14's folder convention, but that file was not available when
+// this change was made. Left here temporarily, compiles fine either way —
+// MOVE this to the ValueObjects enums file the next time that file is open.
+public enum CampaignChannel
+{
+    Email = 1,
+    WhatsApp = 2
+}
+
 public sealed class SingleSendCampaign : AggregateRoot<SingleSendCampaignId>
 {
     private SingleSendCampaign() : base(new SingleSendCampaignId(Guid.NewGuid())) { }
@@ -136,13 +147,22 @@ public sealed class SingleSendCampaign : AggregateRoot<SingleSendCampaignId>
     public DateTimeOffset? ScheduledAt { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
 
+    // WA-2 — additive, defaults to Email so every existing row/caller is
+    // unaffected (rule 5.24). Metadata only in this session — VariantA/B
+    // remain EmailVariant-typed regardless of Channel; a WhatsApp-specific
+    // content model is explicitly deferred to WA-4/WA-5, not built here.
+    public CampaignChannel Channel { get; private set; } = CampaignChannel.Email;
+
     // Standard single send
     public static SingleSendCampaign Create(
         TenantId tenantId,
         Guid businessUnitId,
         string name,
         Guid segmentId,
-        EmailVariant variantA)
+        EmailVariant variantA,
+        // WA-2 — appended at the end, optional, rule 5.24. Existing callers
+        // (CreateSingleSendCampaignHandler etc.) keep compiling unchanged.
+        CampaignChannel channel = CampaignChannel.Email)
     {
         if (string.IsNullOrWhiteSpace(name))
             throw new CampaignDomainException("Campaign name is required.");
@@ -156,9 +176,18 @@ public sealed class SingleSendCampaign : AggregateRoot<SingleSendCampaignId>
             IsAbTest = false,
             VariantA = variantA,
             SegmentId = segmentId,
+            Channel = channel,
             CreatedAt = DateTimeOffset.UtcNow
         };
 
+        // NOTE: SingleSendCampaignCreated's positional shape is NOT modified
+        // here — Channel is not threaded into the domain event in this
+        // session. Adding a new positional arg to an existing record used
+        // at multiple call sites (this one included) is exactly the
+        // mis-slotting risk documented as rule 5.38 (Sales/CPQ history) —
+        // deliberately not doing that on the strength of a guessed event
+        // shape. If Channel needs to reach a consumer later, add it as a
+        // named trailing optional param on the event record itself first.
         campaign.RaiseDomainEvent(new SingleSendCampaignCreated(
             campaign.Id.Value, tenantId.Value, businessUnitId, name, false, DateTimeOffset.UtcNow));
 
@@ -172,7 +201,9 @@ public sealed class SingleSendCampaign : AggregateRoot<SingleSendCampaignId>
         string name,
         Guid segmentId,
         EmailVariant variantA,
-        EmailVariant variantB)
+        EmailVariant variantB,
+        // WA-2 — same pattern as Create() above.
+        CampaignChannel channel = CampaignChannel.Email)
     {
         if (string.IsNullOrWhiteSpace(name))
             throw new CampaignDomainException("Campaign name is required.");
@@ -187,6 +218,7 @@ public sealed class SingleSendCampaign : AggregateRoot<SingleSendCampaignId>
             VariantA = variantA,
             VariantB = variantB,
             SegmentId = segmentId,
+            Channel = channel,
             CreatedAt = DateTimeOffset.UtcNow
         };
 

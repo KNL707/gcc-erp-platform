@@ -90,6 +90,74 @@ else
                 </RadzenText>
             }
         </RadzenStack>
+        @* ── My Tasks — personal, deliberately NOT role-gated (everyone has tasks;
+   Activity carries no role restriction). Own standalone RadzenTileLayout,
+   not nested in the Sales section's, since it must render for every
+   authenticated user regardless of _showSales/_showCampaigns/etc. Placed
+   ahead of every role-gated section per ACT-6's own priority note. *@
+        <RadzenText TextStyle="TextStyle.Overline" class="section-eyebrow">My Tasks</RadzenText>
+
+        <RadzenTileLayout Columns="12" RowHeight="80" Gap="12"
+                          EditMode="@_tileEditMode" ShowGrid="@_tileShowGrid"
+                          Change="@OnTileChanged" class="dashboard-tile-layout">
+
+            @{
+                var tMyTasks = Tile("mytasks.strip", col: 1, row: 1, colSpan: 12, rowSpan: 4);
+            }
+            <RadzenTileLayoutItem @key="tMyTasks" class="@MyTasksStripClass"
+                                  @bind-Col="tMyTasks.Col" @bind-Row="tMyTasks.Row"
+                                  @bind-ColSpan="tMyTasks.ColSpan" @bind-RowSpan="tMyTasks.RowSpan">
+                <HeaderTemplate>
+                    <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween"
+                                 AlignItems="AlignItems.Center" class="rz-flex-grow-1">
+                        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap=".5rem">
+                            <RadzenIcon Icon="@(OverdueTasks.Count > 0 ? "warning" : "task_alt")"
+                                        Style="@(OverdueTasks.Count > 0 ? "color:var(--rz-danger);" : "color:var(--rz-success);")" />
+                            <RadzenText TextStyle="TextStyle.Subtitle2" TagName="TagName.Span" class="rz-mb-0">My Tasks</RadzenText>
+                        </RadzenStack>
+                        <RadzenBadge BadgeStyle="@(OverdueTasks.Count > 0 ? BadgeStyle.Danger : BadgeStyle.Light)"
+                                     Text="@_myOpenTasks.Count.ToString()" />
+                    </RadzenStack>
+                </HeaderTemplate>
+                <ChildContent>
+                    @if (_myOpenTasks.Count == 0)
+                    {
+                        <RadzenText TextStyle="TextStyle.Body2" class="rz-text-secondary-color rz-mb-0">
+                            You're all caught up — no open tasks for this business unit.
+                        </RadzenText>
+                    }
+                    else
+                    {
+                        <RadzenStack Gap="1rem">
+                            @foreach (var group in TaskGroups)
+                            {
+                                <div>
+                                    <RadzenText TextStyle="TextStyle.Caption"
+                                                Style="@($"color:{group.Color}; font-weight:600; text-transform:uppercase; letter-spacing:.04em;")">
+                                        @group.Label (@group.Items.Count)
+                                    </RadzenText>
+                                    <div class="task-wrap">
+                                        @foreach (var task in group.Items)
+                                        {
+                                            <div class="task-chip" style="@($"border-left:3px solid {group.Color};")">
+                                                <RadzenCheckBox Value="false" Change="@(async (bool _) => await CompleteTaskAsync(task))" />
+                                                <div class="task-body" @onclick="@(() => NavigateToTaskEntity(task))" style="cursor:pointer;">
+                                                    <RadzenText TextStyle="TextStyle.Body2" class="rz-mb-0">@task.Subject</RadzenText>
+                                                    <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary-color">
+                                                        @EntityLabel(task)@(task.DueAt.HasValue ? $" · Due {task.DueAt:d MMM}" : "")
+                                                    </RadzenText>
+                                                </div>
+                                            </div>
+                                        }
+                                    </div>
+                                </div>
+                            }
+                        </RadzenStack>
+                    }
+                </ChildContent>
+            </RadzenTileLayoutItem>
+
+        </RadzenTileLayout>
 
         @if (_showSales)
         {
@@ -756,6 +824,27 @@ else
         min-width: 220px;
         flex: 1 1 260px;
     }
+
+    .task-wrap {
+        display: flex;
+        flex-direction: column;
+        gap: .4rem;
+        margin-top: .35rem;
+    }
+
+    .task-chip {
+        display: flex;
+        align-items: center;
+        gap: .5rem;
+        padding: .4rem .6rem;
+        border-radius: 6px;
+        background: var(--rz-base-100, rgba(0,0,0,.03));
+    }
+
+    .task-body {
+        min-width: 0;
+        flex: 1;
+    }
     .attention-dot {
         margin-top: .4rem;
         width: 8px;
@@ -824,6 +913,20 @@ else
     private string? _dashboardAssistantPrimer;
     private string? _dashboardHiddenInstructions;
     private List<AiQuickAction> _dashboardQuickActions = [];
+
+    private List<ActivityDto> _myOpenTasks = new();
+    private Dictionary<Guid, string> _taskEntityNames = new();
+
+    private List<ActivityDto> OverdueTasks =>
+        _myOpenTasks.Where(t => t.DueAt.HasValue && t.DueAt.Value.Date < DateTimeOffset.UtcNow.Date).ToList();
+
+    private List<ActivityDto> TodayTasks =>
+        _myOpenTasks.Where(t => t.DueAt.HasValue && t.DueAt.Value.Date == DateTimeOffset.UtcNow.Date).ToList();
+
+    private List<ActivityDto> UpcomingTasks =>
+        _myOpenTasks.Where(t => t.DueAt.HasValue && t.DueAt.Value.Date > DateTimeOffset.UtcNow.Date).ToList();
+
+
 
     private void OpenDashboardAssistant()
     {
@@ -1132,8 +1235,11 @@ else
         ["Negotiation"] = 3
     };
 
+
+
     private async Task LoadDashboardDataAsync(Guid tenantId, Guid buId)
     {
+        await LoadMyTasksAsync(tenantId, buId);
         // ── Sales & Pipeline — only load if the section will actually render ──
         if (_showSales)
         {
@@ -1516,4 +1622,100 @@ else
     private sealed record AttentionRow(string Title, string Detail);
     private sealed record MonthlyOpportunityRow(string MonthLabel, int Count);
     private sealed record FunnelRow(string Stage, int Count);
+
+    private List<(string Label, string Color, List<ActivityDto> Items)> TaskGroups
+    {
+        get
+        {
+            var groups = new List<(string, string, List<ActivityDto>)>();
+            if (OverdueTasks.Count > 0) groups.Add(("Overdue", "var(--rz-danger)", OverdueTasks));
+            if (TodayTasks.Count > 0) groups.Add(("Today", "var(--rz-warning)", TodayTasks));
+            if (UpcomingTasks.Count > 0) groups.Add(("Upcoming", "var(--rz-info)", UpcomingTasks));
+            return groups;
+        }
+    }
+
+    private string MyTasksStripClass =>
+        OverdueTasks.Count > 0 ? "panel-tile attention-strip has-items" : "panel-tile attention-strip";
+
+    private string EntityLabel(ActivityDto task) =>
+        _taskEntityNames.TryGetValue(task.RelatedEntityId, out var name)
+            ? $"{task.RelatedEntityType}: {name}"
+            : $"{task.RelatedEntityType} ({task.RelatedEntityId.ToString()[..8]})";
+
+    private async Task CompleteTaskAsync(ActivityDto task)
+    {
+        try
+        {
+            await Api.CompleteActivityAsync(
+                UserContext.TenantId.Value, ActiveBusinessUnitId, task.ActivityId, UserContext.UserId);
+            _myOpenTasks.Remove(task);
+        }
+        catch
+        {
+            // Best-effort — a failed quick-complete just leaves the task in the
+            // list; not worth a hard error for a checkbox click.
+        }
+    }
+
+    private void NavigateToTaskEntity(ActivityDto task)
+    {
+        // Lead/Opportunity have confirmed real per-record routes. Account/Contact
+        // don't (no confirmed detail route anywhere in this codebase as of this
+        // session) — falls back to the list page rather than guessing a URL.
+        var route = task.RelatedEntityType switch
+        {
+            "Lead" => $"/crm/leads/{task.RelatedEntityId}/qualify",
+            "Opportunity" => $"/crm/opportunities/{task.RelatedEntityId}",
+            "Account" => "/crm/accounts",
+            "Contact" => "/crm/contacts",
+            _ => "/",
+        };
+        Nav.NavigateTo(route);
+    }
+
+    // Deliberately unconditional (no _showXxx gate) — a Marketing/Finance/Admin
+    // user without _showSales can still have tasks assigned to them against a
+    // CRM record. Entity-name lookups are scoped ONLY to the entity types that
+    // actually appear among the loaded tasks, and each is its own try/catch via
+    // TryLoadAsync — a user without CRM read permissions still gets the widget,
+    // just with "Lead (a1b2c3d4)" instead of a resolved name, rather than a 403
+    // taking down the whole tile.
+    private async Task LoadMyTasksAsync(Guid tenantId, Guid buId)
+    {
+        _myOpenTasks = await TryLoadAsync("My Tasks",
+            () => Api.GetMyOpenTasksAsync(tenantId, buId, UserContext.UserId),
+            new List<ActivityDto>());
+
+        _taskEntityNames = new Dictionary<Guid, string>();
+        var types = _myOpenTasks.Select(t => t.RelatedEntityType).Distinct().ToHashSet();
+
+        if (types.Contains("Lead"))
+        {
+            var leads = await TryLoadAsync("My Tasks — Leads",
+                () => Api.ListLeadsAsync(tenantId, buId), new List<LeadSummaryDto>());
+            foreach (var l in leads)
+                _taskEntityNames[l.Id] = string.IsNullOrWhiteSpace(l.FirstName) && string.IsNullOrWhiteSpace(l.LastName)
+                    ? l.Description
+                    : $"{l.FirstName} {l.LastName}".Trim();
+        }
+        if (types.Contains("Account"))
+        {
+            var accounts = await TryLoadAsync("My Tasks — Accounts",
+                () => Api.ListAccountsAsync(tenantId, buId), new List<AccountResponse>());
+            foreach (var a in accounts) _taskEntityNames[a.Id] = a.Name;
+        }
+        if (types.Contains("Contact"))
+        {
+            var contacts = await TryLoadAsync("My Tasks — Contacts",
+                () => Api.ListContactsAsync(tenantId, buId), new List<ContactSummaryDto>());
+            foreach (var c in contacts) _taskEntityNames[c.ContactId] = $"{c.FirstName} {c.LastName}".Trim();
+        }
+        if (types.Contains("Opportunity"))
+        {
+            var opps = await TryLoadAsync("My Tasks — Opportunities",
+                () => Api.ListOpportunitiesAsync(tenantId, buId), new List<OpportunitySummaryDto>());
+            foreach (var o in opps) _taskEntityNames[o.OpportunityId] = o.Title;
+        }
+    }
 }

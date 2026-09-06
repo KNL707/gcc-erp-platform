@@ -38,10 +38,13 @@
 
 	<ItemGroup>		
 		<ProjectReference Include="..\..\AiOrchestration\IESEnterprise.AiOrchestration\IESEnterprise.AiOrchestration.csproj" />		
+		<ProjectReference Include="..\..\Engagement\IESEnterprise.ActivityLog\IESEnterprise.ActivityLog.csproj" />		
+		<ProjectReference Include="..\..\Platform\IESEnterprise.WhatsAppGateway\IESEnterprise.WhatsAppGateway.csproj" />		
 		<ProjectReference Include="..\IESEnterprise.ServiceDefaults\IESEnterprise.ServiceDefaults.csproj" />
 		<ProjectReference Include="..\..\Platform\IESEnterprise.Platform.AiFramework\IESEnterprise.Platform.AiFramework.csproj" />
 		<ProjectReference Include="..\..\Platform\IESEnterprise.Platform.SharedKernel\IESEnterprise.Platform.SharedKernel.csproj" />
 		<ProjectReference Include="..\..\Platform\IESEnterprise.Platform.Provisioning\IESEnterprise.Platform.Provisioning.csproj" />
+		<ProjectReference Include="..\..\Platform\IESEnterprise.Platform.Multitenancy\IESEnterprise.Platform.Multitenancy.csproj" />
 		<ProjectReference Include="..\..\Foundation\IESEnterprise.EnterpriseStructure\IESEnterprise.EnterpriseStructure.csproj" />
 		<ProjectReference Include="..\..\Foundation\IESEnterprise.SecurityAndAccess\IESEnterprise.SecurityAndAccess.csproj" />
 		<ProjectReference Include="..\..\Financial\IESEnterprise.FinancialLedger\IESEnterprise.FinancialLedger.csproj" />

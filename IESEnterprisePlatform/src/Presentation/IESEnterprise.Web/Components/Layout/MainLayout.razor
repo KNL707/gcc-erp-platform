@@ -13,6 +13,7 @@
 @using IESEnterprise.Web.Services.Ai
 @using IESEnterprise.Web.Auth
 @using IESEnterprise.Web.Components.Shared
+@using IESEnterprise.Web.Services
 @using Microsoft.AspNetCore.Components.Authorization
 
 <RadzenLayout>
@@ -26,6 +27,53 @@
                 <RadzenSidebarToggle Click="@(() => _sidebarExpanded = !_sidebarExpanded)" />
                 <RadzenText TextStyle="TextStyle.H6" Style="color:white; margin:0;">ClarionSphere</RadzenText>
             </RadzenStack>
+            @*Global Search*@
+            <div class="omnisearch" style="position:relative; flex:1; max-width:480px;">
+                <input class="rz-textbox"
+                       style="width:100%;"
+                       placeholder="Search leads, accounts, quotes, products…"
+                       value="@_searchTerm"
+                       @oninput="@((Microsoft.AspNetCore.Components.ChangeEventArgs e) => OnSearchInput(e))"
+                       @onkeydown="@((Microsoft.AspNetCore.Components.Web.KeyboardEventArgs e) => OnSearchKeyDown(e))"
+                       @onfocus="@OnSearchFocus"
+                       @onblur="@OnSearchBlur" />
+
+                @if (_searchOpen)
+                {
+                    <div class="omnisearch-dropdown" @onmousedown:preventDefault="true">
+                        @if (_searching)
+                        {
+                            <div class="omnisearch-empty">Searching…</div>
+                        }
+                        else if (_flatResults.Count == 0)
+                        {
+                            <div class="omnisearch-empty">No results for "@_searchTerm"</div>
+                        }
+                        else
+                        {
+                            @foreach (var group in _groupedResults)
+                            {
+                                <div class="omnisearch-group-label">@group.Key</div>
+                                @foreach (var item in group)
+                                {
+                                    var idx = _flatResults.IndexOf(item);
+                                    <div class="omnisearch-item @(idx == _highlightedIndex ? "active" : "")"
+                                         @onclick="@(() => NavigateToResult(item))"
+                                         @onmouseenter="@(() => _highlightedIndex = idx)">
+                                        <div class="omnisearch-item-title">@item.Title</div>
+                                        @if (!string.IsNullOrEmpty(item.Subtitle))
+                                        {
+                                            <div class="omnisearch-item-subtitle">@item.Subtitle</div>
+                                        }
+                                    </div>
+                                }
+                            }
+                        }
+                    </div>
+                }
+            </div>
+
+            @*Ask Ai Assistant*@
             <RadzenButton Icon="auto_awesome"
                           ButtonStyle="ButtonStyle.Light"
                           Variant="Variant.Text"
@@ -47,7 +95,8 @@
                     <RadzenText TextStyle="TextStyle.Body2" Style="color:white;">@_businessUnits[0].Name</RadzenText>
                 }
                 <ThemeSwitcher />
-
+                <RadzenPanelMenuItem Text="@HomeMenuText" Icon="home"
+                                     Path="/" Match="NavLinkMatch.All" />
                 @* ── Grouped user menu — avatar + name trigger, one dropdown for
                      everything account/admin-related instead of scattered header
                      controls. Pattern confirmed against Radzen's own official CRM
@@ -319,6 +368,57 @@
         justify-content: center;
         flex-shrink: 0;
     }
+
+    .omnisearch-dropdown {
+        position: absolute;
+        top: calc(100% + 4px);
+        left: 0;
+        right: 0;
+        background: var(--rz-base-background-color, #1e293b);
+        border: 1px solid var(--rz-border-disabled-color, rgba(255,255,255,.12));
+        border-radius: 8px;
+        box-shadow: 0 8px 24px rgba(0,0,0,.35);
+        max-height: 420px;
+        overflow-y: auto;
+        z-index: 1000;
+    }
+    
+    @*Global Search styles*@
+    .omnisearch-group-label {
+        font-size: .7rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: .05em;
+        color: #64748b;
+        padding: .5rem .85rem .25rem;
+    }
+
+    .omnisearch-item {
+        padding: .5rem .85rem;
+        cursor: pointer;
+    }
+
+        .omnisearch-item:hover,
+        .omnisearch-item.active {
+            background: rgba(255,255,255,.06);
+        }
+
+    .omnisearch-item-title {
+        font-size: .82rem;
+        color: #e2e8f0;
+    }
+
+    .omnisearch-item-subtitle {
+        font-size: .72rem;
+        color: #94a3b8;
+    }
+
+    .omnisearch-empty {
+        padding: .75rem .85rem;
+        font-size: .8rem;
+        color: #64748b;
+    }
+
 </style>
 
 @code {
@@ -343,6 +443,24 @@
 
 
     private AiAssistSlidePanel? _globalAssistantPanelRef;
+
+    private int _overdueTaskCount;
+
+    private string HomeMenuText => _overdueTaskCount > 0 ? $"Home ({_overdueTaskCount})" : "Home";
+
+    private async Task LoadOverdueTaskCountAsync()
+    {
+        try
+        {
+            var tasks = await Api.GetMyOpenTasksAsync(CurrentUser.TenantId.Value, _activeBuId, CurrentUser.UserId);
+            var today = DateTimeOffset.UtcNow.Date;
+            _overdueTaskCount = tasks?.Count(t => t.DueAt.HasValue && t.DueAt.Value.Date < today) ?? 0;
+        }
+        catch
+        {
+            _overdueTaskCount = 0; // best-effort — never block nav rendering over this
+        }
+    }
 
     /// <summary>
     /// Coarse, route-prefix-derived context hint — MainLayout has no
@@ -537,11 +655,13 @@
         // User can switch via dropdown — all child pages receive the cascade.
         _activeBuId = _businessUnits[0].Id;
         ActiveBuAccessor.BusinessUnitId = _activeBuId; // alongside the existing cascade update
+        await LoadOverdueTaskCountAsync();
     }
 
-    private void OnBusinessUnitChanged(object _)
+    private async Task OnBusinessUnitChanged(object _)
     {
         ActiveBuAccessor.BusinessUnitId = _activeBuId;
+        await LoadOverdueTaskCountAsync();
         Nav.NavigateTo(Nav.Uri, forceLoad: false);
     }
 
@@ -557,4 +677,113 @@
     }
 
     private sealed record BuItem(Guid Id, string Name);
+
+    // ── Omnisearch (SRCH-2) ──────────────────────────────────────────────
+    private string _searchTerm = string.Empty;
+    private bool _searchOpen;
+    private bool _searching;
+    private int _highlightedIndex = -1;
+    private List<GlobalSearchResultDto> _flatResults = [];
+    private CancellationTokenSource? _searchCts;
+
+    private IEnumerable<IGrouping<string, GlobalSearchResultDto>> _groupedResults =>
+        _flatResults.GroupBy(r => r.EntityType);
+
+    private void OnSearchFocus()
+    {
+        if (_flatResults.Count > 0 || _searchTerm.Trim().Length >= 2)
+            _searchOpen = true;
+    }
+
+    private async Task OnSearchBlur()
+    {
+        // Delay so a click inside the dropdown (already guarded by
+        // @onmousedown:preventDefault above) has a chance to register
+        // before we treat this as a genuine outside-click blur.
+        await Task.Delay(150);
+        _searchOpen = false;
+        StateHasChanged();
+    }
+
+    private async Task OnSearchInput(Microsoft.AspNetCore.Components.ChangeEventArgs e)
+    {
+        _searchTerm = e.Value?.ToString() ?? string.Empty;
+        _highlightedIndex = -1;
+
+        _searchCts?.Cancel();
+        _searchCts = new CancellationTokenSource();
+        var ct = _searchCts.Token;
+
+        var term = _searchTerm.Trim();
+        if (term.Length < 2 || _activeBuId == Guid.Empty)
+        {
+            _flatResults = [];
+            _searching = false;
+            _searchOpen = false;
+            return;
+        }
+
+        _searchOpen = true;
+        _searching = true;
+        StateHasChanged();
+
+        try
+        {
+            await Task.Delay(300, ct); // debounce — SRCH-2 primer: 300ms, min 2 chars
+            if (ct.IsCancellationRequested) return;
+
+            var results = await Api.GlobalSearchAsync(
+                CurrentUser.TenantId.Value, _activeBuId, term, ct);
+            if (ct.IsCancellationRequested) return;
+
+            _flatResults = results?.ToList() ?? [];
+        }
+        catch (OperationCanceledException)
+        {
+            return; // superseded by a newer keystroke — not an error
+        }
+        catch
+        {
+            _flatResults = []; // best-effort — never crash the header over search
+        }
+        finally
+        {
+            if (!ct.IsCancellationRequested)
+            {
+                _searching = false;
+                StateHasChanged();
+            }
+        }
+    }
+
+    private void OnSearchKeyDown(Microsoft.AspNetCore.Components.Web.KeyboardEventArgs e)
+    {
+        switch (e.Key)
+        {
+            case "ArrowDown":
+                if (_flatResults.Count > 0)
+                    _highlightedIndex = Math.Min(_highlightedIndex + 1, _flatResults.Count - 1);
+                break;
+            case "ArrowUp":
+                if (_flatResults.Count > 0)
+                    _highlightedIndex = Math.Max(_highlightedIndex - 1, 0);
+                break;
+            case "Enter":
+                if (_highlightedIndex >= 0 && _highlightedIndex < _flatResults.Count)
+                    NavigateToResult(_flatResults[_highlightedIndex]);
+                break;
+            case "Escape":
+                _searchOpen = false;
+                break;
+        }
+    }
+
+    private void NavigateToResult(GlobalSearchResultDto result)
+    {
+        _searchOpen = false;
+        _searchTerm = string.Empty;
+        _flatResults = [];
+        Nav.NavigateTo(result.RouteHint);
+    }
+
 }

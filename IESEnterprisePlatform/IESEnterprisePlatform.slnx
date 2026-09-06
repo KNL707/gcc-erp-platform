@@ -7,6 +7,7 @@
     <Project Path="src/AuditLog/IESEnterprise.AuditLog/IESEnterprise.AuditLog.csproj" />
   </Folder>
   <Folder Name="/src/Engagement/">
+    <Project Path="src/Engagement/IESEnterprise.ActivityLog/IESEnterprise.ActivityLog.csproj" Id="7fcf6bd5-e4da-4f37-ad8b-f19bb2c434ea" />
     <Project Path="src/Engagement/IESEnterprise.CampaignManagement/IESEnterprise.CampaignManagement.csproj" />
     <Project Path="src/Engagement/IESEnterprise.CustomerRelationship/IESEnterprise.CustomerRelationship.csproj" />
     <Project Path="src/Engagement/IESEnterprise.SalesManagement/IESEnterprise.SalesManagement.csproj" />
@@ -27,6 +28,7 @@
     <Project Path="src/Platform/IESEnterprise.Platform.Multitenancy/IESEnterprise.Platform.Multitenancy.csproj" />
     <Project Path="src/Platform/IESEnterprise.Platform.Provisioning/IESEnterprise.Platform.Provisioning.csproj" />
     <Project Path="src/Platform/IESEnterprise.Platform.SharedKernel/IESEnterprise.Platform.SharedKernel.csproj" />
+    <Project Path="src/Platform/IESEnterprise.WhatsAppGateway/IESEnterprise.WhatsAppGateway.csproj" Id="674b3831-8e06-41a4-a28c-fc52c8d5b35a" />
   </Folder>
   <Folder Name="/src/Presentation/">
     <Project Path="src/Presentation/IESEnterprise.Api/IESEnterprise.Api.csproj" />

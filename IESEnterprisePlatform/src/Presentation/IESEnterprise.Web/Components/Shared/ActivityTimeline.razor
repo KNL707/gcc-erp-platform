@@ -1,0 +1,366 @@
+﻿@using IESEnterprise.Web.Services
+@inject IESEnterprise.Web.Services.ApiClient Api
+@inject ICurrentUserContext CurrentUser
+@inject NotificationService Notifications
+@inject DialogService DialogService
+
+<div class="act-timeline-shell">
+    <div class="act-toolbar">
+        <RadzenSplitButton Text="Log Activity" Icon="add" ButtonStyle="ButtonStyle.Primary"
+                           Click="@OnLogActivityClick">
+            <ChildContent>
+                <RadzenSplitButtonItem Text="Task" Value="Task" Icon="check_box" />
+                <RadzenSplitButtonItem Text="Call" Value="Call" Icon="call" />
+                <RadzenSplitButtonItem Text="Meeting" Value="Meeting" Icon="groups" />
+                <RadzenSplitButtonItem Text="Note" Value="Note" Icon="sticky_note_2" />
+            </ChildContent>
+        </RadzenSplitButton>
+    </div>
+
+    @if (_loading)
+    {
+        <div class="act-loading">
+            <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate"
+                                       Size="ProgressBarCircularSize.Small" />
+        </div>
+    }
+    else if (_activities.Count == 0)
+    {
+        <div class="act-empty">
+            <span class="act-empty-icon">◌</span>
+            No activity yet — log a call, task, or note to get started
+        </div>
+    }
+    else
+    {
+        <div class="act-list">
+            @foreach (var a in _activities)
+            {
+                <div class="act-row @(a.Status == "Completed" ? "act-row-done" : "")">
+                    <span class="act-icon">@KindIcon(a.Type)</span>
+                    <div class="act-body">
+                        <div class="act-subject-row">
+                            <span class="act-subject">@a.Subject</span>
+                            @if (a.Type == "Task" && a.Status == "Open")
+                            {
+                                <RadzenCheckBox TValue="bool" Value="false"
+                                                Change="@(async (bool _) => await CompleteAsync(a.ActivityId))"
+                                                title="Mark complete" />
+                            }
+                            else if (a.Status == "Completed")
+                            {
+                                <span class="act-done-badge">✓ Done</span>
+                            }
+                            else if (a.Status == "Cancelled")
+                            {
+                                <span class="act-cancelled-badge">Cancelled</span>
+                            }
+                        </div>
+                        @if (!string.IsNullOrWhiteSpace(a.Description))
+                        {
+                            <div class="act-desc">@a.Description</div>
+                        }
+                        <div class="act-meta">
+                            <span class="act-avatar" style="background:@AvatarColor(UserDisplay(a.CreatedByUserId))">
+                                @(UserDisplay(a.CreatedByUserId).Length > 0 ? UserDisplay(a.CreatedByUserId)[0].ToString().ToUpper() : "?")
+                            </span>
+                            @UserDisplay(a.CreatedByUserId)
+                            · @TimeAgo(a.OccurredAt ?? a.CreatedAt)
+                            @if (a.Type == "Task" && a.DueAt.HasValue && a.Status == "Open")
+                            {
+                                <span class="@(a.DueAt.Value < DateTimeOffset.UtcNow ? "act-overdue" : "act-due")">
+                                    · due @a.DueAt.Value.ToString("dd MMM")
+                                </span>
+                            }
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@* ── Log Activity dialog — one shared form, fields adapt to the selected kind ──  <RadzenDialog />*@
+
+
+<style>
+    .act-timeline-shell {
+        display: flex;
+        flex-direction: column;
+        gap: .75rem;
+    }
+
+    .act-toolbar {
+        display: flex;
+        justify-content: flex-end;
+    }
+
+    .act-loading {
+        display: flex;
+        justify-content: center;
+        padding: 1.5rem 0;
+    }
+
+    .act-empty {
+        display: flex;
+        align-items: center;
+        gap: .5rem;
+        justify-content: center;
+        color: var(--rz-text-secondary-color);
+        font-size: .85rem;
+        padding: 1.75rem 0;
+    }
+
+    .act-empty-icon {
+        font-size: 1.1rem;
+        opacity: .6;
+    }
+
+    .act-list {
+        display: flex;
+        flex-direction: column;
+        gap: .1rem;
+    }
+
+    .act-row {
+        display: flex;
+        gap: .65rem;
+        padding: .65rem 0;
+        border-bottom: 1px solid var(--rz-border-disabled-color);
+    }
+
+        .act-row:last-child {
+            border-bottom: none;
+        }
+
+    .act-row-done {
+        opacity: .65;
+    }
+
+    .act-icon {
+        font-size: 1.05rem;
+        line-height: 1.4;
+        width: 1.4rem;
+        text-align: center;
+        flex-shrink: 0;
+    }
+
+    .act-body {
+        flex: 1;
+        min-width: 0;
+    }
+
+    .act-subject-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: .5rem;
+    }
+
+    .act-subject {
+        font-weight: 600;
+        font-size: .88rem;
+    }
+
+    .act-desc {
+        font-size: .8rem;
+        color: var(--rz-text-secondary-color);
+        margin-top: .15rem;
+    }
+
+    .act-done-badge {
+        font-size: .72rem;
+        color: #16a34a;
+        font-weight: 600;
+    }
+
+    .act-cancelled-badge {
+        font-size: .72rem;
+        color: var(--rz-text-disabled-color);
+        font-style: italic;
+    }
+
+    .act-meta {
+        display: flex;
+        align-items: center;
+        gap: .3rem;
+        margin-top: .3rem;
+        font-size: .74rem;
+        color: var(--rz-text-secondary-color);
+    }
+
+    .act-avatar {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 1.1rem;
+        height: 1.1rem;
+        border-radius: 50%;
+        color: #fff;
+        font-size: .6rem;
+        font-weight: 700;
+    }
+
+    .act-overdue {
+        color: #dc2626;
+        font-weight: 600;
+    }
+
+    .act-due {
+        color: var(--rz-text-secondary-color);
+    }
+</style>
+
+@code {
+    [Parameter, EditorRequired] public Guid TenantId { get; set; }
+    [Parameter, EditorRequired] public Guid BusinessUnitId { get; set; }
+    [Parameter, EditorRequired] public string RelatedEntityType { get; set; } = string.Empty;
+    [Parameter, EditorRequired] public Guid RelatedEntityId { get; set; }
+
+    private enum ActivityKind { Task, Call, Meeting, Note }
+
+    private bool _loading = true;
+    private List<ActivityResponse> _activities = [];
+    private readonly Dictionary<Guid, string> _userNameCache = new();
+
+    // Guards against re-fetching every render when this component is reused
+    // across different related entities without a full remount (no @key
+    // forcing recreation on the host page).
+    private Guid _loadedRelatedEntityId;
+
+    private static readonly string[] AvatarPalette =
+        ["#6366f1", "#0ea5e9", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6", "#ec4899", "#14b8a6"];
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (RelatedEntityId == Guid.Empty || RelatedEntityId == _loadedRelatedEntityId) return;
+        _loadedRelatedEntityId = RelatedEntityId;
+        await LoadAsync();
+    }
+
+    public async Task RefreshAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        StateHasChanged();
+        try
+        {
+            var result = await Api.GetActivityTimelineAsync(TenantId, RelatedEntityType, RelatedEntityId);
+            _activities = result?.ToList() ?? [];
+            foreach (var userId in _activities.Select(a => a.CreatedByUserId).Distinct())
+                await ResolveUserNameAsync(userId);
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Activity load failed", ex.Message);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task CompleteAsync(Guid activityId)
+    {
+        try
+        {
+            await Api.CompleteActivityAsync(activityId, TenantId, BusinessUnitId, CurrentUser.UserId);
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Couldn't complete activity", ex.Message);
+        }
+    }
+
+    // ── Log dialog ───────────────────────────────────────────────────────────
+
+    private async Task OpenLogDialog(ActivityKind kind)
+    {
+        var result = await DialogService.OpenAsync<LogActivityDialog>(
+            $"Log {kind}",
+            new Dictionary<string, object?>   // ← was Dictionary<string, object>
+            {
+            { "Kind", kind },
+            { "TenantId", TenantId },
+            { "BusinessUnitId", BusinessUnitId },
+            { "RelatedEntityType", RelatedEntityType },
+            { "RelatedEntityId", RelatedEntityId }
+            },
+            new DialogOptions { Width = "480px", CloseDialogOnEsc = true });
+
+        if (result is true) await LoadAsync();
+    }
+
+    // ── Name resolution — rule 5.28 pattern, copied verbatim from
+    // OpportunityDetail.razor since a shared component can't reach into a
+    // host page's private _userNameCache. ──────────────────────────────────
+
+    private async Task ResolveUserNameAsync(Guid userId)
+    {
+        if (_userNameCache.ContainsKey(userId)) return;
+        try
+        {
+            var user = await Api.GetUserDetailAsync(TenantId, userId);
+            _userNameCache[userId] = user?.FullName ?? ShortGuid(userId);
+        }
+        catch
+        {
+            _userNameCache[userId] = ShortGuid(userId);
+        }
+    }
+
+    private string UserDisplay(Guid userId) =>
+        _userNameCache.TryGetValue(userId, out var name) ? name : ShortGuid(userId);
+
+    private static string ShortGuid(Guid id) => id.ToString()[..8];
+
+    // Copied verbatim from LeadQualify.razor — confirmed the only existing
+    // avatar-color logic anywhere in the codebase (its own comment says so).
+    private static string AvatarColor(string seed)
+    {
+        if (string.IsNullOrEmpty(seed)) return AvatarPalette[0];
+        var hash = 0;
+        foreach (var c in seed) hash = (hash * 31 + c) & 0x7fffffff;
+        return AvatarPalette[hash % AvatarPalette.Length];
+    }
+
+    // No "time ago" helper exists anywhere in this codebase (confirmed by
+    // search across LeadQualify/OpportunityDetail/AccountList/ContactList) —
+    // this is new, local to this component only.
+    private static string TimeAgo(DateTimeOffset when)
+    {
+        var span = DateTimeOffset.UtcNow - when;
+        if (span.TotalMinutes < 1) return "just now";
+        if (span.TotalMinutes < 60) return $"{(int)span.TotalMinutes}m ago";
+        if (span.TotalHours < 24) return $"{(int)span.TotalHours}h ago";
+        if (span.TotalDays < 7) return $"{(int)span.TotalDays}d ago";
+        return when.ToString("dd MMM yyyy");
+    }
+
+    private static string KindIcon(string type) => type switch
+    {
+        "Task" => "☑",
+        "Call" => "📞",
+        "Meeting" => "👥",
+        "Note" => "📝",
+        _ => "•"
+    };
+
+    // Main button click passes null (default action = Task); a dropdown item
+    // click passes that specific RadzenSplitButtonItem. Previously this was
+    // hardcoded to ActivityKind.Task regardless of which item was clicked —
+    // that's why every log dialog showed "Log Task" no matter what was selected.
+    private async Task OnLogActivityClick(RadzenSplitButtonItem? item)
+    {
+        var kind = item?.Value switch
+        {
+            "Call" => ActivityKind.Call,
+            "Meeting" => ActivityKind.Meeting,
+            "Note" => ActivityKind.Note,
+            _ => ActivityKind.Task,
+        };
+        await OpenLogDialog(kind);
+    }
+}

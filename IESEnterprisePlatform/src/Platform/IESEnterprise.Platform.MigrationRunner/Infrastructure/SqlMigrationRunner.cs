@@ -1,4 +1,5 @@
-﻿using IESEnterprise.AuditLog.Infrastructure.Persistence;
+﻿using IESEnterprise.ActivityLog.Infrastructure.Persistence;
+using IESEnterprise.AuditLog.Infrastructure.Persistence;
 using IESEnterprise.AiOrchestration.Infrastructure.Persistence;
 using IESEnterprise.CampaignManagement.Infrastructure.Persistence;
 using IESEnterprise.CustomerRelationship.Infrastructure.Persistence;
@@ -114,11 +115,21 @@ internal sealed class SqlMigrationRunner(
                 BuildOptions<AuditLogDbContext>(connectionString, schema), schemaResolver),
             "aiorch" => new AiOrchestrationDbContext(
                  BuildOptions<AiOrchestrationDbContext>(connectionString, schema), schemaResolver),
-            
-                        _ => throw new ArgumentException(
+                        
+            // ADDED — "activitylog" registered in ContextRegistry.Phase1 (Productivity
+            // Gap Closure Plan, Track 1) but had no case here until now. Same shape as
+            // crm/ledger/sales/audit: (options, schemaResolver), no tenantContext.
+            // Missing this case is exactly the failure mode that silently skipped
+            // "audit" for every tenant before it was fixed above — R.7's third
+            // registration point, now closed for activitylog.
+            "activitylog" => new ActivityLogDbContext(
+                BuildOptions<ActivityLogDbContext>(connectionString, schema), schemaResolver),
+
+            _ => throw new ArgumentException(
                 $"Context '{contextName}' is registered in ContextRegistry but not wired for " +
                 "migration in SqlMigrationRunner. Add a case here when a new Phase 1 context ships.",
                 nameof(contextName))
+
         };
 
         await context.Database.MigrateAsync(cancellationToken);

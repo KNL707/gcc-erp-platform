@@ -27,8 +27,8 @@ public sealed class SqlServerAuditEntryRepository(
     {
         await using var db = await dbResolver.CreateFor(tenantSlug, ct);
         return await db.AuditEntries.FirstOrDefaultAsync(
-            e => EF.Property<Guid>(e, "Id") == id.Value
-              && EF.Property<Guid>(e, "TenantId") == tenantId.Value, ct);
+            e => EF.Property<AuditEntryId>(e, "Id") == id
+              && EF.Property<TenantId>(e, "TenantId") == tenantId, ct);
     }
 
     public async Task<IReadOnlyList<AuditEntry>> ListByTenantAsync(
@@ -39,7 +39,7 @@ public sealed class SqlServerAuditEntryRepository(
         await using var db = await dbResolver.CreateFor(tenantSlug, ct);
 
         var query = db.AuditEntries.AsNoTracking()
-            .Where(e => EF.Property<Guid>(e, "TenantId") == tenantId.Value);
+            .Where(e => EF.Property<TenantId>(e, "TenantId") == tenantId);
 
         if (businessUnitId is not null) query = query.Where(e => e.BusinessUnitId == businessUnitId);
         if (!string.IsNullOrWhiteSpace(sourceContext)) query = query.Where(e => e.SourceContext == sourceContext);

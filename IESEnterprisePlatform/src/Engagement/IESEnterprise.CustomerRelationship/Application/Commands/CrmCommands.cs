@@ -1,3 +1,4 @@
+using IESEnterprise.CustomerRelationship.Application.Services;
 using IESEnterprise.CustomerRelationship.Domain.Aggregates;
 using IESEnterprise.CustomerRelationship.Domain.DomainEvents;
 using IESEnterprise.CustomerRelationship.Domain.Exceptions;
@@ -594,5 +595,52 @@ internal sealed class CreateOpportunityHandler(
         await opportunityRepository.AddAsync(opportunity, ct);
 
         return opportunity.Id.Value;
+    }
+}
+
+[Permission("Lead:Read")]
+public sealed record GetLeadScoreSuggestionQuery(Guid TenantId, Guid LeadId)
+    : IQuery<LeadScoreSuggestionResponse?>;
+
+public sealed record LeadScoreSuggestionResponse(
+    int SuggestedScore, string Narrative,
+    int? DaysSinceLastActivity, int ActivityCount, bool HasEstimatedBudget, decimal? EstimatedBudget,
+    string Priority, bool HasContactLinked, bool HasAccountLinked);
+
+internal sealed class GetLeadScoreSuggestionHandler(
+    ILeadRepository leadRepository,
+    ILeadScoreNarrationService narrationService
+    // NOTE: cross-context Activity fetch — I do NOT have the real query/
+    // client shape for ActivityLog from CRM's Application layer. Flagged,
+    // not guessed. Whoever wires this for real needs to plug in the actual
+    // mechanism (likely a small HTTP call via a thin client, mirroring how
+    // GlobalSearchComposer fans out via IMediator within the SAME process —
+    // but ActivityLog is a SEPARATE bounded context/DbContext, so this is
+    // NOT a same-process IMediator.Send() the way SRCH-1's fan-out is;
+    // it needs whatever cross-context read pattern this project has
+    // established for exactly this shape of problem, e.g. an HTTP call to
+    // ActivityLog's own API endpoint, same as any other cross-context read).
+    ) : IRequestHandler<GetLeadScoreSuggestionQuery, LeadScoreSuggestionResponse?>
+{
+    public async Task<LeadScoreSuggestionResponse?> Handle(
+        GetLeadScoreSuggestionQuery query, CancellationToken ct)
+    {
+        var tenantId = new TenantId(query.TenantId);
+        var lead = await leadRepository.FindByIdAsync(new LeadId(query.LeadId), tenantId, ct);
+        if (lead is null) return null;
+
+        // PLACEHOLDER — see constructor note above. Returns empty until the
+        // real cross-context Activity fetch is wired in. This does NOT
+        // silently fabricate activity data; it just means recency/count
+        // scoring will be conservative (0 points) until this is closed.
+        IReadOnlyList<DateTimeOffset> completedActivityTimestamps = [];
+
+        var suggestion = await narrationService.GetSuggestionAsync(lead, completedActivityTimestamps, ct);
+
+        return new LeadScoreSuggestionResponse(
+            suggestion.SuggestedScore, suggestion.Narrative,
+            suggestion.Factors.DaysSinceLastActivity, suggestion.Factors.ActivityCount,
+            suggestion.Factors.HasEstimatedBudget, suggestion.Factors.EstimatedBudget,
+            suggestion.Factors.Priority, suggestion.Factors.HasContactLinked, suggestion.Factors.HasAccountLinked);
     }
 }

@@ -1,6 +1,8 @@
-﻿using IESEnterprise.AiOrchestration.Application.Queries;
+﻿using IESEnterprise.ActivityLog.Application.Queries;
+using IESEnterprise.AiOrchestration.Application.Queries;
 using IESEnterprise.Api.Endpoints;
 using IESEnterprise.CampaignManagement.Application.Commands;
+using IESEnterprise.McpServer.Services;
 using IESEnterprise.SalesManagement.Application.Commands;
 using IESEnterprise.SalesManagement.Application.Queries;
 using IESEnterprise.SalesManagement.Domain.ValueObjects;
@@ -510,6 +512,10 @@ public sealed class ApiClient
         return await response.Content.ReadAsStringAsync(ct);
     }
 
+    public async Task<LeadScoreSuggestionDto?> GetLeadScoreSuggestionAsync(
+    Guid tenantId, Guid leadId, CancellationToken ct = default) =>
+    await GetAsync<LeadScoreSuggestionDto>($"/api/crm/leads/{leadId}/score-suggestion?tenantId={tenantId}", ct);
+
     // =========================================================================
     // CRM — Contacts
     // =========================================================================
@@ -714,6 +720,25 @@ public sealed class ApiClient
     public Task AssignOpportunityAsync(
         Guid opportunityId, AssignOpportunityRequest request, CancellationToken ct = default) =>
         PutAsync($"/api/crm/opportunities/{opportunityId}/assign", request, ct);
+
+    // =========================================================================
+    // Activity Log — My Tasks (ACT-6)
+    // =========================================================================
+
+    public Task<IReadOnlyList<ActivityDto>?> GetMyOpenTasksAsync(
+        Guid tenantId, Guid businessUnitId, Guid userId, CancellationToken ct = default)
+    {
+        var qs = BuildQueryString(
+            ("tenantId", tenantId.ToString()),
+            ("businessUnitId", businessUnitId.ToString()),
+            ("userId", userId.ToString()));
+        return GetAsync<IReadOnlyList<ActivityDto>>($"/api/activities/my-tasks{qs}", ct);
+    }
+
+    public Task CompleteActivityAsync(
+        Guid tenantId, Guid businessUnitId, Guid activityId, Guid completedByUserId, CancellationToken ct = default) =>
+        PostAsync($"/api/activities/{activityId}/complete",
+            new CompleteActivityRequest(tenantId, businessUnitId, completedByUserId), ct);
 
     // =========================================================================
     // SALES — Pipeline & Forecast
@@ -1608,11 +1633,44 @@ public sealed class ApiClient
         return string.IsNullOrEmpty(qs) ? string.Empty : $"?{qs}";
     }
 
+    // Inside the ApiClient class:
+    public async Task<IReadOnlyList<GlobalSearchResultDto>?> GlobalSearchAsync(
+        Guid tenantId, Guid businessUnitId, string term, CancellationToken ct = default) =>
+        await GetAsync<List<GlobalSearchResultDto>>(
+            $"/api/search?tenantId={tenantId}&businessUnitId={businessUnitId}&term={Uri.EscapeDataString(term)}",
+            ct);
+
+    public Task<IReadOnlyList<ActivityResponse>?> GetActivityTimelineAsync(Guid tenantId, string relatedEntityType, Guid relatedEntityId)
+    => GetAsync<IReadOnlyList<ActivityResponse>>($"/api/activities?tenantId={tenantId}&relatedEntityType={relatedEntityType}&relatedEntityId={relatedEntityId}");
+
+    public Task<IReadOnlyList<ActivityResponse>?> GetMyOpenActivityTasksAsync(Guid tenantId, Guid userId)
+        => GetAsync<IReadOnlyList<ActivityResponse>>($"/api/activities/my-tasks?tenantId={tenantId}&userId={userId}");
+
+    public Task CreateActivityTaskAsync(CreateTaskRequest request) => PostAsync("/api/activities/tasks", request);
+    public Task LogActivityCallAsync(LogCallRequest request) => PostAsync("/api/activities/calls", request);
+    public Task ScheduleActivityCallAsync(ScheduleCallRequest request) => PostAsync("/api/activities/calls/schedule", request);
+    public Task LogActivityMeetingAsync(LogMeetingRequest request) => PostAsync("/api/activities/meetings", request);
+    public Task CreateActivityNoteAsync(CreateNoteRequest request) => PostAsync("/api/activities/notes", request);
+
+    public Task CompleteActivityAsync(Guid activityId, Guid tenantId, Guid businessUnitId, Guid completedByUserId)
+        => PostAsync($"/api/activities/{activityId}/complete",
+            new CompleteActivityRequest(tenantId, businessUnitId, completedByUserId));
+
+    public Task RescheduleActivityTaskAsync(Guid activityId, Guid tenantId, Guid businessUnitId, DateTimeOffset newDueAt)
+        => PostAsync($"/api/activities/{activityId}/reschedule",
+            new RescheduleActivityRequest(tenantId, businessUnitId, newDueAt));
+
+
 }
 
 // =============================================================================
 // REQUEST / RESPONSE DTOs — all at file level, same file (rule 5.18)
 // =============================================================================
+
+// Top-level record, bottom of ApiClient.cs — mirrors the server's
+// GlobalSearchResult exactly (EntityType, EntityId, Title, Subtitle, RouteHint).
+public sealed record GlobalSearchResultDto(
+    string EntityType, Guid EntityId, string Title, string? Subtitle, string RouteHint);
 
 // ── Platform ──────────────────────────────────────────────────────────────────
 public sealed record TenantSummaryDto(Guid Id, string Slug, string CompanyName, string Status, DateTimeOffset CreatedAt);
@@ -1715,7 +1773,10 @@ public sealed record DeactivateAccountApiRequest(Guid TenantId, Guid BusinessUni
 
 public sealed record BulkImportResultDto(int TotalRows, int SuccessCount, int FailureCount, List<BulkImportRowErrorDto> Errors);
 public sealed record BulkImportRowErrorDto(int RowNumber, string Name, string Reason);
-
+public sealed record LeadScoreSuggestionDto(
+    int SuggestedScore, string Narrative,
+    int? DaysSinceLastActivity, int ActivityCount, bool HasEstimatedBudget, decimal? EstimatedBudget,
+    string Priority, bool HasContactLinked, bool HasAccountLinked);
 public sealed record CreateContactApiRequest(
     Guid TenantId, Guid BusinessUnitId, string FirstName, string LastName,
     string? JobTitle = null, string? Email = null, string? Phone = null, bool? IsPrimary = null);
@@ -2386,3 +2447,57 @@ public sealed record ApproveAiWorkflowRunRequest(
     Guid TenantId, string TenantSlug, Guid BusinessUnitId, Guid ApprovedByUserId, IReadOnlyList<string> ApprovedByUserRoles);
 public sealed record RejectAiWorkflowRunRequest(Guid TenantId, string TenantSlug, Guid BusinessUnitId, string Reason);
 public sealed record AiWorkflowRunSummaryDto(Guid RunId, string Goal, string Status, DateTimeOffset CreatedAt, int StepCount);
+
+// ── Activity Log (ACT-6) ─────────────────────────────────────────────────────
+public sealed record ActivityDto(
+    Guid ActivityId,
+    Guid BusinessUnitId,
+    string RelatedEntityType,
+    Guid RelatedEntityId,
+    string Type,
+    string Status,
+    string Subject,
+    string? Description,
+    DateTimeOffset? DueAt,
+    DateTimeOffset? OccurredAt,
+    int? DurationMinutes,
+    Guid AssignedToUserId,
+    Guid CreatedByUserId,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset? CompletedAt);
+
+public sealed record CompleteActivityRequest(Guid TenantId, Guid BusinessUnitId, Guid CompletedByUserId);
+
+
+public sealed record CreateTaskRequest(
+    Guid TenantId, Guid BusinessUnitId, string RelatedEntityType, Guid RelatedEntityId,
+    string Subject, string? Description, DateTimeOffset DueAt,
+    Guid AssignedToUserId, Guid CreatedByUserId);
+
+public sealed record LogCallRequest(
+    Guid TenantId, Guid BusinessUnitId, string RelatedEntityType, Guid RelatedEntityId,
+    string Subject, string? Description, DateTimeOffset OccurredAt,
+    int? DurationMinutes, Guid CreatedByUserId);
+
+public sealed record ScheduleCallRequest(
+    Guid TenantId, Guid BusinessUnitId, string RelatedEntityType, Guid RelatedEntityId,
+    string Subject, string? Description, DateTimeOffset ScheduledAt,
+    Guid AssignedToUserId, Guid CreatedByUserId);
+
+public sealed record LogMeetingRequest(
+    Guid TenantId, Guid BusinessUnitId, string RelatedEntityType, Guid RelatedEntityId,
+    string Subject, string? Description, DateTimeOffset OccurredAt,
+    int? DurationMinutes, Guid CreatedByUserId);
+
+public sealed record CreateNoteRequest(
+    Guid TenantId, Guid BusinessUnitId, string RelatedEntityType, Guid RelatedEntityId,
+    string Subject, string? Description, Guid CreatedByUserId);
+
+public sealed record RescheduleActivityRequest(Guid TenantId, Guid BusinessUnitId, DateTimeOffset NewDueAt);
+
+public sealed record ActivityResponse(
+    Guid ActivityId, string RelatedEntityType, Guid RelatedEntityId,
+    string Type, string Status, string Subject, string? Description,
+    DateTimeOffset? DueAt, DateTimeOffset? OccurredAt, int? DurationMinutes,
+    Guid AssignedToUserId, Guid CreatedByUserId, DateTimeOffset CreatedAt,
+    DateTimeOffset? CompletedAt);

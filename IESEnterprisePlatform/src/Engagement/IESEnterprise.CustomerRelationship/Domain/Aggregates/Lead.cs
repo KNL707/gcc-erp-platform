@@ -48,6 +48,15 @@ public sealed class Lead : AggregateRoot<LeadId>
     public decimal? EstimatedBudget { get; private set; }
     public LeadPriority Priority { get; private set; }
 
+    // WA-2 (Productivity Gap Closure Plan, Track 5) — additive, nullable,
+    // rule 5.24 pattern. Plain string (not a VO) to match the existing
+    // string-typed Phone/Email fields on this aggregate, not Contact's
+    // PhoneNumber VO. WhatsAppOptIn defaults false — see Contact.cs's
+    // SetWhatsAppPreferences() doc comment for the same opt-in-not-opt-out
+    // rationale; it applies identically here.
+    public string? WhatsAppNumber { get; private set; }
+    public bool WhatsAppOptIn { get; private set; }
+
     // Qualification-stage fields (Phase 2, Session 6) — set via SetQualificationDetails(),
     // not at Create() time. See Lead.SetQualificationDetails() for rationale.
     public int? ReadinessScore { get; private set; }
@@ -82,7 +91,9 @@ public sealed class Lead : AggregateRoot<LeadId>
         string? city,
         decimal? estimatedBudget,
         LeadPriority priority,
-        Guid? campaignResponseId) : base(id)
+        Guid? campaignResponseId,
+        string? whatsAppNumber,
+        bool whatsAppOptIn) : base(id)
     {
         TenantId = tenantId;
         BusinessUnitId = businessUnitId;
@@ -103,6 +114,8 @@ public sealed class Lead : AggregateRoot<LeadId>
         EstimatedBudget = estimatedBudget;
         Priority = priority;
         CampaignResponseId = campaignResponseId;
+        WhatsAppNumber = whatsAppNumber;
+        WhatsAppOptIn = whatsAppOptIn;
     }
 
     public static Lead Create(
@@ -126,7 +139,12 @@ public sealed class Lead : AggregateRoot<LeadId>
         // Set only by CampaignResponseRecordedConsumer's SystemCreateLeadHandler
         // when this Lead originates from a campaign response. Null for every
         // other caller.
-        Guid? campaignResponseId = null)
+        Guid? campaignResponseId = null,
+        // WA-2 — added at the END of the optional-param list per rule 5.24,
+        // so every existing caller (there are several across CRM Enhancement
+        // Sessions 1-5) keeps compiling unchanged.
+        string? whatsAppNumber = null,
+        bool whatsAppOptIn = false)
     {
         if (string.IsNullOrWhiteSpace(description))
             throw new CrmDomainException("Lead description is required.");
@@ -144,7 +162,9 @@ public sealed class Lead : AggregateRoot<LeadId>
             string.IsNullOrWhiteSpace(city) ? null : city.Trim(),
             estimatedBudget,
             priority,
-            campaignResponseId);
+            campaignResponseId,
+            string.IsNullOrWhiteSpace(whatsAppNumber) ? null : whatsAppNumber.Trim(),
+            whatsAppOptIn);
 
         lead.RaiseDomainEvent(new LeadCreated(
             lead.Id.Value, tenantId.Value, accountId?.Value,
@@ -157,7 +177,10 @@ public sealed class Lead : AggregateRoot<LeadId>
     // Lead.cs
     public void UpdateDetails(
         string? firstName, string? lastName, string? email, string? phone,
-        string? company, string? jobTitle, decimal? estimatedBudget)
+        string? company, string? jobTitle, decimal? estimatedBudget,
+        // WA-2 — appended at the end, optional, rule 5.24. Existing callers
+        // of UpdateDetails() (pre-WA-2) keep compiling with no changes.
+        string? whatsAppNumber = null, bool? whatsAppOptIn = null)
     {
         FirstName = string.IsNullOrWhiteSpace(firstName) ? null : firstName.Trim();
         LastName = string.IsNullOrWhiteSpace(lastName) ? null : lastName.Trim();
@@ -166,6 +189,18 @@ public sealed class Lead : AggregateRoot<LeadId>
         Company = string.IsNullOrWhiteSpace(company) ? null : company.Trim();
         JobTitle = string.IsNullOrWhiteSpace(jobTitle) ? null : jobTitle.Trim();
         EstimatedBudget = estimatedBudget;
+
+        // whatsAppOptIn is `bool?` here (unlike Contact's plain `bool`)
+        // specifically so UpdateDetails() can distinguish "caller didn't
+        // touch WhatsApp settings" (null → leave WhatsAppOptIn as-is) from
+        // "caller explicitly set it to false" (false → turn it off). A
+        // plain `bool` parameter can't express that distinction and would
+        // silently reset WhatsAppOptIn to false on every unrelated details
+        // edit — flagged explicitly rather than repeating that mistake.
+        if (whatsAppNumber is not null)
+            WhatsAppNumber = string.IsNullOrWhiteSpace(whatsAppNumber) ? null : whatsAppNumber.Trim();
+        if (whatsAppOptIn.HasValue)
+            WhatsAppOptIn = whatsAppOptIn.Value;
         // No domain event — informational fields, same pattern as UpdateValue()
     }
 

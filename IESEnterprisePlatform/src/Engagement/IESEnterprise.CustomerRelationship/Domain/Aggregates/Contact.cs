@@ -30,6 +30,24 @@ public sealed class Contact : AggregateRoot<ContactId>
     public bool IsPrimary { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
 
+    // WA-2 (Productivity Gap Closure Plan, Track 5) — additive, nullable,
+    // rule 5.24 pattern. Deliberately a plain string, NOT the PhoneNumber
+    // VO used by `Phone` above: a contact's WhatsApp-registered number
+    // frequently differs from their primary business phone in practice
+    // (personal device vs. desk line), and forcing PhoneNumber's validation
+    // onto a channel-specific field would reject legitimate WhatsApp
+    // numbers that don't match whatever shape Phone enforces.
+    //
+    // WhatsAppOptIn defaults false — opt-IN, not opt-out, matching this
+    // project's established consent-first posture elsewhere (ADR-002/
+    // GDPR-consent culture referenced in the Mobile Extension plan, even
+    // though that plan's own ConsentStatus field was never actually built
+    // — confirmed by inspecting this file directly, not assumed. No
+    // pre-existing consent infrastructure is being reused here because
+    // none exists on this aggregate today.)
+    public string? WhatsAppNumber { get; private set; }
+    public bool WhatsAppOptIn { get; private set; }
+
     // Tags applied to this contact — e.g. via workflow TagContact steps.
     // Backing field per EF owned-collection pattern (consistent with
     // WorkflowCampaign._steps / ._transitions in CampaignManagement).
@@ -110,6 +128,28 @@ public sealed class Contact : AggregateRoot<ContactId>
         JobTitle = jobTitle?.Trim();
         Email = email;
         Phone = phone;
+    }
+
+    /// <summary>
+    /// Sets this contact's WhatsApp number and opt-in status. Deliberately
+    /// separate from UpdateDetails() rather than folded into it — WhatsApp
+    /// preferences are a distinct, channel-specific concern a rep or the
+    /// contact themself may update independently of name/email/phone edits.
+    /// No domain event — informational field update, same rationale as
+    /// Lead.UpdateDetails()/Opportunity.UpdateValue() (rule 5.24-adjacent).
+    ///
+    /// CALLER RESPONSIBILITY: this method does NOT enforce Meta's WhatsApp
+    /// Business Platform opt-in requirements (e.g. documented consent
+    /// before business-initiated messaging) — it only persists whatever
+    /// the caller asserts. Any UI/API layer built on top of this should
+    /// require actual, auditable consent capture before setting
+    /// optIn=true; that consent-capture flow is out of scope for this
+    /// domain-layer change and does not exist yet.
+    /// </summary>
+    public void SetWhatsAppPreferences(string? whatsAppNumber, bool optIn)
+    {
+        WhatsAppNumber = string.IsNullOrWhiteSpace(whatsAppNumber) ? null : whatsAppNumber.Trim();
+        WhatsAppOptIn = optIn;
     }
 
     public void Deactivate() => IsActive = false;

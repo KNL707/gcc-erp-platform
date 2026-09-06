@@ -1,0 +1,183 @@
+﻿@using IESEnterprise.Web.Services
+@inject IESEnterprise.Web.Services.ApiClient Api
+@inject ICurrentUserContext CurrentUser
+@inject DialogService DialogService
+@inject NotificationService Notifications
+
+<RadzenTemplateForm TItem="FormAnchor" Data="@_anchor" Submit="@OnSubmit">
+    <RadzenStack Gap="1rem">
+
+        @if (!string.IsNullOrEmpty(_error))
+        {
+            <div class="form-error">@_error</div>
+        }
+
+        <div class="field-group">
+            <label>Subject *</label>
+            <RadzenTextBox @bind-Value="_subject" class="rz-w-full" Name="Subject" />
+            <RadzenRequiredValidator Component="Subject" Text="Subject is required" />
+        </div>
+
+        <div class="field-group">
+            <label>Description</label>
+            <RadzenTextArea @bind-Value="_description" Rows="3" class="rz-w-full" />
+        </div>
+
+        @if (Kind == ActivityKindLocal.Task)
+        {
+            <div class="field-group">
+                <label>Due *</label>
+                <RadzenDatePicker @bind-Value="_dueAt" ShowTime="true" class="rz-w-full" Name="DueAt" />
+                <RadzenRequiredValidator Component="DueAt" Text="Due date is required" />
+            </div>
+        }
+
+        @if (Kind is ActivityKindLocal.Call or ActivityKindLocal.Meeting)
+        {
+            <RadzenRow Gap="1rem">
+                <RadzenColumn Size="12" SizeMD="6">
+                    <div class="field-group">
+                        <label>@(_scheduleFuture ? "Scheduled for *" : "Occurred *")</label>
+                        <RadzenDatePicker @bind-Value="_occurredAt" ShowTime="true" class="rz-w-full" Name="OccurredAt" />
+                        <RadzenRequiredValidator Component="OccurredAt" Text="Required" />
+                    </div>
+                </RadzenColumn>
+                <RadzenColumn Size="12" SizeMD="6">
+                    <div class="field-group">
+                        <label>Duration (min)</label>
+                        <RadzenNumeric @bind-Value="_durationMinutes" TValue="int?" Min="0" class="rz-w-full" />
+                    </div>
+                </RadzenColumn>
+            </RadzenRow>
+
+            @if (Kind == ActivityKindLocal.Call)
+            {
+                <RadzenCheckBox @bind-Value="_scheduleFuture" TValue="bool" Name="ScheduleFuture" />
+                <label for="ScheduleFuture" class="rz-ms-2">This hasn't happened yet — schedule it</label>
+            }
+        }
+
+        <div class="dialog-actions">
+            <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
+                          Click="@(() => DialogService.Close(false))" />
+            <RadzenButton ButtonType="ButtonType.Submit" Text="@($"Log {Kind}")"
+                          ButtonStyle="ButtonStyle.Primary" IsBusy="@_saving" />
+        </div>
+    </RadzenStack>
+</RadzenTemplateForm>
+
+<style>
+    .field-group {
+        display: flex;
+        flex-direction: column;
+        gap: .3rem;
+        margin-bottom: .25rem;
+    }
+
+        .field-group label {
+            font-size: .7rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: .05em;
+            color: var(--rz-text-secondary-color);
+        }
+
+    .form-error {
+        background: #fef2f2;
+        border: 1px solid #fecaca;
+        border-radius: 8px;
+        color: #991b1b;
+        font-size: .82rem;
+        padding: .65rem .9rem;
+    }
+
+    .dialog-actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: .6rem;
+        padding-top: .5rem;
+    }
+</style>
+
+@code {
+    // NOTE: renamed to ActivityKindLocal to avoid a name collision with the
+    // private enum of the same name (ActivityKind) already declared inside
+    // ActivityTimeline.razor — dialog parameters are their own component and
+    // can't share a private nested type across files. If you'd rather have
+    // one shared enum, promote it to a small public file, e.g.
+    // Components/Shared/ActivityKindLocal.cs, and use that from both places.
+    public enum ActivityKindLocal { Task, Call, Meeting, Note }
+
+    [Parameter] public ActivityKindLocal Kind { get; set; }
+    [Parameter] public Guid TenantId { get; set; }
+    [Parameter] public Guid BusinessUnitId { get; set; }
+    [Parameter] public string RelatedEntityType { get; set; } = string.Empty;
+    [Parameter] public Guid RelatedEntityId { get; set; }
+
+    private sealed class FormAnchor { }
+    private readonly FormAnchor _anchor = new();
+
+    private string _subject = string.Empty;
+    private string? _description;
+    private DateTimeOffset _dueAt = DateTimeOffset.UtcNow.AddDays(1);
+    private DateTimeOffset _occurredAt = DateTimeOffset.UtcNow;
+    private int? _durationMinutes;
+    private bool _scheduleFuture;
+    private bool _saving;
+    private string _error = string.Empty;
+
+    private async Task OnSubmit(FormAnchor _)
+    {
+        _error = string.Empty;
+        _saving = true;
+        try
+        {
+            var userId = CurrentUser.UserId;
+
+            switch (Kind)
+            {
+                case ActivityKindLocal.Task:
+                    await Api.CreateActivityTaskAsync(new CreateTaskRequest(
+                        TenantId, BusinessUnitId, RelatedEntityType, RelatedEntityId,
+                        _subject, _description, _dueAt, userId, userId));
+                    break;
+
+                case ActivityKindLocal.Call when _scheduleFuture:
+                    await Api.ScheduleActivityCallAsync(new ScheduleCallRequest(
+                        TenantId, BusinessUnitId, RelatedEntityType, RelatedEntityId,
+                        _subject, _description, _occurredAt, userId, userId));
+                    break;
+
+                case ActivityKindLocal.Call:
+                    await Api.LogActivityCallAsync(new LogCallRequest(
+                        TenantId, BusinessUnitId, RelatedEntityType, RelatedEntityId,
+                        _subject, _description, _occurredAt, _durationMinutes, userId));
+                    break;
+
+                case ActivityKindLocal.Meeting:
+                    await Api.LogActivityMeetingAsync(new LogMeetingRequest(
+                        TenantId, BusinessUnitId, RelatedEntityType, RelatedEntityId,
+                        _subject, _description, _occurredAt, _durationMinutes, userId));
+                    break;
+
+                case ActivityKindLocal.Note:
+                    await Api.CreateActivityNoteAsync(new CreateNoteRequest(
+                        TenantId, BusinessUnitId, RelatedEntityType, RelatedEntityId,
+                        _subject, _description, userId));
+                    break;
+                
+            }
+
+            Notifications.Notify(NotificationSeverity.Success, $"{Kind} logged");
+            DialogService.Close(true);
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+}

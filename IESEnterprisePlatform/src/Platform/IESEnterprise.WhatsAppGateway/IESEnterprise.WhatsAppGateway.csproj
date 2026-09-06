@@ -1,0 +1,47 @@
+﻿<Project Sdk="Microsoft.NET.Sdk.Web">
+
+	<!--
+    Sdk.Web (not plain Sdk.Microsoft.NET.Sdk) because WA-3 (webhook receiver
+    for inbound messages + delivery-status callbacks) will need HttpContext/
+    Minimal API types in this same project. OutputType=Library is REQUIRED
+    per rule 5.1 — without it, Sdk.Web produces CS5001 (no static Main).
+
+    Zero business/domain logic lives here beyond the provider abstraction —
+    this project must never reference EF Core, MediatR, or any bounded
+    context's Domain/Application layer. Same isolation contract as
+    IESEnterprise.MobileGateway in the (unverified — v16 §0.3) Mobile
+    Extension plan.
+  -->
+	<PropertyGroup>
+		<TargetFramework>net10.0</TargetFramework>
+		<Nullable>enable</Nullable>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+		<OutputType>Library</OutputType>
+		<GenerateDocumentationFile>false</GenerateDocumentationFile>
+		<!--
+      EXTEXP0001 suppressed: RemoveAllResilienceHandlers() (used in
+      WhatsAppGatewayExtensions.cs) is marked experimental by
+      Microsoft.Extensions.Http.Resilience. Same suppression already
+      applied once before for Ollama's HttpClient in the AI Assist
+      session (v16 §10.3, bug #10) — consistent fix, not a new pattern.
+      Re-check this suppression is still needed on the next
+      Microsoft.Extensions.Http.Resilience version bump; the API may
+      graduate out of experimental status.
+    -->
+		<NoWarn>NU1903;NU1510;EXTEXP0001</NoWarn>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<!--
+      ONLY reference needed: IKeyVaultService lives in
+      IESEnterprise.Platform.Provisioning.Application.Ports (confirmed via
+      SqlServerKeyVaultService.cs's using statements). This is the sole
+      cross-project dependency — do not add references to any bounded
+      context (CRM, ActivityLog, etc.) from this project. Those call
+      INTO this gateway via the interface below, never the other way.
+    -->
+		<ProjectReference Include="..\IESEnterprise.Platform.Provisioning\IESEnterprise.Platform.Provisioning.csproj" />
+	</ItemGroup>
+
+</Project>

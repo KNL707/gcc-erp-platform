@@ -1,4 +1,5 @@
 using FluentValidation;
+using IESEnterprise.ActivityLog.Infrastructure.DependencyInjection;
 using IESEnterprise.AiOrchestration.Infrastructure.DependencyInjection;
 using IESEnterprise.Api.Auth;
 using IESEnterprise.Api.Endpoints;
@@ -7,9 +8,9 @@ using IESEnterprise.Api.Seed;
 using IESEnterprise.Api.Services.Ai;
 using IESEnterprise.AuditLog.Infrastructure.DependencyInjection;
 using IESEnterprise.AuditLog.Infrastructure.Messaging;
-using IESEnterprise.Platform.AiFramework.Services.Ai; 
 using IESEnterprise.CampaignManagement.Infrastructure.DependencyInjection;
 using IESEnterprise.CampaignManagement.Infrastructure.Messaging;
+using IESEnterprise.CustomerRelationship.Application.Services;
 using IESEnterprise.CustomerRelationship.Infrastructure.DependencyInjection;
 using IESEnterprise.CustomerRelationship.Infrastructure.Messaging;
 using IESEnterprise.EnterpriseStructure.Infrastructure.Extensions;
@@ -25,6 +26,7 @@ using IESEnterprise.Platform.Provisioning.Infrastructure.DependencyInjection;
 using IESEnterprise.Platform.Provisioning.Infrastructure.Messaging;
 using IESEnterprise.Platform.Provisioning.Infrastructure.Persistence;
 using IESEnterprise.Platform.Provisioning.Infrastructure.Persistence.Outbox;
+using IESEnterprise.WhatsAppGateway.Infrastructure;
 using IESEnterprise.SalesManagement.Infrastructure.DependencyInjection;
 using IESEnterprise.SecurityAndAccess.Application.Commands;
 using IESEnterprise.SecurityAndAccess.Application.Ports;
@@ -64,7 +66,8 @@ builder.Services.AddMediatR(cfg =>
         typeof(IESEnterprise.CustomerRelationship.Application.Commands.CreateAccountCommand).Assembly,
         typeof(CampaignResponseRecordedConsumer).Assembly,
         typeof(IESEnterprise.SalesManagement.Application.Commands.CreateSalesMethodCommand).Assembly,
-        typeof(IESEnterprise.CampaignManagement.Application.Commands.CreateCampaignSegmentCommand).Assembly
+        typeof(IESEnterprise.CampaignManagement.Application.Commands.CreateCampaignSegmentCommand).Assembly,
+        typeof(IESEnterprise.ActivityLog.Application.Queries.GetMyOpenTasksQuery).Assembly  
     );
 });
 
@@ -84,6 +87,9 @@ builder.Services.AddFinancialLedger(builder.Configuration);
 builder.Services.AddSalesManagement(builder.Configuration);
 builder.Services.AddCustomerRelationship(builder.Configuration);
 builder.Services.AddCampaignManagement(builder.Configuration);
+builder.Services.AddAuditLog(builder.Configuration);
+builder.Services.AddActivityLog(builder.Configuration);
+builder.Services.AddWhatsAppGateway();
 
 // ── MassTransit ───────────────────────────────────────────────────────────────
 builder.Services.AddMassTransit(x =>
@@ -151,7 +157,6 @@ builder.Services.AddMassTransit(x =>
 builder.Services.AddScoped<IArchiveExportService, NullArchiveExportService>();
 builder.Services.AddProvisioning(builder.Configuration);
 builder.Services.AddMemoryCache();
-builder.Services.AddAuditLog(builder.Configuration);
 builder.Services.AddAiOrchestration(builder.Configuration);
 
 
@@ -166,6 +171,8 @@ if (!string.IsNullOrWhiteSpace(builder.Configuration["Ai:AnthropicApiKey"]))
     }
 builder.Services.AddScoped<IAiCallAuditSink, AiCallAuditSink>();
 builder.Services.AddScoped<AiProviderFallbackChain>();
+builder.Services.AddScoped<ILeadScoreNarrationService, LeadScoreNarrationService>();
+builder.Services.AddScoped<ILeadScoringService, LeadScoringService>();
 
 builder.Services.AddHttpClient("ollama", c =>
 {
@@ -401,7 +408,7 @@ var forwardedHeaderOptions = new ForwardedHeadersOptions
 // ngrok's forwarding source isn't a fixed known proxy IP, so trust is opened
 // up for local tunnel testing. TIGHTEN THIS for real production — restrict
 // KnownProxies/KnownNetworks to your actual load balancer/reverse proxy.
-forwardedHeaderOptions.KnownNetworks.Clear();
+
 forwardedHeaderOptions.KnownProxies.Clear();
 
 app.UseForwardedHeaders(forwardedHeaderOptions);
@@ -479,6 +486,8 @@ app.MapEnterpriseEndpoints();
 app.MapProvisioningEndpoints();
 app.MapCampaignEndpoints();
 app.MapCrmEndpoints();
+app.MapActivityEndpoints();
+app.MapGlobalSearchEndpoints();
 app.MapSalesEndpoints();
 app.MapProductCatalogEndpoints();
 app.MapSecurityEndpoints();

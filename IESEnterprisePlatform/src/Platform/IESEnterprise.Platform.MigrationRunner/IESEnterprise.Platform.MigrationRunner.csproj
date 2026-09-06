@@ -16,6 +16,7 @@
 
 	<ItemGroup>
 		<ProjectReference Include="..\..\AiOrchestration\IESEnterprise.AiOrchestration\IESEnterprise.AiOrchestration.csproj" />
+		<ProjectReference Include="..\..\Engagement\IESEnterprise.ActivityLog\IESEnterprise.ActivityLog.csproj" />
 		<ProjectReference Include="..\IESEnterprise.Platform.SharedKernel\IESEnterprise.Platform.SharedKernel.csproj" />
 		<ProjectReference Include="..\IESEnterprise.Platform.Multitenancy\IESEnterprise.Platform.Multitenancy.csproj" />
 		<ProjectReference Include="..\IESEnterprise.Platform.Provisioning\IESEnterprise.Platform.Provisioning.csproj" />
