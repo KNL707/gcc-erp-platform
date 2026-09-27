@@ -6,6 +6,7 @@ using IESEnterprise.Api.Endpoints;
 using IESEnterprise.Api.Messaging;
 using IESEnterprise.Api.Seed;
 using IESEnterprise.Api.Services.Ai;
+using IESEnterprise.Api.Infrastructure;
 using IESEnterprise.AuditLog.Infrastructure.DependencyInjection;
 using IESEnterprise.AuditLog.Infrastructure.Messaging;
 using IESEnterprise.CampaignManagement.Infrastructure.DependencyInjection;
@@ -55,6 +56,8 @@ builder.Services.AddMultitenancy();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUser, HttpContextCurrentUser>();
 builder.Services.AddScoped<IOutboxDispatcher, MassTransitOutboxDispatcher>();
+builder.Services.AddMemoryCache();
+builder.Services.AddWhatsAppDistributedCache(builder.Configuration); // TPL-2
 // ── MediatR ───────────────────────────────────────────────────────────────────
 builder.Services.AddMediatR(cfg =>
 {
