@@ -59,8 +59,22 @@ public sealed class CampaignSegment : AggregateRoot<CampaignSegmentId>
     /// Send Engine, ADR-004: no cross-context lookup at send time). Existing
     /// members are skipped by ContactId; their Email is NOT updated on a
     /// repeat add — re-add after removal if a refreshed email is needed.
+    ///
+    /// Kept as a distinct overload (rather than modifying the tuple shape
+    /// in place) so every existing call site building a plain
+    /// (Guid, string?) tuple keeps compiling unchanged — a tuple parameter
+    /// can't take an optional trailing element the way a normal method
+    /// parameter list can, so overloading is the rule-5.24-equivalent move
+    /// here.
     /// </summary>
-    public void AddMembers(IEnumerable<(Guid ContactId, string? Email)> members)
+    public void AddMembers(IEnumerable<(Guid ContactId, string? Email)> members) =>
+        AddMembers(members.Select(m => (m.ContactId, m.Email, WhatsAppNumber: (string?)null)));
+
+    /// <summary>
+    /// WA-4 Part 2 — same as above, additionally capturing each member's
+    /// WhatsApp number at add-time (same ADR-004 rationale as Email).
+    /// </summary>
+    public void AddMembers(IEnumerable<(Guid ContactId, string? Email, string? WhatsAppNumber)> members)
     {
         var toAdd = members
             .Where(m => !_members.Any(existing => existing.ContactId == m.ContactId))
@@ -68,7 +82,7 @@ public sealed class CampaignSegment : AggregateRoot<CampaignSegmentId>
         if (toAdd.Count == 0) return;
 
         foreach (var m in toAdd)
-            _members.Add(SegmentMember.Create(m.ContactId, m.Email));
+            _members.Add(SegmentMember.Create(m.ContactId, m.Email, m.WhatsAppNumber));
 
         RaiseDomainEvent(new SegmentMembersAdded(
             Id.Value, TenantId.Value, toAdd.Count, DateTimeOffset.UtcNow));
@@ -131,6 +145,69 @@ public enum CampaignChannel
     WhatsApp = 2
 }
 
+// WA-4 Part 2 (Productivity Gap Closure Plan, Track 5) — WhatsApp template
+// content model. Meta's Cloud API requires a pre-approved message TEMPLATE
+// for business-initiated bulk sends — never freeform text (verified against
+// Meta's own documentation, not assumed). TemplateName must exactly match an
+// already-approved template in the tenant's WhatsApp Business Manager
+// account. This platform does NOT validate that match in v1 (no template-
+// sync worker exists) — an unapproved or mistyped name simply fails at
+// Meta's API when the send worker tries it, surfaced per-recipient the same
+// way a bad EmailVariant.TemplateId already fails today (CampaignSendAttempt.
+// MarkFailed), not thrown in a way that kills the rest of the batch.
+//
+// BodyParameters are FIXED values, the SAME for every recipient — this is
+// NOT per-contact personalization. This deliberately matches the EXISTING
+// Email path's real behavior: nothing in CampaignSendWorker substitutes
+// per-recipient values into resolved.HtmlBody today — the identical body
+// goes to every recipient. Building WhatsApp-only personalization here
+// would invent a capability Email doesn't have, and doing it properly would
+// need a cross-context CRM lookup this bounded context's own ADR-004
+// boundary doesn't support. If personalization is wanted, it should be
+// built for both channels together as its own scoped piece of work — not
+// smuggled in as a side effect of this change.
+//
+// NOTE — was a plain `sealed record` in an earlier pass; converted to
+// `sealed class : ValueObject` to match EmailVariant/CampaignBudget/
+// SegmentSource's actual established pattern below, rather than being the
+// only VO in this bounded context implemented differently. This class-vs-
+// record distinction is unrelated to the "requires a primary key" EF crash
+// this same change fixes — that was purely a missing OwnsOne() mapping in
+// MarketingDBConfigurations.cs, now added.
+//
+// Same rule 5.14 folder-convention note as CampaignChannel above — this
+// belongs in the Domain/ValueObjects file (CampaignValueObjects.cs, where
+// EmailVariant/CampaignBudget/SegmentSource actually live), not here. Left
+// here temporarily for the same reason: that file was not available when
+// this change was made.
+public sealed class WhatsAppTemplateVariant : ValueObject
+{
+    public string TemplateName { get; }
+    public string LanguageCode { get; }                    // e.g. "en_US" — required by Meta's template API
+    public IReadOnlyList<string> BodyParameters { get; }    // ordered — index 0 → Meta's {{1}}, index 1 → {{2}}, etc.
+
+    public WhatsAppTemplateVariant(string templateName, string languageCode, IReadOnlyList<string> bodyParameters)
+    {
+        if (string.IsNullOrWhiteSpace(templateName))
+            throw new ArgumentException("TemplateName is required.", nameof(templateName));
+        if (string.IsNullOrWhiteSpace(languageCode))
+            throw new ArgumentException("LanguageCode is required.", nameof(languageCode));
+
+        TemplateName = templateName;
+        LanguageCode = languageCode;
+        BodyParameters = bodyParameters ?? [];
+    }
+
+    protected override IEnumerable<object> GetEqualityComponents()
+    {
+        yield return TemplateName;
+        yield return LanguageCode;
+        foreach (var p in BodyParameters)
+            yield return p;
+    }
+}
+
+
 public sealed class SingleSendCampaign : AggregateRoot<SingleSendCampaignId>
 {
     private SingleSendCampaign() : base(new SingleSendCampaignId(Guid.NewGuid())) { }
@@ -153,19 +230,40 @@ public sealed class SingleSendCampaign : AggregateRoot<SingleSendCampaignId>
     // content model is explicitly deferred to WA-4/WA-5, not built here.
     public CampaignChannel Channel { get; private set; } = CampaignChannel.Email;
 
+    // WA-4 Part 2 — populated only when Channel == WhatsApp. Null for every
+    // Email campaign, existing and new. See WhatsAppTemplateVariant's own
+    // doc comment above for the compliance rationale and the deliberate
+    // no-personalization scoping decision.
+    public WhatsAppTemplateVariant? WhatsAppTemplate { get; private set; }
+
+    // MM-3 — additive, rule 5.24. Nullable, no existing caller breaks.
+    public CampaignBudget? Budget { get; private set; }
+
     // Standard single send
     public static SingleSendCampaign Create(
-        TenantId tenantId,
-        Guid businessUnitId,
-        string name,
-        Guid segmentId,
-        EmailVariant variantA,
-        // WA-2 — appended at the end, optional, rule 5.24. Existing callers
-        // (CreateSingleSendCampaignHandler etc.) keep compiling unchanged.
-        CampaignChannel channel = CampaignChannel.Email)
+    TenantId tenantId,
+    Guid businessUnitId,
+    string name,
+    Guid segmentId,
+    EmailVariant variantA,
+    // WA-2 — appended at the end, optional, rule 5.24. Existing callers
+    // (CreateSingleSendCampaignHandler etc.) keep compiling unchanged.
+    CampaignChannel channel = CampaignChannel.Email,
+    // WA-4 Part 2 — appended after Channel, optional, rule 5.24.
+    // Required IN PRACTICE when channel == WhatsApp — enforced below by
+    // a runtime guard, not by the type system, since VariantA remains a
+    // required EmailVariant regardless of Channel (see the WA-2 note
+    // above about deliberately not touching that shape).
+    WhatsAppTemplateVariant? whatsAppTemplate = null,
+    // MM-3 — appended last, optional, rule 5.24. CreateSingleSendCampaignHandler
+    // and every other existing caller keeps compiling unchanged.
+    CampaignBudget? budget = null)
     {
         if (string.IsNullOrWhiteSpace(name))
             throw new CampaignDomainException("Campaign name is required.");
+        if (channel == CampaignChannel.WhatsApp && whatsAppTemplate is null)
+            throw new CampaignDomainException(
+                "A WhatsApp template must be provided when Channel is WhatsApp.");
 
         var campaign = new SingleSendCampaign
         {
@@ -177,6 +275,8 @@ public sealed class SingleSendCampaign : AggregateRoot<SingleSendCampaignId>
             VariantA = variantA,
             SegmentId = segmentId,
             Channel = channel,
+            WhatsAppTemplate = whatsAppTemplate,
+            Budget = budget,
             CreatedAt = DateTimeOffset.UtcNow
         };
 
@@ -203,10 +303,23 @@ public sealed class SingleSendCampaign : AggregateRoot<SingleSendCampaignId>
         EmailVariant variantA,
         EmailVariant variantB,
         // WA-2 — same pattern as Create() above.
-        CampaignChannel channel = CampaignChannel.Email)
+        CampaignChannel channel = CampaignChannel.Email,
+        // MM-3 — same pattern as Create() above.
+        CampaignBudget? budget = null)
     {
         if (string.IsNullOrWhiteSpace(name))
             throw new CampaignDomainException("Campaign name is required.");
+        // WA-4 Part 2 — deliberately NOT supported yet. Meta template A/B
+        // testing requires two separately-approved templates; this platform
+        // has no concept of a second WhatsApp template variant (only the
+        // single WhatsAppTemplate on the standard Create() path). Blocking
+        // explicitly rather than silently accepting Channel=WhatsApp here
+        // and producing a campaign that can never actually send.
+        if (channel == CampaignChannel.WhatsApp)
+            throw new CampaignDomainException(
+                "A/B testing is not yet supported for WhatsApp campaigns — it would require " +
+                "two separately-approved Meta templates, which this platform does not yet model. " +
+                "Use a standard (non-A/B) WhatsApp campaign instead.");
 
         var campaign = new SingleSendCampaign
         {
@@ -219,6 +332,7 @@ public sealed class SingleSendCampaign : AggregateRoot<SingleSendCampaignId>
             VariantB = variantB,
             SegmentId = segmentId,
             Channel = channel,
+            Budget = budget,
             CreatedAt = DateTimeOffset.UtcNow
         };
 
@@ -292,7 +406,7 @@ public sealed class SingleSendCampaign : AggregateRoot<SingleSendCampaignId>
     /// Updates the campaign name and/or scheduled time.
     /// Only valid while Draft or Scheduled — not after sending.
     /// </summary>
-    public void UpdateDetails(string name, DateTimeOffset? scheduledAt)
+    public void UpdateDetails(string name, DateTimeOffset? scheduledAt, CampaignBudget? budget = null)
     {
         if (Status == SingleSendStatus.Sent || Status == SingleSendStatus.Completed)
             throw new CampaignDomainException(
@@ -303,8 +417,9 @@ public sealed class SingleSendCampaign : AggregateRoot<SingleSendCampaignId>
 
         Name = name;
         ScheduledAt = scheduledAt;
+        Budget = budget;   // MM-3 — same informational-field pattern as WorkflowCampaign.Budget
 
-        RaiseDomainEvent(new SingleSendCampaignUpdated(Id.Value, TenantId.Value, name, scheduledAt, DateTimeOffset.UtcNow));
+        RaiseDomainEvent(new SingleSendCampaignUpdated(Id.Value, TenantId.Value, name, scheduledAt, DateTimeOffset.UtcNow, budget));
     }
 }
 
@@ -400,6 +515,37 @@ public sealed class WorkflowCampaign : AggregateRoot<WorkflowCampaignId>
         return transition.Id;
     }
 
+    /// <summary>
+    /// Removes a step from a Draft campaign. Only Draft is allowed — same guard
+    /// as AddStep/AddTransition — so there is no need to handle removing a step
+    /// out from under an already-running enrollment.
+    /// Cascades: any transition referencing this step as From or To is removed
+    /// too, since a dangling transition pointing at a step that no longer
+    /// exists would break AdvanceStep() the first time the workflow engine
+    /// evaluated it. This is a deliberate design choice (auto-clean rather than
+    /// block-until-transitions-removed-by-hand) — reconsider only with a
+    /// product decision, not silently.
+    /// </summary>
+    public void RemoveStep(StepId stepId)
+    {
+        if (Status != WorkflowStatus.Draft)
+            throw new WorkflowCampaignNotDraftException(Id.Value);
+
+        var step = _steps.FirstOrDefault(s => s.Id.Value == stepId.Value)
+                   ?? throw new StepNotFoundException(stepId.Value);
+
+        var removedTransitions = _transitions
+            .Where(t => t.FromStepId.Value == stepId.Value || t.ToStepId.Value == stepId.Value)
+            .ToList();
+        foreach (var transition in removedTransitions)
+            _transitions.Remove(transition);
+
+        _steps.Remove(step);
+
+        RaiseDomainEvent(new WorkflowStepRemoved(
+            Id.Value, TenantId.Value, stepId.Value, removedTransitions.Count, DateTimeOffset.UtcNow));
+    }
+
     public void Activate()
     {
         if (Status != WorkflowStatus.Draft)
@@ -472,6 +618,13 @@ public sealed class CampaignEnrollment : AggregateRoot<CampaignEnrollmentId>
     // WorkflowStepExecutor never needs a cross-context CRM lookup (ADR-004).
     public string? Email { get; private set; }
 
+    // WA-4 Part 2 (Productivity Gap Closure Plan, Track 5) — additive,
+    // nullable, rule 5.24. Same rationale and same pattern as Email above,
+    // and the same fix SegmentMember already got for CampaignSegment —
+    // captured once at enroll-time so a future SendWhatsAppMessage step
+    // never needs a cross-context CRM lookup either.
+    public string? WhatsAppNumber { get; private set; }
+
     public EnrollmentStatus Status { get; private set; }
     public StepId? CurrentStepId { get; private set; }
     public DateTimeOffset EnrolledAt { get; private set; }
@@ -479,7 +632,10 @@ public sealed class CampaignEnrollment : AggregateRoot<CampaignEnrollmentId>
 
     public static CampaignEnrollment Create(
         TenantId tenantId, Guid businessUnitId, Guid workflowCampaignId,
-        Guid contactId, StepId firstStepId, int order, string? contactEmail = null)
+        Guid contactId, StepId firstStepId, int order, string? contactEmail = null,
+        // WA-4 Part 2 — appended at the end, optional, rule 5.24. Existing
+        // callers (EnrollContactHandler etc.) keep compiling unchanged.
+        string? contactWhatsAppNumber = null)
     {
         var enrollment = new CampaignEnrollment
         {
@@ -488,6 +644,7 @@ public sealed class CampaignEnrollment : AggregateRoot<CampaignEnrollmentId>
             WorkflowCampaignId = workflowCampaignId,
             ContactId = contactId,
             Email = contactEmail,
+            WhatsAppNumber = contactWhatsAppNumber,
             Status = EnrollmentStatus.Enrolled,
             CurrentStepId = firstStepId,
             EnrolledAt = DateTimeOffset.UtcNow
@@ -501,7 +658,8 @@ public sealed class CampaignEnrollment : AggregateRoot<CampaignEnrollmentId>
             contactId,
             firstStepId.Value,
             contactEmail,
-            DateTimeOffset.UtcNow));
+            DateTimeOffset.UtcNow,
+            contactWhatsAppNumber));
 
         return enrollment;
     }
@@ -519,7 +677,8 @@ public sealed class CampaignEnrollment : AggregateRoot<CampaignEnrollmentId>
             ContactId,
             nextStepId.Value,
             Email,
-            DateTimeOffset.UtcNow));
+            DateTimeOffset.UtcNow,
+            WhatsAppNumber));
     }
 
     public void Complete()
@@ -662,19 +821,44 @@ public sealed class CampaignSendAttempt : AggregateRoot<CampaignSendAttemptId>
     // sets it (to VariantA.Label) for consistency/debugging even on standard sends.
     public string? VariantLabel { get; private set; }
 
+    public string? ProviderMessageId { get; private set; }
+    public DateTimeOffset? DeliveredAt { get; private set; }
+    public DateTimeOffset? ClickedAt { get; private set; }
+    public DateTimeOffset? LastClickedAt { get; private set; }
+    public int ClickCount { get; private set; }
+    public string? LastClickUrl { get; private set; }
+    public DateTimeOffset? BouncedAt { get; private set; }
+    public string? BounceReason { get; private set; }
+    public DateTimeOffset? ComplainedAt { get; private set; }
+
+    // NEW — Workflow tracking gap closure. Both null for a Single Send
+    // attempt (unchanged behavior). For a workflow-originated attempt,
+    // CampaignId holds the WorkflowCampaignId (already a plain Guid — no
+    // type change needed there), StepId identifies which step in a
+    // multi-step workflow this send was for, and EnrollmentId ties it back
+    // to the specific CampaignEnrollment for cross-referencing from the
+    // Enrollments screen. TrackingSyncWorker needs neither — it matches
+    // purely by this attempt's own Id via the send_attempt_id tag, so no
+    // changes were needed there.
+    public Guid? StepId { get; private set; }
+    public Guid? EnrollmentId { get; private set; }
+
     public static CampaignSendAttempt Create(
-        TenantId tenantId, Guid businessUnitId, Guid campaignId, Guid contactId, string? variantLabel = null) => new()
+        TenantId tenantId, Guid businessUnitId, Guid campaignId, Guid contactId, string? variantLabel = null,
+        Guid? stepId = null, Guid? enrollmentId = null) => new()
         {
             TenantId = tenantId,
             BusinessUnitId = businessUnitId,
             CampaignId = campaignId,
             ContactId = contactId,
             VariantLabel = variantLabel,
+            StepId = stepId,
+            EnrollmentId = enrollmentId,
             Status = SendAttemptStatus.Queued,
             CreatedAt = DateTimeOffset.UtcNow
         };
 
-    public void MarkSent()
+    public void MarkSent(string? providerMessageId = null)
     {
         if (Status != SendAttemptStatus.Queued)
             throw new CampaignDomainException(
@@ -682,6 +866,7 @@ public sealed class CampaignSendAttempt : AggregateRoot<CampaignSendAttemptId>
 
         Status = SendAttemptStatus.Sent;
         SentAt = DateTimeOffset.UtcNow;
+        ProviderMessageId = providerMessageId;
     }
 
     public void MarkFailed(string errorMessage)
@@ -702,11 +887,32 @@ public sealed class CampaignSendAttempt : AggregateRoot<CampaignSendAttemptId>
     /// above), independent of this worker's own Sent/Failed bookkeeping.
     /// Safe to call any number of times; idempotent-safe by design.
     /// </summary>
-    public void RecordOpen()
+    public void RecordOpen(DateTimeOffset? at = null)
     {
-        var now = DateTimeOffset.UtcNow;
-        OpenedAt ??= now;
-        LastOpenedAt = now;
+        var when = at ?? DateTimeOffset.UtcNow;
+        if (OpenedAt is null || when < OpenedAt) OpenedAt = when;
+        if (LastOpenedAt is null || when > LastOpenedAt) LastOpenedAt = when;
         OpenCount++;
     }
+
+    public void RecordDelivered(DateTimeOffset at) => DeliveredAt ??= at;
+
+    public void RecordClick(DateTimeOffset at, string? url)
+    {
+        if (ClickedAt is null || at < ClickedAt) ClickedAt = at;
+        if (LastClickedAt is null || at > LastClickedAt)
+        {
+            LastClickedAt = at;
+            LastClickUrl = url is { Length: > 2000 } ? url[..2000] : url;
+        }
+        ClickCount++;
+    }
+
+    public void RecordBounce(DateTimeOffset at, string? reason)
+    {
+        BouncedAt ??= at;
+        BounceReason = reason is { Length: > 1000 } ? reason[..1000] : reason;
+    }
+
+    public void RecordComplaint(DateTimeOffset at) => ComplainedAt ??= at;
 }

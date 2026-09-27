@@ -1,0 +1,275 @@
+﻿@page "/campaigns/{CampaignId:guid}/performance"
+@attribute [Authorize]
+@inherits IESEnterprise.Web.Components.TenantAwareComponentBase
+@inject IESEnterprise.Web.Services.ApiClient Api
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+
+<PageTitle>Campaign Performance</PageTitle>
+
+@if (ClaimError is not null)
+{
+    <RadzenAlert AlertStyle="AlertStyle.Danger" ShowIcon="true" Variant="Variant.Flat">@ClaimError</RadzenAlert>
+}
+else if (_loading)
+{
+    <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" Class="rz-p-4" AlignItems="AlignItems.Center">
+        <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate" Size="ProgressBarCircularSize.Small" />
+        <RadzenText>Loading...</RadzenText>
+    </RadzenStack>
+}
+else if (_notFound)
+{
+    <RadzenAlert AlertStyle="AlertStyle.Warning" ShowIcon="true" Variant="Variant.Flat">
+        Campaign not found.
+    </RadzenAlert>
+}
+else if (_data is not null)
+{
+    <RadzenStack Gap="1.5rem">
+
+        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween">
+            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.75rem" AlignItems="AlignItems.Center">
+                <RadzenButton Icon="arrow_back" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                              Click="@(() => Nav.NavigateTo("/campaigns"))" />
+                <RadzenText TextStyle="TextStyle.H4" class="rz-m-0">@_data.CampaignName</RadzenText>
+                <RadzenBadge BadgeStyle="BadgeStyle.Info" Text="@_data.Status" />
+                <RadzenBadge BadgeStyle="BadgeStyle.Light" Text="@_data.Channel" />
+                @if (_data.IsAbTest)
+                {
+                    <RadzenBadge BadgeStyle="BadgeStyle.Primary" Text="A/B Test" />
+                }
+            </RadzenStack>
+            <RadzenButton Text="Export CSV" Icon="download" ButtonStyle="ButtonStyle.Secondary"
+                          Size="ButtonSize.Small" Click="ExportCsvAsync" Disabled="@(_filteredRows.Count == 0)" />
+        </RadzenStack>
+
+        @if (!_data.TrackingApplicable)
+        {
+            <RadzenAlert AlertStyle="AlertStyle.Info" ShowIcon="true" Variant="Variant.Flat">
+                Open/click/delivery tracking is not available for WhatsApp campaigns — showing send status only.
+            </RadzenAlert>
+        }
+
+        @* ── Summary cards ─────────────────────────────────────────────────── *@
+        <RadzenRow Gap="1rem">
+            <RadzenColumn Size="3"><KpiCard Label="Recipients" Value="@_data.RecipientCount.ToString()" /></RadzenColumn>
+            <RadzenColumn Size="3"><KpiCard Label="Sent" Value="@_data.SentCount.ToString()" /></RadzenColumn>
+            <RadzenColumn Size="3"><KpiCard Label="Failed" Value="@_data.FailedCount.ToString()" ValueColor="@(_data.FailedCount > 0 ? "#dc2626" : null)" /></RadzenColumn>
+            <RadzenColumn Size="3"><KpiCard Label="Queued" Value="@_data.QueuedCount.ToString()" /></RadzenColumn>
+        </RadzenRow>
+
+        <RadzenRow Gap="1rem">
+            <RadzenColumn Size="3">
+                <KpiCard Label="Delivered" Value="@(_data.TrackingApplicable ? _data.DeliveredCount.ToString() : "—")"
+                         SubText="@(_data.TrackingApplicable ? "delivered event not yet enabled in Resend" : null)" />
+            </RadzenColumn>
+            <RadzenColumn Size="3">
+                <KpiCard Label="Opens" Value="@(_data.TrackingApplicable ? $"{_data.UniqueOpenCount} ({_data.OpenRate}%)" : "—")" SubText="unique, engagement rate" />
+            </RadzenColumn>
+            <RadzenColumn Size="3">
+                <KpiCard Label="Clicks" Value="@(_data.TrackingApplicable ? $"{_data.UniqueClickCount} ({_data.ClickRate}%)" : "—")" SubText="@($"{_data.TotalClickCount} total clicks")" />
+            </RadzenColumn>
+            <RadzenColumn Size="3">
+                <KpiCard Label="Bounced / Complained"
+                         Value="@(_data.TrackingApplicable ? $"{_data.BouncedCount} / {_data.ComplainedCount}" : "—")"
+                         ValueColor="@(_data.TrackingApplicable && _data.BouncedCount > 0 ? "#d97706" : null)" />
+            </RadzenColumn>
+        </RadzenRow>
+
+        @* ── A/B variant card ──────────────────────────────────────────────── *@
+        @if (_data.IsAbTest && _data.Variants is { Count: > 0 })
+        {
+            <RadzenCard>
+                <RadzenText TextStyle="TextStyle.Subtitle1">Variant Performance</RadzenText>
+                <RadzenDataGrid Data="@_data.Variants" TItem="IESEnterprise.Web.Services.CampaignVariantPerformanceDto" AllowSorting="true">
+                    <Columns>
+                        <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.CampaignVariantPerformanceDto" Property="VariantLabel" Title="Variant" />
+                        <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.CampaignVariantPerformanceDto" Property="SentCount" Title="Sent" Width="100px" />
+                        <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.CampaignVariantPerformanceDto" Property="UniqueOpenCount" Title="Opens" Width="100px" />
+                        <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.CampaignVariantPerformanceDto" Property="OpenRate" Title="Open %" Width="90px" />
+                        <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.CampaignVariantPerformanceDto" Property="UniqueClickCount" Title="Clicks" Width="100px" />
+                        <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.CampaignVariantPerformanceDto" Property="ClickRate" Title="Click %" Width="90px" />
+                    </Columns>
+                </RadzenDataGrid>
+            </RadzenCard>
+        }
+
+        @* ── Top clicked links ──────────────────────────────────────────────── *@
+        @if (_data.TrackingApplicable && _data.TopLinks.Count > 0)
+        {
+            <RadzenCard>
+                <RadzenText TextStyle="TextStyle.Subtitle1">Top Clicked Links</RadzenText>
+                <RadzenDataGrid Data="@_data.TopLinks" TItem="IESEnterprise.Web.Services.CampaignTopLinkDto">
+                    <Columns>
+                        <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.CampaignTopLinkDto" Property="LinkUrl" Title="Link" />
+                        <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.CampaignTopLinkDto" Property="ClickCount" Title="Clicks" Width="100px" />
+                    </Columns>
+                </RadzenDataGrid>
+            </RadzenCard>
+        }
+
+        @* ── Recipients ─────────────────────────────────────────────────────── *@
+        <RadzenCard>
+            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.75rem" AlignItems="AlignItems.Center" Class="rz-mb-3">
+                <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-m-0">Recipients</RadzenText>
+                <RadzenDropDown @bind-Value="_statusFilter" Data="@_filterOptions" Style="width:160px"
+                                Change="@(() => ApplyFilter())" />
+                <RadzenTextBox @bind-Value="_searchTerm" Placeholder="Search email..." Style="width:220px"
+                               Change="@(() => ApplyFilter())" />
+            </RadzenStack>
+
+            <RadzenDataGrid Data="@_filteredRows" TItem="IESEnterprise.Web.Services.CampaignRecipientRowDto"
+                            AllowPaging="true" PageSize="20" AllowSorting="true"
+                            EmptyText="No recipients match this filter.">
+                <Columns>
+                    <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.CampaignRecipientRowDto" Title="Recipient" Width="220px">
+                        <Template Context="row">
+                            @if (!string.IsNullOrEmpty(row.Email))
+                            {
+                                @row.Email
+                            }
+                            else
+                            {
+                                <span title="No longer in segment" style="color:var(--rz-text-tertiary-color); font-style:italic;">
+                                    Contact @row.ContactId.ToString()[..8]
+                                </span>
+                            }
+                        </Template>
+                    </RadzenDataGridColumn>
+
+                    @if (_data.IsAbTest)
+                    {
+                        <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.CampaignRecipientRowDto" Property="VariantLabel" Title="Variant" Width="110px" />
+                    }
+
+                    <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.CampaignRecipientRowDto" Title="Status" Width="110px">
+                        <Template Context="row">
+                            <RadzenBadge BadgeStyle="@RowBadgeStyle(row)" Text="@RowDisplayStatus(row)" />
+                        </Template>
+                    </RadzenDataGridColumn>
+
+                    <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.CampaignRecipientRowDto" Property="SentAt" Title="Sent" Width="150px" FormatString="{0:dd MMM HH:mm}" />
+
+                    @if (_data.TrackingApplicable)
+                    {
+                        <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.CampaignRecipientRowDto" Title="Delivered" Width="90px">
+                            <Template Context="row">@(row.DeliveredAt is not null ? "Yes" : "—")</Template>
+                        </RadzenDataGridColumn>
+                        <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.CampaignRecipientRowDto" Title="Opens" Width="90px">
+                            <Template Context="row">@(row.OpenCount > 0 ? row.OpenCount.ToString() : "—")</Template>
+                        </RadzenDataGridColumn>
+                        <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.CampaignRecipientRowDto" Title="Clicks / Link" Width="220px">
+                            <Template Context="row">
+                                @(row.ClickCount > 0 ? $"{row.ClickCount} — {row.LastClickUrl}" : "—")
+                            </Template>
+                        </RadzenDataGridColumn>
+                    }
+
+                    <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.CampaignRecipientRowDto" Title="Bounce / Error" Width="220px">
+                        <Template Context="row">@(row.BounceReason ?? row.ErrorMessage ?? "—")</Template>
+                    </RadzenDataGridColumn>
+                </Columns>
+            </RadzenDataGrid>
+        </RadzenCard>
+
+    </RadzenStack>
+}
+
+@code {
+    [Parameter] public Guid CampaignId { get; set; }
+
+    private bool _loading = true;
+    private bool _notFound;
+    private IESEnterprise.Web.Services.CampaignPerformanceDto? _data;
+
+    private IReadOnlyList<IESEnterprise.Web.Services.CampaignRecipientRowDto> _filteredRows = [];
+    private string _statusFilter = "All";
+    private string _searchTerm = string.Empty;
+    private readonly string[] _filterOptions = ["All", "Delivered", "Opened", "Clicked", "Bounced", "Failed"];
+
+    protected override async Task OnTenantLoadAsync()
+    {
+        _loading = true;
+        _notFound = false;
+        try
+        {
+            _data = await Api.GetCampaignPerformanceAsync(TenantId, BusinessUnitId, CampaignId);
+            _notFound = _data is null;
+            ApplyFilter();
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void ApplyFilter()
+    {
+        if (_data is null) { _filteredRows = []; return; }
+
+        IEnumerable<IESEnterprise.Web.Services.CampaignRecipientRowDto> rows = _data.Rows;
+
+        rows = _statusFilter switch
+        {
+            "Delivered" => rows.Where(r => r.DeliveredAt is not null),
+            "Opened" => rows.Where(r => r.OpenCount > 0),
+            "Clicked" => rows.Where(r => r.ClickCount > 0),
+            "Bounced" => rows.Where(r => r.BouncedAt is not null),
+            "Failed" => rows.Where(r => r.Status == "Failed"),
+            _ => rows
+        };
+
+        if (!string.IsNullOrWhiteSpace(_searchTerm))
+            rows = rows.Where(r => r.Email is not null &&
+                r.Email.Contains(_searchTerm, StringComparison.OrdinalIgnoreCase));
+
+        _filteredRows = rows.ToList();
+    }
+
+    private static string RowDisplayStatus(IESEnterprise.Web.Services.CampaignRecipientRowDto row)
+    {
+        if (row.Status == "Failed") return "Failed";
+        if (row.BouncedAt is not null) return "Bounced";
+        if (row.ClickCount > 0) return "Clicked";
+        if (row.OpenCount > 0) return "Opened";
+        if (row.DeliveredAt is not null) return "Delivered";
+        return row.Status; // Queued / Sent
+    }
+
+    private static BadgeStyle RowBadgeStyle(IESEnterprise.Web.Services.CampaignRecipientRowDto row) =>
+        RowDisplayStatus(row) switch
+        {
+            "Failed" or "Bounced" => BadgeStyle.Danger,
+            "Clicked" or "Opened" => BadgeStyle.Success,
+            "Delivered" => BadgeStyle.Info,
+            _ => BadgeStyle.Light
+        };
+
+    private async Task ExportCsvAsync()
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine("Email,ContactId,Variant,Status,SentAt,DeliveredAt,OpenCount,ClickCount,LastClickUrl,BounceReason,ErrorMessage");
+        foreach (var r in _filteredRows)
+        {
+            sb.AppendLine(string.Join(",", new[]
+            {
+                CsvEscape(r.Email ?? ""), r.ContactId.ToString(), CsvEscape(r.VariantLabel ?? ""),
+                r.Status, r.SentAt?.ToString("u") ?? "", r.DeliveredAt?.ToString("u") ?? "",
+                r.OpenCount.ToString(), r.ClickCount.ToString(),
+                CsvEscape(r.LastClickUrl ?? ""), CsvEscape(r.BounceReason ?? ""), CsvEscape(r.ErrorMessage ?? "")
+            }));
+        }
+
+        var script =
+            $"const a=document.createElement('a');" +
+            $"a.href='data:text/csv;charset=utf-8,'+encodeURIComponent({System.Text.Json.JsonSerializer.Serialize(sb.ToString())});" +
+            $"a.download='{_data?.CampaignName ?? "campaign"}-performance.csv';a.click();";
+        await JS.InvokeVoidAsync("eval", script);
+    }
+
+    private static string CsvEscape(string value) =>
+        value.Contains(',') || value.Contains('"') || value.Contains('\n')
+            ? $"\"{value.Replace("\"", "\"\"")}\""
+            : value;
+}

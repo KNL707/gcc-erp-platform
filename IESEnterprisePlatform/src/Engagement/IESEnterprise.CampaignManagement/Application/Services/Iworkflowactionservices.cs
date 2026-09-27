@@ -34,20 +34,31 @@ public interface IEmailDispatcher
     /// comes from EmailTemplate). No contact/tenant lookup happens inside this
     /// method — it is a pure "send this exact email" operation.
     /// </summary>
-    Task SendDirectAsync(
-        string toEmail,
-        string subject,
-        string htmlBody,
-        Guid tenantId,
-        CancellationToken ct = default);
+    Task<string?> SendDirectAsync(
+     string toEmail,
+     string subject,
+     string htmlBody,
+     Guid tenantId,
+     CancellationToken ct = default,
+     Guid? sendAttemptId = null,
+     string? tenantSlug = null);
 }
 
+/// <summary>
+/// CHANGED — added <paramref name="businessUnitId"/> (was previously hardcoded
+/// to Guid.Empty at the one call site that already had the real value in
+/// hand — see SdrNotificationService.cs's fix) and <paramref name="targetRoles"/>
+/// (role-based routing — a notification targets whoever currently holds any
+/// of these roles, not a single fixed assignee; see SdrNotification.TargetRoles).
+/// </summary>
 public interface ISdrNotificationService
 {
     Task AlertAsync(
         Guid contactId,
         Guid tenantId,
+        Guid businessUnitId,
         string? actionData,
+        IReadOnlyList<string>? targetRoles = null,
         CancellationToken ct = default);
 }
 

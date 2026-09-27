@@ -111,6 +111,36 @@ public static class ActivityEndpoints
         }).WithName("CreateActivityNote");
 
         // =====================================================================
+        // WHATSAPP
+        // =====================================================================
+
+        group.MapPost("/whatsapp", async (
+            [FromBody] SendWhatsAppMessageApiRequest req,
+            IMediator mediator, CancellationToken ct) =>
+        {
+            try
+            {
+                var id = await mediator.Send(new SendWhatsAppMessageCommand(
+                    req.TenantId, req.BusinessUnitId, req.RelatedEntityType, req.RelatedEntityId,
+                    req.ToPhoneE164, req.Body, req.SentByUserId), ct);
+                return Results.Created($"/api/activities/{id}", id);
+            }
+            catch (ActivityDomainException ex)
+            {
+                return Results.BadRequest(new { errors = new[] { ex.Message } });
+            }
+            // NOTE: WhatsAppTenantNotConfiguredException (thrown by
+            // SendWhatsAppMessageHandler, re-thrown deliberately unwrapped
+            // per its own comment) is NOT caught here — it will currently
+            // surface as an unhandled 500, not a clean 400. If the UI needs
+            // to distinguish "tenant has no WhatsApp config" from a generic
+            // failure, add a second catch block for that specific type. Not
+            // added here because I haven't seen that exception's actual
+            // type/namespace confirmed — check WhatsAppGateway's exception
+            // types before wiring this, don't guess the catch clause.
+        }).WithName("SendWhatsAppMessage");
+
+        // =====================================================================
         // STATE TRANSITIONS
         // =====================================================================
 
@@ -246,3 +276,6 @@ public sealed record RescheduleActivityApiRequest(
 
 public sealed record CancelActivityApiRequest(
     Guid TenantId, Guid BusinessUnitId);
+public sealed record SendWhatsAppMessageApiRequest(
+    Guid TenantId, Guid BusinessUnitId, string RelatedEntityType, Guid RelatedEntityId,
+    string ToPhoneE164, string Body, Guid SentByUserId);

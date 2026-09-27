@@ -96,6 +96,10 @@ else
                                                           Size="ButtonSize.ExtraSmall"
                                                           ButtonStyle="ButtonStyle.Light"
                                                           Click="@(() => Nav.NavigateTo($"/campaigns/single/{row.Id}"))" />
+                                            <RadzenButton Icon="insights" Text="Performance"
+                                                          Size="ButtonSize.ExtraSmall"
+                                                          ButtonStyle="ButtonStyle.Info"
+                                                          Click="@(() => Nav.NavigateTo($"/campaigns/{row.Id}/performance"))" />
 
                                             @* Draft: Schedule + Send Now + Delete *@
                                             @if (row.Status == "Draft")

@@ -65,9 +65,8 @@ internal sealed class CampaignSegmentConfiguration : IEntityTypeConfiguration<Ca
                         v => new SegmentMemberId(v)));
 
             member.Property(m => m.ContactId).IsRequired();
-            // NEW — Session 2 (Send Engine). Denormalized at add-time so the
-            // send worker never needs a cross-context CRM lookup (ADR-004).
             member.Property(m => m.Email).HasMaxLength(320);
+            member.Property(m => m.WhatsAppNumber).HasMaxLength(30);
             member.Property(m => m.AddedAt).IsRequired();
             member.HasIndex(m => m.ContactId);
         });
@@ -114,6 +113,18 @@ internal sealed class SingleSendCampaignConfiguration : IEntityTypeConfiguration
         builder.Property(x => x.WinningLabel).HasMaxLength(100);
         builder.Property(x => x.CreatedAt).IsRequired();
 
+        // WA-2 — Channel was added to the domain aggregate without an
+        // explicit mapping here, meaning it would silently fall through
+        // to EF's default int-column convention, inconsistent with
+        // every other enum in this file (Status, ResponseType, ActionType
+        // all use HasConversion<string>()). Fixed to match that convention
+        // — confirm no migration was already generated/applied against the
+        // int-default shape before running `dotnet ef migrations add`.
+        builder.Property(x => x.Channel)
+            .IsRequired()
+            .HasConversion<string>()
+            .HasMaxLength(20);
+
         // EmailVariant VOs — VariantB nullable for standard campaigns
         builder.OwnsOne(x => x.VariantA, va =>
         {
@@ -128,8 +139,43 @@ internal sealed class SingleSendCampaignConfiguration : IEntityTypeConfiguration
             vb.Property(v => v.SplitRatio).HasPrecision(18, 4).HasColumnName("VariantBSplitRatio");
             vb.Property(v => v.Label).HasMaxLength(100).HasColumnName("VariantBLabel");
         });
+
+        // WA-4 Part 2 — this was MISSING entirely, which is what caused
+        // "The entity type 'WhatsAppTemplateVariant' requires a primary
+        // key" — EF discovers any complex-typed reference property with no
+        // configuration and tries to treat it as its own entity unless
+        // told otherwise (OwnsOne, here). BodyParameters (a list) is
+        // JSON-serialized into a single column, matching the existing
+        // precedent of WorkflowStep.ActionData already storing a JSON
+        // blob as a plain string column elsewhere in this same schema —
+        // not introducing a new pattern.
+        builder.OwnsOne(x => x.WhatsAppTemplate, wa =>
+        {
+            wa.Property(v => v.TemplateName).HasMaxLength(512).HasColumnName("WhatsAppTemplateName");
+            wa.Property(v => v.LanguageCode).HasMaxLength(10).HasColumnName("WhatsAppTemplateLanguageCode");
+            wa.Property(v => v.BodyParameters)
+                .HasConversion(
+                    list => System.Text.Json.JsonSerializer.Serialize(list, (System.Text.Json.JsonSerializerOptions?)null),
+                    json => System.Text.Json.JsonSerializer.Deserialize<List<string>>(json, (System.Text.Json.JsonSerializerOptions?)null) ?? new List<string>())
+                .HasColumnName("WhatsAppTemplateBodyParametersJson")
+                .HasColumnType("nvarchar(max)");
+        });
+
+        // MM-3 — informational VO, nullable. Identical mapping to
+        // WorkflowCampaignConfiguration's Budget block below — same column
+        // names (BudgetAmount/BudgetCurrency) so a future fan-out query
+        // reading both tables doesn't need per-table-different column names.
+        builder.OwnsOne(x => x.Budget, b =>
+        {
+            b.Property(v => v.Amount).HasPrecision(18, 2).HasColumnName("BudgetAmount");
+            b.Property(v => v.Currency).HasMaxLength(10).HasColumnName("BudgetCurrency");
+        });
     }
 }
+
+
+    
+
 
 // ── WorkflowCampaign ──────────────────────────────────────────────────────────
 
@@ -266,6 +312,10 @@ internal sealed class CampaignEnrollmentConfiguration : IEntityTypeConfiguration
         builder.Property(x => x.ContactId).IsRequired();
         // NEW — Session 3. See CampaignEnrollment.Email doc comment.
         builder.Property(x => x.Email).HasMaxLength(320);
+
+        // WA-4 Part 2 — mirrors Email exactly, same rationale (see
+        // CampaignEnrollment.WhatsAppNumber doc comment).
+        builder.Property(x => x.WhatsAppNumber).HasMaxLength(20);
         builder.Property(x => x.Status)
             .IsRequired()
             .HasConversion<string>()
@@ -370,6 +420,33 @@ internal sealed class SdrNotificationConfiguration : IEntityTypeConfiguration<Sd
     }
 }
 
+internal sealed class SdrNotificationReadConfiguration : IEntityTypeConfiguration<SdrNotificationRead>
+{
+    public void Configure(EntityTypeBuilder<SdrNotificationRead> builder)
+    {
+        builder.ToTable("SdrNotificationReads");
+
+        builder.Property(x => x.Id)
+            .HasConversion(id => id.Value, v => new SdrNotificationReadId(v));
+        builder.HasKey(x => x.Id);
+
+        builder.Property(x => x.SdrNotificationId)
+            .HasConversion(id => id.Value, v => new SdrNotificationId(v))
+            .IsRequired();
+
+        builder.Property(x => x.TenantId).IsRequired();
+        builder.Property(x => x.UserId).IsRequired();
+        builder.Property(x => x.ReadAt).IsRequired();
+
+        // Enforces "one read row per (notification, user)" at the DB level —
+        // MarkReadAsync's idempotency check races a lost-update window
+        // between the SELECT COUNT and the INSERT without this constraint.
+        builder.HasIndex(x => new { x.SdrNotificationId, x.UserId }).IsUnique();
+
+        builder.HasIndex(x => new { x.TenantId, x.UserId });   // powers ListForUserAsync's read-set fetch
+    }
+}
+
 internal sealed class EmailTemplateConfiguration : IEntityTypeConfiguration<EmailTemplate>
 {
     public void Configure(EntityTypeBuilder<EmailTemplate> builder)
@@ -457,5 +534,40 @@ internal sealed class CampaignSendAttemptConfiguration : IEntityTypeConfiguratio
         builder.Property(x => x.OpenedAt);
         builder.Property(x => x.LastOpenedAt);
         builder.Property(x => x.OpenCount).IsRequired().HasDefaultValue(0);
+
+        builder.Property(x => x.ProviderMessageId).HasMaxLength(128);
+        builder.HasIndex(x => x.ProviderMessageId);
+        builder.Property(x => x.DeliveredAt);
+        builder.Property(x => x.ClickedAt);
+        builder.Property(x => x.LastClickedAt);
+        builder.Property(x => x.ClickCount).IsRequired().HasDefaultValue(0);
+        builder.Property(x => x.LastClickUrl).HasMaxLength(2000);
+        builder.Property(x => x.BouncedAt);
+        builder.Property(x => x.BounceReason).HasMaxLength(1000);
+        builder.Property(x => x.ComplainedAt);
+    }
+}
+
+internal sealed class CampaignSendEventConfiguration : IEntityTypeConfiguration<CampaignSendEvent>
+{
+    public void Configure(EntityTypeBuilder<CampaignSendEvent> builder)
+    {
+        builder.ToTable("CampaignSendEvents");
+        builder.HasKey(x => x.Id);
+
+        builder.Property(x => x.TenantId).IsRequired()
+            .HasConversion(new ValueConverter<TenantId, Guid>(id => id.Value, v => new TenantId(v)));
+        builder.HasIndex(x => x.TenantId);
+
+        builder.Property(x => x.SendAttemptId).IsRequired();
+        builder.HasIndex(x => x.SendAttemptId);
+
+        builder.Property(x => x.ProviderEventId).IsRequired().HasMaxLength(128);
+        builder.HasIndex(x => x.ProviderEventId).IsUnique();   // dedup backstop
+
+        builder.Property(x => x.EventType).IsRequired().HasMaxLength(50);
+        builder.Property(x => x.LinkUrl).HasMaxLength(2000);
+        builder.Property(x => x.OccurredAt).IsRequired();
+        builder.Property(x => x.ReceivedAt).IsRequired();
     }
 }

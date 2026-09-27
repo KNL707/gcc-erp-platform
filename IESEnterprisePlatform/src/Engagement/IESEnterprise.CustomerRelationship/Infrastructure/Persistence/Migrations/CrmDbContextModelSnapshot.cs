@@ -59,6 +59,9 @@ namespace IESEnterprise.CustomerRelationship.Infrastructure.Persistence.Migratio
                     b.Property<DateTimeOffset>("LastModifiedAt")
                         .HasColumnType("datetimeoffset");
 
+                    b.Property<Guid?>("MergedIntoAccountId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -73,6 +76,9 @@ namespace IESEnterprise.CustomerRelationship.Infrastructure.Persistence.Migratio
                         .HasColumnType("nvarchar(200)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("MergedIntoAccountId")
+                        .HasDatabaseName("IX_Accounts_MergedInto");
 
                     b.HasIndex("Name")
                         .HasDatabaseName("IX_Accounts_Name");
@@ -175,14 +181,26 @@ namespace IESEnterprise.CustomerRelationship.Infrastructure.Persistence.Migratio
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
+                    b.Property<Guid?>("MergedIntoContactId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uniqueidentifier")
                         .HasColumnName("TenantId");
+
+                    b.Property<string>("WhatsAppNumber")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<bool>("WhatsAppOptIn")
+                        .HasColumnType("bit");
 
                     b.HasKey("Id");
 
                     b.HasIndex("AccountId")
                         .HasDatabaseName("IX_Contacts_AccountId");
+
+                    b.HasIndex("MergedIntoContactId")
+                        .HasDatabaseName("IX_Contacts_MergedInto");
 
                     b.HasIndex("TenantId", "BusinessUnitId")
                         .HasDatabaseName("IX_Contacts_Tenant_BU");
@@ -293,6 +311,12 @@ namespace IESEnterprise.CustomerRelationship.Infrastructure.Persistence.Migratio
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uniqueidentifier")
                         .HasColumnName("TenantId");
+
+                    b.Property<string>("WhatsAppNumber")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<bool>("WhatsAppOptIn")
+                        .HasColumnType("bit");
 
                     b.HasKey("Id");
 

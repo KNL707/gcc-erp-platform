@@ -23,45 +23,88 @@ public enum WhatsAppDeliveryStatus
 /// Track 5, WA-1 — confirmed, not Twilio). If a second BSP is ever added, it
 /// implements this same interface. Do not widen this interface to
 /// accommodate one provider's quirks — quirks belong in the implementation.
+///
+/// MULTI-NUMBER-PER-TENANT CHANGE (this session): a tenant can now have
+/// more than one configured WhatsApp Business number, each linked to a
+/// specific BusinessUnit. Every send now requires the caller's
+/// businessUnitId so the gateway knows WHICH of the tenant's numbers to
+/// send from. This is not a new concept to callers — every existing
+/// call site (SendWhatsAppMessageCommand, etc., per ApiClient.cs's
+/// SendWhatsAppMessageRequest) already carries a BusinessUnitId for
+/// Activity attribution; this change just also uses it for credential
+/// resolution. See WhatsAppTenantConfigResolver for the fallback
+/// behavior when a BU has no dedicated number configured.
 /// </summary>
 public interface IWhatsAppProvider
 {
     /// <summary>
     /// Sends a free-form text message to a WhatsApp number for the given
-    /// tenant. Returns the provider's own message ID (Meta's "wamid.xxx"
-    /// identifier) so it can later be correlated with delivery-status
-    /// webhook callbacks (WA-3) and stored on the resulting
+    /// tenant and business unit. Returns the provider's own message ID
+    /// (Meta's "wamid.xxx" identifier) so it can later be correlated with
+    /// delivery-status webhook callbacks (WA-3) and stored on the resulting
     /// Activity(Type=WhatsAppMessage) record.
+    ///
+    /// ONLY appropriate for a 1:1, business-initiated reply within Meta's
+    /// 24-hour customer-service window (i.e. a rep responding to a customer
+    /// who messaged recently) — NEVER for bulk/campaign sends. See
+    /// SendTemplateMessageAsync for that case. This method does not itself
+    /// verify the 24-hour window — that check belongs in the caller
+    /// (SendWhatsAppMessageCommand's handler), and is a known open item as
+    /// of this writing, not yet implemented there either.
+    ///
+    /// businessUnitId selects WHICH of the tenant's configured numbers this
+    /// send goes out from. If the given BU has no dedicated number
+    /// configured, the gateway falls back to the tenant's legacy/default
+    /// number (see WhatsAppTenantConfigResolver) — it does NOT throw purely
+    /// because a BU-specific number is missing, only when neither a
+    /// BU-specific NOR a tenant default number exists.
     /// </summary>
-    /// <param name="tenantSlug">
-    /// Used to resolve this tenant's own WhatsApp Business phone-number-ID
-    /// and access token via IKeyVaultService — see
-    /// WhatsAppTenantConfigResolver. Every tenant has its own WhatsApp
-    /// Business number; there is no shared/platform-wide sender identity.
-    /// </param>
-    /// <param name="toPhoneE164">
-    /// Recipient number in E.164 format (e.g. "+971501234567"). The caller
-    /// is responsible for normalization — this provider does not attempt
-    /// to reformat or validate phone number shape beyond what Meta's own
-    /// API rejects.
-    /// </param>
     Task<string> SendMessageAsync(
         string tenantSlug,
+        Guid businessUnitId,
         string toPhoneE164,
         string body,
         CancellationToken ct = default);
 
     /// <summary>
+    /// Sends a pre-approved WhatsApp message TEMPLATE — the ONLY mechanism
+    /// Meta allows for business-initiated bulk/campaign sends, or any
+    /// business-initiated message sent outside the 24-hour customer-service
+    /// window. templateName must exactly match an already-approved template
+    /// in the tenant's WhatsApp Business Manager account; languageCode is
+    /// Meta's required language tag (e.g. "en_US"); bodyParameters are
+    /// substituted, in order, into the template's numbered placeholders
+    /// ({{1}}, {{2}}, ...) — pass an empty list for a template with no
+    /// variables. This platform does not validate templateName against
+    /// Meta's actual approved-template list in v1 (no sync mechanism
+    /// exists) — a mismatch surfaces as a WhatsAppGatewayException from
+    /// Meta's own rejection, not a pre-flight check here.
+    ///
+    /// businessUnitId — same resolution/fallback behavior as
+    /// SendMessageAsync above. NOTE: templates are approved per WhatsApp
+    /// Business Account, and each configured number may sit on a
+    /// different WABA — a template approved for one BU's number is not
+    /// guaranteed to exist/be approved on another BU's number. This
+    /// platform does not cross-check that in v1; a mismatch surfaces as a
+    /// Meta rejection, same as the templateName caveat above.
+    /// </summary>
+    Task<string> SendTemplateMessageAsync(
+        string tenantSlug,
+        Guid businessUnitId,
+        string toPhoneE164,
+        string templateName,
+        string languageCode,
+        IReadOnlyList<string> bodyParameters,
+        CancellationToken ct = default);
+
+    /// <summary>
     /// NOT SUPPORTED by the Meta implementation — see
     /// MetaWhatsAppBusinessProvider's implementation comment for why.
-    /// Meta's WhatsApp Cloud API has no synchronous "get status by message
-    /// ID" REST endpoint; delivery/read status arrives ONLY via webhook
-    /// callbacks (WA-3's webhook receiver), which must persist status
-    /// against the provider message ID as it arrives. This method exists
-    /// on the interface purely for provider-abstraction symmetry, in case
-    /// a future BSP genuinely supports polling. Callers needing delivery
-    /// status today must read whatever WA-3 persists from the webhook,
-    /// not call this method.
+    /// Meta's WhatsApp Cloud API does not expose a REST endpoint to poll
+    /// a message's status by ID; status only arrives via webhook
+    /// (WA-3). Throwing here rather than faking a call that would 404
+    /// against a nonexistent endpoint, or worse, silently return a
+    /// wrong/stale status.
     /// </summary>
     Task<WhatsAppDeliveryStatus> GetDeliveryStatusAsync(
         string tenantSlug,

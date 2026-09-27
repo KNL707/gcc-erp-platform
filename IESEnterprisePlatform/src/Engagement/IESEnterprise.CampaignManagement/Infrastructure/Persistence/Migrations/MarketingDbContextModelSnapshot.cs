@@ -55,6 +55,10 @@ namespace IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("WhatsAppNumber")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
                     b.Property<Guid>("WorkflowCampaignId")
                         .HasColumnType("uniqueidentifier");
 
@@ -146,11 +150,29 @@ namespace IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("BounceReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<DateTimeOffset?>("BouncedAt")
+                        .HasColumnType("datetimeoffset");
+
                     b.Property<Guid>("BusinessUnitId")
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<Guid>("CampaignId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("ClickCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
+
+                    b.Property<DateTimeOffset?>("ClickedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("ComplainedAt")
+                        .HasColumnType("datetimeoffset");
 
                     b.Property<Guid>("ContactId")
                         .HasColumnType("uniqueidentifier");
@@ -158,9 +180,22 @@ namespace IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("datetimeoffset");
 
+                    b.Property<DateTimeOffset?>("DeliveredAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("EnrollmentId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("ErrorMessage")
                         .HasMaxLength(2000)
                         .HasColumnType("nvarchar(2000)");
+
+                    b.Property<string>("LastClickUrl")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<DateTimeOffset?>("LastClickedAt")
+                        .HasColumnType("datetimeoffset");
 
                     b.Property<DateTimeOffset?>("LastOpenedAt")
                         .HasColumnType("datetimeoffset");
@@ -173,6 +208,10 @@ namespace IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset?>("OpenedAt")
                         .HasColumnType("datetimeoffset");
 
+                    b.Property<string>("ProviderMessageId")
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
                     b.Property<DateTimeOffset?>("SentAt")
                         .HasColumnType("datetimeoffset");
 
@@ -180,6 +219,9 @@ namespace IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");
+
+                    b.Property<Guid?>("StepId")
+                        .HasColumnType("uniqueidentifier");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uniqueidentifier");
@@ -189,6 +231,8 @@ namespace IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations
                         .HasColumnType("nvarchar(100)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ProviderMessageId");
 
                     b.HasIndex("TenantId");
 
@@ -251,6 +295,11 @@ namespace IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations
 
                     b.Property<Guid>("BusinessUnitId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Channel")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("datetimeoffset");
@@ -370,6 +419,50 @@ namespace IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations
                     b.ToTable("CampaignOutboxMessages", "marketing");
                 });
 
+            modelBuilder.Entity("IESEnterprise.CampaignManagement.Domain.Entities.CampaignSendEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("EventType")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("LinkUrl")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("ProviderEventId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.Property<DateTimeOffset>("ReceivedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("SendAttemptId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProviderEventId")
+                        .IsUnique();
+
+                    b.HasIndex("SendAttemptId");
+
+                    b.HasIndex("TenantId");
+
+                    b.ToTable("CampaignSendEvents", "marketing");
+                });
+
             modelBuilder.Entity("IESEnterprise.CampaignManagement.Domain.Entities.SdrNotification", b =>
                 {
                     b.Property<Guid>("Id")
@@ -395,6 +488,9 @@ namespace IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset?>("ReadAt")
                         .HasColumnType("datetimeoffset");
 
+                    b.Property<string>("TargetRoles")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uniqueidentifier");
 
@@ -403,6 +499,33 @@ namespace IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations
                     b.HasIndex("TenantId", "BusinessUnitId", "IsRead");
 
                     b.ToTable("SdrNotifications", "marketing");
+                });
+
+            modelBuilder.Entity("IESEnterprise.CampaignManagement.Domain.Entities.SdrNotificationRead", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("ReadAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("SdrNotificationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SdrNotificationId", "UserId")
+                        .IsUnique();
+
+                    b.HasIndex("TenantId", "UserId");
+
+                    b.ToTable("SdrNotificationReads", "marketing");
                 });
 
             modelBuilder.Entity("IESEnterprise.CampaignManagement.Domain.Aggregates.CampaignSegment", b =>
@@ -424,6 +547,10 @@ namespace IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations
                             b1.Property<string>("Email")
                                 .HasMaxLength(320)
                                 .HasColumnType("nvarchar(320)");
+
+                            b1.Property<string>("WhatsAppNumber")
+                                .HasMaxLength(30)
+                                .HasColumnType("nvarchar(30)");
 
                             b1.HasKey("Id");
 
@@ -469,6 +596,30 @@ namespace IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("IESEnterprise.CampaignManagement.Domain.Aggregates.SingleSendCampaign", b =>
                 {
+                    b.OwnsOne("IESEnterprise.CampaignManagement.Domain.ValueObjects.CampaignBudget", "Budget", b1 =>
+                        {
+                            b1.Property<Guid>("SingleSendCampaignId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<decimal>("Amount")
+                                .HasPrecision(18, 2)
+                                .HasColumnType("decimal(18,2)")
+                                .HasColumnName("BudgetAmount");
+
+                            b1.Property<string>("Currency")
+                                .IsRequired()
+                                .HasMaxLength(10)
+                                .HasColumnType("nvarchar(10)")
+                                .HasColumnName("BudgetCurrency");
+
+                            b1.HasKey("SingleSendCampaignId");
+
+                            b1.ToTable("SingleSendCampaigns", "marketing");
+
+                            b1.WithOwner()
+                                .HasForeignKey("SingleSendCampaignId");
+                        });
+
                     b.OwnsOne("IESEnterprise.CampaignManagement.Domain.ValueObjects.EmailVariant", "VariantA", b1 =>
                         {
                             b1.Property<Guid>("SingleSendCampaignId")
@@ -529,13 +680,71 @@ namespace IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations
                                 .HasForeignKey("SingleSendCampaignId");
                         });
 
+                    b.OwnsOne("IESEnterprise.CampaignManagement.Domain.Aggregates.WhatsAppTemplateVariant", "WhatsAppTemplate", b1 =>
+                        {
+                            b1.Property<Guid>("SingleSendCampaignId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<string>("BodyParameters")
+                                .IsRequired()
+                                .HasColumnType("nvarchar(max)")
+                                .HasColumnName("WhatsAppTemplateBodyParametersJson");
+
+                            b1.Property<string>("LanguageCode")
+                                .IsRequired()
+                                .HasMaxLength(10)
+                                .HasColumnType("nvarchar(10)")
+                                .HasColumnName("WhatsAppTemplateLanguageCode");
+
+                            b1.Property<string>("TemplateName")
+                                .IsRequired()
+                                .HasMaxLength(512)
+                                .HasColumnType("nvarchar(512)")
+                                .HasColumnName("WhatsAppTemplateName");
+
+                            b1.HasKey("SingleSendCampaignId");
+
+                            b1.ToTable("SingleSendCampaigns", "marketing");
+
+                            b1.WithOwner()
+                                .HasForeignKey("SingleSendCampaignId");
+                        });
+
+                    b.Navigation("Budget");
+
                     b.Navigation("VariantA");
 
                     b.Navigation("VariantB");
+
+                    b.Navigation("WhatsAppTemplate");
                 });
 
             modelBuilder.Entity("IESEnterprise.CampaignManagement.Domain.Aggregates.WorkflowCampaign", b =>
                 {
+                    b.OwnsOne("IESEnterprise.CampaignManagement.Domain.ValueObjects.CampaignBudget", "Budget", b1 =>
+                        {
+                            b1.Property<Guid>("WorkflowCampaignId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<decimal>("Amount")
+                                .HasPrecision(18, 2)
+                                .HasColumnType("decimal(18,2)")
+                                .HasColumnName("BudgetAmount");
+
+                            b1.Property<string>("Currency")
+                                .IsRequired()
+                                .HasMaxLength(10)
+                                .HasColumnType("nvarchar(10)")
+                                .HasColumnName("BudgetCurrency");
+
+                            b1.HasKey("WorkflowCampaignId");
+
+                            b1.ToTable("WorkflowCampaigns", "marketing");
+
+                            b1.WithOwner()
+                                .HasForeignKey("WorkflowCampaignId");
+                        });
+
                     b.OwnsMany("IESEnterprise.CampaignManagement.Domain.Entities.StepTransition", "Transitions", b1 =>
                         {
                             b1.Property<Guid>("Id")
@@ -595,30 +804,6 @@ namespace IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations
                             b1.HasIndex("WorkflowCampaignId");
 
                             b1.ToTable("CampaignSteps", "marketing");
-
-                            b1.WithOwner()
-                                .HasForeignKey("WorkflowCampaignId");
-                        });
-
-                    b.OwnsOne("IESEnterprise.CampaignManagement.Domain.ValueObjects.CampaignBudget", "Budget", b1 =>
-                        {
-                            b1.Property<Guid>("WorkflowCampaignId")
-                                .HasColumnType("uniqueidentifier");
-
-                            b1.Property<decimal>("Amount")
-                                .HasPrecision(18, 2)
-                                .HasColumnType("decimal(18,2)")
-                                .HasColumnName("BudgetAmount");
-
-                            b1.Property<string>("Currency")
-                                .IsRequired()
-                                .HasMaxLength(10)
-                                .HasColumnType("nvarchar(10)")
-                                .HasColumnName("BudgetCurrency");
-
-                            b1.HasKey("WorkflowCampaignId");
-
-                            b1.ToTable("WorkflowCampaigns", "marketing");
 
                             b1.WithOwner()
                                 .HasForeignKey("WorkflowCampaignId");

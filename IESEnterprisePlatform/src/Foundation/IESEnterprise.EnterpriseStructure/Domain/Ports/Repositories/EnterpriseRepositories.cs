@@ -37,6 +37,12 @@ public interface IBusinessUnitRepository
     Task<bool> ExistsByNameAsync(string name, TenantId tenantId, CancellationToken ct);
     Task AddAsync(BusinessUnit businessUnit, CancellationToken ct);
     Task UpdateAsync(BusinessUnit businessUnit, CancellationToken ct);
+
+    // ── Primary BU support ──────────────────────────────────────────────
+    Task<BusinessUnit?> FindPrimaryByTenantIdAsync(TenantId tenantId, CancellationToken ct);
+    Task<BusinessUnit?> FindOldestActiveExcludingAsync(TenantId tenantId, BusinessUnitId excludeId, CancellationToken ct);
+    Task<int> CountActiveByTenantIdAsync(TenantId tenantId, CancellationToken ct);
+
 }
 
 public interface ILegalEntityRepository

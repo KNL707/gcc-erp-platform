@@ -11,8 +11,10 @@
   </PropertyGroup>
 	<ItemGroup>
 	  <Compile Remove="Auth\CurrentUserContext.cs" />
+	  <Compile Remove="Components\Layout\Dashboard.cshtml.cs" />
 	</ItemGroup>
 	<ItemGroup>
+	  <Content Remove="Components\Layout\Dashboard.cshtml" />
 	  <Content Remove="Components\Pages\Sales\SalesPriceLists.razor" />
 	</ItemGroup>
 

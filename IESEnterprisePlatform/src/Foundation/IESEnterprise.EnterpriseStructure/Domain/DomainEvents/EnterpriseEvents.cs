@@ -59,6 +59,12 @@ public sealed record BusinessUnitCreated(
     Guid LegalReportingUnitId,
     string Name,
     DateTimeOffset OccurredAt) : IDomainEvent;
+
+public sealed record BusinessUnitSetAsPrimary(Guid BusinessUnitId, Guid TenantId, 
+    DateTimeOffset OccurredAt) : IDomainEvent;
+public sealed record BusinessUnitUnsetAsPrimary(Guid BusinessUnitId, Guid TenantId, 
+    DateTimeOffset OccurredAt) : IDomainEvent;
+
 public sealed record BusinessUnitActivated(
     Guid BusinessUnitId,
     Guid LegalEntityId,

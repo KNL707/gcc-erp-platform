@@ -15,6 +15,9 @@
             <h1 class="page-title">Contacts</h1>
             <p class="page-sub">All contacts across accounts. To add a contact, open the Account detail.</p>
         </div>
+        <RadzenButton Text="Find Duplicates" Icon="find_replace" ButtonStyle="ButtonStyle.Light"
+                      Click="@(() => Nav.NavigateTo("/crm/duplicates/contacts"))" />
+
     </div>
 
     @if (ClaimError is not null)

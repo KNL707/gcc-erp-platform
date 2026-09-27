@@ -103,6 +103,22 @@ internal sealed class SqlServerBusinessUnitRepository(EnterpriseStructureDbConte
         db.BusinessUnits.Update(businessUnit);
         await db.SaveChangesAsync(ct);
     }
+    public async Task<BusinessUnit?> FindPrimaryByTenantIdAsync(TenantId tenantId, CancellationToken ct)
+    => await db.BusinessUnits
+        .FirstOrDefaultAsync(bu => bu.TenantId == tenantId && bu.IsPrimary && bu.IsActive, ct);
+
+    public async Task<BusinessUnit?> FindOldestActiveExcludingAsync(
+        TenantId tenantId, BusinessUnitId excludeId, CancellationToken ct)
+        => await db.BusinessUnits
+            .Where(bu => bu.TenantId == tenantId
+                      && bu.IsActive
+                      && bu.Id != excludeId)
+            .OrderBy(bu => bu.CreatedAt)
+            .FirstOrDefaultAsync(ct);
+
+    public async Task<int> CountActiveByTenantIdAsync(TenantId tenantId, CancellationToken ct)
+        => await db.BusinessUnits
+            .CountAsync(bu => bu.TenantId == tenantId && bu.IsActive, ct);
 }
 
 // ---------------------------------------------------------------------------

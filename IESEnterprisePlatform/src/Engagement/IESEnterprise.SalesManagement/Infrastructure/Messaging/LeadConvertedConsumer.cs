@@ -5,22 +5,19 @@ using IESEnterprise.SalesManagement.Domain.Aggregates;
 using IESEnterprise.SalesManagement.Domain.Ports.Repositories;
 using MassTransit;
 using MediatR;
+using Microsoft.Extensions.Logging;
 
 namespace IESEnterprise.SalesManagement.Infrastructure.Messaging;
 
 /// <summary>
 /// Creates a SalesPipelineEntry when a Lead is converted to an Opportunity.
-///
-/// KNOWN GAP, flagged not filled: LeadConverted does not carry EstimatedValue
-/// (only OpportunityCreated does, which stays CRM-internal per the Cross-Context
-/// Event Map). EstimatedValue is created as 0 here. If the pipeline needs the real
-/// value from day one, either (a) add EstimatedValue to LeadConverted's payload, or
-/// (b) trigger this consumer from OpportunityCreated instead — a real design
-/// decision, not something to guess silently.
+/// EstimatedValue/ReadinessScore/PurchaseLikelihood come from the LeadConverted
+/// payload; EstimatedValue falls back to 0 when the lead had no value.
 /// </summary>
 public sealed class LeadConvertedConsumer(
     ISalesPipelineRepository pipelineRepository,
-    IMediator mediator) : IConsumer<LeadConverted>
+    IMediator mediator,
+    ILogger<LeadConvertedConsumer> logger) : IConsumer<LeadConverted>
 {
     public async Task Consume(ConsumeContext<LeadConverted> context)
     {
@@ -28,16 +25,21 @@ public sealed class LeadConvertedConsumer(
         var ct = context.CancellationToken;
         var tenantId = new TenantId(evt.TenantId);
 
+        using var scope = logger.BeginScope(new Dictionary<string, object>
+        {
+            ["TenantId"] = evt.TenantId,
+            ["OpportunityId"] = evt.OpportunityId
+        });
+
         // Idempotency guard — outbox delivery is at-least-once.
         var existing = await pipelineRepository.FindByOpportunityIdAsync(evt.OpportunityId, tenantId, ct);
         if (existing is not null)
         {
-            Console.WriteLine(
-                $"[INFO] SalesPipelineEntry already exists for Opportunity {evt.OpportunityId} " +
-                "— skipping duplicate LeadConverted delivery.");
+            logger.LogInformation("Duplicate LeadConverted delivery skipped; SalesPipelineEntry already exists");
             return;
         }
 
+        // Account name is display-only; failure degrades the entry, doesn't block it.
         var accountName = evt.AccountId.ToString();
         try
         {
@@ -46,7 +48,9 @@ public sealed class LeadConvertedConsumer(
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"[WARN] SystemGetAccountQuery failed for AccountId={evt.AccountId}: {ex.Message}");
+            logger.LogWarning(ex,
+                "Account {AccountId} lookup failed; pipeline entry will show the account ID instead of its name",
+                evt.AccountId);
         }
 
         var entry = SalesPipelineEntry.CreateFromLeadQualified(
@@ -56,5 +60,6 @@ public sealed class LeadConvertedConsumer(
 
         await pipelineRepository.AddAsync(entry, ct);
 
+        logger.LogInformation("SalesPipelineEntry created for Account {AccountId}", evt.AccountId);
     }
 }

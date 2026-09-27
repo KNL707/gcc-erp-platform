@@ -87,8 +87,7 @@ builder.Services.AddHttpClient("ollama", c =>
     c.BaseAddress = new Uri("http://localhost:11434");
     c.Timeout = TimeSpan.FromMinutes(10);
 })
-#pragma warning disable EXTEXP0001 // RemoveAllResilienceHandlers is experimental — acceptable for local dev tooling
-.RemoveAllResilienceHandlers()
+#pragma warning disable EXTEXP0001 
 #pragma warning restore EXTEXP0001
 .AddResilienceHandler("ollama-isolated-pipeline", pipelineBuilder =>
 {
@@ -133,6 +132,9 @@ builder.Services.AddHttpClient("api", (sp, client) =>
         HttpClientHandler.DangerousAcceptAnyServerCertificateValidator,
     AllowAutoRedirect = false
 })
+#pragma warning disable EXTEXP0001
+    .RemoveAllResilienceHandlers()
+#pragma warning restore EXTEXP0001
 //.AddStandardResilienceHandler();
 .AddStandardResilienceHandler(options =>
 {
@@ -286,6 +288,7 @@ app.MapMethods("/signin-oidc", ["GET", "POST"], async (HttpContext ctx) =>
         new("tenant_slug",    ClaimVal("tenant_slug")),
         new("bu_id",          ClaimVal("bu_id")),
         new("allowed_bus",    ClaimVal("allowed_bus")),
+        new("permissions",    ClaimVal("permissions")),
         new("theme",          ClaimVal("theme")),
     };
 

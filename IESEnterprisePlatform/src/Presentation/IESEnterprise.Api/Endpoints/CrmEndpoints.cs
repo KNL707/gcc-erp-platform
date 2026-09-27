@@ -1,7 +1,7 @@
 using IESEnterprise.CustomerRelationship.Application.Commands;
 using IESEnterprise.CustomerRelationship.Application.Queries;
-using IESEnterprise.CustomerRelationship.Domain.Aggregates;   
-using IESEnterprise.CustomerRelationship.Domain.Exceptions;   
+using IESEnterprise.CustomerRelationship.Domain.Aggregates;
+using IESEnterprise.CustomerRelationship.Domain.Exceptions;
 using IESEnterprise.CustomerRelationship.Infrastructure.Import;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
@@ -140,7 +140,8 @@ public static class CrmEndpoints
             var id = await mediator.Send(new CreateContactCommand(
                 req.TenantId, req.BusinessUnitId, accountId,
                 req.FirstName, req.LastName, req.JobTitle,
-                req.Email, req.Phone, req.IsPrimary ?? false), ct);
+                req.Email, req.Phone, req.IsPrimary ?? false,
+                WhatsAppNumber: req.WhatsAppNumber, WhatsAppOptIn: req.WhatsAppOptIn), ct);
             return Results.Created($"/api/crm/contacts/{id}", id);
         }).WithName("CreateContact");
 
@@ -149,11 +150,72 @@ public static class CrmEndpoints
             IMediator mediator, CancellationToken ct) =>
         {
             await mediator.Send(new UpdateContactCommand(
-                req.TenantId, req.BusinessUnitId, id,
-                req.FirstName, req.LastName, req.JobTitle,
-                req.Email, req.Phone), ct);
-            return Results.NoContent();
+               req.TenantId, req.BusinessUnitId, id,
+               req.FirstName, req.LastName, req.JobTitle,
+               req.Email, req.Phone,
+               WhatsAppNumber: req.WhatsAppNumber, WhatsAppOptIn: req.WhatsAppOptIn), ct);
         }).WithName("UpdateContact");
+
+        // =====================================================================
+        // DUPLICATE DETECTION & MERGE  (Track 7)
+        // =====================================================================
+
+        group.MapGet("/duplicates/accounts", async (
+            [FromQuery] Guid tenantId, [FromQuery] Guid businessUnitId,
+            IMediator mediator, CancellationToken ct) =>
+        {
+            if (tenantId == Guid.Empty || businessUnitId == Guid.Empty)
+                return Results.BadRequest(new { errors = new[] { "tenantId and businessUnitId are required." } });
+            var result = await mediator.Send(new FindDuplicateAccountsQuery(tenantId, businessUnitId), ct);
+            return Results.Ok(result);
+        }).WithName("FindDuplicateAccounts");
+
+        group.MapGet("/duplicates/contacts", async (
+            [FromQuery] Guid tenantId, [FromQuery] Guid businessUnitId,
+            IMediator mediator, CancellationToken ct) =>
+        {
+            if (tenantId == Guid.Empty || businessUnitId == Guid.Empty)
+                return Results.BadRequest(new { errors = new[] { "tenantId and businessUnitId are required." } });
+            var result = await mediator.Send(new FindDuplicateContactsQuery(tenantId, businessUnitId), ct);
+            return Results.Ok(result);
+        }).WithName("FindDuplicateContacts");
+
+        group.MapPost("/accounts/merge", async (
+            [FromBody] MergeAccountsApiRequest req,
+            IMediator mediator, CancellationToken ct) =>
+        {
+            try
+            {
+                await mediator.Send(new MergeAccountsCommand(
+                        req.TenantId, req.BusinessUnitId, req.SurvivorAccountId, req.LoserAccountId,
+                        req.ResolvedName, req.ResolvedIndustry, req.ResolvedWebsite,
+                        req.ResolvedBillingCity, req.ResolvedBillingCountry,
+                        req.ResolvedEmail, req.ResolvedPhone), ct);
+                return Results.Ok(req);
+            }
+            catch (CrmDomainException ex)
+            {
+                return Results.BadRequest(new { errors = new[] { ex.Message } });
+            }
+        }).WithName("MergeAccounts");
+
+        group.MapPost("/contacts/merge", async (
+            [FromBody] MergeContactsApiRequest req,
+            IMediator mediator, CancellationToken ct) =>
+        {
+            try
+            {
+                await mediator.Send(new MergeContactsCommand(
+                    req.TenantId, req.BusinessUnitId, req.SurvivorContactId, req.LoserContactId,
+                    req.ResolvedFirstName, req.ResolvedLastName, req.ResolvedJobTitle,
+                    req.ResolvedEmail, req.ResolvedPhone), ct);
+                return Results.NoContent();
+            }
+            catch (CrmDomainException ex)
+            {
+                return Results.BadRequest(new { errors = new[] { ex.Message } });
+            }
+        }).WithName("MergeContacts");
 
         // =====================================================================
         // LEADS
@@ -173,6 +235,18 @@ public static class CrmEndpoints
             var result = await mediator.Send(new GetLeadQuery(tenantId, id), ct);
             return result is null ? Results.NotFound() : Results.Ok(result);
         }).WithName("GetLead");
+
+        // Closes a real, confirmed bug: the "Suggest a score" button on
+        // LeadQualify.razor has been calling this exact route and 404ing —
+        // the route simply never existed. See GetLeadFitScoreSuggestionQuery.cs
+        // for why this is deliberately read-only (no AiFieldValue write here).
+        group.MapGet("/leads/{id:guid}/score-suggestion", async (
+            Guid id, [FromQuery] Guid tenantId,
+            IMediator mediator, CancellationToken ct) =>
+        {
+            var result = await mediator.Send(new GetLeadFitScoreSuggestionQuery(tenantId, id), ct);
+            return result is null ? Results.NotFound() : Results.Ok(result);
+        }).WithName("GetLeadFitScoreSuggestion");
 
         // Session 3 — CreateLead now forwards all contact fields to CreateLeadCommand.
         // Description is still built from FirstName + LastName (+ Company) for backward
@@ -205,7 +279,9 @@ public static class CrmEndpoints
                 Country: req.Country,
                 City: req.City,
                 Priority: req.Priority ?? "Medium",
-                EstimatedBudget: req.EstimatedBudget), ct);
+                EstimatedBudget: req.EstimatedBudget,
+                WhatsAppNumber: req.WhatsAppNumber,
+                WhatsAppOptIn: req.WhatsAppOptIn), ct);
 
             return Results.Created($"/api/crm/leads/{id}", id);
         }).WithName("CreateLead");
@@ -599,6 +675,7 @@ public static class CrmEndpoints
 
         return app;
     }
+
 }
 
 // =============================================================================
@@ -622,12 +699,25 @@ public sealed record CreateContactApiRequest(
     Guid TenantId, Guid BusinessUnitId,
     string FirstName, string LastName,
     string? JobTitle = null, string? Email = null,
-    string? Phone = null, bool? IsPrimary = null);
+    string? Phone = null, bool? IsPrimary = null,
+    string? WhatsAppNumber = null, bool WhatsAppOptIn = false);
 
 public sealed record UpdateContactApiRequest(
     Guid TenantId, Guid BusinessUnitId,
     string FirstName, string LastName,
-    string? JobTitle = null, string? Email = null, string? Phone = null);
+    string? JobTitle = null, string? Email = null, string? Phone = null,
+    string? WhatsAppNumber = null, bool WhatsAppOptIn = false);
+
+public sealed record MergeAccountsApiRequest(
+    Guid TenantId, Guid BusinessUnitId, Guid SurvivorAccountId, Guid LoserAccountId,
+    string ResolvedName, string ResolvedIndustry,
+    string? ResolvedWebsite, string? ResolvedBillingCity, string? ResolvedBillingCountry,
+    string? ResolvedEmail, string? ResolvedPhone);
+
+public sealed record MergeContactsApiRequest(
+    Guid TenantId, Guid BusinessUnitId, Guid SurvivorContactId, Guid LoserContactId,
+    string ResolvedFirstName, string ResolvedLastName,
+    string? ResolvedJobTitle, string? ResolvedEmail, string? ResolvedPhone);
 
 // Lead — Description+Source model (matches CreateLeadCommand signature)
 public sealed record CreateLeadApiRequest(
@@ -646,7 +736,9 @@ public sealed record CreateLeadApiRequest(
     string? Country = null,
     string? City = null,
     string Priority = "Medium",
-    decimal? EstimatedBudget = null);
+    decimal? EstimatedBudget = null,
+    string? WhatsAppNumber = null,
+    bool WhatsAppOptIn = false);
 
 public sealed record ConvertLeadApiRequest(
     Guid TenantId,

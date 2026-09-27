@@ -68,6 +68,7 @@ public sealed record DeactivateBusinessUnitCommand(
     Guid TenantId,
     Guid BusinessUnitId) : ICommand;
 
+
 // =============================================================================
 // LEGAL ENTITY
 // =============================================================================

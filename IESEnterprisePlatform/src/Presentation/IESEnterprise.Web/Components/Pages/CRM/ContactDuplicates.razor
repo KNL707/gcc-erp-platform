@@ -1,0 +1,311 @@
+﻿@page "/crm/duplicates/contacts"
+@attribute [Authorize]
+@inherits IESEnterprise.Web.Components.TenantAwareComponentBase
+@using IESEnterprise.Web.Services
+@inject IESEnterprise.Web.Services.ApiClient Api
+@inject NavigationManager Nav
+@inject NotificationService Notifications
+
+<PageTitle>Duplicate Contacts — CRM</PageTitle>
+
+
+<div class="page-shell">
+
+    <div class="page-header">
+        <div>
+            <h1 class="page-title">Duplicate Contacts</h1>
+            <p class="page-sub">Contacts sharing an exact normalized email or phone number</p>
+        </div>
+        <RadzenButton Text="Refresh" Icon="refresh" ButtonStyle="ButtonStyle.Light"
+                      Click="@LoadAsync" />
+    </div>
+
+    @if (_loading)
+    {
+        <div class="loading-state">
+            <RadzenProgressBarCircular ShowValue="false"
+                                       Mode="ProgressBarMode.Indeterminate"
+                                       Size="ProgressBarCircularSize.Medium" />
+            <span>Scanning for duplicates…</span>
+        </div>
+    }
+    else if (_candidates.Count == 0)
+    {
+        <div class="empty-state">
+            <span class="material-icons empty-icon">check_circle</span>
+            <p>No duplicate contacts found in this Business Unit.</p>
+        </div>
+    }
+    else
+    {
+        <RadzenDataGrid Data="@_candidates"
+                        TItem="DuplicateCandidateResponse"
+                        AllowPaging="true"
+                        PageSize="20"
+                        PagerHorizontalAlign="HorizontalAlign.Right"
+                        class="crm-grid">
+            <Columns>
+                <RadzenDataGridColumn TItem="DuplicateCandidateResponse" Title="Contact 1" Width="260px">
+                    <Template Context="c">@c.Entity1Display</Template>
+                </RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="DuplicateCandidateResponse" Title="Contact 2" Width="260px">
+                    <Template Context="c">@c.Entity2Display</Template>
+                </RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="DuplicateCandidateResponse" Property="MatchReason" Title="Match Reason" Width="180px">
+                    <Template Context="c">
+                        <span class="badge badge-prospect">@c.MatchReason</span>
+                    </Template>
+                </RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="DuplicateCandidateResponse" Title="" Width="140px" Sortable="false">
+                    <Template Context="c">
+                        <RadzenButton Text="Review & Merge" ButtonStyle="ButtonStyle.Primary"
+                                      Size="ButtonSize.Small"
+                                      Click="@(() => OpenMerge(c))" />
+                    </Template>
+                </RadzenDataGridColumn>
+            </Columns>
+        </RadzenDataGrid>
+    }
+
+</div>
+
+@* ── Merge Dialog ─────────────────────────────────────────────────────────── *@
+@if (_showMerge)
+{
+    <div class="modal-overlay" @onclick="@CloseMerge">
+        <div class="modal-content" @onclick:stopPropagation>
+            <div class="dialog-shell">
+                <h2 class="dialog-title">Merge Contacts</h2>
+
+                @if (_survivorContact is null || _loserContact is null)
+                {
+                    <div class="loading-state"><span>Loading contact details…</span></div>
+                }
+                else
+                {
+                    <div class="field-group">
+                        <label>Survivor Contact (kept, receives all records)</label>
+                        <RadzenDropDown @bind-Value="_survivorId"
+                                        Data="@_pairContacts"
+                                        TextProperty="FullName"
+                                        ValueProperty="ContactId"
+                                        Change="@OnSurvivorChanged"
+                                        class="rz-w-full" />
+                    </div>
+
+                    <div class="field-row">
+                        <div class="field-group">
+                            <label>First Name <span class="req">*</span></label>
+                            <RadzenTextBox @bind-Value="_resolved.FirstName" class="rz-w-full" />
+                        </div>
+                        <div class="field-group">
+                            <label>Last Name <span class="req">*</span></label>
+                            <RadzenTextBox @bind-Value="_resolved.LastName" class="rz-w-full" />
+                        </div>
+                    </div>
+
+                    <div class="field-group">
+                        <label>Job Title</label>
+                        <RadzenTextBox @bind-Value="_resolved.JobTitle" class="rz-w-full" />
+                    </div>
+
+                    @* Email/Phone — restricted to picking one of the two EXISTING
+                       values, never free-text. Same rationale as Account merge:
+                       avoids constructing EmailAddress/PhoneNumber VOs from
+                       arbitrary input mid-merge with no transaction to roll back. *@
+                    <div class="field-row">
+                        <div class="field-group">
+                            <label>Email</label>
+                            <RadzenDropDown @bind-Value="_resolved.Email"
+                                            Data="@_emailOptions"
+                                            AllowClear="true"
+                                            Placeholder="Keep unset"
+                                            class="rz-w-full" />
+                        </div>
+                        <div class="field-group">
+                            <label>Phone</label>
+                            <RadzenDropDown @bind-Value="_resolved.Phone"
+                                            Data="@_phoneOptions"
+                                            AllowClear="true"
+                                            Placeholder="Keep unset"
+                                            class="rz-w-full" />
+                        </div>
+                    </div>
+
+                    <div class="merge-warning">
+                        <span class="material-icons">warning</span>
+                        <span>This merge is permanent. All Leads and Opportunities linked to the
+                              non-survivor contact will be reassigned to the survivor, and the
+                              non-survivor contact will be deactivated.</span>
+                    </div>
+
+                    @if (!string.IsNullOrEmpty(_formError))
+                    { <div class="alert-error">@_formError</div> }
+
+                    <div class="dialog-actions">
+                        <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
+                                      Click="@CloseMerge" Disabled="@_saving" />
+                        <RadzenButton Text="Merge Contacts" ButtonStyle="ButtonStyle.Danger"
+                                      Click="@ConfirmMerge"
+                                      IsBusy="@_saving" BusyText="Merging…" />
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+<style>
+    .page-shell { max-width: 1200px; margin: 0 auto; }
+    .page-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 1.5rem; }
+    .page-title  { font-size: 1.5rem; font-weight: 700; color: var(--rz-text-color); margin: 0 0 .2rem; }
+    .page-sub    { color: var(--rz-text-secondary-color); font-size: .875rem; margin: 0; }
+    .loading-state { display: flex; align-items: center; gap: 1rem; padding: 3rem; color: var(--rz-text-secondary-color); }
+    .empty-state   { text-align: center; padding: 4rem 2rem; color: var(--rz-text-secondary-color); }
+    .empty-icon    { font-size: 3rem; display: block; margin-bottom: 1rem; opacity: .4; }
+    .badge { padding: .2rem .6rem; border-radius: 999px; font-size: .75rem; font-weight: 600; }
+    .badge-prospect { background: #e0e7ff; color: #3730a3; }
+    .dialog-shell   { padding: 1.5rem; min-width: 520px; max-width: 640px; }
+    .dialog-title   { font-size: 1.1rem; font-weight: 700; margin: 0 0 1.25rem; }
+    .dialog-actions { display: flex; justify-content: flex-end; gap: .75rem; margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--rz-border-disabled-color); }
+    .modal-overlay  { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; z-index: 1000; }
+    .modal-content  { background: var(--rz-base-background-color); border-radius: 8px; box-shadow: 0 10px 40px rgba(0,0,0,.2); }
+    .field-row      { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+    .field-group    { display: flex; flex-direction: column; gap: .35rem; margin-bottom: 1rem; }
+    .field-group label { font-size: .75rem; font-weight: 600; color: var(--rz-text-secondary-color); text-transform: uppercase; letter-spacing: .04em; }
+    .req { color: #ef4444; }
+    .alert-error { background: #fef2f2; border: 1px solid #fecaca; border-radius: 6px; color: #991b1b; font-size: .875rem; padding: .75rem 1rem; margin-bottom: 1rem; }
+    .merge-warning { display: flex; gap: .6rem; align-items: flex-start; background: #fffbeb; border: 1px solid #fde68a; border-radius: 6px; color: #92400e; font-size: .8rem; padding: .75rem 1rem; margin-bottom: 1rem; }
+</style>
+
+
+@code {
+    // TenantAwareComponentBase resolves TenantId/BusinessUnitId then calls
+    // OnTenantLoadAsync — matches ContactList.razor's own pattern exactly,
+    // not AccountList.razor's Pattern B (the two host screens use different
+    // conventions; this screen follows its own domain sibling, per rule 5.20).
+    protected override async Task OnTenantLoadAsync() => await LoadAsync();
+
+    private bool _loading = true;
+    private bool _showMerge = false;
+    private bool _saving = false;
+    private string _formError = string.Empty;
+
+    private List<DuplicateCandidateResponse> _candidates = [];
+    private DuplicateCandidateResponse? _selectedPair;
+    private ContactResponse? _survivorContact;
+    private ContactResponse? _loserContact;
+    private List<ContactResponse> _pairContacts = [];
+    private Guid _survivorId;
+    private ResolvedFields _resolved = new();
+    private List<string> _emailOptions = [];
+    private List<string> _phoneOptions = [];
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            var result = await Api.FindDuplicateContactsAsync(TenantId, BusinessUnitId);
+            _candidates = result?.ToList() ?? [];
+        }
+        catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message); }
+        finally { _loading = false; }
+    }
+
+    private async Task OpenMerge(DuplicateCandidateResponse pair)
+    {
+        _selectedPair = pair;
+        _formError = string.Empty;
+        _showMerge = true;
+        _survivorContact = null;
+        _loserContact = null;
+
+        var c1 = await Api.GetContactAsync(TenantId, pair.EntityId1);
+        var c2 = await Api.GetContactAsync(TenantId, pair.EntityId2);
+        if (c1 is null || c2 is null)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Error", "Could not load one or both contacts.");
+            _showMerge = false;
+            return;
+        }
+
+        _pairContacts = [c1, c2];
+        _survivorId = c1.ContactId;
+        ApplySurvivorDefaults(c1, c2);
+    }
+
+    private void OnSurvivorChanged(object value)
+    {
+        var survivor = _pairContacts.First(c => c.ContactId == _survivorId);
+        var loser = _pairContacts.First(c => c.ContactId != _survivorId);
+        ApplySurvivorDefaults(survivor, loser);
+    }
+
+    private void ApplySurvivorDefaults(ContactResponse survivor, ContactResponse loser)
+    {
+        _survivorContact = survivor;
+        _loserContact = loser;
+
+        _resolved = new ResolvedFields
+        {
+            FirstName = survivor.FirstName,
+            LastName = survivor.LastName,
+            JobTitle = string.IsNullOrWhiteSpace(survivor.JobTitle) ? loser.JobTitle : survivor.JobTitle,
+        };
+
+        _emailOptions = new[] { survivor.Email, loser.Email }
+            .Where(e => !string.IsNullOrWhiteSpace(e)).Distinct().ToList()!;
+        _phoneOptions = new[] { survivor.Phone, loser.Phone }
+            .Where(p => !string.IsNullOrWhiteSpace(p)).Distinct().ToList()!;
+        _resolved.Email = survivor.Email ?? loser.Email;
+        _resolved.Phone = survivor.Phone ?? loser.Phone;
+    }
+
+    private void CloseMerge()
+    {
+        _showMerge = false;
+        _formError = string.Empty;
+    }
+
+    private async Task ConfirmMerge()
+    {
+        _formError = string.Empty;
+        if (string.IsNullOrWhiteSpace(_resolved.FirstName)) { _formError = "First name is required."; return; }
+        if (string.IsNullOrWhiteSpace(_resolved.LastName)) { _formError = "Last name is required."; return; }
+        if (_survivorContact is null || _loserContact is null) return;
+
+        _saving = true;
+        try
+        {
+            await Api.MergeContactsAsync(new MergeContactsApiRequest(
+                TenantId: TenantId,
+                BusinessUnitId: BusinessUnitId,
+                SurvivorContactId: _survivorContact.ContactId,
+                LoserContactId: _loserContact.ContactId,
+                ResolvedFirstName: _resolved.FirstName.Trim(),
+                ResolvedLastName: _resolved.LastName.Trim(),
+                ResolvedJobTitle: NullIfEmpty(_resolved.JobTitle),
+                ResolvedEmail: NullIfEmpty(_resolved.Email),
+                ResolvedPhone: NullIfEmpty(_resolved.Phone)));
+
+            Notifications.Notify(NotificationSeverity.Success, "Contacts merged",
+                $"Merged into {_resolved.FirstName} {_resolved.LastName}");
+            _showMerge = false;
+            await LoadAsync();
+        }
+        catch (Exception ex) { _formError = ex.Message; }
+        finally { _saving = false; }
+    }
+
+    private static string? NullIfEmpty(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+
+    private sealed class ResolvedFields
+    {
+        public string FirstName = string.Empty;
+        public string LastName = string.Empty;
+        public string? JobTitle;
+        public string? Email;
+        public string? Phone;
+    }
+}

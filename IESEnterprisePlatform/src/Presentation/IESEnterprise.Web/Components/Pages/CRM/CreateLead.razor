@@ -1,0 +1,599 @@
+@page "/crm/leads/create"
+@attribute [Authorize]
+@inherits IESEnterprise.Web.Components.TenantAwareComponentBase
+@using IESEnterprise.Web.Services
+@using Radzen
+@using Radzen.Blazor
+@inject IESEnterprise.Web.Services.ApiClient Api
+@inject ICurrentUserContext CurrentUser
+@inject NotificationService Notifications
+@inject NavigationManager Nav
+
+<PageTitle>New Lead — CRM</PageTitle>
+
+<div class="lq-shell">
+
+    @if (ClaimError is not null)
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Danger" ShowIcon="true" class="rz-mb-4">@ClaimError</RadzenAlert>
+    }
+
+    @* ── Header ───────────────────────────────────────────────────────────── *@
+    <div class="lq-header">
+        <button class="lq-back" @onclick="@(() => Nav.NavigateTo("/crm/leads"))">← Back to Leads</button>
+        <div class="lq-header-main">
+            <div>
+                <div class="lq-name">New Lead</div>
+                <div class="lq-sub">
+                    <span class="lq-source">Create a lead from a new person or an existing contact</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    @if (!string.IsNullOrEmpty(_formError))
+    {
+        <div class="form-error rz-mb-4">@_formError</div>
+    }
+
+    <RadzenTemplateForm TItem="CreateLeadFormAnchor" Data="@_formAnchor" Submit="@OnCreateLeadSubmit">
+
+        @* ── Lead type ────────────────────────────────────────────────────── *@
+        <RadzenCard class="lq-card rz-mb-4">
+            <div class="lq-card-title">Lead Type</div>
+            <RadzenSelectBar TValue="string"
+                             Value="@_createMode"
+                             ValueChanged="@(async (string? v) => await OnModeChanged(v))"
+                             class="rz-w-full">
+                <Items>
+                    <RadzenSelectBarItem Text="New Person"       Value="@("New")"      />
+                    <RadzenSelectBarItem Text="Existing Contact" Value="@("Existing")" />
+                </Items>
+            </RadzenSelectBar>
+        </RadzenCard>
+
+        @if (_createMode == "New")
+        {
+            <RadzenCard class="lq-card rz-mb-4">
+                <div class="lq-card-title">Contact Details</div>
+                <div class="lq-form-grid">
+                    <div class="field-group">
+                        <label>First Name <span class="req">*</span></label>
+                        <RadzenTextBox Name="CreateFirstName" @bind-Value="_createFirstName" Placeholder="Ahmed" class="rz-w-full" />
+                        <RadzenRequiredValidator Component="CreateFirstName" Text="First name is required" Style="display:block" />
+                    </div>
+                    <div class="field-group">
+                        <label>Last Name <span class="req">*</span></label>
+                        <RadzenTextBox Name="CreateLastName" @bind-Value="_createLastName" Placeholder="Al Rashidi" class="rz-w-full" />
+                        <RadzenRequiredValidator Component="CreateLastName" Text="Last name is required" Style="display:block" />
+                    </div>
+                    <div class="field-group">
+                        <label>Email <span class="req">*</span></label>
+                        <RadzenTextBox Name="CreateEmail" @bind-Value="_createEmail" Placeholder="ahmed@company.ae" class="rz-w-full" />
+                        <RadzenRequiredValidator Component="CreateEmail" Text="Email is required" Style="display:block" />
+                        <RadzenEmailValidator Component="CreateEmail" Text="Enter a valid email address" Style="display:block" />
+                    </div>
+                    <div class="field-group">
+                        <label>Job Title</label>
+                        <RadzenTextBox @bind-Value="_createJobTitle" Placeholder="IT Director" class="rz-w-full" />
+                    </div>
+                </div>
+            </RadzenCard>
+
+            <RadzenCard class="lq-card rz-mb-4">
+                <div class="lq-card-title">Phone &amp; WhatsApp</div>
+                <div class="lq-form-grid">
+                    <div class="field-group">
+                        <label>Phone</label>
+                        <RadzenTextBox @bind-Value="_createPhone" Placeholder="+971 50 000 0000" class="rz-w-full" />
+                    </div>
+                    <div class="field-group">
+                        <label>WhatsApp Number</label>
+                        <RadzenTextBox Value="@(_createWaSameAsPhone ? _createPhone : _createWhatsApp)"
+                                       ValueChanged="@((string v) => _createWhatsApp = v)"
+                                       Disabled="@_createWaSameAsPhone"
+                                       Placeholder="+971 50 000 0000"
+                                       class="rz-w-full" />
+                    </div>
+                </div>
+                <div class="field-group checkbox-field-group">
+                    <label class="checkbox-label">
+                        <RadzenCheckBox @bind-Value="_createWaSameAsPhone" Name="CreateWaSame" />
+                        <span>Use phone number for WhatsApp</span>
+                    </label>
+                </div>
+            </RadzenCard>
+
+            <RadzenCard class="lq-card rz-mb-4">
+                <div class="lq-card-title">Company &amp; Location</div>
+                <div class="field-group">
+                    <label>Company</label>
+                    <RadzenTextBox @bind-Value="_createCompany" Placeholder="Al Futtaim Group" class="rz-w-full" />
+                </div>
+                <div class="lq-form-grid">
+                    <div class="field-group">
+                        <label>Country</label>
+                        <RadzenDropDown @bind-Value="_createCountry" Data="@Countries" class="rz-w-full" />
+                    </div>
+                    <div class="field-group">
+                        <label>City</label>
+                        <RadzenTextBox @bind-Value="_createCity" Placeholder="Dubai" class="rz-w-full" />
+                    </div>
+                </div>
+            </RadzenCard>
+        }
+        else
+        {
+            <RadzenCard class="lq-card rz-mb-4">
+                <div class="lq-card-title">Contact</div>
+                <div class="field-group">
+                    <label>Contact <span class="req">*</span></label>
+                    @if (_loadingContacts)
+                    {
+                        <p class="loading-note">Loading contacts…</p>
+                    }
+                    else if (_contacts.Count == 0)
+                    {
+                        <RadzenAlert AlertStyle="AlertStyle.Warning" ShowIcon="true" Variant="Variant.Flat" AllowClose="false">
+                            No active contacts found in this business unit.
+                        </RadzenAlert>
+                    }
+                    else
+                    {
+                        <RadzenDropDownDataGrid TValue="Guid?"
+                                                @bind-Value="_pickedContactId"
+                                                Data="_contacts"
+                                                ValueProperty="ContactId"
+                                                TextProperty="FullName"
+                                                AllowFiltering="true"
+                                                FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive"
+                                                Change="@OnContactPicked"
+                                                Placeholder="Search by name, account or title…"
+                                                class="rz-w-full">
+                            <Columns>
+                                <RadzenDropDownDataGridColumn Property="FullName"    Title="Name"    Width="40%" />
+                                <RadzenDropDownDataGridColumn Property="AccountName" Title="Account" Width="35%" />
+                                <RadzenDropDownDataGridColumn Property="JobTitle"    Title="Title"   Width="25%" />
+                            </Columns>
+                        </RadzenDropDownDataGrid>
+                    }
+                </div>
+                @if (!string.IsNullOrEmpty(_createReadOnlyAccountName) || !string.IsNullOrEmpty(_createReadOnlyPhone))
+                {
+                    <div class="info-strip-row">
+                        @if (!string.IsNullOrEmpty(_createReadOnlyAccountName))
+                        {
+                            <div class="info-strip">
+                                <span class="info-strip-label">Account</span>
+                                <span class="info-strip-val">@_createReadOnlyAccountName</span>
+                            </div>
+                        }
+                        @if (!string.IsNullOrEmpty(_createReadOnlyPhone))
+                        {
+                            <div class="info-strip">
+                                <span class="info-strip-label">Phone</span>
+                                <span class="info-strip-val">@_createReadOnlyPhone</span>
+                            </div>
+                        }
+                    </div>
+                }
+                @if (_pickedContactId.HasValue)
+                {
+                    <div class="field-group">
+                        <label>WhatsApp Number</label>
+                        <RadzenTextBox @bind-Value="_createWhatsApp" Placeholder="+971 50 000 0000" class="rz-w-full" />
+                    </div>
+                }
+            </RadzenCard>
+        }
+
+        <RadzenCard class="lq-card rz-mb-4">
+            <div class="lq-card-title">Lead Details</div>
+            <div class="field-group">
+                <label>
+                    Description
+                    @if (_createMode == "New") { <span class="req">*</span> }
+                </label>
+                <RadzenTextArea @bind-Value="_createDescription"
+                                Rows="2"
+                                Placeholder="@(_createMode == "New"
+                                                ? "Brief description of this lead…"
+                                                : "Optional — defaults to contact name if left blank")"
+                                class="rz-w-full" />
+            </div>
+            <div class="lq-form-grid">
+                <div class="field-group">
+                    <label>Source <span class="req">*</span></label>
+                    <RadzenDropDown Name="CreateSource" @bind-Value="_createSource" Data="@LeadSources" class="rz-w-full" />
+                    <RadzenRequiredValidator Component="CreateSource" Text="Source is required" Style="display:block" />
+                </div>
+                <div class="field-group">
+                    <label>Priority</label>
+                    <RadzenDropDown @bind-Value="_createPriority" Data="@Priorities" class="rz-w-full" />
+                </div>
+            </div>
+            <div class="field-group">
+                <label>Estimated Budget</label>
+                <RadzenNumeric TValue="decimal?" @bind-Value="_createBudget" Step="1000" Format="N0" class="rz-w-full" />
+            </div>
+        </RadzenCard>
+
+        @* ── Actions ──────────────────────────────────────────────────────── *@
+        <div class="lq-actions">
+            <RadzenButton Text="Cancel" ButtonType="ButtonType.Button" ButtonStyle="ButtonStyle.Light"
+                          Click="@(() => Nav.NavigateTo("/crm/leads"))" Disabled="@_saving" />
+            <RadzenButton Text="Create Lead" ButtonType="ButtonType.Submit" ButtonStyle="ButtonStyle.Primary"
+                          IsBusy="@_saving" BusyText="Creating…" />
+        </div>
+
+    </RadzenTemplateForm>
+</div>
+
+<style>
+    .lq-shell {
+        max-width: 900px;
+        margin: 0 auto;
+        padding: 0 .5rem 2rem;
+    }
+
+    .lq-back {
+        border: none;
+        background: none;
+        cursor: pointer;
+        font-size: .8rem;
+        font-weight: 600;
+        color: var(--rz-text-secondary-color);
+        padding: 0;
+        margin-bottom: 1rem;
+    }
+
+        .lq-back:hover {
+            color: var(--rz-text-color);
+        }
+
+    .lq-header {
+        margin-bottom: 1.6rem;
+    }
+
+    .lq-header-main {
+        display: flex;
+        align-items: center;
+        gap: 1rem;
+    }
+
+    .lq-name {
+        font-size: 1.35rem;
+        font-weight: 800;
+        letter-spacing: -.02em;
+        color: var(--rz-text-color);
+    }
+
+    .lq-sub {
+        display: flex;
+        align-items: center;
+        gap: .6rem;
+        margin-top: .3rem;
+    }
+
+    .lq-source {
+        font-size: .78rem;
+        color: var(--rz-text-secondary-color);
+    }
+
+    /* Base card — same rationale as LeadQualify.razor's own comment: never
+       give this height:100%, nothing here needs equal-height row matching. */
+    .lq-card :deep(.rz-card),
+    .lq-card.rz-card {
+        border-radius: 12px !important;
+        padding: 1.1rem 1.3rem !important;
+        box-shadow: 0 1px 3px rgba(15,23,42,.05) !important;
+    }
+
+    .lq-card-title {
+        font-size: .7rem;
+        font-weight: 800;
+        text-transform: uppercase;
+        letter-spacing: .07em;
+        color: var(--rz-text-secondary-color);
+        margin-bottom: .8rem;
+    }
+
+    /* Two-column on desktop, stacked on mobile — same pattern as
+       LeadQualify.razor's .lq-assess-grid, reused here for every
+       multi-field row in this form. */
+    .lq-form-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 1.2rem;
+        align-items: start;
+        margin-bottom: .9rem;
+    }
+
+    @@media (max-width: 640px) {
+        .lq-form-grid {
+            grid-template-columns: 1fr;
+        }
+    }
+
+    .field-group {
+        display: flex;
+        flex-direction: column;
+        gap: .3rem;
+        margin-bottom: .9rem;
+    }
+
+        .field-group label {
+            font-size: .7rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: .05em;
+            color: var(--rz-text-secondary-color);
+        }
+
+    .req {
+        color: #dc2626;
+    }
+
+    .checkbox-field-group {
+        margin-top: -.4rem;
+    }
+
+    .checkbox-label {
+        display: flex;
+        align-items: center;
+        gap: .4rem;
+        font-weight: 400 !important;
+        text-transform: none !important;
+        letter-spacing: normal !important;
+        font-size: .85rem !important;
+    }
+
+    .info-strip {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        background: var(--rz-base-background-color);
+        border: 1px solid var(--rz-border-disabled-color);
+        border-radius: 8px;
+        padding: .6rem .9rem;
+        margin-bottom: .9rem;
+    }
+
+    .info-strip-row {
+        display: flex;
+        gap: .75rem;
+        flex-wrap: wrap;
+        margin-bottom: .9rem;
+    }
+
+        .info-strip-row .info-strip {
+            flex: 1 1 45%;
+            margin-bottom: 0;
+        }
+
+    .info-strip-label {
+        font-size: .68rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: .06em;
+        color: var(--rz-text-secondary-color);
+    }
+
+    .info-strip-val {
+        font-size: .85rem;
+        font-weight: 600;
+    }
+
+    .loading-note {
+        color: var(--rz-text-secondary-color);
+        font-size: .82rem;
+        padding: .4rem 0;
+    }
+
+    .form-error {
+        background: #fef2f2;
+        border: 1px solid #fecaca;
+        border-radius: 8px;
+        color: #991b1b;
+        font-size: .82rem;
+        padding: .65rem .9rem;
+    }
+
+    .lq-actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: .6rem;
+        padding-top: .5rem;
+    }
+
+    @@media (max-width: 640px) {
+        .lq-actions {
+            flex-wrap: wrap;
+        }
+    }
+</style>
+
+@code {
+    // Trivial anchor type for RadzenTemplateForm — fields bind directly to
+    // local component state, matching LeadQualify.razor's QualifyFormAnchor
+    // pattern (the form only needs a TItem/Data pair to host validators and
+    // the submit button).
+    private sealed class CreateLeadFormAnchor { }
+    private readonly CreateLeadFormAnchor _formAnchor = new();
+
+    private bool   _saving    = false;
+    private string _formError = string.Empty;
+
+    // ── New Person fields ───────────────────────────────────────────────────
+    private string _createFirstName = string.Empty;
+    private string _createLastName  = string.Empty;
+    private string _createEmail     = string.Empty;
+    private string _createPhone     = string.Empty;
+    private string _createJobTitle  = string.Empty;
+    private string _createCompany   = string.Empty;
+    private string _createCountry   = "UAE";
+    private string _createCity      = string.Empty;
+
+    // WhatsApp — New Person mode: "same as phone" checkbox (default checked).
+    // Existing Contact mode: always editable, prefilled on contact pick.
+    private bool   _createWaSameAsPhone = true;
+    private string _createWhatsApp      = string.Empty;
+    private string _createReadOnlyPhone = string.Empty;
+
+    // ── Existing Contact fields ─────────────────────────────────────────────
+    private Guid?  _pickedContactId           = null;
+    private string _createReadOnlyAccountName = string.Empty;
+    private bool   _loadingContacts           = false;
+    private List<ContactPickerDto> _contacts  = [];
+
+    // ── Shared fields ───────────────────────────────────────────────────────
+    private string   _createMode        = "New";
+    private string   _createDescription = string.Empty;
+    private string   _createSource      = "Website";
+    private string   _createPriority    = "Medium";
+    private decimal? _createBudget      = null;
+
+    private static readonly string[] LeadSources =
+        ["Unknown", "Website", "Referral", "LinkedIn", "Exhibition",
+         "ColdCall", "Email", "Partner", "CampaignResponse"];
+    private static readonly string[] Priorities = ["Low", "Medium", "High"];
+    private static readonly string[] Countries  = ["UAE", "KSA", "BHR", "Other"];
+
+    // ── Lifecycle ────────────────────────────────────────────────────────────
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Same fix as LeadQualify.razor: must call base.OnInitializedAsync()
+        // so TenantAwareComponentBase resolves TenantId/BusinessUnitId — this
+        // page has no data to *load*, but the create submit still needs both.
+        if (CurrentUser is IESEnterprise.Web.Auth.BlazorCurrentUserContext ctx)
+            await ctx.InitialiseAsync();
+        await base.OnInitializedAsync();
+    }
+
+    // No initial data fetch — only Existing Contact mode needs a load, and
+    // that's triggered lazily from OnModeChanged, not on page entry.
+    protected override Task OnTenantLoadAsync() => Task.CompletedTask;
+
+    // ── Data load ────────────────────────────────────────────────────────────
+
+    private async Task LoadContactsAsync()
+    {
+        _loadingContacts = true;
+        try
+        {
+            var result = await Api.ListContactsForPickerAsync(TenantId, BusinessUnitId);
+            _contacts = result?.ToList() ?? [];
+        }
+        finally { _loadingContacts = false; }
+    }
+
+    // ── Mode / contact-pick handlers ────────────────────────────────────────
+
+    private async Task OnModeChanged(string? newMode)
+    {
+        _createMode                = newMode ?? "New";
+        _pickedContactId           = null;
+        _createReadOnlyAccountName = string.Empty;
+        _createReadOnlyPhone       = string.Empty;
+        _createWaSameAsPhone       = true;
+        _createWhatsApp            = string.Empty;
+        _formError                 = string.Empty;
+
+        if (_createMode == "Existing" && _contacts.Count == 0)
+            await LoadContactsAsync();
+    }
+
+    private void OnContactPicked(object? value)
+    {
+        _createReadOnlyAccountName = string.Empty;
+        _createReadOnlyPhone       = string.Empty;
+        _createWhatsApp            = string.Empty;
+        if (_pickedContactId.HasValue)
+        {
+            var contact = _contacts.FirstOrDefault(c => c.ContactId == _pickedContactId.Value);
+            _createReadOnlyAccountName = contact?.AccountName ?? string.Empty;
+            _createReadOnlyPhone       = contact?.Phone ?? string.Empty;
+            // WhatsApp defaults from the contact's own WhatsApp number, falling
+            // back to Phone — editable, since the stored phone may not be the
+            // number actually used for WhatsApp.
+            _createWhatsApp            = contact?.WhatsAppNumber ?? contact?.Phone ?? string.Empty;
+        }
+    }
+
+    // ── Submit ───────────────────────────────────────────────────────────────
+    // 1. Update the caller inside your razor markup / code block to point to the new name
+    private async Task OnCreateLeadSubmit(CreateLeadFormAnchor _) => await SubmitLeadAsync();
+
+    // 2. Renamed the method here to resolve the CS0542 naming conflict
+    private async Task SubmitLeadAsync()
+    {
+        _formError = string.Empty;
+
+        if (_createMode == "New")
+        {
+            if (string.IsNullOrWhiteSpace(_createDescription)) { _formError = "Description is required."; return; }
+            if (string.IsNullOrWhiteSpace(_createFirstName)) { _formError = "First name is required."; return; }
+            if (string.IsNullOrWhiteSpace(_createLastName)) { _formError = "Last name is required."; return; }
+            if (string.IsNullOrWhiteSpace(_createEmail)) { _formError = "Email is required."; return; }
+        }
+        else
+        {
+            if (_pickedContactId is null) { _formError = "Please select a contact."; return; }
+        }
+
+        _saving = true;
+        try
+        {
+            if (_createMode == "New")
+            {
+                // "Same as phone" checked → WhatsApp mirrors Phone and WhatsAppOptIn=true
+                // (this number doubles as the business WhatsApp number). Unchecked →
+                // whatever the user typed separately, WhatsAppOptIn=false.
+                var whatsAppNumber = _createWaSameAsPhone
+                    ? (string.IsNullOrWhiteSpace(_createPhone) ? null : _createPhone.Trim())
+                    : (string.IsNullOrWhiteSpace(_createWhatsApp) ? null : _createWhatsApp.Trim());
+
+                await Api.CreateLeadAsync(new CreateLeadRequest(
+                    TenantId,
+                    BusinessUnitId,
+                    Description: _createDescription.Trim(),
+                    Source: _createSource,
+                    FirstName: _createFirstName.Trim(),
+                    LastName: _createLastName.Trim(),
+                    Email: _createEmail.Trim(),
+                    Phone: string.IsNullOrWhiteSpace(_createPhone) ? null : _createPhone.Trim(),
+                    Company: string.IsNullOrWhiteSpace(_createCompany) ? null : _createCompany.Trim(),
+                    JobTitle: string.IsNullOrWhiteSpace(_createJobTitle) ? null : _createJobTitle.Trim(),
+                    Country: string.IsNullOrWhiteSpace(_createCountry) ? null : _createCountry,
+                    City: string.IsNullOrWhiteSpace(_createCity) ? null : _createCity.Trim(),
+                    Priority: _createPriority,
+                    EstimatedBudget: _createBudget,
+                    WhatsAppNumber: whatsAppNumber,
+                    WhatsAppOptIn: _createWaSameAsPhone));
+            }
+            else
+            {
+                // Existing Contact mode: Description is optional — server falls back to
+                // contact.FullName when blank (CreateLeadHandler logic from Session 6).
+                // WhatsApp Number is always editable here (rather than tied to a
+                // checkbox) — prefilled from the contact on pick, may be overridden.
+                await Api.CreateLeadAsync(new CreateLeadRequest(
+                    TenantId,
+                    BusinessUnitId,
+                    Description: _createDescription.Trim(),
+                    Source: _createSource,
+                    ContactId: _pickedContactId,
+                    Priority: _createPriority,
+                    EstimatedBudget: _createBudget,
+                    WhatsAppNumber: string.IsNullOrWhiteSpace(_createWhatsApp) ? null : _createWhatsApp.Trim()));
+            }
+
+            Notifications.Notify(NotificationSeverity.Success, "Lead created");
+            Nav.NavigateTo("/crm/leads");
+        }
+        catch (Exception ex) { _formError = ex.Message; }
+        finally { _saving = false; }
+    }
+
+}

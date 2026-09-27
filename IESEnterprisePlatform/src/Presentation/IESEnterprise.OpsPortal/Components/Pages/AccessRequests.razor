@@ -109,9 +109,6 @@
         }
         catch (Exception ex)
         {
-            Console.WriteLine("=== ACCESS REQUESTS LOAD FAILURE ===");
-            Console.WriteLine(ex.ToString());
-            Console.WriteLine("=====================================");
             Notifications.Notify(NotificationSeverity.Error, "Load failed", ex.Message);
         }
         finally

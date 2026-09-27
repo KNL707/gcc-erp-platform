@@ -26,6 +26,23 @@
 // Returns null if the user is not found / inactive / (local login only)
 // the password is wrong. The handler never throws for auth failure — null
 // is the signal, in both queries.
+//
+// PERMISSIONS ADDITION (this revision):
+//   LoginContextDto now also carries Permissions — the union of every active
+//   role's PermissionSet, deduped and sorted. This is computed from the SAME
+//   `roles` collection already loaded to build RoleNames — no new repository
+//   call, no new query. ApplicationRole.Permissions is a PermissionSet VO
+//   (see SecurityValueObjects.cs); we read its .Permissions (IReadOnlyList<string>)
+//   directly rather than re-parsing ToRaw()/FromRaw(), since we already have
+//   the materialized objects in memory.
+//
+//   This union is a snapshot of raw permission strings AS STORED ON THE ROLE —
+//   including wildcard entries like "Account:*". Client-side wildcard
+//   resolution (matching PermissionSet.Satisfies()'s exact logic — "Resource:*"
+//   satisfies "Resource:Action", nothing else) is the caller's responsibility
+//   (BlazorCurrentUserContext.HasPermission()). Do NOT expand wildcards here —
+//   that would duplicate matching logic in two places that could drift apart,
+//   exactly the class of bug this whole change is trying to eliminate.
 
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using IESEnterprise.SecurityAndAccess.Application.Ports;
@@ -75,6 +92,9 @@ public sealed record LoginContextDto(
     Guid PrimaryBusinessUnitId,   // first BU from all assigned DAPs — used for bu_id claim
     string AllowedBusinessUnits,    // comma-separated Guid list — used for allowed_bus claim
     IReadOnlyList<string> RoleNames, // active role name strings — used for role claims
+    IReadOnlyList<string> Permissions, // union of all active roles' raw permission strings
+                                       // (including any "Resource:*" wildcard entries as-is) —
+                                       // used for the "permissions" claim
     string? ThemePreference,        // null = no preference set; caller applies app default
     bool MustChangePassword         // Session L4 — surfaces User.MustChangePassword so
                                     // /account/login/password can redirect to the forced
@@ -85,8 +105,8 @@ public sealed record LoginContextDto(
 
 /// <summary>
 /// Steps 3–6 of the original GetLoginContextHandler, extracted so local login
-/// and SSO login resolve roles/BUs/theme identically — one implementation,
-/// not two hand-maintained copies that could drift apart.
+/// and SSO login resolve roles/BUs/theme/permissions identically — one
+/// implementation, not two hand-maintained copies that could drift apart.
 /// </summary>
 internal static class LoginContextResolver
 {
@@ -112,10 +132,21 @@ internal static class LoginContextResolver
             .ToList();
 
         var roleNames = new List<string>();
+        var permissions = new List<string>();
         if (activeRoleIds.Count > 0)
         {
             var roles = await roleRepo.GetByIdsAsync(activeRoleIds, ct);
             roleNames.AddRange(roles.Select(r => r.Name));
+
+            // Union every active role's raw permission strings. Permissions is a
+            // PermissionSet VO whose .Permissions list is already trimmed/deduped
+            // per-role (see PermissionSet.From) — we only need to dedupe ACROSS
+            // roles here, which a multi-role user can otherwise produce.
+            permissions = roles
+                .SelectMany(r => r.Permissions.Permissions)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)
+                .ToList();
         }
 
         // Resolve allowed Business Unit IDs from DataAccessPolicies.
@@ -151,6 +182,7 @@ internal static class LoginContextResolver
             PrimaryBusinessUnitId: primaryBuId,
             AllowedBusinessUnits: allowedBusStr,
             RoleNames: roleNames.AsReadOnly(),
+            Permissions: permissions.AsReadOnly(),
             ThemePreference: theme,
             MustChangePassword: fullUser.MustChangePassword
         );

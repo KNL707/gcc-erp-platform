@@ -23,6 +23,8 @@
         <RadzenButton Text="New Account" Icon="add"
                       ButtonStyle="ButtonStyle.Primary"
                       Click="@(() => _showCreate = true)" />
+        <RadzenButton Text="Find Duplicates" Icon="find_replace" ButtonStyle="ButtonStyle.Light"
+                      Click="@(() => Nav.NavigateTo("/crm/duplicates/accounts"))" />
     </div>
 
     @* ── Filters ──────────────────────────────────────────────────────────── *@

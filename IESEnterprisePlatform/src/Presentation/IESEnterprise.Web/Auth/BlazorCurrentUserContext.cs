@@ -15,6 +15,8 @@ public interface ICurrentUserContext
     string TenantSlug { get; }
     Guid BusinessUnitId { get; }
     IReadOnlyList<Guid> AllowedBusinessUnitIds { get; }
+    IReadOnlyList<string> Permissions { get; }        
+    bool HasPermission(string permission);
     string DisplayName { get; }
     string Email { get; }
     IReadOnlyList<string> Roles { get; }
@@ -115,6 +117,30 @@ public sealed class BlazorCurrentUserContext : ICurrentUserContext
     public IReadOnlyList<Guid> AllowedBusinessUnitIds { get; private set; } =
         Array.Empty<Guid>();
 
+    public IReadOnlyList<string> Permissions { get; private set; } = Array.Empty<string>();   // ← ADD
+
+    public bool HasPermission(string permission)
+    {
+        if (string.IsNullOrWhiteSpace(permission)) return false;
+
+        // Universal superadmin match — mirrors PermissionSet.Satisfies() server-side.
+        // Without this, a role holding only the literal "*:*" permission fails every
+        // specific check (e.g. "Opportunity:Read") because "*:*" != "Opportunity:*".
+        if (Permissions.Contains("*:*", StringComparer.OrdinalIgnoreCase))
+            return true;
+
+        var parts = permission.Split(':');
+        if (parts.Length == 2)
+        {
+            var wildcard = $"{parts[0]}:*";
+            if (Permissions.Contains(wildcard, StringComparer.OrdinalIgnoreCase))
+                return true;
+        }
+
+        return Permissions.Contains(permission, StringComparer.OrdinalIgnoreCase);
+    }
+
+
     public string DisplayName =>
         Principal.FindFirstValue(ClaimTypes.Name)
      ?? Principal.FindFirstValue("name")
@@ -198,5 +224,13 @@ public sealed class BlazorCurrentUserContext : ICurrentUserContext
                 AllowedBusinessUnitIds = Array.Empty<Guid>();
             }
         }
+
+        var permissionsClaim = _principal?.FindFirst("permissions");
+        Permissions = permissionsClaim is not null && !string.IsNullOrWhiteSpace(permissionsClaim.Value)
+            ? permissionsClaim.Value
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .ToList()
+                .AsReadOnly()
+            : Array.Empty<string>();
     }
 }

@@ -94,9 +94,24 @@
                 {
                     <RadzenText TextStyle="TextStyle.Body2" Style="color:white;">@_businessUnits[0].Name</RadzenText>
                 }
+                @if (IsSdrAlertEligible || IsAdmin)
+                {
+                    <div style="position:relative;">
+                        <RadzenButton Icon="notifications"
+                                      ButtonStyle="ButtonStyle.Light"
+                                      Variant="Variant.Text"
+                                      Shade="Shade.Default"
+                                      Click="@(() => Nav.NavigateTo("/campaigns/sdr-alerts"))"
+                                      title="SDR Alerts" />
+                        @if (_unreadSdrAlertCount > 0)
+                        {
+                            <RadzenBadge BadgeStyle="BadgeStyle.Danger" Shade="Shade.Default"
+                                         Text="@(_unreadSdrAlertCount > 9 ? "9+" : _unreadSdrAlertCount.ToString())"
+                                         Style="position:absolute; top:2px; right:2px; pointer-events:none;" />
+                        }
+                    </div>
+                }
                 <ThemeSwitcher />
-                <RadzenPanelMenuItem Text="@HomeMenuText" Icon="home"
-                                     Path="/" Match="NavLinkMatch.All" />
                 @* ── Grouped user menu — avatar + name trigger, one dropdown for
                      everything account/admin-related instead of scattered header
                      controls. Pattern confirmed against Radzen's own official CRM
@@ -154,6 +169,8 @@
                             <RadzenPanelMenuItem Text="Legal Entities & LRUs" Icon="gavel" Path="/enterprise/legal-entities" />
                             <RadzenPanelMenuItem Text="Departments" Icon="people_alt" Path="/enterprise/departments" />
                             <RadzenPanelMenuItem Text="Document Numbering" Icon="format_list_numbered" Path="/enterprise/document-numbering" />
+                            <RadzenPanelMenuItem Text="WhatsApp Settings" Icon="chat" Path="/settings/whatsapp" />
+                            <RadzenPanelMenuItem Text="WhatsApp Unmatched" Icon="mark_chat_unread" Path="/settings/whatsapp/unmatched" />
                         </ChildContent>
                     </RadzenPanelMenuItem>
                 </RadzenPanelMenuItem>
@@ -222,6 +239,32 @@
                     <RadzenPanelMenuItem Text="Email Templates" Icon="article" Path="/campaigns/templates" />
                     <RadzenPanelMenuItem Text="Responses" Icon="mark_email_read" Path="/campaigns/responses" />
                 </RadzenPanelMenuItem>
+            }
+
+            @* SDR Alerts — deliberately a top-level item, NOT nested under
+               Campaigns above. That section is gated by IsCampaignRole; the
+               4 SDR-alert-eligible roles (Sales Representative, Sales Manager
+               / Director, Lead Generation Specialist, Customer Service Rep)
+               are a different, non-overlapping role set — nesting this here
+               would hide it from the exact people it's for. *@
+            <RadzenPanelMenuItem Text="SDR Alerts" Icon="notifications"
+                                 Path="/campaigns/sdr-alerts" Visible="@(IsSdrAlertEligible || IsAdmin)" />
+            @if (IsAdmin)
+            {
+                <div style="position:relative;">
+                    <RadzenButton Icon="chat_bubble"
+                                  ButtonStyle="ButtonStyle.Light"
+                                  Variant="Variant.Text"
+                                  Shade="Shade.Default"
+                                  Click="@(() => Nav.NavigateTo("/settings/whatsapp/unmatched"))"
+                                  title="Unmatched WhatsApp Messages" />
+                    @if (_pendingWhatsAppUnmatchedCount > 0)
+                    {
+                        <RadzenBadge BadgeStyle="BadgeStyle.Warning" Shade="Shade.Default"
+                                     Text="@(_pendingWhatsAppUnmatchedCount > 9 ? "9+" : _pendingWhatsAppUnmatchedCount.ToString())"
+                                     Style="position:absolute; top:2px; right:2px; pointer-events:none;" />
+                    }
+                </div>
             }
 
             @* Finance *@
@@ -374,7 +417,7 @@
         top: calc(100% + 4px);
         left: 0;
         right: 0;
-        background: var(--rz-base-background-color, #1e293b);
+        background: var(--rz-base-background-color);
         border: 1px solid var(--rz-border-disabled-color, rgba(255,255,255,.12));
         border-radius: 8px;
         box-shadow: 0 8px 24px rgba(0,0,0,.35);
@@ -405,18 +448,18 @@
 
     .omnisearch-item-title {
         font-size: .82rem;
-        color: #e2e8f0;
+        color: var(--rz-text-secondary-color);
     }
 
     .omnisearch-item-subtitle {
         font-size: .72rem;
-        color: #94a3b8;
+        color: var(--rz-text-color);
     }
 
     .omnisearch-empty {
         padding: .75rem .85rem;
         font-size: .8rem;
-        color: #64748b;
+        color: var(--rz-text-tertiary-color, #64748b);
     }
 
 </style>
@@ -443,24 +486,6 @@
 
 
     private AiAssistSlidePanel? _globalAssistantPanelRef;
-
-    private int _overdueTaskCount;
-
-    private string HomeMenuText => _overdueTaskCount > 0 ? $"Home ({_overdueTaskCount})" : "Home";
-
-    private async Task LoadOverdueTaskCountAsync()
-    {
-        try
-        {
-            var tasks = await Api.GetMyOpenTasksAsync(CurrentUser.TenantId.Value, _activeBuId, CurrentUser.UserId);
-            var today = DateTimeOffset.UtcNow.Date;
-            _overdueTaskCount = tasks?.Count(t => t.DueAt.HasValue && t.DueAt.Value.Date < today) ?? 0;
-        }
-        catch
-        {
-            _overdueTaskCount = 0; // best-effort — never block nav rendering over this
-        }
-    }
 
     /// <summary>
     /// Coarse, route-prefix-derived context hint — MainLayout has no
@@ -518,39 +543,107 @@
     //   EnterpriseAdministrator, SecurityAdministrator, FinancialController,
     //   ChartOfAccountsOwner, SalesManager, SalesRepresentative,
     //   AccountManager, CampaignManager, CampaignExecutor, ReadOnlyAnalyst
+    // ── Permission checks ────────────────────────────────────────────────────
+    // Converted from role-name checks (IsInRole) to permission checks
+    // (HasPermission) — see PermissionSet.Satisfies() for exact matching rules:
+    //   "Resource:*" in the user's permission claim satisfies any "Resource:Action"
+    //   check; "*:*" satisfies everything (requires the Satisfies() patch applied
+    //   to PermissionSet.cs — if that patch is not deployed, "*:*"-only roles like
+    //   Tenant / Platform Admin will show NOTHING here).
+    //
+    // Permission strings below are taken directly from the corrected
+    // SystemRoleSeeder.cs / ApplicationRoles UPDATE script — every string here
+    // matches a real [Permission("Resource:Action")] attribute in the codebase.
+    // Do not add a string here that doesn't exist in the grep list — it will
+    // silently gate on something that can never be true, the exact bug class
+    // this conversion is meant to eliminate.
 
-    private bool IsAdmin =>
-        CurrentUser.IsInRole("EnterpriseAdministrator") ||
-        CurrentUser.IsInRole("Security Administrator");
+    // Split from the old single IsAdmin — EnterpriseAdministrator and Security
+    // Administrator are different roles with different real permissions.
+    // BEHAVIOR CHANGE from before: a Security Administrator no longer sees the
+    // Enterprise menu section unless they also hold an Enterprise permission
+    // (and vice versa). If you want the old "either admin role sees everything
+    // admin-y" behavior instead, use IsAdmin (below) in place of
+    // IsEnterpriseAdmin/IsSecurityAdmin throughout the markup.
+    private bool IsEnterpriseAdmin =>
+        CurrentUser.HasPermission("BusinessUnit:Create") ||
+        CurrentUser.HasPermission("LegalEntity:Create") ||
+        CurrentUser.HasPermission("*:*");
+
+    private bool IsSecurityAdmin =>
+        CurrentUser.HasPermission("User:Create") ||
+        CurrentUser.HasPermission("ApplicationRole:Create") ||
+        CurrentUser.HasPermission("*:*");
+
+    // Broad "is some kind of admin" fallback — used only where the original
+    // code didn't distinguish which admin area (notification bell visibility,
+    // AI Workflows placeholder gate). Kept deliberately coarse for those two
+    // spots since neither is genuinely Enterprise- or Security-specific.
+    private bool IsAdmin => IsEnterpriseAdmin || IsSecurityAdmin;
 
     private bool IsSalesRole =>
-        CurrentUser.IsInRole("Sales Manager / Director") ||
-        CurrentUser.IsInRole("Sales Representative");
+        CurrentUser.HasPermission("Opportunity:Read") ||
+        CurrentUser.HasPermission("Quote:Create");
 
-    // Granular check used for pricing/catalog admin screens (Product Catalog,
-    // Price Books, Pricing Rules) — narrower than IsSalesRole. These are
-    // setup/admin screens (who defines prices), not day-to-day rep screens
-    // (Pipeline/Quotes — who executes against them), mirroring how Finance
-    // below narrows Ledger vs Chart of Accounts by granular role rather than
-    // the whole-section check. Widen to IsSalesRole if reps should also
-    // manage pricing setup.
+    // Narrower than IsSalesRole — used for Pricing Setup (Product Catalog,
+    // Price Books, Pricing Rules). Matches Sales Operations Analyst / Sales
+    // Manager's real permissions, not plain Sales Representative.
     private bool IsSalesManager =>
-        CurrentUser.IsInRole("Sales Manager / Director");
+        CurrentUser.HasPermission("Sales:ManageProducts") ||
+        CurrentUser.HasPermission("Sales:ManagePriceBooks") ||
+        CurrentUser.HasPermission("Sales:ManagePriceRules");
 
     private bool IsAccountMgr =>
-        CurrentUser.IsInRole("AccountManager");
+        CurrentUser.HasPermission("Account:Create") ||
+        CurrentUser.HasPermission("Account:Merge");
 
     private bool IsCampaignRole =>
-        CurrentUser.IsInRole("Marketing / Campaign Manager") ||
-        CurrentUser.IsInRole("Marketing Specialist / Creator");
+        CurrentUser.HasPermission("Campaign:Create") ||
+        CurrentUser.HasPermission("Campaign:Manage");
 
     private bool IsFinanceRole =>
-        CurrentUser.IsInRole("Financial Controller") ||
-        CurrentUser.IsInRole("ChartOfAccountsOwner");
+        CurrentUser.HasPermission("Ledger:Read");
 
-    // Granular finance checks used inline in the Finance menu subtree
-    private bool IsFinancialController  => CurrentUser.IsInRole("Financial Controller");
-    private bool IsChartOfAccountsOwner => CurrentUser.IsInRole("ChartOfAccountsOwner");
+    // Granular finance checks used inline in the Finance menu subtree.
+    // NOTE: both Financial Controller AND Accountant/Bookkeeper hold only
+    // "Ledger:Read" today (see role UPDATE script — no JournalEntry:Post
+    // permission exists in the codebase yet), so these two are currently
+    // IDENTICAL in practice. Left as separate properties so they diverge
+    // cleanly the moment a real posting/approval permission is added, rather
+    // than needing a second find-and-replace pass through this file then.
+    private bool IsFinancialController => CurrentUser.HasPermission("Ledger:Read");
+    private bool IsChartOfAccountsOwner => CurrentUser.HasPermission("ChartOfAccounts:*") ||
+                                            CurrentUser.HasPermission("ChartOfAccounts:Read");
+
+    // SDR alert eligibility — converted from role-name matching to the actual
+    // Campaign:ViewSdrNotifications permission, which is now seeded on exactly
+    // the 4 intended roles (Sales Representative, Sales Manager/Director,
+    // Lead Generation Specialist, Customer Service Rep) per the role UPDATE
+    // script — so a single permission check now replaces the old hardcoded
+    // role-name list entirely, and stays correct even if role NAMES change.
+    private bool IsSdrAlertEligible => CurrentUser.HasPermission("Campaign:ViewSdrNotifications");
+    private int _unreadSdrAlertCount;
+    
+    private async Task LoadUnreadSdrAlertCountAsync()
+    {
+        if (!IsSdrAlertEligible || _activeBuId == Guid.Empty) return;
+        try
+        {
+            // CurrentUser.UserId — confirmed available: this same file already
+            // uses it at `if (CurrentUser.UserId == Guid.Empty) return;` in
+            // OnInitializedAsync below, so issue #52 (UserId not yet exposed)
+            // must have been closed since the last handoff document I have.
+            _unreadSdrAlertCount = await Api.GetUnreadSdrNotificationCountAsync(
+                CurrentUser.TenantId.Value, _activeBuId, CurrentUser.UserId, CurrentUser.Roles );
+        }
+        catch
+        {
+            // Never let a failed badge-count fetch break the whole layout —
+            // same degrade-gracefully philosophy as every other header widget
+            // here (BU dropdown, theme, etc. all fail silently on error).
+            _unreadSdrAlertCount = 0;
+        }
+    }
 
     private void ToggleAll()
     {
@@ -655,13 +748,15 @@
         // User can switch via dropdown — all child pages receive the cascade.
         _activeBuId = _businessUnits[0].Id;
         ActiveBuAccessor.BusinessUnitId = _activeBuId; // alongside the existing cascade update
-        await LoadOverdueTaskCountAsync();
+                
+        await LoadUnreadSdrAlertCountAsync();
+        await LoadPendingWhatsAppUnmatchedCountAsync();
     }
 
     private async Task OnBusinessUnitChanged(object _)
     {
         ActiveBuAccessor.BusinessUnitId = _activeBuId;
-        await LoadOverdueTaskCountAsync();
+        await LoadUnreadSdrAlertCountAsync();   // SdrNotification is BU-scoped — re-check on switch
         Nav.NavigateTo(Nav.Uri, forceLoad: false);
     }
 
@@ -786,4 +881,21 @@
         Nav.NavigateTo(result.RouteHint);
     }
 
+    private int _pendingWhatsAppUnmatchedCount;
+
+    private async Task LoadPendingWhatsAppUnmatchedCountAsync()
+    {
+        if (!IsAdmin) return;
+        try
+        {
+            var pending = await Api.ListPendingWhatsAppUnmatchedAsync(CurrentUser.TenantId.Value);
+            _pendingWhatsAppUnmatchedCount = pending?.Count ?? 0;
+        }
+        catch
+        {
+            // Same degrade-gracefully pattern as LoadUnreadSdrAlertCountAsync —
+            // a failed badge fetch never breaks the layout.
+            _pendingWhatsAppUnmatchedCount = 0;
+        }
+    }
 }

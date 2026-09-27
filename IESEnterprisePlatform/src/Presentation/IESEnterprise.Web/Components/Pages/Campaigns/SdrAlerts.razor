@@ -1,0 +1,155 @@
+@page "/campaigns/sdr-alerts"
+@attribute [Authorize]
+@inject IESEnterprise.Web.Services.ApiClient Api
+@inject IESEnterprise.Web.Auth.ICurrentUserContext UserContext
+@inject NotificationService Notifications
+
+<PageTitle>SDR Alerts</PageTitle>
+
+<RadzenStack Gap="1.5rem" Style="max-width:900px;">
+    <RadzenText TextStyle="TextStyle.H4">SDR Alerts</RadzenText>
+
+    <RadzenAlert AlertStyle="AlertStyle.Info" ShowIcon="true" Variant="Variant.Flat" AllowClose="false">
+        Shared queue — alerts here are visible to anyone holding at least one of your roles
+        (@string.Join(", ", _myRoles)), not assigned to you specifically. Marking one read only
+        affects your own view; it stays unread for everyone else until they read it too.
+    </RadzenAlert>
+
+    @if (_myRoles.Count == 0)
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Warning" ShowIcon="true" Variant="Variant.Flat" AllowClose="false">
+            None of your roles are configured to receive SDR alerts, so there's nothing to show here.
+        </RadzenAlert>
+    }
+    else if (_loading)
+    {
+        <RadzenText>Loading...</RadzenText>
+    }
+    else if (_alerts.Count == 0)
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Success" ShowIcon="true" Variant="Variant.Flat" AllowClose="false">
+            You're all caught up — no alerts right now.
+        </RadzenAlert>
+    }
+    else
+    {
+        <RadzenDataGrid Data="_alerts" TItem="IESEnterprise.Web.Services.SdrNotificationDto"
+                        AllowPaging="true" PageSize="25" AllowSorting="true">
+            <Columns>
+                <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.SdrNotificationDto"
+                                      Property="IsRead" Title="" Width="90px" Sortable="false">
+                    <Template Context="row">
+                        @if (row.IsRead)
+                        {
+                            <RadzenBadge BadgeStyle="BadgeStyle.Light" Text="Read" />
+                        }
+                        else
+                        {
+                            <RadzenBadge BadgeStyle="BadgeStyle.Primary" Text="New" />
+                        }
+                    </Template>
+                </RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.SdrNotificationDto"
+                                      Property="Message" Title="Message" />
+                <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.SdrNotificationDto"
+                                      Property="CreatedAt" Title="Received" Width="180px" FormatString="{0:g}" />
+                <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.SdrNotificationDto"
+                                      Title="" Width="140px" Sortable="false" Filterable="false">
+                    <Template Context="row">
+                        @if (!row.IsRead)
+                        {
+                            <RadzenButton Text="Mark Read" Size="ButtonSize.Small"
+                                          ButtonStyle="ButtonStyle.Light"
+                                          Click="@(() => MarkReadAsync(row.SdrNotificationId))" />
+                        }
+                    </Template>
+                </RadzenDataGridColumn>
+            </Columns>
+        </RadzenDataGrid>
+    }
+</RadzenStack>
+
+@code {
+    [CascadingParameter(Name = "ActiveBusinessUnitId")]
+    private Guid ActiveBusinessUnitId { get; set; }
+
+    private Guid _loadedBuId;
+    private bool _loading = true;
+    private List<IESEnterprise.Web.Services.SdrNotificationDto> _alerts = [];
+
+    // DUPLICATED from MainLayout.razor / CreateWorkflowCampaign.razor —
+    // there's no shared service for this small, fixed list yet. If a 4th
+    // place ever needs it, that's the trigger to extract a shared constant/
+    // service rather than duplicating a 3rd time.
+    private static readonly string[] _sdrAlertRoleNames =
+    [
+        "Sales Representative",
+        "Sales Manager / Director",
+        "Lead Generation Specialist",
+        "Customer Service Rep"
+    ];
+    private List<string> _myRoles = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (UserContext is IESEnterprise.Web.Auth.BlazorCurrentUserContext ctx)
+            await ctx.InitialiseAsync();
+
+        _myRoles = _sdrAlertRoleNames.Where(r => UserContext.IsInRole(r)).ToList();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (ActiveBusinessUnitId == Guid.Empty || ActiveBusinessUnitId == _loadedBuId) return;
+        if (!RendererInfo.IsInteractive) return;
+        if (_myRoles.Count == 0) { _loading = false; return; }
+
+        _loadedBuId = ActiveBusinessUnitId;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            var result = await Api.ListMySdrNotificationsAsync(
+                UserContext.TenantId.Value, ActiveBusinessUnitId, UserContext.UserId, _myRoles);
+            // Unread first, then newest — matches the visual priority of a
+            // shared queue (what needs attention, not just what's newest).
+            _alerts = result
+                .OrderBy(a => a.IsRead)
+                .ThenByDescending(a => a.CreatedAt)
+                .ToList();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Failed to load alerts", ex.Message);
+        }
+        finally { _loading = false; }
+    }
+
+    private async Task MarkReadAsync(Guid notificationId)
+    {
+        try
+        {
+            await Api.MarkSdrNotificationReadAsync(
+                notificationId, UserContext.TenantId.Value, ActiveBusinessUnitId, UserContext.UserId);
+
+            // Optimistic local update rather than a full reload — this is a
+            // shared queue, so a full reload could also pick up brand-new
+            // alerts from someone else's step firing in the meantime, which
+            // would reset scroll position/reorder the grid mid-interaction.
+            // Keep it simple: just flip the one row the user acted on.
+            var idx = _alerts.FindIndex(a => a.SdrNotificationId == notificationId);
+            if (idx >= 0)
+            {
+                _alerts[idx] = _alerts[idx] with { IsRead = true };
+            }
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Failed to mark read", ex.Message);
+        }
+    }
+}

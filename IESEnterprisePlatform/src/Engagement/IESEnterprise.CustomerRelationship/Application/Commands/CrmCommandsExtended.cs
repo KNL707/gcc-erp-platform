@@ -136,7 +136,9 @@ public sealed record UpdateContactCommand(
     string LastName,
     string? JobTitle = null,
     string? Email = null,
-    string? Phone = null) : ICommand, IBusinessUnitScoped
+    string? Phone = null,
+    string? WhatsAppNumber = null,
+    bool WhatsAppOptIn = false) : ICommand, IBusinessUnitScoped
 {
     Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
 }
@@ -166,6 +168,8 @@ internal sealed class UpdateContactHandler(
             command.JobTitle,
             email,
             phone);
+
+        contact.SetWhatsAppPreferences(command.WhatsAppNumber, command.WhatsAppOptIn);
 
         await contactRepository.UpdateAsync(contact, ct);
         return Unit.Value;

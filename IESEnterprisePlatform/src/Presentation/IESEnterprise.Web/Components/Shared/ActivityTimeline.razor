@@ -1,4 +1,4 @@
-﻿@using IESEnterprise.Web.Services
+@using IESEnterprise.Web.Services
 @inject IESEnterprise.Web.Services.ApiClient Api
 @inject ICurrentUserContext CurrentUser
 @inject NotificationService Notifications
@@ -15,73 +15,109 @@
                 <RadzenSplitButtonItem Text="Note" Value="Note" Icon="sticky_note_2" />
             </ChildContent>
         </RadzenSplitButton>
+        <RadzenButton Text="Send WhatsApp" Icon="chat" ButtonStyle="ButtonStyle.Success"
+                      Click="@(() => _showWhatsAppCompose = !_showWhatsAppCompose)" />
     </div>
 
-    @if (_loading)
+    @if (_showWhatsAppCompose)
     {
-        <div class="act-loading">
-            <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate"
-                                       Size="ProgressBarCircularSize.Small" />
+        <div class="act-wa-compose">
+            <RadzenTextBox @bind-Value="_waComposeNumber" Placeholder="WhatsApp number (E.164, e.g. +9715xxxxxxx)"
+                           class="act-wa-compose-number" />
+            <RadzenTextArea @bind-Value="_waComposeBody" Placeholder="Message" Rows="2"
+                            class="act-wa-compose-body" />
+            <RadzenButton Text="Send" ButtonStyle="ButtonStyle.Success" Size="ButtonSize.Small"
+                          IsBusy="@_waSending" Click="@SendWhatsAppAsync"
+                          Disabled="@(string.IsNullOrWhiteSpace(_waComposeNumber) || string.IsNullOrWhiteSpace(_waComposeBody))" />
         </div>
     }
-    else if (_activities.Count == 0)
-    {
-        <div class="act-empty">
-            <span class="act-empty-icon">◌</span>
-            No activity yet — log a call, task, or note to get started
-        </div>
-    }
-    else
-    {
-        <div class="act-list">
-            @foreach (var a in _activities)
-            {
-                <div class="act-row @(a.Status == "Completed" ? "act-row-done" : "")">
-                    <span class="act-icon">@KindIcon(a.Type)</span>
-                    <div class="act-body">
-                        <div class="act-subject-row">
-                            <span class="act-subject">@a.Subject</span>
-                            @if (a.Type == "Task" && a.Status == "Open")
-                            {
-                                <RadzenCheckBox TValue="bool" Value="false"
-                                                Change="@(async (bool _) => await CompleteAsync(a.ActivityId))"
-                                                title="Mark complete" />
-                            }
-                            else if (a.Status == "Completed")
-                            {
-                                <span class="act-done-badge">✓ Done</span>
-                            }
-                            else if (a.Status == "Cancelled")
-                            {
-                                <span class="act-cancelled-badge">Cancelled</span>
-                            }
-                        </div>
-                        @if (!string.IsNullOrWhiteSpace(a.Description))
-                        {
-                            <div class="act-desc">@a.Description</div>
-                        }
-                        <div class="act-meta">
-                            <span class="act-avatar" style="background:@AvatarColor(UserDisplay(a.CreatedByUserId))">
-                                @(UserDisplay(a.CreatedByUserId).Length > 0 ? UserDisplay(a.CreatedByUserId)[0].ToString().ToUpper() : "?")
-                            </span>
-                            @UserDisplay(a.CreatedByUserId)
-                            · @TimeAgo(a.OccurredAt ?? a.CreatedAt)
-                            @if (a.Type == "Task" && a.DueAt.HasValue && a.Status == "Open")
-                            {
-                                <span class="@(a.DueAt.Value < DateTimeOffset.UtcNow ? "act-overdue" : "act-due")">
-                                    · due @a.DueAt.Value.ToString("dd MMM")
-                                </span>
-                            }
-                        </div>
-                    </div>
-                </div>
-            }
-        </div>
-    }
+
+    <RadzenDataGrid TItem="ActivityRow" Data="@_rows" IsLoading="@_loading"
+                    AllowSorting="true" AllowFiltering="true"
+                    FilterMode="FilterMode.Advanced"
+                    FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive"
+                    LogicalFilterOperator="LogicalFilterOperator.And"
+                    AllowPaging="true" PageSize="10" PageSizeOptions="@_pageSizes"
+                    ShowPagingSummary="true" PagingSummaryFormat="{0} - {1} of {2} activities"
+                    PagerHorizontalAlign="HorizontalAlign.Left"
+                    AllowColumnResize="true" class="act-grid">
+        <EmptyTemplate>
+            <div class="act-empty">
+                <span class="act-empty-icon">◌</span>
+                No activity yet — log a call, task, or note to get started
+            </div>
+        </EmptyTemplate>
+        <Columns>
+            <RadzenDataGridColumn TItem="ActivityRow" Property="TypeLabel" Title="Type" Width="120px">
+                <Template Context="r">
+                    <span class="act-type"><span class="act-icon">@KindIcon(r.Type)</span>@r.TypeLabel</span>
+                </Template>
+            </RadzenDataGridColumn>
+
+            <RadzenDataGridColumn TItem="ActivityRow" Property="Subject" Title="Subject" MinWidth="160px">
+                <Template Context="r">
+                    <span class="act-subject">@r.Subject</span>
+                </Template>
+            </RadzenDataGridColumn>
+
+            <RadzenDataGridColumn TItem="ActivityRow" Property="Description" Title="Details" MinWidth="160px">
+                <Template Context="r">
+                    <span class="act-desc" title="@r.Description">@(string.IsNullOrWhiteSpace(r.Description) ? "—" : r.Description)</span>
+                </Template>
+            </RadzenDataGridColumn>
+
+            <RadzenDataGridColumn TItem="ActivityRow" Property="Owner" Title="Owner" Width="150px">
+                <Template Context="r">
+                    <span class="act-meta">
+                        <span class="act-avatar" style="background:@AvatarColor(r.Owner)">
+                            @(r.Owner.Length > 0 ? r.Owner[0].ToString().ToUpper() : "?")
+                        </span>
+                        @r.Owner
+                    </span>
+                </Template>
+            </RadzenDataGridColumn>
+
+            <RadzenDataGridColumn TItem="ActivityRow" Property="When" Title="Date" Width="150px"
+                                  FormatString="{0:dd MMM yyyy HH:mm}" SortOrder="SortOrder.Descending" />
+
+            <RadzenDataGridColumn TItem="ActivityRow" Property="DueAt" Title="Due" Width="110px"
+                                  FormatString="{0:dd MMM yyyy}">
+                <Template Context="r">
+                    @if (r.DueAt.HasValue)
+                    {
+                        <span class="@(r.IsOpenTask && r.DueAt.Value < DateTimeOffset.UtcNow ? "act-overdue" : "act-due")">
+                            @r.DueAt.Value.ToString("dd MMM yyyy")
+                        </span>
+                    }
+                    else
+                    {
+                        <span class="act-due">—</span>
+                    }
+                </Template>
+            </RadzenDataGridColumn>
+
+            <RadzenDataGridColumn TItem="ActivityRow" Property="StatusLabel" Title="Status" Width="120px">
+                <Template Context="r">
+                    <span class="act-status act-status-@r.StatusLabel.ToLowerInvariant()">@r.StatusLabel</span>
+                </Template>
+            </RadzenDataGridColumn>
+
+            <RadzenDataGridColumn TItem="ActivityRow" Title="Actions" Width="80px"
+                                  Sortable="false" Filterable="false" TextAlign="TextAlign.Center">
+                <Template Context="r">
+                    @if (r.IsOpenTask)
+                    {
+                        <RadzenButton Icon="check_circle" ButtonStyle="ButtonStyle.Success" Variant="Variant.Flat"
+                                      Size="ButtonSize.Small" title="Mark complete"
+                                      Click="@(async () => await CompleteAsync(r.ActivityId))" />
+                    }
+                </Template>
+            </RadzenDataGridColumn>
+        </Columns>
+    </RadzenDataGrid>
 </div>
 
 @* ── Log Activity dialog — one shared form, fields adapt to the selected kind ──  <RadzenDialog />*@
-
 
 <style>
     .act-timeline-shell {
@@ -93,12 +129,23 @@
     .act-toolbar {
         display: flex;
         justify-content: flex-end;
+        gap: .5rem;
     }
 
-    .act-loading {
+    .act-wa-compose {
         display: flex;
-        justify-content: center;
-        padding: 1.5rem 0;
+        gap: .5rem;
+        align-items: flex-start;
+        padding: .5rem 0;
+        border-bottom: 1px solid var(--rz-border-disabled-color);
+    }
+
+    .act-wa-compose-number {
+        flex: 0 0 220px;
+    }
+
+    .act-wa-compose-body {
+        flex: 1;
     }
 
     .act-empty {
@@ -116,76 +163,64 @@
         opacity: .6;
     }
 
-    .act-list {
-        display: flex;
-        flex-direction: column;
-        gap: .1rem;
+    .act-grid {
+        width: 100%;
     }
 
-    .act-row {
-        display: flex;
-        gap: .65rem;
-        padding: .65rem 0;
-        border-bottom: 1px solid var(--rz-border-disabled-color);
-    }
-
-        .act-row:last-child {
-            border-bottom: none;
-        }
-
-    .act-row-done {
-        opacity: .65;
+    .act-type {
+        display: inline-flex;
+        align-items: center;
+        gap: .4rem;
+        font-size: .82rem;
+        white-space: nowrap;
     }
 
     .act-icon {
-        font-size: 1.05rem;
-        line-height: 1.4;
-        width: 1.4rem;
-        text-align: center;
-        flex-shrink: 0;
-    }
-
-    .act-body {
-        flex: 1;
-        min-width: 0;
-    }
-
-    .act-subject-row {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: .5rem;
+        font-size: 1rem;
+        line-height: 1;
     }
 
     .act-subject {
         font-weight: 600;
-        font-size: .88rem;
+        font-size: .86rem;
     }
 
     .act-desc {
+        display: block;
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
         font-size: .8rem;
         color: var(--rz-text-secondary-color);
-        margin-top: .15rem;
     }
 
-    .act-done-badge {
-        font-size: .72rem;
-        color: #16a34a;
-        font-weight: 600;
+    .act-status {
+        display: inline-block;
+        font-size: .68rem;
+        font-weight: 700;
+        padding: .1rem .55rem;
+        border-radius: 999px;
+        text-transform: uppercase;
+        letter-spacing: .02em;
+        background: var(--rz-base-200, #e5e7eb);
+        color: var(--rz-text-secondary-color);
     }
 
-    .act-cancelled-badge {
-        font-size: .72rem;
-        color: var(--rz-text-disabled-color);
-        font-style: italic;
-    }
+    .act-status-open { background: #fef3c7; color: #b45309; }
+    .act-status-done { background: #dcfce7; color: #16a34a; }
+    .act-status-cancelled { background: var(--rz-base-200, #e5e7eb); color: var(--rz-text-disabled-color); }
+    .act-status-sent { background: #e0e7ff; color: #4338ca; }
+    .act-status-delivered { background: #dbeafe; color: #1d4ed8; }
+    .act-status-read { background: #dcfce7; color: #16a34a; }
+    .act-status-received { background: #cffafe; color: #0e7490; }
+    .act-status-failed { background: #fee2e2; color: #dc2626; }
 
     .act-meta {
-        display: flex;
+        display: inline-flex;
         align-items: center;
-        gap: .3rem;
-        margin-top: .3rem;
-        font-size: .74rem;
+        gap: .4rem;
+        font-size: .78rem;
         color: var(--rz-text-secondary-color);
     }
 
@@ -221,12 +256,22 @@
 
     private bool _loading = true;
     private List<ActivityResponse> _activities = [];
+    private List<ActivityRow> _rows = [];
+    private readonly int[] _pageSizes = [5, 10, 25, 50];
+
+    // Flat view-model for the grid: resolves owner name / labels up front so
+    // sort + filter operate on real properties (Owner name isn't on the DTO).
+    private sealed record ActivityRow(
+        Guid ActivityId, string Type, string TypeLabel, string Subject, string? Description,
+        string Owner, DateTimeOffset When, DateTimeOffset? DueAt, string StatusLabel, bool IsOpenTask);
     private readonly Dictionary<Guid, string> _userNameCache = new();
 
-    // Guards against re-fetching every render when this component is reused
-    // across different related entities without a full remount (no @key
-    // forcing recreation on the host page).
     private Guid _loadedRelatedEntityId;
+
+    private bool _showWhatsAppCompose;
+    private string _waComposeNumber = string.Empty;
+    private string _waComposeBody = string.Empty;
+    private bool _waSending;
 
     private static readonly string[] AvatarPalette =
         ["#6366f1", "#0ea5e9", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6", "#ec4899", "#14b8a6"];
@@ -250,6 +295,7 @@
             _activities = result?.ToList() ?? [];
             foreach (var userId in _activities.Select(a => a.CreatedByUserId).Distinct())
                 await ResolveUserNameAsync(userId);
+            _rows = _activities.Select(ToRow).ToList();
         }
         catch (Exception ex)
         {
@@ -259,6 +305,25 @@
         {
             _loading = false;
         }
+    }
+
+    private ActivityRow ToRow(ActivityResponse a)
+    {
+        var isOpenTask = a.Type == "Task" && a.Status == "Open";
+        var status = a.Type == "WhatsAppMessage"
+            ? (a.Direction == "Inbound"
+                ? "Received"
+                : (string.IsNullOrWhiteSpace(a.DeliveryStatus) ? "Sent" : a.DeliveryStatus!))
+            : a.Status switch { "Completed" => "Done", _ => a.Status };
+
+        return new ActivityRow(
+            a.ActivityId, a.Type,
+            a.Type == "WhatsAppMessage" ? "WhatsApp" : a.Type,
+            a.Subject, a.Description,
+            UserDisplay(a.CreatedByUserId),
+            a.OccurredAt ?? a.CreatedAt,
+            a.Type == "Task" ? a.DueAt : null,
+            status, isOpenTask);
     }
 
     private async Task CompleteAsync(Guid activityId)
@@ -274,13 +339,37 @@
         }
     }
 
+    private async Task SendWhatsAppAsync()
+    {
+        _waSending = true;
+        try
+        {
+            await Api.SendWhatsAppMessageAsync(
+                TenantId, BusinessUnitId, RelatedEntityType, RelatedEntityId,
+                _waComposeNumber.Trim(), _waComposeBody.Trim(), CurrentUser.UserId);
+
+            _waComposeBody = string.Empty;
+            _showWhatsAppCompose = false;
+            Notifications.Notify(NotificationSeverity.Success, "WhatsApp message sent.");
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Send failed", ex.Message);
+        }
+        finally
+        {
+            _waSending = false;
+        }
+    }
+
     // ── Log dialog ───────────────────────────────────────────────────────────
 
     private async Task OpenLogDialog(ActivityKind kind)
     {
         var result = await DialogService.OpenAsync<LogActivityDialog>(
             $"Log {kind}",
-            new Dictionary<string, object?>   // ← was Dictionary<string, object>
+            new Dictionary<string, object?>
             {
             { "Kind", kind },
             { "TenantId", TenantId },
@@ -316,8 +405,6 @@
 
     private static string ShortGuid(Guid id) => id.ToString()[..8];
 
-    // Copied verbatim from LeadQualify.razor — confirmed the only existing
-    // avatar-color logic anywhere in the codebase (its own comment says so).
     private static string AvatarColor(string seed)
     {
         if (string.IsNullOrEmpty(seed)) return AvatarPalette[0];
@@ -326,32 +413,16 @@
         return AvatarPalette[hash % AvatarPalette.Length];
     }
 
-    // No "time ago" helper exists anywhere in this codebase (confirmed by
-    // search across LeadQualify/OpportunityDetail/AccountList/ContactList) —
-    // this is new, local to this component only.
-    private static string TimeAgo(DateTimeOffset when)
-    {
-        var span = DateTimeOffset.UtcNow - when;
-        if (span.TotalMinutes < 1) return "just now";
-        if (span.TotalMinutes < 60) return $"{(int)span.TotalMinutes}m ago";
-        if (span.TotalHours < 24) return $"{(int)span.TotalHours}h ago";
-        if (span.TotalDays < 7) return $"{(int)span.TotalDays}d ago";
-        return when.ToString("dd MMM yyyy");
-    }
-
     private static string KindIcon(string type) => type switch
     {
         "Task" => "☑",
         "Call" => "📞",
         "Meeting" => "👥",
         "Note" => "📝",
+        "WhatsAppMessage" => "💬",
         _ => "•"
     };
 
-    // Main button click passes null (default action = Task); a dropdown item
-    // click passes that specific RadzenSplitButtonItem. Previously this was
-    // hardcoded to ActivityKind.Task regardless of which item was clicked —
-    // that's why every log dialog showed "Log Task" no matter what was selected.
     private async Task OnLogActivityClick(RadzenSplitButtonItem? item)
     {
         var kind = item?.Value switch

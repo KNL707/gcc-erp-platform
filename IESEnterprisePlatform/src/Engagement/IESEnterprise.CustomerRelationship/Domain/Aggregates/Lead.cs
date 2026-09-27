@@ -313,6 +313,48 @@ public sealed class Lead : AggregateRoot<LeadId>
             opportunityTitle, BusinessUnitId, DateTimeOffset.UtcNow,
             estimatedValue, ReadinessScore, PurchaseLikelihood?.ToString()));
     }
+
+    /// <summary>
+    /// Reassigns this Lead to a different Account as a consequence of an
+    /// Account merge. Distinct from LinkAccount() — that method throws if
+    /// AccountId is already set (first-time link only); this explicitly
+    /// REPLACES an existing AccountId and raises an event, since it represents
+    /// a real change to the Lead's provenance, not an initial association.
+    /// </summary>
+    public void ReassignAccount(AccountId newAccountId)
+    {
+        if (AccountId is null)
+            throw new CrmDomainException($"Lead '{Id}' has no Account to reassign — use LinkAccount() instead.");
+        if (newAccountId.Value == AccountId.Value)
+            throw new CrmDomainException($"Lead '{Id}' is already assigned to Account '{newAccountId}'.");
+
+        var previousAccountId = AccountId.Value;
+        AccountId = newAccountId;
+
+        RaiseDomainEvent(new LeadReassigned(
+            Id.Value, TenantId.Value, previousAccountId, newAccountId.Value, DateTimeOffset.UtcNow));
+    }
+
+    /// <summary>
+    /// Reassigns this Lead to a different Contact as a consequence of a
+    /// Contact merge (Track 7 — DD-2.5). Mirrors ReassignAccount's reasoning:
+    /// distinct from LinkContact() (first-time link only, throws if already
+    /// set) — this explicitly replaces an existing ContactId and raises an
+    /// event, since it represents a real provenance change, not an initial link.
+    /// </summary>
+    public void ReassignContact(ContactId newContactId)
+    {
+        if (ContactId is null)
+            throw new CrmDomainException($"Lead '{Id}' has no Contact to reassign — use LinkContact() instead.");
+        if (newContactId.Value == ContactId.Value)
+            throw new CrmDomainException($"Lead '{Id}' is already assigned to Contact '{newContactId}'.");
+
+        var previousContactId = ContactId.Value;
+        ContactId = newContactId;
+
+        RaiseDomainEvent(new LeadContactReassigned(
+            Id.Value, TenantId.Value, previousContactId, newContactId.Value, DateTimeOffset.UtcNow));
+    }
 }
 
 public enum LeadStatus

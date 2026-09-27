@@ -907,8 +907,7 @@
          "Other"];
 
     private bool CanDeleteAttachments =>
-        UserContext.IsInRole("EnterpriseAdministrator") || UserContext.IsInRole("Security Administrator")
-        || UserContext.IsInRole("Sales Manager / Director") || UserContext.IsInRole("Sales Representative");
+    UserContext.HasPermission("Opportunity:DeleteAttachments");
 
     protected override async Task OnTenantLoadAsync() => await LoadAsync();
 

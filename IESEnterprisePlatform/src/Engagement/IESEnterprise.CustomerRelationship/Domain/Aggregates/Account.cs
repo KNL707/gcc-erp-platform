@@ -148,4 +148,32 @@ public sealed class Account : AggregateRoot<AccountId>
         RaiseDomainEvent(new AccountDeactivated(
             Id.Value, TenantId.Value, Name, DateTimeOffset.UtcNow));
     }
+
+    public Guid? MergedIntoAccountId { get; private set; }
+
+    /// <summary>
+    /// Marks this Account as merged into a survivor. Sets IsActive=false
+    /// directly (not via Deactivate()) — deliberate: Deactivate() raises its
+    /// own AccountDeactivated event whose downstream contract (per v9's
+    /// cross-context map) is "suspend open pipeline entries for THIS account."
+    /// After a merge, this account's Opportunities have already been
+    /// re-pointed to the survivor by the same handler, so firing that event
+    /// here would be misleading (there's nothing left to suspend) — flagging
+    /// this as an explicit decision, not an oversight, in case product wants
+    /// AccountDeactivated fired anyway for audit-trail completeness.
+    /// </summary>
+    public void MarkMergedInto(Guid survivorAccountId, string survivorAccountName)
+    {
+        if (MergedIntoAccountId is not null)
+            throw new CrmDomainException($"Account '{Id}' has already been merged.");
+        if (survivorAccountId == Id.Value)
+            throw new CrmDomainException("An account cannot be merged into itself.");
+
+        MergedIntoAccountId = survivorAccountId;
+        IsActive = false;
+        LastModifiedAt = DateTimeOffset.UtcNow;
+
+        RaiseDomainEvent(new AccountMerged(
+            Id.Value, TenantId.Value, survivorAccountId, survivorAccountName, DateTimeOffset.UtcNow));
+    }
 }

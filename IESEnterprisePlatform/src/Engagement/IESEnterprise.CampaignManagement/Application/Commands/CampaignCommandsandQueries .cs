@@ -31,7 +31,14 @@ public sealed record CreateSingleSendCampaignCommand(
     Guid SegmentId,
     string VariantATemplateId,
     decimal VariantASplitRatio,
-    string VariantALabel)
+    string VariantALabel,
+    string Channel = "Email",
+    string? WhatsAppTemplateName = null,
+    string? WhatsAppTemplateLanguageCode = null,
+    List<string>? WhatsAppTemplateBodyParameters = null,
+    // MM-3 — appended last, optional, rule 5.24.
+    decimal? BudgetAmount = null,
+    string? BudgetCurrency = null)
     : ICommand<Guid>, IBusinessUnitScoped;
 
 [Permission("Campaign:Manage")]
@@ -118,7 +125,10 @@ public sealed record SingleSendCampaignDto(
     Guid SegmentId,
     DateTimeOffset? ScheduledAt,
     string? WinningLabel,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt,
+    // MM-3 — appended last, optional, rule 5.24.
+    decimal? BudgetAmount = null,
+    string? BudgetCurrency = null);
 
 public sealed record WorkflowCampaignDto(
     Guid Id,
@@ -169,15 +179,6 @@ public sealed record WorkflowCampaignDetailDto(
     DateTimeOffset CreatedAt,
     IReadOnlyList<WorkflowStepDto> Steps,
     IReadOnlyList<StepTransitionDto> Transitions);
-// Resume — symmetric to PauseWorkflowCampaignCommand(handler already exists
-// in CampaignCommandHandlers.cs as PauseWorkflowCampaignHandler — add Resume
-// handler alongside it, calling campaign.Resume()).
-[Permission("Campaign:Manage")]
-public sealed record ResumeWorkflowCampaignCommand(
-    Guid TenantId,
-    Guid BusinessUnitId,
-    Guid WorkflowCampaignId)
-    : ICommand, IBusinessUnitScoped;
 
 // Delete Draft workflow — only valid while Status == Draft.
 // Domain method: campaign.Delete() or simply remove from repo.
@@ -186,6 +187,16 @@ public sealed record DeleteWorkflowCampaignCommand(
     Guid TenantId,
     Guid BusinessUnitId,
     Guid WorkflowCampaignId)
+    : ICommand, IBusinessUnitScoped;
+
+// Remove a step (and the transitions touching it) from a Draft workflow.
+// Only valid while Status == Draft — enforced by WorkflowCampaign.RemoveStep().
+[Permission("Campaign:Manage")]
+public sealed record RemoveWorkflowStepCommand(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid WorkflowCampaignId,
+    Guid StepId)
     : ICommand, IBusinessUnitScoped;
 
 // ── Missing SingleSend Commands ───────────────────────────────────────────────
@@ -214,7 +225,10 @@ public sealed record UpdateSingleSendCampaignCommand(
     Guid BusinessUnitId,
     Guid SingleSendCampaignId,
     string Name,
-    DateTimeOffset? ScheduledAt)
+    DateTimeOffset? ScheduledAt,
+    // MM-3 — appended last, optional, rule 5.24.
+    decimal? BudgetAmount = null,
+    string? BudgetCurrency = null)
     : ICommand, IBusinessUnitScoped;
 
 // ── Missing Segment Commands ──────────────────────────────────────────────────
@@ -251,13 +265,19 @@ public sealed record GetSingleSendCampaignQuery(
 // NOTE: SingleSendCampaignDetailDto must also be declared here (Application layer)
 // to avoid a cross-layer reference to the ApiClient DTO.
 // Copy the record from ApiClient.cs into this file:
-
 public sealed record SingleSendCampaignDetailDto(
     Guid Id, string Name, string Status, bool IsAbTest,
     Guid SegmentId, string? SegmentName,
     DateTimeOffset? ScheduledAt, DateTimeOffset CreatedAt,
     string VariantATemplateId, string VariantALabel, decimal VariantASplitRatio,
-    string? VariantBTemplateId, string? VariantBLabel, decimal? VariantBSplitRatio);
+    string? VariantBTemplateId, string? VariantBLabel, decimal? VariantBSplitRatio,
+    string Channel = "Email",
+    string? WhatsAppTemplateName = null,
+    string? WhatsAppTemplateLanguageCode = null,
+    IReadOnlyList<string>? WhatsAppTemplateBodyParameters = null,
+    // MM-3 — appended last, optional, rule 5.24.
+    decimal? BudgetAmount = null,
+    string? BudgetCurrency = null);
 //
 // Then update ApiClient.cs to use DateTimeOffset? (not DateTime?) to match.
 
@@ -309,7 +329,7 @@ public sealed record EmailTemplateDetailDto(
 /// ContactId, captured at add-time from whatever the caller already has in
 /// hand (e.g. a CRM contact picker) — see SegmentMember.cs for why this is
 /// denormalized rather than looked up at send time.</summary>
-public sealed record SegmentMemberInput(Guid ContactId, string? Email);
+public sealed record SegmentMemberInput(Guid ContactId, string? Email, string? WhatsAppNumber = null);
 
 [Permission("Segment:Manage")]
 public sealed record AddSegmentMembersCommand(
@@ -325,9 +345,7 @@ public sealed record RemoveSegmentMemberCommand(
 public sealed record GetSegmentMembersQuery(Guid TenantId, Guid CampaignSegmentId)
     : IQuery<IReadOnlyList<SegmentMemberDto>>;
 
-public sealed record SegmentMemberDto(Guid ContactId, string? Email, DateTimeOffset AddedAt);
-
-// ── Send status — Session 2 (Send Engine) ─────────────────────────────────────
+public sealed record SegmentMemberDto(Guid ContactId, string? Email, DateTimeOffset AddedAt, string? WhatsAppNumber = null);
 
 [Permission("Campaign:Read")]
 public sealed record GetCampaignSendStatusQuery(Guid TenantId, Guid SingleSendCampaignId)
@@ -335,3 +353,108 @@ public sealed record GetCampaignSendStatusQuery(Guid TenantId, Guid SingleSendCa
 
 public sealed record CampaignSendStatusDto(
     int Total, int Queued, int Sent, int Failed);
+
+// ── Campaign Performance (Email Tracking — Resend) ───────────────────────────
+// Single Send only. RecipientCount = max(segment member count, attempt count) —
+// a contact removed from the segment after sending still has an attempt row
+// and must not be under-counted. TrackingApplicable is false for
+// Channel == WhatsApp: Resend never sees those sends, so every engagement
+// field would otherwise render a truthful-looking but meaningless 0%.
+
+[Permission("Campaign:Read")]
+public sealed record GetCampaignPerformanceQuery(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid SingleSendCampaignId)
+    : IQuery<CampaignPerformanceDto?>, IBusinessUnitScoped;
+
+public sealed record CampaignPerformanceDto(
+    Guid CampaignId,
+    string CampaignName,
+    string Status,
+    string Channel,
+    bool IsAbTest,
+    bool TrackingApplicable,
+    int RecipientCount,
+    int SentCount,
+    int FailedCount,
+    int QueuedCount,
+    int DeliveredCount,
+    int UniqueOpenCount,
+    int UniqueClickCount,
+    int TotalClickCount,
+    int BouncedCount,
+    int ComplainedCount,
+    decimal OpenRate,
+    decimal ClickRate,
+    decimal BounceRate,
+    decimal ComplaintRate,
+    IReadOnlyList<CampaignRecipientRowDto> Rows,
+    IReadOnlyList<CampaignTopLinkDto> TopLinks,
+    IReadOnlyList<CampaignVariantPerformanceDto>? Variants);
+
+public sealed record CampaignRecipientRowDto(
+    Guid ContactId,
+    string? Email,
+    string? VariantLabel,
+    string Status,
+    DateTimeOffset? SentAt,
+    DateTimeOffset? DeliveredAt,
+    DateTimeOffset? OpenedAt,
+    int OpenCount,
+    DateTimeOffset? ClickedAt,
+    int ClickCount,
+    string? LastClickUrl,
+    DateTimeOffset? BouncedAt,
+    string? BounceReason,
+    string? ErrorMessage);
+
+public sealed record CampaignTopLinkDto(string LinkUrl, int ClickCount);
+
+public sealed record CampaignVariantPerformanceDto(
+    string VariantLabel,
+    int SentCount,
+    int UniqueOpenCount,
+    int UniqueClickCount,
+    decimal OpenRate,
+    decimal ClickRate);
+
+// ── SDR Notifications (Option B — per-user read tracking) ───────────────────
+// ADD THIS SECTION to wherever CampaignManagement's existing
+// [Context]CommandsAndQueries.cs file lives (not a new file if that's the
+// established convention — I don't have that file's current content, so
+// this is presented standalone; merge in rather than creating a second file
+// if a naming collision would result).
+
+public sealed record SdrNotificationDto(
+    Guid SdrNotificationId, Guid ContactId, string Message, DateTimeOffset CreatedAt, bool IsRead);
+
+// ⚠️ PERMISSION GAP — READ BEFORE DEPLOYING:
+// None of the 4 target roles (Sales Representative, Sales Manager / Director,
+// Lead Generation Specialist, Customer Service Rep) currently hold
+// "Campaign:ViewSdrNotifications" in their seeded Permissions set — 3 of the
+// 4 (all but Lead Generation Specialist) have ZERO Campaign:* permissions at
+// all today. This attribute is required for the architecture test
+// (All_commands_must_have_PermissionAttribute) to pass, but if
+// AuthorisationBehaviour actually enforces it at runtime, NO ONE can call
+// this until SystemRoleSeeder (or the roles directly) grants
+// "Campaign:ViewSdrNotifications" to all 4 roles. This was NOT done as part
+// of this change — it needs its own deliberate role-seeding update.
+
+[Permission("Campaign:ViewSdrNotifications")]
+public sealed record GetMySdrNotificationsQuery(
+    Guid TenantId, Guid BusinessUnitId, Guid UserId, IReadOnlyList<string> UserRoles)
+    : IQuery<IReadOnlyList<SdrNotificationDto>>;
+
+[Permission("Campaign:ViewSdrNotifications")]
+public sealed record GetUnreadSdrNotificationCountQuery(
+    Guid TenantId, Guid BusinessUnitId, Guid UserId, IReadOnlyList<string> UserRoles)
+    : IQuery<int>;
+
+[Permission("Campaign:ViewSdrNotifications")]
+public sealed record MarkSdrNotificationReadCommand(
+    Guid TenantId, Guid BusinessUnitId, Guid SdrNotificationId, Guid UserId)
+    : ICommand, IBusinessUnitScoped
+{
+    Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
+}

@@ -62,7 +62,18 @@ else
                     <RadzenButton Text="Activate" Icon="play_arrow"
                                   ButtonStyle="ButtonStyle.Success" Size="ButtonSize.Small"
                                   IsBusy="_activating" Click="@ActivateAsync" />
+                    <RadzenButton Text="Edit" Icon="edit" ButtonStyle="ButtonStyle.Secondary"
+                                  Click="@(() => Nav.NavigateTo($"/campaigns/create/workflow?campaignId={_campaign.Id}"))" />
                 }
+                @if (_campaign.Status == "Paused")
+                {
+                    <RadzenButton Text="Resume" Icon="play_arrow"
+                                  ButtonStyle="ButtonStyle.Success" Size="ButtonSize.Small"
+                                  IsBusy="_resuming" Click="@ResumeAsync" />
+                }
+                <RadzenButton Text="View Performance" Icon="insights"
+                              ButtonStyle="ButtonStyle.Info" Variant="Variant.Outlined" Size="ButtonSize.Small"
+                              Click="@(() => Nav.NavigateTo($"/campaigns/{CampaignId}/performance"))" />
             </RadzenStack>
         </RadzenStack>
 
@@ -369,6 +380,7 @@ else
     private List<IESEnterprise.Web.Services.WorkflowStepDto>      _orderedSteps = [];
     private bool _loading;
     private bool _activating;
+    private bool _resuming;
 
     protected override async Task OnInitializedAsync()
     {
@@ -416,6 +428,28 @@ else
             Notifications.Notify(NotificationSeverity.Error, "Activation failed", ex.Message);
         }
         finally { _activating = false; }
+    }
+
+    private async Task ResumeAsync()
+    {
+        _resuming = true;
+        try
+        {
+            await Api.ResumeWorkflowCampaignAsync(
+                new IESEnterprise.Web.Services.ResumeWorkflowCampaignRequest(
+                    UserContext.TenantId.Value,
+                    ActiveBusinessUnitId,
+                    CampaignId));
+
+            Notifications.Notify(NotificationSeverity.Success, "Resumed",
+                "Campaign is active again and accepting enrollments.");
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Resume failed", ex.Message);
+        }
+        finally { _resuming = false; }
     }
 
     // ── Step selection ────────────────────────────────────────────────────────

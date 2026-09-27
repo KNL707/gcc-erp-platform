@@ -2,6 +2,7 @@
 using IESEnterprise.AiOrchestration.Application.Queries;
 using IESEnterprise.Api.Endpoints;
 using IESEnterprise.CampaignManagement.Application.Commands;
+using IESEnterprise.CustomerRelationship.Application.Queries;
 using IESEnterprise.McpServer.Services;
 using IESEnterprise.SalesManagement.Application.Commands;
 using IESEnterprise.SalesManagement.Application.Queries;
@@ -32,7 +33,7 @@ public sealed class ApiClient
         Converters = { new JsonStringEnumConverter() }
     };
 
-        public ApiClient(IHttpClientFactory factory, TenantSlugAccessor slugAccessor, BearerTokenAccessor tokenAccessor)
+    public ApiClient(IHttpClientFactory factory, TenantSlugAccessor slugAccessor, BearerTokenAccessor tokenAccessor)
     {
         _http = factory.CreateClient("api");
         _httpHeavy = factory.CreateClient("api-heavy"); // <-- NEW: Resolve the heavy client
@@ -56,7 +57,7 @@ public sealed class ApiClient
             new RejectAiWorkflowRunRequest(tenantId, tenantSlug, businessUnitId, reason), ct);
     public Task<IReadOnlyList<AiWorkflowRunSummaryDto>?> ListMyAiWorkflowRunsAsync(Guid tenantId, string tenantSlug, Guid userId, CancellationToken ct = default) =>
         GetAsync<IReadOnlyList<AiWorkflowRunSummaryDto>>($"/api/ai/workflows?tenantId={tenantId}&tenantSlug={Uri.EscapeDataString(tenantSlug)}&requestedByUserId={userId}", ct);
-    
+
     // ── Helpers ───────────────────────────────────────────────────────────────
 
     private void AddTenantHeader(HttpRequestMessage request)
@@ -71,8 +72,49 @@ public sealed class ApiClient
                 new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
     }
 
-    private async Task<T?> GetAsync<T>(string url, CancellationToken ct = default)
-    where T : class
+    // Replaces the bare response.EnsureSuccessStatusCode() used to be called
+    // everywhere in this file. That method's own exception message is just
+    // "Response status code does not indicate success: 400 (Bad Request)."
+    // — it never reads the response body, so the Api's global exception
+    // handler (Program.cs's app.UseExceptionHandler(...)) already returns a
+    // clean { title, status, detail } JSON body on every *DomainException
+    // (e.g. "Cannot mark as Closed Won: at least one document tagged
+    // 'Negotiation' must be uploaded..."), but every Razor page's catch
+    // block was only ever able to show the generic HTTP status text instead
+    // of that real message. This reads `detail` when present and throws
+    // with THAT as the exception's own Message, so every existing
+    // `catch (Exception ex) { Notifications.Notify(..., ex.Message); }`
+    // pattern already used throughout this codebase picks up the real
+    // message with zero changes needed on the Razor side.
+    private static async Task EnsureSuccessOrThrowAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        if (response.IsSuccessStatusCode) return;
+
+        string? detail = null;
+        try
+        {
+            var problem = await response.Content.ReadFromJsonAsync<ApiProblemDetail>(cancellationToken: ct);
+            detail = problem?.Detail;
+        }
+        catch
+        { /* body wasn't the expected problem+json shape (e.g. a raw 401/404 with
+                   no body) — fall through to the generic status-based message below */
+        }
+
+        throw new InvalidOperationException(
+            !string.IsNullOrWhiteSpace(detail)
+                ? detail
+                : $"Request failed ({(int)response.StatusCode} {response.ReasonPhrase}).");
+    }
+
+    // Matches Program.cs's UseExceptionHandler shape exactly:
+    // new { title = "...", status = 400, detail = ex.Message }
+    // Only Detail is actually needed here — Title/Status aren't currently
+    // surfaced anywhere in the UI, so they're omitted rather than modeled
+    // and left unused.
+    private sealed record ApiProblemDetail([property: JsonPropertyName("detail")] string? Detail);
+
+    private async Task<T?> GetAsync<T>(string url, CancellationToken ct = default) where T : class
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
         AddTenantHeader(request);
@@ -81,7 +123,7 @@ public sealed class ApiClient
         if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
             return null;
 
-        response.EnsureSuccessStatusCode();
+        await EnsureSuccessOrThrowAsync(response, ct);
         return await response.Content.ReadFromJsonAsync<T>(_json, ct);
     }
 
@@ -95,7 +137,7 @@ public sealed class ApiClient
         };
         AddTenantHeader(request);
         var response = await _http.SendAsync(request, ct);
-        response.EnsureSuccessStatusCode();
+        await EnsureSuccessOrThrowAsync(response, ct);
         return await response.Content.ReadFromJsonAsync<TResult>(_json, ct);
     }
     private async Task<TResult?> PostAsync<TCommand, TResult>(
@@ -108,7 +150,7 @@ public sealed class ApiClient
         };
         AddTenantHeader(request);
         var response = await _http.SendAsync(request, ct);
-        response.EnsureSuccessStatusCode();
+        await EnsureSuccessOrThrowAsync(response, ct);
         return await response.Content.ReadFromJsonAsync<TResult>(_json, ct);
     }
 
@@ -125,7 +167,7 @@ public sealed class ApiClient
         };
         AddTenantHeader(request);
         var response = await _http.SendAsync(request, ct);
-        response.EnsureSuccessStatusCode();
+        await EnsureSuccessOrThrowAsync(response, ct);
         return await response.Content.ReadFromJsonAsync<TResult>(_json, ct);
     }
 
@@ -138,7 +180,7 @@ public sealed class ApiClient
         };
         AddTenantHeader(request);
         var response = await _http.SendAsync(request, ct);
-        response.EnsureSuccessStatusCode();
+        await EnsureSuccessOrThrowAsync(response, ct);
     }
 
     private async Task PutAsync<TCommand>(
@@ -150,7 +192,7 @@ public sealed class ApiClient
         };
         AddTenantHeader(request);
         var response = await _http.SendAsync(request, ct);
-        response.EnsureSuccessStatusCode();
+        await EnsureSuccessOrThrowAsync(response, ct);
     }
     private async Task<TResult> PutStructAsync<TCommand, TResult>(
        string url, TCommand command, CancellationToken ct = default)
@@ -162,7 +204,7 @@ public sealed class ApiClient
         };
         AddTenantHeader(request);
         var response = await _http.SendAsync(request, ct);
-        response.EnsureSuccessStatusCode();
+        await EnsureSuccessOrThrowAsync(response, ct);
         return await response.Content.ReadFromJsonAsync<TResult>(_json, ct);
     }
 
@@ -180,7 +222,7 @@ public sealed class ApiClient
         };
         AddTenantHeader(request);
         var response = await _http.SendAsync(request, ct);
-        response.EnsureSuccessStatusCode();
+        await EnsureSuccessOrThrowAsync(response, ct);
         return await response.Content.ReadFromJsonAsync<TResult>(_json, ct);
     }
     private async Task DeleteAsync(string url, CancellationToken ct = default)
@@ -188,7 +230,7 @@ public sealed class ApiClient
         using var request = new HttpRequestMessage(HttpMethod.Delete, url);
         AddTenantHeader(request);
         var response = await _http.SendAsync(request, ct);
-        response.EnsureSuccessStatusCode();
+        await EnsureSuccessOrThrowAsync(response, ct);
     }
 
     // =========================================================================
@@ -499,7 +541,7 @@ public sealed class ApiClient
         };
         AddTenantHeader(request);
         var response = await _http.SendAsync(request, ct);
-        response.EnsureSuccessStatusCode();
+        await EnsureSuccessOrThrowAsync(response, ct);
         return await response.Content.ReadFromJsonAsync<BulkImportResultDto>(_json, ct);
     }
 
@@ -508,7 +550,7 @@ public sealed class ApiClient
         using var request = new HttpRequestMessage(HttpMethod.Get, "/api/crm/accounts/bulk-import/template");
         AddTenantHeader(request);
         var response = await _http.SendAsync(request, ct);
-        response.EnsureSuccessStatusCode();
+        await EnsureSuccessOrThrowAsync(response, ct);
         return await response.Content.ReadAsStringAsync(ct);
     }
 
@@ -537,14 +579,22 @@ public sealed class ApiClient
         CreateContactApiRequest request, CancellationToken ct = default) =>
         PostStructAsync<CreateContactApiRequest, Guid>(
             $"/api/crm/accounts/{accountId}/contacts",
-            new CreateContactApiRequest(tenantId, businessUnitId, request.FirstName,
-                request.LastName, request.JobTitle, request.Email, request.Phone, request.IsPrimary), ct);
+            new CreateContactApiRequest(
+                TenantId: tenantId, BusinessUnitId: businessUnitId,
+                FirstName: request.FirstName, LastName: request.LastName,
+                JobTitle: request.JobTitle, Email: request.Email, Phone: request.Phone,
+                IsPrimary: request.IsPrimary,
+                WhatsAppNumber: request.WhatsAppNumber, WhatsAppOptIn: request.WhatsAppOptIn), ct);
+
 
     public Task UpdateContactAsync(Guid tenantId, Guid businessUnitId, Guid id,
         UpdateContactApiRequest request, CancellationToken ct = default) =>
         PutAsync($"/api/crm/contacts/{id}",
-            new UpdateContactApiRequest(tenantId, businessUnitId, request.FirstName,
-                request.LastName, request.JobTitle, request.Email, request.Phone), ct);
+            new UpdateContactApiRequest(
+                TenantId: tenantId, BusinessUnitId: businessUnitId,
+                FirstName: request.FirstName, LastName: request.LastName,
+                JobTitle: request.JobTitle, Email: request.Email, Phone: request.Phone,
+                WhatsAppNumber: request.WhatsAppNumber, WhatsAppOptIn: request.WhatsAppOptIn), ct);
 
     public Task<IReadOnlyList<ContactSummaryDto>?> ListContactsAsync(
         Guid tenantId, Guid businessUnitId, CancellationToken ct = default)
@@ -674,7 +724,7 @@ public sealed class ApiClient
         };
         AddTenantHeader(request);
         var response = await _http.SendAsync(request, ct);
-        response.EnsureSuccessStatusCode();
+        await EnsureSuccessOrThrowAsync(response, ct);
         return await response.Content.ReadFromJsonAsync<Guid>(_json, ct);
     }
 
@@ -739,6 +789,100 @@ public sealed class ApiClient
         Guid tenantId, Guid businessUnitId, Guid activityId, Guid completedByUserId, CancellationToken ct = default) =>
         PostAsync($"/api/activities/{activityId}/complete",
             new CompleteActivityRequest(tenantId, businessUnitId, completedByUserId), ct);
+
+    // MULTI-NUMBER-PER-TENANT CHANGE (this session): a tenant can now have
+    // a WhatsApp number configured per Business Unit, plus an optional
+    // tenant-wide default used as a fallback for BUs without their own
+    // number. GetWhatsAppConfigStatusAsync/SaveWhatsAppConfigAsync (single-
+    // number, tenant-only) are REPLACED by the list/save/delete trio below.
+    // SPEC: see WhatsAppServerSide.SPEC.md for the endpoint contract these
+    // assume — the actual server-side entity/handler/endpoint were not
+    // available when this client-side change was made and still need to be
+    // built or reconciled against whatever already exists.
+
+    /// <summary>
+    /// Lists every configured WhatsApp number for the tenant — one entry
+    /// per Business Unit that has its own dedicated number, plus a
+    /// synthetic entry (BusinessUnitId = null) representing the tenant
+    /// default/fallback number, if one is configured. Never returns the
+    /// access token (write-only, same as the original single-number
+    /// design) — IsConfigured/PhoneNumberId are the only fields the UI
+    /// needs to render the list.
+    /// </summary>
+    public Task<IReadOnlyList<WhatsAppBusinessUnitConfigDto>?> ListWhatsAppConfigsAsync(
+        Guid tenantId, CancellationToken ct = default) =>
+        GetAsync<IReadOnlyList<WhatsAppBusinessUnitConfigDto>>(
+            $"/api/whatsapp-config?tenantId={tenantId}", ct);
+
+    /// <summary>
+    /// Saves (creates or replaces) the number configured for a specific
+    /// Business Unit. Pass businessUnitId = null to save the tenant-wide
+    /// default/fallback number instead of a BU-specific one — mirrors
+    /// WhatsAppTenantConfigResolver's SetBusinessUnitConfigAsync vs.
+    /// SetTenantDefaultConfigAsync split on the gateway side.
+    /// </summary>
+    public Task SaveWhatsAppConfigAsync(
+        Guid tenantId, Guid? businessUnitId, string apiToken, string phoneNumberId, CancellationToken ct = default) =>
+        PostAsync("/api/whatsapp-config",
+            new SaveWhatsAppConfigRequest(tenantId, businessUnitId, apiToken, phoneNumberId), ct);
+
+    /// <summary>
+    /// Removes the number configured for a specific Business Unit (that BU
+    /// falls back to the tenant default afterward, if one exists). Pass
+    /// businessUnitId = null to remove the tenant-wide default itself.
+    /// </summary>
+    public Task DeleteWhatsAppConfigAsync(
+        Guid tenantId, Guid? businessUnitId, CancellationToken ct = default) =>
+        DeleteAsync(
+            businessUnitId is null
+                ? $"/api/whatsapp-config?tenantId={tenantId}"
+                : $"/api/whatsapp-config?tenantId={tenantId}&businessUnitId={businessUnitId}",
+            ct);
+
+    // =========================================================================
+    // WHATSAPP — Unmatched inbound message review queue
+    // =========================================================================
+
+    public Task<IReadOnlyList<UnmatchedMessageDto>?> ListPendingWhatsAppUnmatchedAsync(
+        Guid tenantId, CancellationToken ct = default) =>
+        GetAsync<IReadOnlyList<UnmatchedMessageDto>>(
+            $"/api/whatsapp/unmatched?tenantId={tenantId}", ct);
+
+    public Task ResolveWhatsAppUnmatchedAsync(
+        Guid unmatchedMessageId, ResolveUnmatchedMessageRequest request, CancellationToken ct = default) =>
+        PostAsync($"/api/whatsapp/unmatched/{unmatchedMessageId}/resolve", request, ct);
+
+    public Task DismissWhatsAppUnmatchedAsync(
+        Guid unmatchedMessageId, DismissUnmatchedMessageRequest request, CancellationToken ct = default) =>
+        PostAsync($"/api/whatsapp/unmatched/{unmatchedMessageId}/dismiss", request, ct);
+
+
+    // =========================================================================
+    // CRM — Duplicate Detection & Merge (Track 7)
+    // =========================================================================
+
+    public Task<IReadOnlyList<DuplicateCandidateResponse>?> FindDuplicateAccountsAsync(
+        Guid tenantId, Guid businessUnitId, CancellationToken ct = default)
+    {
+        var qs = BuildQueryString(
+            ("tenantId", tenantId.ToString()), ("businessUnitId", businessUnitId.ToString()));
+        return GetAsync<IReadOnlyList<DuplicateCandidateResponse>>($"/api/crm/duplicates/accounts{qs}", ct);
+    }
+
+    public Task<IReadOnlyList<DuplicateCandidateResponse>?> FindDuplicateContactsAsync(
+        Guid tenantId, Guid businessUnitId, CancellationToken ct = default)
+    {
+        var qs = BuildQueryString(
+            ("tenantId", tenantId.ToString()), ("businessUnitId", businessUnitId.ToString()));
+        return GetAsync<IReadOnlyList<DuplicateCandidateResponse>>($"/api/crm/duplicates/contacts{qs}", ct);
+    }
+
+    public Task MergeAccountsAsync(MergeAccountsApiRequest request, CancellationToken ct = default) =>
+        PostAsync("/api/crm/accounts/merge", request, ct);
+
+    public Task MergeContactsAsync(MergeContactsApiRequest request, CancellationToken ct = default) =>
+        PostAsync("/api/crm/contacts/merge", request, ct);
+
 
     // =========================================================================
     // SALES — Pipeline & Forecast
@@ -1161,6 +1305,7 @@ public sealed class ApiClient
     public Task UpdatePipelineStageAsync(
     Guid opportunityId, UpdatePipelineStageRequest request, CancellationToken ct = default) =>
     PutAsync($"/api/sales/pipeline/{opportunityId}/stage", request, ct);
+
     // =========================================================================
     // CAMPAIGN — Segments
     // =========================================================================
@@ -1187,6 +1332,44 @@ public sealed class ApiClient
     // Alias used by existing screens
     public Task<Guid> CreateCampaignSegmentAsync(CreateCampaignSegmentRequest request, CancellationToken ct = default)
         => CreateSegmentAsync(request, ct);
+
+
+    // ── ADD to SDR, near the other Campaign methods ────────────────────
+
+    public async Task<IReadOnlyList<SdrNotificationDto>> ListMySdrNotificationsAsync(
+        Guid tenantId, Guid businessUnitId, Guid userId, IReadOnlyList<string> roles,
+        CancellationToken ct = default) =>
+        await GetAsync<IReadOnlyList<SdrNotificationDto>>(
+            $"/api/campaigns/sdr-notifications?tenantId={tenantId}&businessUnitId={businessUnitId}" +
+            $"&userId={userId}&roles={Uri.EscapeDataString(string.Join(',', roles))}", ct)
+        ?? [];
+
+    //public async Task<int> GetUnreadSdrNotificationCountAsync(
+    //    Guid tenantId, Guid businessUnitId, Guid userId, IReadOnlyList<string> roles,
+    //    CancellationToken ct = default) =>
+    //    await GetAsync<int>(
+    //        $"/api/campaigns/sdr-notifications/unread-count?tenantId={tenantId}&businessUnitId={businessUnitId}" +
+    //        $"&userId={userId}&roles={Uri.EscapeDataString(string.Join(',', roles))}", ct);
+
+    public async Task<int> GetUnreadSdrNotificationCountAsync(
+    Guid tenantId, Guid businessUnitId, Guid userId, IReadOnlyList<string> roles,
+    CancellationToken ct = default)
+    {
+        var uri = $"/api/campaigns/sdr-notifications/unread-count?tenantId={tenantId}&businessUnitId={businessUnitId}" +
+                  $"&userId={userId}&roles={Uri.EscapeDataString(string.Join(',', roles))}";
+
+        // 1. Fetch as string to satisfy the 'where T : class' constraint
+        var responseString = await GetAsync<string>(uri, ct);
+
+        // 2. Parse to int (defaults to 0 if the API returns null/empty on error)
+        return int.TryParse(responseString, out int count) ? count : 0;
+    }
+
+    public Task MarkSdrNotificationReadAsync(
+        Guid notificationId, Guid tenantId, Guid businessUnitId, Guid userId, CancellationToken ct = default) =>
+        PostAsync($"/api/campaigns/sdr-notifications/{notificationId}/read",
+            new MarkSdrNotificationReadRequest(tenantId, businessUnitId, userId), ct);
+
 
     // =========================================================================
     // CAMPAIGN — Single Send
@@ -1234,6 +1417,11 @@ public sealed class ApiClient
         await PostAsync("/api/campaigns/workflow/steps", request, ct);
     }
 
+    public async Task RemoveWorkflowStepAsync(RemoveWorkflowStepRequest request, CancellationToken ct = default)
+    {
+        await PostAsync("/api/campaigns/workflow/steps/remove", request, ct);
+    }
+
     // POST /api/campaigns/workflow/transitions
     public async Task AddWorkflowTransitionAsync(
         AddWorkflowTransitionRequest request, CancellationToken ct = default)
@@ -1248,12 +1436,38 @@ public sealed class ApiClient
         await PostAsync("/api/campaigns/workflow/activate", request, ct);
     }
 
+    // PUT /api/campaigns/workflows/{id}/resume  (new endpoint needed)
+    public Task ResumeWorkflowCampaignAsync(
+        ResumeWorkflowCampaignRequest req, CancellationToken ct = default)
+        => PutAsync(
+            $"/api/campaigns/workflows/{req.CampaignId}/resume",
+            new { req.TenantId, req.BusinessUnitId },
+            ct);
+
     //public Task PauseWorkflowAsync(Guid id, PauseWorkflowCampaignRequest request, CancellationToken ct = default) =>
     //    PutAsync($"/api/campaigns/workflows/{id}/pause", request, ct);
     public Task<WorkflowCampaignDetailDto?> GetWorkflowCampaignAsync(
     Guid tenantId, Guid campaignId, CancellationToken ct = default)
     => GetAsync<WorkflowCampaignDetailDto>(
         $"/api/campaigns/workflow/{campaignId}?tenantId={tenantId}");
+
+
+    // PUT /api/campaigns/workflows/{id}/pause  (endpoint exists — method was missing)
+    public Task PauseWorkflowCampaignAsync(
+        PauseWorkflowCampaignRequest req, CancellationToken ct = default)
+        => PutAsync(
+            $"/api/campaigns/workflows/{req.CampaignId}/pause",
+            new { req.TenantId, req.BusinessUnitId },
+            ct);
+
+
+    // POST /api/campaigns/workflows/{id}/delete  (new endpoint needed, Draft only)
+    public Task DeleteWorkflowCampaignAsync(
+        DeleteWorkflowCampaignRequest req, CancellationToken ct = default)
+        => PostAsync(
+            $"/api/campaigns/workflows/{req.CampaignId}/delete",
+            new { req.TenantId, req.BusinessUnitId },
+            ct);
 
 
     // =========================================================================
@@ -1316,6 +1530,12 @@ public sealed class ApiClient
         => GetAsync<CampaignSendStatusDto>(
             $"/api/campaigns/single-send/{campaignId}/send-status?tenantId={tenantId}", ct);
 
+    // GET /api/campaigns/single-send/{id}/performance?tenantId=&businessUnitId=
+    public Task<CampaignPerformanceDto?> GetCampaignPerformanceAsync(
+        Guid tenantId, Guid businessUnitId, Guid campaignId, CancellationToken ct = default)
+        => GetAsync<CampaignPerformanceDto>(
+            $"/api/campaigns/single-send/{campaignId}/performance?tenantId={tenantId}&businessUnitId={businessUnitId}", ct);
+
 
     // PUT /api/campaigns/single-send/{id}/schedule
     // ScheduledAt sent as DateTimeOffset to match ScheduleCampaignApiRequest on the server.
@@ -1350,33 +1570,6 @@ public sealed class ApiClient
             new { req.TenantId, req.BusinessUnitId, req.Name, req.ScheduledAt },
             ct);
 
-    // =========================================================================
-    // CAMPAIGN — Workflow actions
-    // =========================================================================
-
-    // PUT /api/campaigns/workflows/{id}/pause  (endpoint exists — method was missing)
-    public Task PauseWorkflowCampaignAsync(
-        PauseWorkflowCampaignRequest req, CancellationToken ct = default)
-        => PutAsync(
-            $"/api/campaigns/workflows/{req.CampaignId}/pause",
-            new { req.TenantId, req.BusinessUnitId },
-            ct);
-
-    // PUT /api/campaigns/workflows/{id}/resume  (new endpoint needed)
-    public Task ResumeWorkflowCampaignAsync(
-        ResumeWorkflowCampaignRequest req, CancellationToken ct = default)
-        => PutAsync(
-            $"/api/campaigns/workflows/{req.CampaignId}/resume",
-            new { req.TenantId, req.BusinessUnitId },
-            ct);
-
-    // POST /api/campaigns/workflows/{id}/delete  (new endpoint needed, Draft only)
-    public Task DeleteWorkflowCampaignAsync(
-        DeleteWorkflowCampaignRequest req, CancellationToken ct = default)
-        => PostAsync(
-            $"/api/campaigns/workflows/{req.CampaignId}/delete",
-            new { req.TenantId, req.BusinessUnitId },
-            ct);
 
     // =========================================================================
     // CAMPAIGN — Segment actions
@@ -1660,7 +1853,12 @@ public sealed class ApiClient
         => PostAsync($"/api/activities/{activityId}/reschedule",
             new RescheduleActivityRequest(tenantId, businessUnitId, newDueAt));
 
-
+    public Task<Guid> SendWhatsAppMessageAsync(
+    Guid tenantId, Guid businessUnitId, string relatedEntityType, Guid relatedEntityId,
+    string toPhoneE164, string body, Guid sentByUserId) =>
+    PostStructAsync<SendWhatsAppMessageRequest, Guid>("/api/activities/whatsapp",
+        new SendWhatsAppMessageRequest(tenantId, businessUnitId, relatedEntityType, relatedEntityId,
+            toPhoneE164, body, sentByUserId));
 }
 
 // =============================================================================
@@ -1755,7 +1953,8 @@ public sealed record AccountResponse(
 
 public sealed record ContactResponse(
     Guid ContactId, Guid AccountId, string FullName, string FirstName, string LastName,
-    string? JobTitle, string? Email, string? Phone, bool IsPrimary, bool IsActive, DateTimeOffset CreatedAt)
+    string? JobTitle, string? Email, string? Phone, bool IsPrimary, bool IsActive, DateTimeOffset CreatedAt,
+    string? WhatsAppNumber = null, bool WhatsAppOptIn = false)
 {
     public Guid Id => ContactId;
 }
@@ -1777,13 +1976,28 @@ public sealed record LeadScoreSuggestionDto(
     int SuggestedScore, string Narrative,
     int? DaysSinceLastActivity, int ActivityCount, bool HasEstimatedBudget, decimal? EstimatedBudget,
     string Priority, bool HasContactLinked, bool HasAccountLinked);
+
+// MULTI-NUMBER-PER-TENANT CHANGE (this session) — replaces the old
+// WhatsAppConfigStatusResponse (single number, tenant-only) and
+// SaveWhatsAppConfigRequest (same). BusinessUnitId = null represents the
+// tenant-wide default/fallback number, not a specific BU's number —
+// mirrors the gateway's SetBusinessUnitConfigAsync vs.
+// SetTenantDefaultConfigAsync split.
+public sealed record WhatsAppBusinessUnitConfigDto(
+    Guid? BusinessUnitId, string? BusinessUnitName, bool IsConfigured, string? PhoneNumberId);
+public sealed record SaveWhatsAppConfigRequest(
+    Guid TenantId, Guid? BusinessUnitId, string ApiToken, string PhoneNumberId);
+public sealed record WhatsAppNumberEditorResult(Guid? BusinessUnitId, string PhoneNumberId, string ApiToken);
+
 public sealed record CreateContactApiRequest(
     Guid TenantId, Guid BusinessUnitId, string FirstName, string LastName,
-    string? JobTitle = null, string? Email = null, string? Phone = null, bool? IsPrimary = null);
+    string? JobTitle = null, string? Email = null, string? Phone = null, bool? IsPrimary = null,
+    string? WhatsAppNumber = null, bool WhatsAppOptIn = false);
 
 public sealed record UpdateContactApiRequest(
     Guid TenantId, Guid BusinessUnitId, string FirstName, string LastName,
-    string? JobTitle = null, string? Email = null, string? Phone = null);
+    string? JobTitle = null, string? Email = null, string? Phone = null,
+    string? WhatsAppNumber = null, bool WhatsAppOptIn = false);
 
 public sealed record AccountSummaryDto(Guid Id, string Name, string AccountType, string? Industry, bool IsActive);
 public sealed record AccountDetailDto(Guid Id, string Name, string AccountType, string? Industry, string? Email, string? Phone, bool IsActive);
@@ -1829,7 +2043,11 @@ public sealed record LeadSummaryDto(
     string? AiFitScoreRationale = null,
     decimal? AiFitScoreConfidence = null,
     bool AiFitScoreIsStale = false,
-    DateTimeOffset? AiFitScoreGeneratedAt = null);
+    DateTimeOffset? AiFitScoreGeneratedAt = null,
+    // Dashboard Money Made panel — appended last, optional, rule 5.24.
+    // Server-confirmed real property (LeadResponse.CampaignResponseId,
+    // CrmQueries.cs), just never surfaced on this client DTO before now.
+    Guid? CampaignResponseId = null);
 
 // Session 6 — flattened lead detail with joined Account + Contact fields.
 // Used by the Lead detail/qualify screen (Session 7) in a single API call.
@@ -1886,7 +2104,8 @@ public sealed record ContactPickerDto(
     string AccountName,
     string? Email,
     string? Phone,
-    string? JobTitle);
+    string? JobTitle,
+    string? WhatsAppNumber = null);
 
 // Session 6 — request body for PUT /api/crm/leads/{id}/qualification.
 // tenantId is passed as [FromQuery] (matches rule 5.18 — non-route Guid).
@@ -1916,7 +2135,9 @@ public sealed record CreateLeadRequest(
     string? Country = null,
     string? City = null,
     string Priority = "Medium",
-    decimal? EstimatedBudget = null);
+    decimal? EstimatedBudget = null,
+    string? WhatsAppNumber = null,
+    bool WhatsAppOptIn = false);
 public sealed record QualifyLeadRequest(Guid TenantId, Guid BusinessUnitId, Guid UserId, Guid? AccountId);
 public sealed record DisqualifyLeadRequest(Guid TenantId, Guid BusinessUnitId, string Reason);
 public sealed record OpportunitySummaryDto(
@@ -1928,7 +2149,8 @@ public sealed record OpportunitySummaryDto(
     string? Currency,
     Guid? AccountId = null,
     Guid? ContactId = null,
-    DateTimeOffset? ExpectedCloseDate = null);
+    DateTimeOffset? ExpectedCloseDate = null,
+    Guid? LeadId = null);
 
 // Session 4: expanded with optional value fields.
 public sealed record CreateOpportunityRequest(
@@ -2286,6 +2508,8 @@ public sealed record DeactivateUserRequest(Guid TenantId, Guid RequestingUserId)
 public sealed record ReactivateUserRequest(Guid TenantId);
 public sealed record ResetUserPasswordRequest(Guid TenantId, string NewPassword);
 
+
+
 /// <summary>Sent as body to POST /api/security/users/{userId}/roles.</summary>
 // v8 — BusinessUnitId removed. Roles are tenant-global (ADR-007 replaced).
 public sealed record AssignRoleToUserRequest(Guid TenantId, Guid RoleId);
@@ -2311,19 +2535,39 @@ public sealed record CreateApplicationRoleRequest(
 public sealed record AssignableUserDto(Guid UserId, string FullName, string Email);
 
 // ── Campaign ──────────────────────────────────────────────────────────────────
-public sealed record CampaignSegmentDto(Guid Id, string Name, string Description, string SourceType, string ExternalReferenceId, bool IsArchived, DateTimeOffset CreatedAt);
-public sealed record CreateCampaignSegmentRequest(Guid TenantId, Guid BusinessUnitId, string Name, string Description, int SourceType, string ExternalReferenceId);
-public sealed record SingleSendCampaignDto(Guid Id, string Name, string Status, bool IsAbTest, Guid SegmentId, DateTimeOffset? ScheduledAt, string? WinningLabel, DateTimeOffset CreatedAt);
-public sealed record CreateSingleSendCampaignRequest(Guid TenantId, Guid BusinessUnitId, string Name, Guid SegmentId, string VariantATemplateId, decimal VariantASplitRatio, string VariantALabel);
-public sealed record CreateAbTestCampaignRequest(Guid TenantId, Guid BusinessUnitId, string Name, Guid SegmentId, string VariantATemplateId, decimal VariantASplitRatio, string VariantALabel, string VariantBTemplateId, decimal VariantBSplitRatio, string VariantBLabel);
+public sealed record CampaignSegmentDto(Guid Id, string Name, string Description, string SourceType,
+    string ExternalReferenceId, bool IsArchived, DateTimeOffset CreatedAt);
+public sealed record CreateCampaignSegmentRequest(Guid TenantId, Guid BusinessUnitId, string Name,
+    string Description, int SourceType, string ExternalReferenceId);
+public sealed record SingleSendCampaignDto(Guid Id, string Name, string Status, bool IsAbTest,
+    Guid SegmentId, DateTimeOffset? ScheduledAt, string? WinningLabel, DateTimeOffset CreatedAt, decimal? BudgetAmount = null, string? BudgetCurrency = null);
+public sealed record CreateSingleSendCampaignRequest(
+    Guid TenantId, Guid BusinessUnitId, string Name, Guid SegmentId,
+    string VariantATemplateId, decimal VariantASplitRatio, string VariantALabel,
+    string Channel = "Email",
+    string? WhatsAppTemplateName = null,
+    string? WhatsAppTemplateLanguageCode = null,
+    List<string>? WhatsAppTemplateBodyParameters = null);
+public sealed record CreateAbTestCampaignRequest(Guid TenantId, Guid BusinessUnitId, string Name, Guid SegmentId,
+    string VariantATemplateId, decimal VariantASplitRatio, string VariantALabel, string VariantBTemplateId,
+    decimal VariantBSplitRatio, string VariantBLabel);
 public sealed record ScheduleCampaignRequest(Guid TenantId, Guid BusinessUnitId, DateTimeOffset ScheduledAt);
 public sealed record SelectWinningVariantRequest(Guid TenantId, Guid BusinessUnitId, string WinningLabel);
-public sealed record WorkflowCampaignDto(Guid Id, string Name, string Description, string Status, Guid SegmentId, int StepCount, DateTimeOffset CreatedAt);
-public sealed record CreateWorkflowCampaignRequest(Guid TenantId, Guid BusinessUnitId, string Name, string Description, Guid SegmentId, decimal? BudgetAmount, string? BudgetCurrency);
+public sealed record WorkflowCampaignDto(Guid Id, string Name, string Description, string Status, Guid SegmentId,
+    int StepCount, DateTimeOffset CreatedAt,
+    decimal? BudgetAmount = null, string? BudgetCurrency = null);
+public sealed record CreateWorkflowCampaignRequest(Guid TenantId, Guid BusinessUnitId, string Name, string Description,
+    Guid SegmentId, decimal? BudgetAmount, string? BudgetCurrency);
 public sealed record AddWorkflowStepRequest(Guid TenantId, Guid BusinessUnitId, Guid CampaignId, int Order,
                                             string Label, int ActionType, string? ActionData = null);
+public sealed record RemoveWorkflowStepRequest(Guid TenantId, Guid BusinessUnitId, Guid CampaignId, Guid StepId);
 public sealed record AddWorkflowTransitionRequest(Guid TenantId, Guid BusinessUnitId, Guid CampaignId, Guid FromStepId, Guid ToStepId, int ConditionType);
 public sealed record ActivateWorkflowCampaignRequest(Guid TenantId, Guid BusinessUnitId, Guid CampaignId);
+public sealed record ResumeWorkflowCampaignRequest(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid CampaignId);
+
 public sealed record EnrollmentDto(Guid Id, Guid ContactId, string Status, DateTimeOffset EnrolledAt, DateTimeOffset? CompletedAt, Guid? CurrentStepId);
 public sealed record EnrollContactRequest(Guid TenantId, Guid BusinessUnitId, Guid WorkflowCampaignId, Guid ContactId, string? ContactEmail = null);
 public sealed record ExitEnrollmentRequest(Guid TenantId, Guid BusinessUnitId, Guid CampaignEnrollmentId, string Reason);
@@ -2337,6 +2581,28 @@ public sealed record WorkflowCampaignDetailDto(Guid Id, string Name, string? Des
 public sealed record AdvanceEnrollmentStepRequest(Guid TenantId, Guid BusinessUnitId, Guid EnrollmentId, Guid NextStepId);
 
 public sealed record CampaignSendStatusDto(int Total, int Queued, int Sent, int Failed);
+
+public sealed record CampaignPerformanceDto(
+    Guid CampaignId, string CampaignName, string Status, string Channel, bool IsAbTest,
+    bool TrackingApplicable, int RecipientCount, int SentCount, int FailedCount, int QueuedCount,
+    int DeliveredCount, int UniqueOpenCount, int UniqueClickCount, int TotalClickCount,
+    int BouncedCount, int ComplainedCount, decimal OpenRate, decimal ClickRate,
+    decimal BounceRate, decimal ComplaintRate,
+    IReadOnlyList<CampaignRecipientRowDto> Rows,
+    IReadOnlyList<CampaignTopLinkDto> TopLinks,
+    IReadOnlyList<CampaignVariantPerformanceDto>? Variants);
+
+public sealed record CampaignRecipientRowDto(
+    Guid ContactId, string? Email, string? VariantLabel, string Status,
+    DateTimeOffset? SentAt, DateTimeOffset? DeliveredAt, DateTimeOffset? OpenedAt, int OpenCount,
+    DateTimeOffset? ClickedAt, int ClickCount, string? LastClickUrl,
+    DateTimeOffset? BouncedAt, string? BounceReason, string? ErrorMessage);
+
+public sealed record CampaignTopLinkDto(string LinkUrl, int ClickCount);
+
+public sealed record CampaignVariantPerformanceDto(
+    string VariantLabel, int SentCount, int UniqueOpenCount, int UniqueClickCount,
+    decimal OpenRate, decimal ClickRate);
 
 /// <summary>Full detail DTO for a single send campaign (used by detail screen).</summary>
 public sealed record SingleSendCampaignDetailDto(
@@ -2355,7 +2621,17 @@ public sealed record SingleSendCampaignDetailDto(
     // Variant B (null for Standard campaigns)
     string? VariantBTemplateId,
     string? VariantBLabel,
-    decimal? VariantBSplitRatio);
+    decimal? VariantBSplitRatio,
+    // Channel / WhatsApp — added so the detail screen can show what's actually configured
+    string Channel = "Email",
+    string? WhatsAppTemplateName = null,
+    string? WhatsAppTemplateLanguageCode = null,
+    IReadOnlyList<string>? WhatsAppTemplateBodyParameters = null);
+
+public sealed record SdrNotificationDto(
+    Guid SdrNotificationId, Guid ContactId, string Message, DateTimeOffset CreatedAt, bool IsRead);
+
+public sealed record MarkSdrNotificationReadRequest(Guid TenantId, Guid BusinessUnitId, Guid UserId);
 
 // ── New request records ───────────────────────────────────────────────────────
 
@@ -2383,11 +2659,6 @@ public sealed record UpdateSingleSendCampaignRequest(
     DateTime? ScheduledAt);
 
 public sealed record PauseWorkflowCampaignRequest(
-    Guid TenantId,
-    Guid BusinessUnitId,
-    Guid CampaignId);
-
-public sealed record ResumeWorkflowCampaignRequest(
     Guid TenantId,
     Guid BusinessUnitId,
     Guid CampaignId);
@@ -2429,10 +2700,10 @@ public sealed record UpdateEmailTemplateRequest(
 
 public sealed record SimpleCampaignRequest(Guid TenantId, Guid BusinessUnitId);
 
-public sealed record SegmentMemberDto(Guid ContactId, DateTimeOffset AddedAt);
+public sealed record SegmentMemberDto(Guid ContactId, DateTimeOffset AddedAt, string? WhatsAppNumber = null);
 public sealed record AddSegmentMembersRequest(
     Guid TenantId, Guid BusinessUnitId, IReadOnlyList<SegmentMemberInput> Members);
-public sealed record SegmentMemberInput(Guid ContactId, string? Email);
+public sealed record SegmentMemberInput(Guid ContactId, string? Email, string? WhatsAppNumber = null);
 
 // ── AI Workflow (AG3/AG4) ────────────────────────────────────────────────
 public sealed record AiWorkflowStepDto(int SequenceOrder, string ToolName, string ArgsJson, string Rationale, string Status);
@@ -2468,6 +2739,16 @@ public sealed record ActivityDto(
 
 public sealed record CompleteActivityRequest(Guid TenantId, Guid BusinessUnitId, Guid CompletedByUserId);
 
+// ── WhatsApp — Unmatched message review queue ────────────────────────────────
+public sealed record UnmatchedMessageDto(
+    Guid Id, string FromNumber, string MessageBody, string Reason,
+    int CandidateCount, DateTimeOffset ReceivedAt);
+
+public sealed record ResolveUnmatchedMessageRequest(
+    Guid TenantId, string RelatedEntityType, Guid RelatedEntityId,
+    Guid BusinessUnitId, Guid ResolvedByUserId);
+
+public sealed record DismissUnmatchedMessageRequest(Guid TenantId, Guid DismissedByUserId);
 
 public sealed record CreateTaskRequest(
     Guid TenantId, Guid BusinessUnitId, string RelatedEntityType, Guid RelatedEntityId,
@@ -2500,4 +2781,27 @@ public sealed record ActivityResponse(
     string Type, string Status, string Subject, string? Description,
     DateTimeOffset? DueAt, DateTimeOffset? OccurredAt, int? DurationMinutes,
     Guid AssignedToUserId, Guid CreatedByUserId, DateTimeOffset CreatedAt,
-    DateTimeOffset? CompletedAt);
+    DateTimeOffset? CompletedAt,
+    string? WhatsAppNumber = null,
+    string? Direction = null,
+    string? DeliveryStatus = null,
+    // WA-3 — appended last, optional/nullable (rule 5.24). Server's
+    // ActivityResponse.FromDomain (ActivityQueries.cs) now includes this;
+    // was previously the only WA-3 field missing from this client DTO.
+    string? WhatsAppProviderMessageId = null);
+public sealed record SendWhatsAppMessageRequest(
+    Guid TenantId, Guid BusinessUnitId, string RelatedEntityType, Guid RelatedEntityId,
+    string ToPhoneE164, string Body, Guid SentByUserId);
+public sealed record DuplicateCandidateResponse(
+    Guid EntityId1, Guid EntityId2, string EntityType, string MatchReason,
+    string Entity1Display, string Entity2Display);
+
+public sealed record MergeAccountsApiRequest(
+    Guid TenantId, Guid BusinessUnitId, Guid SurvivorAccountId, Guid LoserAccountId,
+    string ResolvedName, string ResolvedIndustry,
+    string? ResolvedWebsite, string? ResolvedBillingCity, string? ResolvedBillingCountry, string? ResolvedEmail, string? ResolvedPhone);
+
+public sealed record MergeContactsApiRequest(
+    Guid TenantId, Guid BusinessUnitId, Guid SurvivorContactId, Guid LoserContactId,
+    string ResolvedFirstName, string ResolvedLastName,
+    string? ResolvedJobTitle, string? ResolvedEmail, string? ResolvedPhone);

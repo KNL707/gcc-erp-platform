@@ -1,5 +1,6 @@
 @page "/campaigns/create/workflow"
 @attribute [Authorize]
+@using System.Text.Json
 @inject IESEnterprise.Web.Services.ApiClient Api
 @inject IESEnterprise.Web.Auth.ICurrentUserContext UserContext
 @inject NavigationManager Nav
@@ -26,7 +27,7 @@
         <RadzenText Style="align-self:center;">›</RadzenText>
         <RadzenBadge BadgeStyle="@PhaseBadge(Phase.Steps)"   Text="2. Add Steps" />
         <RadzenText Style="align-self:center;">›</RadzenText>
-        <RadzenBadge BadgeStyle="@PhaseBadge(Phase.Transitions)" Text="3. Wire Transitions" />
+        <RadzenBadge BadgeStyle="@PhaseBadge(Phase.Transitions)" Text="3. Connect Steps" />
         <RadzenText Style="align-self:center;">›</RadzenText>
         <RadzenBadge BadgeStyle="@PhaseBadge(Phase.Review)"  Text="4. Activate" />
     </RadzenStack>
@@ -105,15 +106,27 @@
     {
         <RadzenAlert AlertStyle="AlertStyle.Info" ShowIcon="true"
                      Variant="Variant.Flat" AllowClose="false">
-            Add the steps in order. Each step represents one action taken against a
-            prospect — e.g. send an email, wait, or alert an SDR.
-            Steps are the nodes; you'll wire transitions between them in the next phase.
+            Build your sequence one action at a time — e.g. "send an email," then
+            "wait 2 days," then "alert a rep if there's no reply." Add each action
+            below in the order it should happen. You'll connect them together in
+            the next step.
         </RadzenAlert>
+
+        @if (_builtSteps.Count == 0)
+        {
+            <RadzenAlert AlertStyle="AlertStyle.Secondary" ShowIcon="true" Icon="lightbulb"
+                         Variant="Variant.Outlined" AllowClose="false">
+                <strong>Tip:</strong> most sequences start with a <em>Send Email</em> step —
+                that's usually the first thing a prospect experiences.
+            </RadzenAlert>
+        }
 
         @* Add step form *@
         <RadzenCard>
             <RadzenStack Gap="1.25rem">
-                <RadzenText TextStyle="TextStyle.H6">Add Step</RadzenText>
+                <RadzenText TextStyle="TextStyle.H6">
+                    Add Step @(_builtSteps.Count > 0 ? $"(this will be step {_newStepOrder})" : "")
+                </RadzenText>
 
                 <RadzenRow Gap="1rem">
                     <RadzenColumn Size="2">
@@ -140,11 +153,20 @@
                     </RadzenColumn>
                 </RadzenRow>
 
+                @* Plain-language explanation of what the selected Action Type actually does —
+                   shown BEFORE the user fills in ActionData, so they know what they're
+                   configuring rather than guessing from the field label alone. *@
+                <RadzenText TextStyle="TextStyle.Body2" style="color:var(--rz-text-secondary-color);">
+                    <RadzenIcon Icon="info" Style="font-size:0.9rem; vertical-align:text-bottom;" />
+                    @ActionTypeDescription(_newStepActionType)
+                </RadzenText>
+
                 @* ActionData — input changes meaning based on selected ActionType *@
                 @if (_newStepActionType == 1)  @* SendEmail *@
                 {
                     <RadzenFormField Text="Email Template" Variant="Variant.Outlined" Style="width:100%;">
-                        <RadzenDropDown @bind-Value="_newStepActionData"
+                        <RadzenDropDown TValue="Guid?"
+                                        @bind-Value="_newStepTemplateId"
                                         Data="_templates"
                                         TextProperty="Name"
                                         ValueProperty="Id"
@@ -152,6 +174,73 @@
                                         Style="width:100%;"
                                         Disabled="@(_templates.Count == 0)" />
                     </RadzenFormField>
+                    @if (_templates.Count == 0)
+                    {
+                        <RadzenText TextStyle="TextStyle.Caption" style="color:var(--rz-warning);">
+                            No email templates available yet — create one first, then come back to this step.
+                        </RadzenText>
+                    }
+                }
+                else if (_newStepActionType == 5)  @* SendWhatsAppMessage *@
+                {
+                    <RadzenText TextStyle="TextStyle.Caption" style="color:var(--rz-text-secondary-color);">
+                        Enter the exact name of a pre-approved WhatsApp template from your Business Manager —
+                        this is not looked up from a list, it must match exactly.
+                    </RadzenText>
+                    <RadzenRow Gap="1rem">
+                        <RadzenColumn Size="7">
+                            <RadzenFormField Text="Template Name" Variant="Variant.Outlined" Style="width:100%;">
+                                <RadzenTextBox @bind-Value="_newStepWaTemplateName"
+                                               Placeholder="e.g. order_confirmation"
+                                               Style="width:100%;" />
+                            </RadzenFormField>
+                        </RadzenColumn>
+                        <RadzenColumn Size="5">
+                            <RadzenFormField Text="Language Code" Variant="Variant.Outlined" Style="width:100%;">
+                                <RadzenTextBox @bind-Value="_newStepWaLanguageCode"
+                                               Placeholder="e.g. en_US"
+                                               Style="width:100%;" />
+                            </RadzenFormField>
+                        </RadzenColumn>
+                    </RadzenRow>
+                    <RadzenFormField Text="Body Parameters (optional)" Variant="Variant.Outlined" Style="width:100%;">
+                        <RadzenTextBox @bind-Value="_newStepWaBodyParametersCsv"
+                                       Placeholder="e.g. John, INV-4521"
+                                       Style="width:100%;" />
+                    </RadzenFormField>
+                    <RadzenText TextStyle="TextStyle.Caption" style="color:var(--rz-text-secondary-color);">
+                        Comma-separated, in the same order the template's placeholders expect
+                        (e.g. {{1}}, {{2}}). Leave blank if the template has no placeholders.
+                    </RadzenText>
+                }
+                else if (_newStepActionType == 2)  @* AlertSDR *@
+                {
+                    <RadzenText TextStyle="TextStyle.Caption" style="color:var(--rz-text-secondary-color);">
+                        Alerts are shared with everyone holding at least one selected role — not a single
+                        fixed person. Pick one or more roles who should see this alert.
+                    </RadzenText>
+                    <RadzenFormField Text="Alert Roles" Variant="Variant.Outlined" Style="width:100%;">
+                        <RadzenDropDown TValue="List<string>"
+                                        @bind-Value="_newStepAlertRoles"
+                                        Data="_sdrAlertRoles"
+                                        Multiple="true"
+                                        AllowClear="true"
+                                        Placeholder="Select one or more roles..."
+                                        Style="width:100%;" />
+                    </RadzenFormField>
+                    <RadzenFormField Text="@ActionDataLabel(_newStepActionType)"
+                                     Variant="Variant.Outlined" Style="width:100%;">
+                        <RadzenTextBox @bind-Value="_newStepActionData"
+                                       Placeholder="@ActionDataPlaceholder(_newStepActionType)"
+                                       Style="width:100%;" />
+                    </RadzenFormField>
+                    @if (_newStepAlertRoles.Count == 0)
+                    {
+                        <RadzenText TextStyle="TextStyle.Caption" style="color:var(--rz-warning);">
+                            No role selected yet — without one, this alert will be saved but nobody will
+                            ever see it (same as the old behavior, which had no routing at all).
+                        </RadzenText>
+                    }
                 }
                 else
                 {
@@ -162,9 +251,22 @@
                                        Style="width:100%;" />
                     </RadzenFormField>
                 }
-                <RadzenText TextStyle="TextStyle.Caption" style="color:var(--rz-text-secondary-color); margin-top:-0.5rem;">
-                    @ActionDataHint(_newStepActionType)
-                </RadzenText>
+                @if (_newStepActionType != 5 && _newStepActionType != 2)
+                {
+                    <RadzenText TextStyle="TextStyle.Caption" style="color:var(--rz-text-secondary-color); margin-top:-0.5rem;">
+                        @ActionDataHint(_newStepActionType)
+                    </RadzenText>
+                }
+
+                @* Live, plain-language recap of the step as currently filled in — updates as the
+                   user types/selects, so they can confirm it says what they meant before adding it. *@
+                @if (!string.IsNullOrWhiteSpace(_newStepLabel))
+                {
+                    <RadzenAlert AlertStyle="AlertStyle.Success" Variant="Variant.Outlined"
+                                 ShowIcon="true" Icon="preview" AllowClose="false">
+                        @BuildStepPreviewText()
+                    </RadzenAlert>
+                }
 
                 <RadzenStack Orientation="Orientation.Horizontal"
                              JustifyContent="JustifyContent.End" Gap="0.5rem">
@@ -179,11 +281,11 @@
         {
             <RadzenCard>
                 <RadzenText TextStyle="TextStyle.H6" Class="rz-mb-3">
-                    Steps (@_builtSteps.Count)
+                    Your Sequence So Far (@_builtSteps.Count @(_builtSteps.Count == 1 ? "step" : "steps"))
                 </RadzenText>
                 <RadzenDataGrid Data="_builtSteps" TItem="BuiltStep"
                                 AllowPaging="false" AllowSorting="false"
-                                EmptyText="No steps added yet.">
+                                EmptyText="No steps added yet — add your first action above to start the sequence.">
                     <Columns>
                         <RadzenDataGridColumn TItem="BuiltStep" Property="Order"
                                               Title="Order" Width="70px" />
@@ -191,8 +293,22 @@
                                               Title="Label" />
                         <RadzenDataGridColumn TItem="BuiltStep" Property="ActionTypeLabel"
                                               Title="Action" Width="160px" />
+                        <RadzenDataGridColumn TItem="BuiltStep" Title="" Width="90px" Sortable="false" Filterable="false">
+                            <Template Context="step">
+                                <RadzenButton Icon="delete" ButtonStyle="ButtonStyle.Danger"
+                                              Variant="Variant.Flat" Size="ButtonSize.Small"
+                                              IsBusy="@(_removingStepId == step.StepId)"
+                                              Click="@(() => DeleteStepAsync(step))" />
+                            </Template>
+                        </RadzenDataGridColumn>
                     </Columns>
                 </RadzenDataGrid>
+                @if (_builtSteps.Count == 1)
+                {
+                    <RadzenText TextStyle="TextStyle.Caption" style="color:var(--rz-text-secondary-color); margin-top:0.5rem;">
+                        Add at least one more step so you have something to connect in the next phase.
+                    </RadzenText>
+                }
             </RadzenCard>
         }
 
@@ -200,7 +316,7 @@
                      JustifyContent="JustifyContent.SpaceBetween" Gap="0.5rem">
             <RadzenButton Text="Skip Transitions → Review" ButtonStyle="ButtonStyle.Light"
                           Click="@(() => _phase = Phase.Review)" />
-            <RadzenButton Text="Wire Transitions →" ButtonStyle="ButtonStyle.Primary"
+            <RadzenButton Text="Connect Steps →" ButtonStyle="ButtonStyle.Primary"
                           Disabled="@(_builtSteps.Count < 2)"
                           Click="@(() => _phase = Phase.Transitions)" />
         </RadzenStack>
@@ -312,6 +428,9 @@
                     <RadzenColumn Size="6">
                         <RadzenText TextStyle="TextStyle.Subtitle2">Segment</RadzenText>
                         <RadzenText>@(_segments.FirstOrDefault(s => s.Id == _segmentId)?.Name ?? "—")</RadzenText>
+                        <RadzenText TextStyle="TextStyle.Caption" style="color:var(--rz-text-secondary-color);">
+                            @_segmentMemberCount recipient@(_segmentMemberCount == 1 ? "" : "s")
+                        </RadzenText>
                     </RadzenColumn>
                 </RadzenRow>
 
@@ -411,14 +530,62 @@
     private string _newStepLabel      = string.Empty;
     private int    _newStepActionType = 1;
     private string _newStepActionData = string.Empty;
+    private Guid?  _newStepTemplateId;   // backing field for the Email Template RadzenDropDown only —
+                                          // ValueProperty="Id" on EmailTemplateDto returns a Guid, which
+                                          // cannot bind directly to _newStepActionData (string, shared
+                                          // across all other ActionData input types). Resolved into a
+                                          // string only at submission time in AddStepAsync.
+    // SendWhatsAppMessage-only backing fields — its ActionData is a 3-part
+    // JSON payload (WorkflowStepExecutor.WhatsAppStepPayload), not the
+    // single free-text _newStepActionData box every other step type
+    // (Alert SDR / Tag Contact / Wait) shares. Kept separate so those
+    // other step types are completely unaffected by this addition.
+    private string _newStepWaTemplateName     = string.Empty;
+    private string _newStepWaLanguageCode     = "en_US";
+    private string _newStepWaBodyParametersCsv = string.Empty;   // comma-separated, in order
+
+    // AlertSDR-only. Fixed list matches the 4 seeded roles confirmed as the
+    // intended SDR-alert audience — Sales Representative, Sales Manager /
+    // Director, Lead Generation Specialist, Customer Service Rep. Hardcoded
+    // here rather than fetched from an API, since these are specific,
+    // deliberately-chosen role names, not "all roles in the system" — if a
+    // 5th role should be eligible later, add it here explicitly, don't wire
+    // this up to a generic role-listing endpoint that would offer every role
+    // in the tenant (most of which have nothing to do with SDR alerting).
+    private static readonly string[] _sdrAlertRoles =
+    [
+        "Sales Representative",
+        "Sales Manager / Director",
+        "Lead Generation Specialist",
+        "Customer Service Rep"
+    ];
+    private List<string> _newStepAlertRoles = [];
     private bool   _addingStep;
 
     private readonly List<object> _actionTypes =
     [
+        // FIXED — these values previously did NOT match StepActionType's
+        // real enum values (SendEmail=1, AlertSDR=2, TagContact=3, Wait=4).
+        // The old list here had Wait=2/AlertSDR=3/TagContact=4, meaning
+        // selecting "Wait" actually saved AlertSDR, selecting "Alert SDR"
+        // actually saved TagContact, and selecting "Tag Contact" actually
+        // saved Wait. Only "Send Email" was ever correct. Any existing
+        // workflow campaign using one of the other three step types is
+        // very likely running a different action than whoever built it
+        // intended — worth auditing existing WorkflowCampaign rows, not
+        // just trusting this fix retroactively corrects their behavior.
         new { Label = "Send Email",  Value = 1 },
-        new { Label = "Wait",        Value = 2 },
-        new { Label = "Alert SDR",   Value = 3 },
-        new { Label = "Tag Contact", Value = 4 }
+        new { Label = "Alert SDR",   Value = 2 },
+        new { Label = "Tag Contact", Value = 3 },
+        new { Label = "Wait",        Value = 4 },
+        // Added — StepActionType.SendWhatsAppMessage (=5). ActionData for
+        // this step type is a structured {TemplateName, LanguageCode,
+        // BodyParameters} payload, serialized to JSON below in AddStepAsync
+        // — see WorkflowStepExecutor.WhatsAppStepPayload for the consuming
+        // side. Unlike SendEmail, there is no DB lookup at send time; the
+        // template name/language/params are fully self-contained in the
+        // step, so no template-listing endpoint is needed for this picker.
+        new { Label = "Send WhatsApp Message", Value = 5 }
     ];
 
     // ── Phase 3 fields ───────────────────────────────────────────────────────
@@ -463,6 +630,7 @@
     }
 
     private List<BuiltStep>       _builtSteps       = [];
+    private Guid                  _removingStepId   = Guid.Empty;
     private List<BuiltTransition> _builtTransitions = [];
     private List<IESEnterprise.Web.Services.EmailTemplateDto> _templates = [];
 
@@ -569,9 +737,56 @@
             return;
         }
 
+        if (_newStepActionType == 5
+            && (string.IsNullOrWhiteSpace(_newStepWaTemplateName) || string.IsNullOrWhiteSpace(_newStepWaLanguageCode)))
+        {
+            Notifications.Notify(NotificationSeverity.Warning, "Missing template info",
+                "Template Name and Language Code are both required for a WhatsApp message step.");
+            return;
+        }
+
         _addingStep = true;
         try
         {
+            // ActionData means different things per ActionType:
+            //   - SendEmail (1): the selected template's Guid (bound via _newStepTemplateId —
+            //     see the RadzenDropDown above, which cannot bind Guid directly into the
+            //     shared string _newStepActionData field)
+            //   - SendWhatsAppMessage (5): a JSON payload matching
+            //     WorkflowStepExecutor.WhatsAppStepPayload EXACTLY — property names are
+            //     PascalCase and case-SENSITIVE (System.Text.Json defaults to case-sensitive
+            //     matching; the executor deserializes with no options, so camelCase keys
+            //     here would silently fail to bind and every send would be skipped)
+            //   - everything else: free text from _newStepActionData itself
+            var resolvedActionData = _newStepActionType switch
+            {
+                1 => _newStepTemplateId?.ToString(),
+                // AlertSDR (2) — JSON payload, exact PascalCase keys to match
+                // WorkflowStepExecutor.AlertSdrStepPayload(Message, TargetRoles)
+                // exactly (System.Text.Json defaults to case-sensitive
+                // matching — same discipline as the WhatsApp payload below).
+                // Still submits even with zero roles selected — the warning
+                // shown in the form is advisory, not a hard block, since an
+                // unrouted alert is still strictly better than the pre-fix
+                // behavior (silently BU=Guid.Empty, never fixable after the
+                // fact) and a message-only alert may be intentionally logged
+                // for later manual triage.
+                2 => JsonSerializer.Serialize(new
+                {
+                    Message = string.IsNullOrWhiteSpace(_newStepActionData) ? null : _newStepActionData,
+                    TargetRoles = _newStepAlertRoles.Count == 0 ? null : _newStepAlertRoles
+                }),
+                5 => JsonSerializer.Serialize(new
+                {
+                    TemplateName = _newStepWaTemplateName.Trim(),
+                    LanguageCode = _newStepWaLanguageCode.Trim(),
+                    BodyParameters = _newStepWaBodyParametersCsv
+                        .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                        .ToList()
+                }),
+                _ => string.IsNullOrWhiteSpace(_newStepActionData) ? null : _newStepActionData
+            };
+
             await Api.AddWorkflowStepAsync(
                 new IESEnterprise.Web.Services.AddWorkflowStepRequest(
                     UserContext.TenantId.Value,
@@ -580,7 +795,7 @@
                     _newStepOrder,
                     _newStepLabel,
                     _newStepActionType,
-                    string.IsNullOrWhiteSpace(_newStepActionData) ? null : _newStepActionData));
+                    resolvedActionData));
 
             // Reload the campaign to get the server-assigned StepId
             var detail = await Api.GetWorkflowCampaignAsync(
@@ -602,9 +817,14 @@
             }
 
             // Advance order suggestion for next step
-            _newStepOrder      = _builtSteps.Count + 1;
-            _newStepLabel      = string.Empty;
-            _newStepActionData = string.Empty;
+            _newStepOrder               = _builtSteps.Count + 1;
+            _newStepLabel               = string.Empty;
+            _newStepActionData          = string.Empty;
+            _newStepTemplateId          = null;
+            _newStepAlertRoles          = [];
+            _newStepWaTemplateName      = string.Empty;
+            _newStepWaLanguageCode      = "en_US";
+            _newStepWaBodyParametersCsv = string.Empty;
 
             Notifications.Notify(NotificationSeverity.Success, "Step added",
                 $"Step {_newStepOrder - 1} saved.");
@@ -614,6 +834,39 @@
             Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message);
         }
         finally { _addingStep = false; }
+    }
+
+    // ── Phase 2: Remove a step ────────────────────────────────────────────────
+    // Backend cascades removal of any transition referencing this step
+    // (WorkflowCampaign.RemoveStep()) — mirror that client-side too, so the
+    // Transitions list shown in this same page doesn't keep a stale row
+    // pointing at a step that no longer exists until the next full reload.
+    private async Task DeleteStepAsync(BuiltStep step)
+    {
+        _removingStepId = step.StepId;
+        try
+        {
+            await Api.RemoveWorkflowStepAsync(
+                new IESEnterprise.Web.Services.RemoveWorkflowStepRequest(
+                    UserContext.TenantId.Value,
+                    ActiveBusinessUnitId,
+                    _createdCampaignId,
+                    step.StepId));
+
+            _builtSteps = _builtSteps.Where(s => s.StepId != step.StepId).ToList();
+            _builtTransitions = _builtTransitions
+                .Where(t => t.FromStepId != step.StepId && t.ToStepId != step.StepId)
+                .ToList();
+            _newStepOrder = _builtSteps.Count + 1;
+
+            Notifications.Notify(NotificationSeverity.Success, "Step removed",
+                $"\"{step.Label}\" was removed from the sequence.");
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Remove failed", ex.Message);
+        }
+        finally { _removingStepId = Guid.Empty; }
     }
 
     // ── Phase 3: Add transition ───────────────────────────────────────────────
@@ -644,22 +897,35 @@
                     _newTransToStepId,
                     _newTransConditionType));
 
-            var fromLabel      = _builtSteps.FirstOrDefault(s => s.StepId == _newTransFromStepId)?.Label ?? "?";
-            var toLabel        = _builtSteps.FirstOrDefault(s => s.StepId == _newTransToStepId)?.Label ?? "?";
-            var conditionLabel = (_conditionTypes
-                .OfType<dynamic>()
-                .FirstOrDefault(c => c.Value == _newTransConditionType) as dynamic)
-                ?.Label ?? _newTransConditionType.ToString();
+            var fromLabel = _builtSteps.FirstOrDefault(s => s.StepId == _newTransFromStepId)?.Label ?? "?";
+            var toLabel   = _builtSteps.FirstOrDefault(s => s.StepId == _newTransToStepId)?.Label   ?? "?";
 
-            _builtTransitions.Add(new BuiltTransition
+            // Reload from the server and REASSIGN _builtTransitions to a fresh list, mirroring
+            // AddStepAsync's pattern above. Do NOT just _builtTransitions.Add(...) in place —
+            // RadzenDataGrid does not reliably detect an in-place mutation of the same List<T>
+            // instance bound to Data; the grid stayed stuck showing only the first row while
+            // "Transitions (N)" (a plain @_builtTransitions.Count interpolation, unaffected by
+            // the grid's own staleness) correctly counted up to N. Reassigning the reference —
+            // by reloading authoritative data, same as Steps — fixes this and keeps client and
+            // server in sync, rather than papering over it with a raw `_builtTransitions = [.._builtTransitions, x]`.
+            var detail = await Api.GetWorkflowCampaignAsync(
+                UserContext.TenantId.Value, _createdCampaignId);
+
+            if (detail?.Transitions is not null)
             {
-                FromStepId      = _newTransFromStepId,
-                ToStepId        = _newTransToStepId,
-                FromLabel       = fromLabel,
-                ToLabel         = toLabel,
-                ConditionLabel  = conditionLabel,
-                ConditionValue  = _newTransConditionType
-            });
+                _builtTransitions = detail.Transitions
+                    .Select(t => new BuiltTransition
+                    {
+                        TransitionId   = t.TransitionId,
+                        FromStepId     = t.FromStepId,
+                        ToStepId       = t.ToStepId,
+                        FromLabel      = _builtSteps.FirstOrDefault(s => s.StepId == t.FromStepId)?.Label ?? "?",
+                        ToLabel        = _builtSteps.FirstOrDefault(s => s.StepId == t.ToStepId)?.Label   ?? "?",
+                        ConditionLabel = t.ConditionType,
+                        ConditionValue = 0   // not displayed after reload — server ConditionType string is authoritative
+                    })
+                    .ToList();
+            }
 
             _newTransFromStepId    = Guid.Empty;
             _newTransToStepId      = Guid.Empty;
@@ -716,27 +982,73 @@
     private static string ActionDataLabel(int actionType) => actionType switch
     {
         1 => "Email Template / Subject",  // SendEmail
-        2 => "Wait Duration (hours)",     // Wait
-        3 => "Alert Message",             // AlertSDR
-        4 => "Tag Name",                  // TagContact
+        2 => "Alert Message",             // AlertSDR
+        3 => "Tag Name",                  // TagContact
+        4 => "Wait Duration (hours)",     // Wait
         _ => "Action Data"
     };
 
     private static string ActionDataPlaceholder(int actionType) => actionType switch
     {
         1 => "e.g. welcome-email-v2 or 'Welcome to IES Enterprise'",
-        2 => "e.g. 24",
-        3 => "e.g. Prospect requested a demo — follow up within 1 hour",
-        4 => "e.g. hot-lead",
+        2 => "e.g. Prospect requested a demo — follow up within 1 hour",
+        3 => "e.g. hot-lead",
+        4 => "e.g. 24",
         _ => ""
     };
 
+    // Guidance shown under the ActionData field. Rewritten to plain language —
+    // avoid naming internal mechanisms (workflow engine, dispatcher, outbox,
+    // cross-context events) to a user building a marketing sequence.
     private static string ActionDataHint(int actionType) => actionType switch
     {
-        1 => "Stored on the step. The Workflow Execution Engine passes this to the email dispatcher when the step fires.",
-        2 => "Number of hours to wait before the engine re-evaluates transitions out of this step.",
-        3 => "Shown to the SDR when this step triggers — keep it short and actionable.",
-        4 => "Tag applied to the contact in CRM when this step fires (published as a cross-context event).",
+        1 => "This template is what gets sent when a prospect reaches this step.",
+        2 => "Shown to the sales rep when this step triggers — keep it short and actionable.",
+        3 => "This tag gets added to the prospect's record in CRM when this step fires.",
+        4 => "How many hours to wait here before moving the prospect on to the next step.",
         _ => ""
     };
+
+    // Short, plain-language explanation of what an Action Type actually does — shown
+    // as soon as the user selects it, before they've filled in ActionData, so they
+    // know what they're configuring rather than guessing from a field label alone.
+    private static string ActionTypeDescription(int actionType) => actionType switch
+    {
+        1 => "Sends an email to the prospect as soon as they reach this step.",
+        2 => "Notifies whoever holds the selected role(s) so a rep can follow up personally.",
+        3 => "Adds a tag to the prospect's CRM record — useful for filtering or reporting later.",
+        4 => "Pauses the prospect here for a set amount of time before continuing.",
+        5 => "Sends a WhatsApp message using a pre-approved template — the prospect must have a WhatsApp number on file.",
+        _ => ""
+    };
+
+    // Live, one-sentence recap of the step exactly as currently filled in on the form —
+    // lets the user confirm it says what they meant before clicking Add Step, instead of
+    // finding out after the fact from a flat data-grid row.
+    private string BuildStepPreviewText()
+    {
+        var stepLabel = string.IsNullOrWhiteSpace(_newStepLabel) ? "This step" : $"\"{_newStepLabel}\"";
+
+        return _newStepActionType switch
+        {
+            1 => _newStepTemplateId is null
+                ? $"{stepLabel} will send an email — pick a template above to see which one."
+                : $"{stepLabel} will send the \"{_templates.FirstOrDefault(t => t.Id == _newStepTemplateId)?.Name}\" email.",
+            2 => _newStepAlertRoles.Count == 0
+                ? $"{stepLabel} will save an alert — select at least one role above so someone actually sees it."
+                : string.IsNullOrWhiteSpace(_newStepActionData)
+                    ? $"{stepLabel} will alert {string.Join(", ", _newStepAlertRoles)} — enter a message above."
+                    : $"{stepLabel} will alert {string.Join(", ", _newStepAlertRoles)}: \"{_newStepActionData}\"",
+            3 => string.IsNullOrWhiteSpace(_newStepActionData)
+                ? $"{stepLabel} will tag the prospect in CRM — enter a tag name above."
+                : $"{stepLabel} will tag the prospect \"{_newStepActionData}\" in CRM.",
+            4 => string.IsNullOrWhiteSpace(_newStepActionData)
+                ? $"{stepLabel} will pause the sequence — enter how many hours above."
+                : $"{stepLabel} will pause the sequence for {_newStepActionData} hour(s).",
+            5 => string.IsNullOrWhiteSpace(_newStepWaTemplateName)
+                ? $"{stepLabel} will send a WhatsApp message — enter a template name above."
+                : $"{stepLabel} will send the WhatsApp template \"{_newStepWaTemplateName}\" ({_newStepWaLanguageCode}).",
+            _ => stepLabel
+        };
+    }
 }

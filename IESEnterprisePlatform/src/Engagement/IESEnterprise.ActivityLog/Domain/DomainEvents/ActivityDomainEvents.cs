@@ -19,3 +19,13 @@ public sealed record ActivityCompleted(
     Guid TenantId,
     Guid CompletedByUserId,
     DateTimeOffset OccurredAt) : IDomainEvent;
+
+public sealed record WhatsAppMessageAttributed(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    string RelatedEntityType,
+    Guid RelatedEntityId,
+    string WhatsAppNumber,
+    string MessageBody,
+    string ProviderMessageId,
+    DateTimeOffset OccurredAt) : IDomainEvent, ITenantScopedMessage;

@@ -129,8 +129,9 @@ internal sealed class SmtpEmailDispatcher(
         await SendDirectAsync(contact.Email, subject, htmlBody, tenantId, ct);
     }
 
-    public async Task SendDirectAsync(
-        string toEmail, string subject, string htmlBody, Guid tenantId, CancellationToken ct = default)
+    public async Task<string?> SendDirectAsync(
+    string toEmail, string subject, string htmlBody, Guid tenantId,
+    CancellationToken ct = default, Guid? sendAttemptId = null, string? tenantSlug = null)
     {
         var settings = ReadSmtpSettings();
 
@@ -139,7 +140,7 @@ internal sealed class SmtpEmailDispatcher(
             logger.LogWarning(
                 "SmtpEmailDispatcher: Smtp:Host or Smtp:FromAddress not configured — skipping send to {To}.",
                 toEmail);
-            return;
+            return null;
         }
 
         var message = new MimeMessage();
@@ -181,6 +182,7 @@ internal sealed class SmtpEmailDispatcher(
             logger.LogError(ex, "SmtpEmailDispatcher: failed to send email to {To}", toEmail);
             throw;
         }
+        return null;
     }
 
     private async Task AuthenticateAsync(MailKitClient client, SmtpSettings settings, string toEmail, CancellationToken ct)

@@ -11,7 +11,16 @@ public enum StepActionType
     SendEmail = 1,
     AlertSDR = 2,
     TagContact = 3,
-    Wait = 4   // first-class step — not an attribute
+    Wait = 4,   // first-class step — not an attribute
+    // WA-4 Part 2 (Productivity Gap Closure Plan, Track 5) — additive, new
+    // value, no existing row's meaning changes. ActionData for this step
+    // type is expected to be a JSON blob shaped like:
+    //   {"templateName":"...", "languageCode":"en_US", "bodyParameters":["...","..."]}
+    // mirroring WhatsAppTemplateVariant's fields — WorkflowStepExecutor's
+    // case for this value is not yet written (blocked on CampaignEnrollment/
+    // EnrollmentStepAdvanced needing a WhatsAppNumber field first, same gap
+    // SegmentMember had before WA-4 Part 2 fixed it there).
+    SendWhatsAppMessage = 5
 }
 
 public enum ConditionType

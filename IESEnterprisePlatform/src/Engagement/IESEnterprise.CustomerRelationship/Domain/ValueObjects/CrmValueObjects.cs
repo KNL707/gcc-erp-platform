@@ -76,7 +76,7 @@ public sealed record PhoneNumber
         if (string.IsNullOrWhiteSpace(value))
             throw new ArgumentException("Phone number is required.", nameof(value));
 
-        Value       = value.Trim();
+        Value = value.Trim();
         CountryCode = countryCode?.Trim();
     }
 
@@ -88,14 +88,20 @@ public sealed record PhoneNumber
 
 public enum LeadSource
 {
-    Unknown          = 0,
-    WebsiteInquiry   = 1,
+    Unknown = 0,
+    WebsiteInquiry = 1,
     CampaignResponse = 2,
-    Referral         = 3,
-    TradeShow        = 4,
-    ColdOutreach     = 5,
-    PartnerChannel   = 6,
-    InboundCall      = 7,
+    Referral = 3,
+    TradeShow = 4,
+    ColdOutreach = 5,
+    PartnerChannel = 6,
+    InboundCall = 7,
+    // WA-3 (Productivity Gap Closure Plan, Track 5) — additive, appended at
+    // the end, no existing value renumbered. Matches the string-passed-then-
+    // Enum.TryParse convention CampaignResponseRecordedConsumer already uses
+    // for LeadSource ("CampaignResponse") — the new CRM-side WhatsApp
+    // consumer passes "WhatsApp" the same way.
+    WhatsApp = 8,
 }
 
 // ── AccountType ───────────────────────────────────────────────────────────────
@@ -104,27 +110,27 @@ public enum AccountType
 {
     Prospect = 1,
     Customer = 2,
-    Partner  = 3,
-    Vendor   = 4,
+    Partner = 3,
+    Vendor = 4,
 }
 
 // ── Industry ─────────────────────────────────────────────────────────────────
 
 public enum Industry
 {
-    Unknown             = 0,
-    Construction        = 1,
-    RealEstate          = 2,
-    Trading             = 3,
-    Manufacturing       = 4,
-    Retail              = 5,
-    FinancialServices   = 6,
-    Healthcare          = 7,
-    Technology          = 8,
-    Logistics           = 9,
-    Hospitality         = 10,
-    Government          = 11,
+    Unknown = 0,
+    Construction = 1,
+    RealEstate = 2,
+    Trading = 3,
+    Manufacturing = 4,
+    Retail = 5,
+    FinancialServices = 6,
+    Healthcare = 7,
+    Technology = 8,
+    Logistics = 9,
+    Hospitality = 10,
+    Government = 11,
     ProfessionalServices = 12,
-    Aviation            = 13,
-    HORECA              = 14
+    Aviation = 13,
+    HORECA = 14
 }

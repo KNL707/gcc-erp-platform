@@ -17,6 +17,16 @@ namespace IESEnterprise.Platform.Provisioning.Infrastructure.Services;
 /// Scoped lifetime — matches PlatformDbContext. If any OTHER injection
 /// site assumed IKeyVaultService was Singleton, that assumption needs
 /// re-checking before this ships (see P1.5 session notes).
+///
+/// Updated this session: added DeleteSecretAsync/ListKeysByPrefixAsync
+/// (WhatsApp multi-number-per-tenant support — see
+/// WhatsAppServerSide.SPEC.md). ListKeysByPrefixAsync relies on
+/// TenantSecrets.SecretKey having no TenantId column and being a plain,
+/// prefix-queryable string PK — confirmed via TenantSecretConfiguration.cs.
+/// CAVEAT: EF Core's .StartsWith() -> SQL Server LIKE translation does not
+/// escape '%'/'_' embedded in the prefix parameter itself. Not a practical
+/// risk given callers only ever pass rigidly-structured prefixes like
+/// "whatsapp--{tenantSlug}--", but noted rather than silently assumed safe.
 /// </summary>
 public sealed class SqlServerKeyVaultService(
     PlatformDbContext db,
@@ -87,6 +97,27 @@ public sealed class SqlServerKeyVaultService(
         }
 
         await db.SaveChangesAsync(ct); // rule 5.8-adjacent — save, not just stage
+    }
+
+    public async Task DeleteSecretAsync(string key, CancellationToken ct = default)
+    {
+        var existing = await db.TenantSecrets
+            .FirstOrDefaultAsync(x => x.SecretKey == key, ct);
+
+        if (existing is null)
+            return; // no-op — matches SetSecretAsync's idempotent philosophy
+
+        db.TenantSecrets.Remove(existing);
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task<IReadOnlyList<string>> ListKeysByPrefixAsync(string prefix, CancellationToken ct = default)
+    {
+        return await db.TenantSecrets
+            .AsNoTracking()
+            .Where(x => x.SecretKey.StartsWith(prefix))
+            .Select(x => x.SecretKey)
+            .ToListAsync(ct);
     }
 
     private (byte[] Ciphertext, byte[] Nonce, byte[] Tag) Encrypt(string plaintext)

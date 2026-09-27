@@ -175,6 +175,15 @@ internal sealed class BusinessUnitConfiguration : IEntityTypeConfiguration<Busin
             .HasColumnName("CreatedAt")
             .IsRequired();
 
+        builder.Property(x => x.IsPrimary).IsRequired();
+
+        // At most one primary per tenant, enforced at the DB level regardless of
+        // what application code does or doesn't get right.
+        builder.HasIndex(x => x.TenantId)
+            .HasFilter("[IsPrimary] = 1")
+            .IsUnique();
+
+
         // FK to Division — Restrict (no cascade — Division deactivation is separate)
         builder.HasOne<Division>()
             .WithMany()

@@ -5,6 +5,7 @@ using IESEnterprise.CampaignManagement.Domain.Ports.Repositories;
 using IESEnterprise.CampaignManagement.Domain.ValueObjects;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using MediatR;
+using Microsoft.Extensions.Logging;
 
 namespace IESEnterprise.CampaignManagement.Application.Handlers;
 
@@ -48,11 +49,34 @@ internal sealed class CreateSingleSendCampaignHandler(ISingleSendCampaignReposit
     public async Task<Guid> Handle(CreateSingleSendCampaignCommand cmd, CancellationToken ct)
     {
         var tenantId = new TenantId(cmd.TenantId);
+
+        if (!Enum.TryParse<CampaignChannel>(cmd.Channel, ignoreCase: true, out var channel))
+            throw new CampaignDomainException($"'{cmd.Channel}' is not a valid campaign channel.");
+
         var variantA = new EmailVariant(cmd.VariantATemplateId, cmd.VariantASplitRatio, cmd.VariantALabel);
-        var campaign = SingleSendCampaign.Create(tenantId, cmd.BusinessUnitId, cmd.Name, cmd.SegmentId, variantA);
+
+        WhatsAppTemplateVariant? whatsAppTemplate = channel == CampaignChannel.WhatsApp
+            ? new WhatsAppTemplateVariant(
+                cmd.WhatsAppTemplateName ?? throw new CampaignDomainException("WhatsAppTemplateName is required for a WhatsApp campaign."),
+                cmd.WhatsAppTemplateLanguageCode ?? throw new CampaignDomainException("WhatsAppTemplateLanguageCode is required for a WhatsApp campaign."),
+                cmd.WhatsAppTemplateBodyParameters ?? [])
+            : null;
+
+        // MM-3 — null when either half is missing, not just when both are.
+        // A BudgetAmount with no BudgetCurrency (or vice versa) is caller
+        // error, not a valid "no budget set" state — surface it as a
+        // CampaignDomainException at creation time rather than silently
+        // dropping the partial value.
+        CampaignBudget? budget = cmd.BudgetAmount is not null || cmd.BudgetCurrency is not null
+            ? new CampaignBudget(
+                cmd.BudgetAmount ?? throw new CampaignDomainException("BudgetCurrency was provided without a BudgetAmount."),
+                cmd.BudgetCurrency ?? throw new CampaignDomainException("BudgetAmount was provided without a BudgetCurrency."))
+            : null;
+
+        var campaign = SingleSendCampaign.Create(
+            tenantId, cmd.BusinessUnitId, cmd.Name, cmd.SegmentId, variantA, channel, whatsAppTemplate, budget);
 
         await repo.AddAsync(campaign, ct);
-        //await repo.UpdateAsync(campaign, ct);
         return campaign.Id.Value;
     }
 }
@@ -170,6 +194,8 @@ internal sealed class AddWorkflowStepHandler(IWorkflowCampaignRepository repo)
     }
 }
 
+
+
 internal sealed class AddWorkflowTransitionHandler(IWorkflowCampaignRepository repo)
     : IRequestHandler<AddWorkflowTransitionCommand, Guid>
 {
@@ -189,17 +215,103 @@ internal sealed class AddWorkflowTransitionHandler(IWorkflowCampaignRepository r
     }
 }
 
-internal sealed class ActivateWorkflowCampaignHandler(IWorkflowCampaignRepository repo)
-    : IRequestHandler<ActivateWorkflowCampaignCommand, Unit>
+internal sealed class RemoveWorkflowStepHandler(IWorkflowCampaignRepository repo)
+    : IRequestHandler<RemoveWorkflowStepCommand, Unit>
 {
-    public async Task<Unit> Handle(ActivateWorkflowCampaignCommand cmd, CancellationToken ct)
+    public async Task<Unit> Handle(RemoveWorkflowStepCommand cmd, CancellationToken ct)
     {
         var tenantId = new TenantId(cmd.TenantId);
         var campaign = await repo.FindByIdAsync(new WorkflowCampaignId(cmd.WorkflowCampaignId), tenantId, ct)
                        ?? throw new CampaignDomainException($"WorkflowCampaign '{cmd.WorkflowCampaignId}' not found.");
 
-        campaign.Activate();
+        campaign.RemoveStep(new StepId(cmd.StepId));
         await repo.UpdateAsync(campaign, ct);
+        return Unit.Value;
+    }
+}
+
+
+internal sealed class ActivateWorkflowCampaignHandler(
+    IWorkflowCampaignRepository campaignRepo,
+    ICampaignSegmentRepository segmentRepo,
+    ICampaignEnrollmentRepository enrollmentRepo,
+    ILogger<ActivateWorkflowCampaignHandler> logger)
+    : IRequestHandler<ActivateWorkflowCampaignCommand, Unit>
+{
+    public async Task<Unit> Handle(ActivateWorkflowCampaignCommand cmd, CancellationToken ct)
+    {
+        var tenantId = new TenantId(cmd.TenantId);
+        var campaign = await campaignRepo.FindByIdAsync(new WorkflowCampaignId(cmd.WorkflowCampaignId), tenantId, ct)
+                       ?? throw new CampaignDomainException($"WorkflowCampaign '{cmd.WorkflowCampaignId}' not found.");
+
+        // Activate() itself already guards against double-activation
+        // (throws WorkflowCampaignNotDraftException if not Draft) and an
+        // empty workflow (throws WorkflowCampaignHasNoStepsException if no
+        // steps exist) — both checks run BEFORE this method reaches the
+        // enrollment loop below, so re-activating an already-Active
+        // campaign can never double-enroll everyone a second time.
+        campaign.Activate();
+        await campaignRepo.UpdateAsync(campaign, ct);
+
+        // ── NEW — auto-enroll every segment member ──────────────────────
+        // Previously this handler only flipped status; nothing enrolled
+        // anyone. Mirrors EnrollContactHandler's exact enrollment-building
+        // logic (same first-step selection, same CampaignEnrollment.Create
+        // call shape) rather than re-dispatching EnrollContactCommand once
+        // per member — same bounded context, same transaction-adjacent
+        // operation, no reason to pay N separate MediatR round-trips.
+        var segment = await segmentRepo.FindByIdAsync(new CampaignSegmentId(campaign.SegmentId), tenantId, ct);
+        if (segment is null)
+        {
+            // Not a hard failure — the campaign is still validly Active,
+            // just with nobody enrolled yet. A segment being missing/deleted
+            // between workflow creation and activation is an edge case, not
+            // something that should block activation itself from succeeding.
+            logger.LogWarning(
+                "ActivateWorkflowCampaignHandler: segment {SegmentId} not found for workflow " +
+                "{WorkflowCampaignId} — campaign activated with zero auto-enrollments.",
+                campaign.SegmentId, campaign.Id.Value);
+            return Unit.Value;
+        }
+
+        if (segment.Members.Count == 0)
+        {
+            logger.LogInformation(
+                "ActivateWorkflowCampaignHandler: segment {SegmentId} has no members — " +
+                "workflow {WorkflowCampaignId} activated with zero auto-enrollments.",
+                segment.Id.Value, campaign.Id.Value);
+            return Unit.Value;
+        }
+
+        // Guaranteed non-null: Activate() above already threw if _steps was
+        // empty, so this can never be the null branch in practice — the
+        // ?? is defensive, not reachable.
+        var firstStep = campaign.Steps.OrderBy(s => s.StepOrder).FirstOrDefault()
+                        ?? throw new WorkflowCampaignHasNoStepsException(cmd.WorkflowCampaignId);
+
+        var enrolledCount = 0;
+        foreach (var member in segment.Members)
+        {
+            // ASSUMED — SegmentMember.ContactId / .Email / .WhatsAppNumber
+            // property names. Inferred from CampaignSegment.AddMembers'
+            // SegmentMember.Create(m.ContactId, m.Email, m.WhatsAppNumber)
+            // call (CampaignAggregates.cs) — I have not seen SegmentMember's
+            // own class declaration directly. If these property names don't
+            // match exactly, this is the one spot to fix.
+            var enrollment = CampaignEnrollment.Create(
+                tenantId, campaign.BusinessUnitId, campaign.Id.Value,
+                member.ContactId, firstStep.Id, firstStep.StepOrder,
+                member.Email, member.WhatsAppNumber);
+
+            await enrollmentRepo.AddAsync(enrollment, ct);
+            enrolledCount++;
+        }
+
+        logger.LogInformation(
+            "ActivateWorkflowCampaignHandler: auto-enrolled {EnrolledCount} member(s) from segment " +
+            "{SegmentId} into workflow {WorkflowCampaignId}.",
+            enrolledCount, segment.Id.Value, campaign.Id.Value);
+
         return Unit.Value;
     }
 }
@@ -408,7 +520,14 @@ internal sealed class UpdateSingleSendCampaignHandler(ISingleSendCampaignReposit
         var campaign = await repo.FindByIdAsync(new SingleSendCampaignId(cmd.SingleSendCampaignId), tenantId, ct)
                        ?? throw new CampaignDomainException($"SingleSendCampaign '{cmd.SingleSendCampaignId}' not found.");
 
-        campaign.UpdateDetails(cmd.Name, cmd.ScheduledAt);  // Add UpdateDetails() to SingleSendCampaign aggregate
+        // MM-3 — same partial-value guard as CreateSingleSendCampaignHandler above.
+        CampaignBudget? budget = cmd.BudgetAmount is not null || cmd.BudgetCurrency is not null
+            ? new CampaignBudget(
+                cmd.BudgetAmount ?? throw new CampaignDomainException("BudgetCurrency was provided without a BudgetAmount."),
+                cmd.BudgetCurrency ?? throw new CampaignDomainException("BudgetAmount was provided without a BudgetCurrency."))
+            : null;
+
+        campaign.UpdateDetails(cmd.Name, cmd.ScheduledAt, budget);
         await repo.UpdateAsync(campaign, ct);
         return Unit.Value;
     }
@@ -546,7 +665,7 @@ internal sealed class AddSegmentMembersHandler(ICampaignSegmentRepository repo)
         var segment = await repo.FindByIdAsync(new CampaignSegmentId(cmd.CampaignSegmentId), tenantId, ct)
                      ?? throw new CampaignDomainException($"CampaignSegment '{cmd.CampaignSegmentId}' not found.");
 
-        segment.AddMembers(cmd.Members.Select(m => (m.ContactId, m.Email)));
+        segment.AddMembers(cmd.Members.Select(m => (m.ContactId, m.Email, m.WhatsAppNumber)));
         await repo.UpdateAsync(segment, ct);
         return Unit.Value;
     }
@@ -563,6 +682,45 @@ internal sealed class RemoveSegmentMemberHandler(ICampaignSegmentRepository repo
 
         segment.RemoveMember(cmd.ContactId);
         await repo.UpdateAsync(segment, ct);
+        return Unit.Value;
+    }
+}
+
+
+// ── SDR Notifications (Option B — per-user read tracking) ───────────────────
+// ADD to CampaignQueryHandlers.cs / CampaignCommandHandlers.cs (whichever
+// this project keeps queries vs. commands in — not confirmed, presented
+// standalone; merge rather than creating a genuinely new file if that would
+// collide with existing handler-file naming).
+
+internal sealed class GetMySdrNotificationsHandler(ISdrNotificationRepository repo)
+    : IRequestHandler<GetMySdrNotificationsQuery, IReadOnlyList<SdrNotificationDto>>
+{
+    public async Task<IReadOnlyList<SdrNotificationDto>> Handle(
+        GetMySdrNotificationsQuery query, CancellationToken ct)
+    {
+        var items = await repo.ListForUserAsync(
+            query.TenantId, query.BusinessUnitId, query.UserId, query.UserRoles, ct);
+
+        return items
+            .Select(i => new SdrNotificationDto(i.SdrNotificationId, i.ContactId, i.Message, i.CreatedAt, i.IsRead))
+            .ToList();
+    }
+}
+
+internal sealed class GetUnreadSdrNotificationCountHandler(ISdrNotificationRepository repo)
+    : IRequestHandler<GetUnreadSdrNotificationCountQuery, int>
+{
+    public Task<int> Handle(GetUnreadSdrNotificationCountQuery query, CancellationToken ct) =>
+        repo.GetUnreadCountForUserAsync(query.TenantId, query.BusinessUnitId, query.UserId, query.UserRoles, ct);
+}
+
+internal sealed class MarkSdrNotificationReadHandler(ISdrNotificationRepository repo)
+    : IRequestHandler<MarkSdrNotificationReadCommand, Unit>
+{
+    public async Task<Unit> Handle(MarkSdrNotificationReadCommand cmd, CancellationToken ct)
+    {
+        await repo.MarkReadAsync(cmd.TenantId, cmd.SdrNotificationId, cmd.UserId, ct);
         return Unit.Value;
     }
 }

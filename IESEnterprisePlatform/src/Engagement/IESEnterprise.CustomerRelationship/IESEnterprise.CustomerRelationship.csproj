@@ -12,6 +12,7 @@
 	</PropertyGroup>
 	<ItemGroup>
 		<ProjectReference Include="..\..\AuditLog\IESEnterprise.AuditLog\IESEnterprise.AuditLog.csproj" />
+		<ProjectReference Include="..\..\Foundation\IESEnterprise.EnterpriseStructure\IESEnterprise.EnterpriseStructure.csproj" />
 		<ProjectReference Include="..\..\Platform\IESEnterprise.Platform.SharedKernel\IESEnterprise.Platform.SharedKernel.csproj" />
 		<ProjectReference Include="..\..\Platform\IESEnterprise.Platform.Multitenancy\IESEnterprise.Platform.Multitenancy.csproj" />
 		<ProjectReference Include="..\..\Platform\IESEnterprise.Platform.AiFramework\IESEnterprise.Platform.AiFramework.csproj" />

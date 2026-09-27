@@ -253,7 +253,6 @@ internal sealed class GetDataAccessPolicyQueryHandler(IDataAccessPolicyRepositor
 // =============================================================================
 // COMMAND HANDLERS
 // =============================================================================
-
 internal sealed class CreateUserHandler(IUserRepository userRepo)
     : IRequestHandler<CreateUserCommand, Guid>
 {
@@ -266,9 +265,7 @@ internal sealed class CreateUserHandler(IUserRepository userRepo)
         var credential = HashedCredential.From(hash, PasswordHashAlgorithm.Sha256);
 
         var user = User.Create(tenantId, cmd.Email, cmd.FullName, credential);
-        Console.WriteLine($"[DEBUG-1] CreateUserHandler: User.Create() done, DomainEvents count = {user.DomainEvents.Count}");
         await userRepo.AddAsync(user, ct);
-        Console.WriteLine($"[DEBUG-1] CreateUserHandler: AddAsync() returned successfully");
         return user.Id.Value;
     }
 }

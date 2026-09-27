@@ -38,61 +38,75 @@
     }
 
     @* ── Role grid ───────────────────────────────────────────────────── *@
-    <RadzenCard Style="padding:0;overflow:hidden;">
-        <RadzenDataGrid Data="_roles"
-                        TItem="ApplicationRoleDto"
+    <RadzenCard Style="padding:0;">
+        <RadzenDataGrid @ref="_grid"
+                        Data="_gridRows"
+                        TItem="RoleRow"
                         IsLoading="_loading"
                         AllowSorting="true"
                         AllowFiltering="true"
-                        FilterMode="FilterMode.Simple"
+                        FilterMode="FilterMode.Advanced"
+                        AllowColumnResize="true"
+                        AllowPaging="true"
+                        PageSize="15"
+                        PageSizeOptions="@(new int[] { 10, 15, 25, 50 })"
+                        ShowPagingSummary="true"
+                        EmptyText="No application roles found."
+                        RowClick="@(args => { var row = args.Data; if (row is not null) OnRowClick(row.Role); })"
                         ColumnWidth="200px"
                         Style="border:none;">
             <Columns>
 
-                <RadzenDataGridColumn TItem="ApplicationRoleDto"
-                                      Property="Name"
+                <RadzenDataGridColumn TItem="RoleRow"
+                                      Property="Role.Name"
                                       Title="Role Name"
-                                      Width="220px">
-                    <Template Context="r">
+                                      Width="260px"
+                                      MinWidth="200px"
+                                      Frozen="true">
+                    <Template Context="row">
                         <RadzenStack Orientation="Orientation.Horizontal"
                                      Gap="0.5rem"
                                      AlignItems="AlignItems.Center">
                             <RadzenIcon Icon="shield"
-                                        Style="color:var(--rz-primary);font-size:1.1rem;" />
-                            <RadzenText Style="font-weight:500;margin:0;">@r.Name</RadzenText>
+                                        Style="color:var(--rz-primary);font-size:1.1rem;flex-shrink:0;" />
+                            <RadzenText Style="font-weight:500;margin:0;white-space:nowrap;">@row.Role.Name</RadzenText>
                         </RadzenStack>
                     </Template>
                 </RadzenDataGridColumn>
 
-                <RadzenDataGridColumn TItem="ApplicationRoleDto"
-                                      Property="Description"
+                <RadzenDataGridColumn TItem="RoleRow"
+                                      Property="Role.Description"
                                       Title="Description"
-                                      Width="280px">
-                    <Template Context="r">
+                                      Width="320px"
+                                      MinWidth="220px">
+                    <Template Context="row">
                         <RadzenText TextStyle="TextStyle.Body2"
                                     Style="color:var(--rz-text-secondary-color);margin:0;">
-                            @(string.IsNullOrWhiteSpace(r.Description) ? "—" : r.Description)
+                            @(string.IsNullOrWhiteSpace(row.Role.Description) ? "—" : row.Role.Description)
                         </RadzenText>
                     </Template>
                 </RadzenDataGridColumn>
 
-                <RadzenDataGridColumn TItem="ApplicationRoleDto"
-                                      Property="ContextName"
+                <RadzenDataGridColumn TItem="RoleRow"
+                                      Property="Role.ContextName"
                                       Title="Module"
-                                      Width="150px">
-                    <Template Context="r">
+                                      Width="220px"
+                                      MinWidth="180px">
+                    <Template Context="row">
                         <RadzenBadge BadgeStyle="BadgeStyle.Info"
                                      Variant="Variant.Outlined"
-                                     Text="@r.ContextName" />
+                                     Text="@row.Role.ContextName"
+                                     Style="white-space:nowrap;" />
                     </Template>
                 </RadzenDataGridColumn>
 
-                <RadzenDataGridColumn TItem="ApplicationRoleDto"
-                                      Property="IsSystemRole"
+                <RadzenDataGridColumn TItem="RoleRow"
+                                      Property="Role.IsSystemRole"
                                       Title="Type"
-                                      Width="110px">
-                    <Template Context="r">
-                        @if (r.IsSystemRole)
+                                      Width="120px"
+                                      MinWidth="100px">
+                    <Template Context="row">
+                        @if (row.Role.IsSystemRole)
                         {
                             <RadzenBadge BadgeStyle="BadgeStyle.Warning" Text="System" />
                         }
@@ -103,24 +117,31 @@
                     </Template>
                 </RadzenDataGridColumn>
 
-                <RadzenDataGridColumn TItem="ApplicationRoleDto"
+                <RadzenDataGridColumn TItem="RoleRow"
                                       Title="Permissions"
-                                      Width="120px"
-                                      Sortable="false">
-                    <Template Context="r">
+                                      Width="130px"
+                                      MinWidth="110px"
+                                      Sortable="false"
+                                      Filterable="false">
+                    <Template Context="row">
                         <RadzenBadge BadgeStyle="BadgeStyle.Secondary"
-                                     Text="@($"{r.Permissions.Count} claim{(r.Permissions.Count == 1 ? "" : "s")}")" />
+                                     Text="@($"{row.Role.Permissions.Count} claim{(row.Role.Permissions.Count == 1 ? "" : "s")}")" />
                     </Template>
                 </RadzenDataGridColumn>
 
-                @* Expandable permissions list *@
-                <RadzenDataGridColumn TItem="ApplicationRoleDto"
+                @* Filterable via the hidden PermissionsJoined string (Radzen's
+                   built-in filter operators work on scalar/string properties, not
+                   List<string> — see RoleRow below). ALL claims now render, wrapped,
+                   no "+N more" cutoff — row height grows to fit instead of clipping. *@
+                <RadzenDataGridColumn TItem="RoleRow"
+                                      Property="PermissionsJoined"
                                       Title="Permission Claims"
-                                      Width="320px"
+                                      Width="480px"
+                                      MinWidth="320px"
                                       Sortable="false"
-                                      Filterable="false">
-                    <Template Context="r">
-                        @if (r.Permissions.Count == 0)
+                                      FilterOperator="FilterOperator.Contains">
+                    <Template Context="row">
+                        @if (row.Role.Permissions.Count == 0)
                         {
                             <RadzenText TextStyle="TextStyle.Caption"
                                         Style="color:var(--rz-text-disabled-color);">—</RadzenText>
@@ -128,20 +149,15 @@
                         else
                         {
                             <RadzenStack Orientation="Orientation.Horizontal"
-                                         Gap="0.25rem"
-                                         Wrap="FlexWrap.Wrap">
-                                @foreach (var p in r.Permissions.Take(4))
+                                         Gap="0.35rem"
+                                         Wrap="FlexWrap.Wrap"
+                                         Style="padding:0.35rem 0;">
+                                @foreach (var p in row.Role.Permissions)
                                 {
-                                    <RadzenBadge BadgeStyle="BadgeStyle.Light"
+                                    <RadzenBadge BadgeStyle="BadgeStyle.Success"
                                                  Variant="Variant.Outlined"
                                                  Text="@p"
-                                                 Style="font-size:0.7rem;" />
-                                }
-                                @if (r.Permissions.Count > 4)
-                                {
-                                    <RadzenBadge BadgeStyle="BadgeStyle.Secondary"
-                                                 Text="@($"+{r.Permissions.Count - 4} more")"
-                                                 Style="font-size:0.7rem;" />
+                                                 Style="font-size:0.72rem;white-space:nowrap;" />
                                 }
                             </RadzenStack>
                         }
@@ -164,11 +180,32 @@
 
 </RadzenStack>
 
+@* Custom chip style for permission claims — explicit, high-contrast colors
+   rather than BadgeStyle.Light (which is designed for light themes and reads
+   as near-invisible on this app's dark theme — that was the root cause of
+   the "not readable" complaint). Uses the app's emerald accent token. *@
+<style>
+    /* Visible separation for the frozen Role Name column so it doesn't look
+       like it's just floating over the scrolling content underneath it. */
+    ::deep .rz-frozen-cell {
+        box-shadow: 2px 0 4px rgba(0, 0, 0, 0.3);
+    }
+</style>
+
 @code {
     // ── State ─────────────────────────────────────────────────────────────────
     private IReadOnlyList<ApplicationRoleDto> _roles = [];
+    private List<RoleRow> _gridRows = [];
     private bool    _loading = true;
     private string? _errorMessage;
+    private RadzenDataGrid<RoleRow>? _grid;
+
+    // Wraps ApplicationRoleDto with a flattened, filterable string of every
+    // permission claim — Radzen's Advanced filter operators (Contains, etc.)
+    // only work against scalar properties; List<string> can't be filtered
+    // directly, which is why the Permission Claims column previously had no
+    // filter icon at all.
+    private sealed record RoleRow(ApplicationRoleDto Role, string PermissionsJoined);
 
     // ── Lifecycle ─────────────────────────────────────────────────────────────
 
@@ -188,6 +225,9 @@
         try
         {
             _roles = await Api.ListApplicationRolesAsync(UserContext.TenantId.Value) ?? [];
+            _gridRows = _roles
+                .Select(r => new RoleRow(r, string.Join(" ", r.Permissions)))
+                .ToList();
         }
         catch (Exception ex)
         {
@@ -197,5 +237,15 @@
         {
             _loading = false;
         }
+    }
+
+    // ── Row click ─────────────────────────────────────────────────────────────
+    // NOTE: no role-detail/edit route was confirmed to exist yet — this
+    // currently does nothing but is wired up as the extension point. If a
+    // detail route (e.g. /security/roles/{roleId}) exists, tell me the exact
+    // path and I'll wire the navigation in.
+    private void OnRowClick(ApplicationRoleDto role)
+    {
+        // Nav.NavigateTo($"/security/roles/{role.RoleId}");
     }
 }

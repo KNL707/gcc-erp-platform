@@ -1,5 +1,6 @@
 @page "/campaigns/single/{CampaignId:guid}"
 @attribute [Authorize]
+@inject IJSRuntime JS
 @inject IESEnterprise.Web.Services.ApiClient Api
 @inject IESEnterprise.Web.Auth.ICurrentUserContext UserContext
 @inject NavigationManager Nav
@@ -53,11 +54,12 @@ else
                     @* Read-only view *@
                     <RadzenStack Gap="0.75rem">
                         <DetailRow Label="Type" Value="@(_campaign.IsAbTest ? "A/B Test" : "Standard")" />
+                        <DetailRow Label="Channel" Value="@_campaign.Channel" />
                         <DetailRow Label="Segment" Value="@(_campaign.SegmentName ?? _campaign.SegmentId.ToString())" />
                         <DetailRow Label="Scheduled At"
                                    Value="@(_campaign.ScheduledAt.HasValue
-                                             ? _campaign.ScheduledAt.Value.ToString("dd MMM yyyy HH:mm") + " UTC"
-                                             : "—")" />
+                                                                     ? _scheduledAtLocalDisplay ?? (_campaign.ScheduledAt.Value.ToString("dd MMM yyyy HH:mm") + " UTC")
+                                                                 : "—")" />
                         <DetailRow Label="Created" Value="@_campaign.CreatedAt.ToString("dd MMM yyyy")" />
 
                         @* Action buttons *@
@@ -190,6 +192,24 @@ else
             </RadzenCard>
         }
 
+        @* ── WhatsApp Template card (only when this campaign's Channel is WhatsApp) ── *@
+        @if (_campaign.Channel == "WhatsApp")
+        {
+            <RadzenCard>
+                <RadzenText TextStyle="TextStyle.Subtitle2" style="color:var(--rz-text-secondary-color); margin-bottom:1rem;">
+                    WhatsApp Template
+                </RadzenText>
+                <RadzenStack Gap="0.75rem">
+                    <DetailRow Label="Template Name" Value="@(_campaign.WhatsAppTemplateName ?? "—")" />
+                    <DetailRow Label="Language Code" Value="@(_campaign.WhatsAppTemplateLanguageCode ?? "—")" />
+                    <DetailRow Label="Body Parameters"
+                               Value="@(_campaign.WhatsAppTemplateBodyParameters is { Count: > 0 }
+                                         ? string.Join(", ", _campaign.WhatsAppTemplateBodyParameters)
+                                         : "—")" />
+                </RadzenStack>
+            </RadzenCard>
+        }
+
         @* ── Variant A card ───────────────────────────────────────────────────── *@
         <RadzenCard>
             <RadzenText TextStyle="TextStyle.Subtitle2" style="color:var(--rz-text-secondary-color); margin-bottom:1rem;">
@@ -244,6 +264,7 @@ else
     private bool   _actioning;
     private bool   _saving;
     private string? _errorMessage;
+    private string? _scheduledAtLocalDisplay;
 
     // Edit state
     private bool      _editing;
@@ -284,6 +305,22 @@ else
             // from showing (LoadSendStatusAsync swallows its own errors).
             if (_campaign is not null && _campaign.Status is "Scheduled" or "Sent" or "Completed")
                 await LoadSendStatusAsync();
+
+            // Convert the server's raw-UTC ScheduledAt into the browser's local
+            // time for display. Falls back to the raw-UTC-labeled string (the
+            // Value binding's own fallback) if JS interop fails for any reason —
+            // never let a display-only conversion break the rest of the page.
+            _scheduledAtLocalDisplay = null;
+            if (_campaign?.ScheduledAt is not null)
+            {
+                try
+                {
+                    var offsetMinutes = await JS.InvokeAsync<int>("getTimezoneOffsetMinutes");
+                    var localTime = _campaign.ScheduledAt.Value.AddMinutes(-offsetMinutes);
+                    _scheduledAtLocalDisplay = localTime.ToString("dd MMM yyyy HH:mm") + " (local)";
+                }
+                catch { /* keep the UTC fallback already baked into the Value binding */ }
+            }
         }
         catch (Exception ex)
         {
@@ -366,15 +403,23 @@ else
         _actioning = true;
         try
         {
+            // RadzenDatePicker returns a plain DateTime in the browser's local
+            // time. ApiClient.ScheduleSingleSendCampaignAsync wraps whatever it's
+            // given as new DateTimeOffset(value, TimeSpan.Zero) — i.e. it labels
+            // the value UTC without converting it. Convert here first, or a
+            // 15:19 pick in any non-UTC timezone silently schedules for 15:19 UTC.
+            var offsetMinutes = await JS.InvokeAsync<int>("getTimezoneOffsetMinutes");
+            var scheduledUtc = _scheduleDate.Value.AddMinutes(offsetMinutes);
+
             await Api.ScheduleSingleSendCampaignAsync(
                 new IESEnterprise.Web.Services.ScheduleSingleSendCampaignRequest(
                     UserContext.TenantId.Value,
                     ActiveBusinessUnitId,
                     CampaignId,
-                    _scheduleDate.Value));
+                    scheduledUtc));
 
             Notifications.Notify(NotificationSeverity.Success, "Scheduled",
-                $"Campaign scheduled for {_scheduleDate.Value:dd MMM yyyy HH:mm} UTC.");
+                $"Campaign scheduled for {_scheduleDate.Value:dd MMM yyyy HH:mm} your local time.");
             _showSchedulePicker = false;
             _scheduleDate = null;
             await LoadAsync();

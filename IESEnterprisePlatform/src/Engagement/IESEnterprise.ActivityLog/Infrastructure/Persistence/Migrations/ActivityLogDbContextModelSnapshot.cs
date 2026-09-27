@@ -44,9 +44,17 @@ namespace IESEnterprise.ActivityLog.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("CreatedByUserId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("DeliveryStatus")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
                     b.Property<string>("Description")
                         .HasMaxLength(4000)
                         .HasColumnType("nvarchar(4000)");
+
+                    b.Property<string>("Direction")
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
 
                     b.Property<DateTimeOffset?>("DueAt")
                         .HasColumnType("datetimeoffset");
@@ -59,6 +67,10 @@ namespace IESEnterprise.ActivityLog.Infrastructure.Persistence.Migrations
 
                     b.Property<DateTimeOffset?>("OccurredAt")
                         .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("ProviderMessageId")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
 
                     b.Property<Guid>("RelatedEntityId")
                         .HasColumnType("uniqueidentifier");
@@ -86,7 +98,15 @@ namespace IESEnterprise.ActivityLog.Infrastructure.Persistence.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");
 
+                    b.Property<string>("WhatsAppNumber")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
                     b.HasKey("Id");
+
+                    b.HasIndex("ProviderMessageId")
+                        .HasDatabaseName("IX_Activities_ProviderMessageId")
+                        .HasFilter("[ProviderMessageId] IS NOT NULL");
 
                     b.HasIndex("TenantId")
                         .HasDatabaseName("IX_Activities_TenantId");
@@ -98,6 +118,79 @@ namespace IESEnterprise.ActivityLog.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("IX_Activities_RelatedEntity");
 
                     b.ToTable("Activities", "activitylog");
+                });
+
+            modelBuilder.Entity("IESEnterprise.ActivityLog.Domain.Aggregates.WhatsAppUnmatchedMessage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("Id");
+
+                    b.Property<Guid>("BusinessUnitId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("CandidateCount")
+                        .HasColumnType("int");
+
+                    b.Property<string>("FromNumber")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("IsDismissed")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("IsResolved")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("MessageBody")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
+                    b.Property<string>("ProviderMessageId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<DateTimeOffset>("ReceivedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("ResolvedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("ResolvedBusinessUnitId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("ResolvedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("ResolvedRelatedEntityId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ResolvedRelatedEntityType")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("TenantId");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "IsResolved", "IsDismissed")
+                        .HasDatabaseName("IX_WhatsAppUnmatchedMessages_Tenant_Status");
+
+                    b.ToTable("WhatsAppUnmatchedMessages", "activitylog");
                 });
 #pragma warning restore 612, 618
         }

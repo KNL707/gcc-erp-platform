@@ -265,4 +265,42 @@ public sealed class Opportunity : AggregateRoot<OpportunityId>
             _ => false
         };
     }
+
+    /// <summary>
+    /// Reassigns this Opportunity to a different Account as a consequence of
+    /// an Account merge. AccountId is non-nullable on Opportunity (required at
+    /// CreateFromLead) — this is the only method that changes it post-creation.
+    /// </summary>
+    public void ReassignAccount(AccountId newAccountId)
+    {
+        if (newAccountId.Value == AccountId.Value)
+            throw new CrmDomainException($"Opportunity '{Id}' is already assigned to Account '{newAccountId}'.");
+
+        var previousAccountId = AccountId;
+        AccountId = newAccountId;
+
+        RaiseDomainEvent(new OpportunityReassigned(
+            Id.Value, TenantId.Value, previousAccountId.Value, newAccountId.Value, DateTimeOffset.UtcNow));
+    }
+
+    /// <summary>
+    /// Reassigns this Opportunity to a different Contact as a consequence of
+    /// a Contact merge. ContactId is nullable on Opportunity — reassignment
+    /// only makes sense when one is already set; if null, there's nothing to
+    /// reassign (this Opportunity was never linked to the loser Contact in
+    /// the first place, so GetByContactIdAsync wouldn't have returned it).
+    /// </summary>
+    public void ReassignContact(ContactId newContactId)
+    {
+        if (ContactId is null)
+            throw new CrmDomainException($"Opportunity '{Id}' has no Contact to reassign.");
+        if (newContactId.Value == ContactId.Value)
+            throw new CrmDomainException($"Opportunity '{Id}' is already assigned to Contact '{newContactId}'.");
+
+        var previousContactId = ContactId.Value;
+        ContactId = newContactId;
+
+        RaiseDomainEvent(new OpportunityContactReassigned(
+            Id.Value, TenantId.Value, previousContactId, newContactId.Value, DateTimeOffset.UtcNow));
+    }
 }

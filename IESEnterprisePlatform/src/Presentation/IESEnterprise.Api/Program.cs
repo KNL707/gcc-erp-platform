@@ -9,6 +9,7 @@ using IESEnterprise.Api.Services.Ai;
 using IESEnterprise.AuditLog.Infrastructure.DependencyInjection;
 using IESEnterprise.AuditLog.Infrastructure.Messaging;
 using IESEnterprise.CampaignManagement.Infrastructure.DependencyInjection;
+using IESEnterprise.CampaignManagement.Infrastructure.Endpoints;
 using IESEnterprise.CampaignManagement.Infrastructure.Messaging;
 using IESEnterprise.CustomerRelationship.Application.Services;
 using IESEnterprise.CustomerRelationship.Infrastructure.DependencyInjection;
@@ -49,7 +50,6 @@ using System.Threading.RateLimiting;
 
 
 var builder = WebApplication.CreateBuilder(args);
-Console.WriteLine("### BUILD MARKER — if you see this, you're running the new code ###");
 builder.AddServiceDefaults();
 builder.Services.AddMultitenancy();
 builder.Services.AddHttpContextAccessor();
@@ -67,7 +67,7 @@ builder.Services.AddMediatR(cfg =>
         typeof(CampaignResponseRecordedConsumer).Assembly,
         typeof(IESEnterprise.SalesManagement.Application.Commands.CreateSalesMethodCommand).Assembly,
         typeof(IESEnterprise.CampaignManagement.Application.Commands.CreateCampaignSegmentCommand).Assembly,
-        typeof(IESEnterprise.ActivityLog.Application.Queries.GetMyOpenTasksQuery).Assembly  
+        typeof(IESEnterprise.ActivityLog.Application.Queries.GetMyOpenTasksQuery).Assembly
     );
 });
 
@@ -166,9 +166,9 @@ builder.Services.AddAiOrchestration(builder.Configuration);
 // circuit — AiProviderFallbackChain was previously only wired in Web.
 builder.Services.AddScoped<IAiCompletionService, OllamaCompletionService>();
 if (!string.IsNullOrWhiteSpace(builder.Configuration["Ai:AnthropicApiKey"]))
-    {
+{
     builder.Services.AddScoped<IAiCompletionService, ClaudeCompletionService>();
-    }
+}
 builder.Services.AddScoped<IAiCallAuditSink, AiCallAuditSink>();
 builder.Services.AddScoped<AiProviderFallbackChain>();
 builder.Services.AddScoped<ILeadScoreNarrationService, LeadScoreNarrationService>();
@@ -178,11 +178,11 @@ builder.Services.AddHttpClient("ollama", c =>
 {
     c.BaseAddress = new Uri(builder.Configuration["Ai:OllamaBaseUrl"] ?? "http://localhost:11434");
     c.Timeout = TimeSpan.FromMinutes(10);
-    })
+})
 #pragma warning disable EXTEXP0001
 .RemoveAllResilienceHandlers()
 #pragma warning restore EXTEXP0001
-.AddResilienceHandler("ollama-isolated-pipeline", p => p.AddTimeout(TimeSpan.FromMinutes(7))); 
+.AddResilienceHandler("ollama-isolated-pipeline", p => p.AddTimeout(TimeSpan.FromMinutes(7)));
 
 
 // ── OpenIddict ────────────────────────────────────────────────────────────────
@@ -399,6 +399,34 @@ builder.Services.AddRateLimiter(options =>
 
 // ── Build ─────────────────────────────────────────────────────────────────────
 var app = builder.Build();
+
+// Maps any *DomainException (CrmDomainException, SalesDomainException, etc.)
+// to 400 instead of letting it fall through as an unhandled 500. Without
+// this, a deterministic validation failure (e.g. MarkOpportunityWon's
+// missing-document stage-gate) was retried 4x by the "api" client's Polly
+// pipeline and tripped the circuit breaker on a failure that could never
+// succeed on retry.
+app.UseExceptionHandler(exceptionApp => exceptionApp.Run(async context =>
+{
+    var ex = context.Features.Get<Microsoft.AspNetCore.Diagnostics.IExceptionHandlerFeature>()?.Error;
+
+    if (ex is not null && ex.GetType().Name.EndsWith("DomainException", StringComparison.Ordinal))
+    {
+        context.Response.StatusCode = StatusCodes.Status400BadRequest;
+        context.Response.ContentType = "application/problem+json";
+        await context.Response.WriteAsJsonAsync(new { title = "Business rule violation", status = 400, detail = ex.Message });
+        return;
+    }
+
+    context.RequestServices.GetRequiredService<ILoggerFactory>()
+        .CreateLogger("GlobalExceptionHandler")
+        .LogError(ex, "Unhandled exception on {Path}", context.Request.Path);
+
+    context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+    context.Response.ContentType = "application/problem+json";
+    await context.Response.WriteAsJsonAsync(new { title = "An unexpected error occurred", status = 500 });
+}));
+
 app.UseStaticFiles();
 
 var forwardedHeaderOptions = new ForwardedHeadersOptions
@@ -419,6 +447,12 @@ var seederLogger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogge
 await AdminUserSeeder.SeedAsync(app.Services, seederLogger);
 
 //app.UseMiddleware<IESEnterprise.Platform.Multitenancy.TenantResolutionMiddleware>();
+// TODO before re-enabling: add "/track" to TenantResolutionMiddleware's
+// ExcludedPathPrefixes. The email open-tracking pixel (EmailTrackingEndpoints.cs)
+// is hit anonymously by the recipient's mail client with no tenant-slug
+// header — it carries the tenant slug only in the URL path itself, which this
+// middleware won't read. Same failure class already hit once with
+// /api/access-requests silently redirecting to /workspace.
 
 app.MapDefaultEndpoints();
 if (app.Environment.IsDevelopment()) app.MapOpenApi();
@@ -439,7 +473,8 @@ app.UseAuthentication();
 app.UseWhen(
     ctx => !ctx.Request.Path.StartsWithSegments("/connect")
         && !ctx.Request.Path.StartsWithSegments("/.well-known")
-        && !ctx.Request.Path.StartsWithSegments("/account"),
+        && !ctx.Request.Path.StartsWithSegments("/account")
+        && !ctx.Request.Path.StartsWithSegments("/api/whatsapp/webhook"),
     branch => branch.UseTenantResolution());
 
 // Session 6 — loads (and short-lived-caches) the resolved tenant's
@@ -485,8 +520,14 @@ app.MapTenantAdminSetupEndpoints();
 app.MapEnterpriseEndpoints();
 app.MapProvisioningEndpoints();
 app.MapCampaignEndpoints();
+app.MapEmailTrackingEndpoints(); // anonymous — hit by external mail-client image
+                                 // requests, no tenant header available (see
+                                 // EmailTrackingEndpoints.cs); route is
+                                 // /track/open/{tenantSlug}/{attemptId:guid}
 app.MapCrmEndpoints();
 app.MapActivityEndpoints();
+app.MapWhatsAppWebhookEndpoints();
+app.MapWhatsAppConfigEndpoints();
 app.MapGlobalSearchEndpoints();
 app.MapSalesEndpoints();
 app.MapProductCatalogEndpoints();
@@ -494,6 +535,7 @@ app.MapSecurityEndpoints();
 app.MapWorkspaceLookupEndpoints();
 app.MapAccessRequestEndpoints();
 app.MapAiWorkflowEndpoints();
+app.MapWhatsAppUnmatchedEndpoints();
 // ── GET /connect/authorize ────────────────────────────────────────────────────
 app.MapGet("/connect/authorize", async (HttpContext ctx) =>
 {
@@ -1113,7 +1155,7 @@ app.MapPost("/account/reset-password", async (HttpContext ctx, IMediator mediato
 
     if (!Guid.TryParse(tenantIdRaw, out var tenantId))
         return Results.Redirect("/account/login?error=" + Uri.EscapeDataString("Session expired. Please try again."));
-    
+
     var tenantStore = ctx.RequestServices.GetRequiredService<ITenantStore>();
     var tenantForResolve = await tenantStore.FindByIdAsync(
         new IESEnterprise.Platform.SharedKernel.Domain.ValueObjects.TenantId(tenantId), ctx.RequestAborted);
@@ -1173,12 +1215,12 @@ static List<Claim> BuildLoginClaims(LoginContextDto loginCtx, Guid tenantId, str
         new("tenant_slug", tenantSlug),
         new("bu_id",       buIdClaim),
         new("allowed_bus", loginCtx.AllowedBusinessUnits),
+        new("permissions", string.Join(",", loginCtx.Permissions)),
         new("theme",       loginCtx.ThemePreference ?? string.Empty),
     };
 
     foreach (var roleName in loginCtx.RoleNames)
         claims.Add(new Claim(ClaimTypes.Role, roleName));
-
     return claims;
 }
 
@@ -1193,6 +1235,8 @@ static async Task<IResult> CompleteAuthorizationAsync(HttpContext ctx)
     }
 
     var cp = cookieResult.Principal!;
+
+    var permClaim = cp.FindFirst("permissions");
 
     var identity = new ClaimsIdentity(
         authenticationType: OpenIddictServerAspNetCoreDefaults.AuthenticationScheme,
@@ -1238,6 +1282,10 @@ static async Task<IResult> CompleteAuthorizationAsync(HttpContext ctx)
     identity.AddClaim(Dest("allowed_bus", Val("allowed_bus"),
         OpenIddictConstants.Destinations.AccessToken,
         OpenIddictConstants.Destinations.IdentityToken));
+
+    identity.AddClaim(Dest("permissions", Val("permissions"),
+    OpenIddictConstants.Destinations.AccessToken,
+    OpenIddictConstants.Destinations.IdentityToken));
 
     identity.AddClaim(Dest("theme", Val("theme"),
         OpenIddictConstants.Destinations.AccessToken,

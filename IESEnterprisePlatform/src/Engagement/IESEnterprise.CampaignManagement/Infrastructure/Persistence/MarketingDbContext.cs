@@ -31,10 +31,11 @@ public sealed class MarketingDbContext : DbContext
     public DbSet<CampaignEnrollment> CampaignEnrollments { get; set; } = null!;
     public DbSet<CampaignResponse> CampaignResponses { get; set; } = null!;
     public DbSet<CampaignOutboxMessage> CampaignOutboxMessages { get; set; } = null!;
-    public DbSet<SdrNotification> SdrNotifications { get; set; } = null!;
     public DbSet<EmailTemplate> EmailTemplates { get; set; } = null!;
     public DbSet<CampaignSendAttempt> CampaignSendAttempts => Set<CampaignSendAttempt>();
-
+    public DbSet<CampaignSendEvent> CampaignSendEvents => Set<CampaignSendEvent>();
+    public DbSet<SdrNotification> SdrNotifications => Set<SdrNotification>();
+    public DbSet<SdrNotificationRead> SdrNotificationReads => Set<SdrNotificationRead>();   
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         var schema = _schemaResolver.Resolve("marketing");
@@ -49,8 +50,10 @@ public sealed class MarketingDbContext : DbContext
         modelBuilder.ApplyConfiguration(new CampaignResponseConfiguration());
         modelBuilder.ApplyConfiguration(new CampaignOutboxMessageConfiguration());
         modelBuilder.ApplyConfiguration(new SdrNotificationConfiguration());
+        modelBuilder.ApplyConfiguration(new SdrNotificationReadConfiguration());      
         modelBuilder.ApplyConfiguration(new EmailTemplateConfiguration());
         modelBuilder.ApplyConfiguration(new CampaignSendAttemptConfiguration());
+        modelBuilder.ApplyConfiguration(new CampaignSendEventConfiguration());
 
         // NOTE: MassTransit's AddOutboxMessageEntity()/AddOutboxStateEntity()/
         // AddInboxStateEntity() were REMOVED here. They are confirmed non-functional

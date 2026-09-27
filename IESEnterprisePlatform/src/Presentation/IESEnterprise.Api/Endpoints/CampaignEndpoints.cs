@@ -1,4 +1,6 @@
 ﻿using IESEnterprise.CampaignManagement.Application.Commands;
+using IESEnterprise.CampaignManagement.Application.Handlers;
+using IESEnterprise.CustomerRelationship.Application.Queries;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
 
@@ -99,9 +101,9 @@ public static class CampaignEndpoints
         // POST /api/campaigns/single-send
         // Creates a new standard single-send campaign.
         group.MapPost("/single-send", async (
-            [FromBody] CreateSingleSendApiRequest request,
-            IMediator mediator,
-            CancellationToken ct) =>
+    [FromBody] CreateSingleSendApiRequest request,
+    IMediator mediator,
+    CancellationToken ct) =>
         {
             var id = await mediator.Send(new CreateSingleSendCampaignCommand(
                 request.TenantId,
@@ -110,7 +112,11 @@ public static class CampaignEndpoints
                 request.SegmentId,
                 request.VariantATemplateId,
                 request.VariantASplitRatio,
-                request.VariantALabel), ct);
+                request.VariantALabel,
+                request.Channel,
+                request.WhatsAppTemplateName,
+                request.WhatsAppTemplateLanguageCode,
+                request.WhatsAppTemplateBodyParameters), ct);
             return Results.Ok(id);
         }).WithName("CreateSingleSendCampaign");
 
@@ -196,6 +202,45 @@ public static class CampaignEndpoints
                 request.WinningLabel), ct);
             return Results.NoContent();
         }).WithName("SelectWinningVariant");
+
+
+        group.MapGet("/sdr-notifications", async (
+            Guid tenantId, Guid businessUnitId, Guid userId, string roles,
+            IMediator mediator, CancellationToken ct) =>
+        {
+            if (tenantId == Guid.Empty || businessUnitId == Guid.Empty || userId == Guid.Empty)
+                return Results.BadRequest("tenantId, businessUnitId, and userId are required.");
+
+            var roleList = roles.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            var result = await mediator.Send(
+                new GetMySdrNotificationsQuery(tenantId, businessUnitId, userId, roleList), ct);
+            return Results.Ok(result);
+        });
+
+        group.MapGet("/sdr-notifications/unread-count", async (
+            Guid tenantId, Guid businessUnitId, Guid userId, string roles,
+            IMediator mediator, CancellationToken ct) =>
+        {
+            if (tenantId == Guid.Empty || businessUnitId == Guid.Empty || userId == Guid.Empty)
+                return Results.BadRequest("tenantId, businessUnitId, and userId are required.");
+
+            var roleList = roles.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            var count = await mediator.Send(
+                new GetUnreadSdrNotificationCountQuery(tenantId, businessUnitId, userId, roleList), ct);
+            return Results.Ok(count);
+        });
+
+        group.MapPost("/sdr-notifications/{id:guid}/read", async (
+            Guid id, MarkSdrNotificationReadApiRequest req,
+            IMediator mediator, CancellationToken ct) =>
+        {
+            if (req.TenantId == Guid.Empty || req.BusinessUnitId == Guid.Empty || req.UserId == Guid.Empty)
+                return Results.BadRequest("tenantId, businessUnitId, and userId are required.");
+
+            await mediator.Send(
+                new MarkSdrNotificationReadCommand(req.TenantId, req.BusinessUnitId, id, req.UserId), ct);
+            return Results.Ok();
+        });
 
         // =========================================================================
         // WORKFLOW CAMPAIGNS
@@ -368,6 +413,24 @@ public static class CampaignEndpoints
             return Results.Ok();
         });
 
+        group.MapPost("/workflow/steps/remove", async (
+            RemoveWorkflowStepRequest req,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            if (req.TenantId == Guid.Empty || req.CampaignId == Guid.Empty || req.StepId == Guid.Empty)
+                return Results.BadRequest("TenantId, CampaignId and StepId are required.");
+
+            await mediator.Send(
+                new RemoveWorkflowStepCommand(
+                    req.TenantId,
+                    req.BusinessUnitId,
+                    req.CampaignId,
+                    req.StepId),
+                ct);
+
+            return Results.Ok();
+        });
 
         // ── 3. POST add a transition to a workflow campaign ─────────────────────────
         // Fixes: POST /api/campaigns/workflow/transitions returning 405
@@ -410,6 +473,24 @@ public static class CampaignEndpoints
 
             await mediator.Send(
                 new ActivateWorkflowCampaignCommand(
+                    req.TenantId,
+                    req.BusinessUnitId,
+                    req.CampaignId),
+                ct);
+
+            return Results.Ok();
+        });
+
+        group.MapPost("/workflow/resume", async (
+            ResumeWorkflowCampaignRequest req,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            if (req.TenantId == Guid.Empty || req.CampaignId == Guid.Empty)
+                return Results.BadRequest("TenantId and CampaignId are required.");
+
+            await mediator.Send(
+                new ResumeWorkflowCampaignCommand(
                     req.TenantId,
                     req.BusinessUnitId,
                     req.CampaignId),
@@ -586,6 +667,37 @@ public static class CampaignEndpoints
             return Results.Ok(result);
         }).WithName("GetCampaignSendStatus");
 
+        // ── Performance (Email Tracking — Resend) ─────────────────────────────
+        // GET /api/campaigns/single-send/{id}/performance?tenantId=&businessUnitId=
+        // NOTE — route name kept as-is (not renamed to a generic "/performance/")
+        // to avoid touching CampaignPerformance.razor / ApiClient.cs, which both
+        // already call this exact URL for EITHER campaign type unconditionally
+        // — the Blazor page has no notion of "which kind" of campaign it's
+        // looking at, it just has a CampaignId. Tries GetCampaignPerformanceQuery
+        // (Single Send) first; if that returns null (id isn't a SingleSendCampaign
+        // — including because it IS a WorkflowCampaign), falls back to
+        // GetWorkflowCampaignPerformanceQuery before finally 404ing. Both queries
+        // return the exact same CampaignPerformanceDto shape, so nothing past
+        // this endpoint needs to know or care which path served the request.
+        group.MapGet("/single-send/{id:guid}/performance", async (
+            Guid id,
+            [FromQuery] Guid tenantId,
+            [FromQuery] Guid businessUnitId,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            if (tenantId == Guid.Empty || businessUnitId == Guid.Empty)
+                return Results.BadRequest("tenantId and businessUnitId are required.");
+
+            var result = await mediator.Send(
+                new GetCampaignPerformanceQuery(tenantId, businessUnitId, id), ct);
+
+            result ??= await mediator.Send(
+                new GetWorkflowCampaignPerformanceQuery(tenantId, businessUnitId, id), ct);
+
+            return result is null ? Results.NotFound() : Results.Ok(result);
+        }).WithName("GetCampaignPerformance");
+
         // ── Single Send — Cancel (Scheduled → Draft) ──────────────────────────
         // POST /api/campaigns/single-send/{id}/cancel
         group.MapPost("/single-send/{id:guid}/cancel", async (
@@ -663,6 +775,25 @@ public static class CampaignEndpoints
             return Results.NoContent();
         }).WithName("DeleteWorkflowCampaign");
 
+        // ── Workflow — Remove step (Draft only) ───────────────────────────────
+        // POST /api/campaigns/workflows/{id}/steps/{stepId}/delete
+        // Removes the step and every transition touching it.
+        // Called by ApiClient.RemoveWorkflowStepAsync.
+        group.MapPost("/workflows/{id:guid}/steps/{stepId:guid}/delete", async (
+            Guid id,
+            Guid stepId,
+            [FromBody] SimpleApiRequest request,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            await mediator.Send(new RemoveWorkflowStepCommand(
+                request.TenantId,
+                request.BusinessUnitId,
+                id,
+                stepId), ct);
+            return Results.NoContent();
+        }).WithName("RemoveWorkflowStep");
+
         // ── Segment — Rename ──────────────────────────────────────────────────
         // PUT /api/campaigns/segments/{id}/rename
         group.MapPut("/segments/{id:guid}/rename", async (
@@ -717,7 +848,7 @@ public static class CampaignEndpoints
             await mediator.Send(new AddSegmentMembersCommand(
                 request.TenantId, request.BusinessUnitId, id,
                 request.Members
-                    .Select(m => new SegmentMemberInput(m.ContactId, m.Email))
+                    .Select(m => new SegmentMemberInput(m.ContactId, m.Email, m.WhatsAppNumber))
                     .ToList()), ct);
             return Results.NoContent();
         }).WithName("AddSegmentMembers");
@@ -804,6 +935,45 @@ public static class CampaignEndpoints
             return Results.NoContent();
         }).WithName("UnarchiveEmailTemplate");
 
+        group.MapGet("/{campaignId:guid}/revenue", async (
+            Guid campaignId,
+            [FromQuery] Guid tenantId,
+            [FromQuery] Guid businessUnitId,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            var responses = await mediator.Send(
+                new ListCampaignResponsesQuery(tenantId, businessUnitId, campaignId), ct);
+
+            if (responses.Count == 0)
+                return Results.Ok(new CampaignRevenueDto(campaignId, 0m, 0, 0m, 0, null, null));
+
+            var responseIds = responses.Select(r => r.Id).ToHashSet();
+
+            var leads = await mediator.Send(new ListLeadsQuery(tenantId, businessUnitId), ct);
+            var leadIds = leads
+                .Where(l => l.CampaignResponseId.HasValue && responseIds.Contains(l.CampaignResponseId.Value))
+                .Select(l => l.LeadId)
+                .ToHashSet();
+
+            if (leadIds.Count == 0)
+                return Results.Ok(new CampaignRevenueDto(campaignId, 0m, 0, 0m, 0, null, null));
+
+            var opportunities = await mediator.Send(new ListOpportunitiesQuery(tenantId, businessUnitId), ct);
+            var attributed = opportunities.Where(o => leadIds.Contains(o.LeadId)).ToList();
+
+            var won = attributed.Where(o => o.Status == "ClosedWon").ToList();
+            var open = attributed.Where(o => o.Status != "ClosedWon" && o.Status != "ClosedLost").ToList();
+
+            return Results.Ok(new CampaignRevenueDto(
+                campaignId,
+                won.Sum(o => o.EstimatedValue ?? 0m),
+                won.Count,
+                open.Sum(o => o.EstimatedValue ?? 0m),
+                open.Count,
+                null, null)); // Budget/ROI — load the campaign's own Budget separately and divide
+        });
+
         return app;
     }
 }
@@ -833,7 +1003,11 @@ public sealed record CreateSingleSendApiRequest(
     Guid SegmentId,
     string VariantATemplateId,
     decimal VariantASplitRatio,
-    string VariantALabel);
+    string VariantALabel,
+    string Channel = "Email",
+    string? WhatsAppTemplateName = null,
+    string? WhatsAppTemplateLanguageCode = null,
+    List<string>? WhatsAppTemplateBodyParameters = null);
 
 public sealed record CreateAbTestApiRequest(
     Guid TenantId,
@@ -864,6 +1038,7 @@ public sealed record SelectWinnerApiRequest(
     Guid TenantId,
     Guid BusinessUnitId,
     string WinningLabel);
+public sealed record MarkSdrNotificationReadApiRequest(Guid TenantId, Guid BusinessUnitId, Guid UserId);
 
 // Workflow
 public sealed record CreateWorkflowApiRequest(
@@ -893,6 +1068,8 @@ public sealed record AddWorkflowTransitionApiRequest(
 public sealed record ActivateWorkflowApiRequest(
     Guid TenantId,
     Guid BusinessUnitId);
+public sealed record ResumeWorkflowCampaignRequest(Guid TenantId, Guid BusinessUnitId, Guid CampaignId);
+
 
 public sealed record PauseWorkflowApiRequest(
     Guid TenantId,
@@ -946,6 +1123,13 @@ public sealed record AddWorkflowStepRequest(
     int ActionType,
     string? ActionData = null);   // int maps to StepActionType enum
 
+// RemoveWorkflowStepRequest — body for POST /workflow/steps/remove
+public sealed record RemoveWorkflowStepRequest(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid CampaignId,
+    Guid StepId);
+
 // AddWorkflowTransitionRequest — body for POST /workflow/transitions
 // (may already exist — check before adding)
 public sealed record AddWorkflowTransitionRequest(
@@ -991,7 +1175,16 @@ public sealed record UpdateEmailTemplateApiRequest(
 
 // Session 2 — carries Email alongside ContactId so the send worker never
 // needs a runtime CRM lookup (see SegmentMember.cs / rule notes).
-public sealed record SegmentMemberApiInput(Guid ContactId, string? Email);
+public sealed record SegmentMemberApiInput(Guid ContactId, string? Email, string? WhatsAppNumber = null);
 
 public sealed record AddSegmentMembersApiRequest(
     Guid TenantId, Guid BusinessUnitId, IReadOnlyList<SegmentMemberApiInput> Members);
+
+public sealed record CampaignRevenueDto(
+    Guid CampaignId,
+    decimal AttributedRevenue,
+    int WonOpportunityCount,
+    decimal OpenPipelineValue,
+    int OpenOpportunityCount,
+    decimal? BudgetAmount,
+    decimal? Roi);

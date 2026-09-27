@@ -22,7 +22,28 @@ public sealed record ActivityResponse(
     Guid AssignedToUserId,
     Guid CreatedByUserId,
     DateTimeOffset CreatedAt,
-    DateTimeOffset? CompletedAt)
+    DateTimeOffset? CompletedAt,
+    // WA-3 (Productivity Gap Closure Plan, Track 5) — appended at the end,
+    // all nullable, rule 5.24. Only populated when Type == "WhatsAppMessage";
+    // null for every other Activity, existing and new. Appended positionally
+    // (not named) because ActivityResponse has exactly one construction site
+    // (FromDomain, immediately below) — the rule 5.38 mis-slotting risk that
+    // named args guard against only applies when a record has multiple call
+    // sites that could drift out of sync with each other.
+    //
+    // NAMED "Direction"/"DeliveryStatus", NOT "WhatsAppDirection"/
+    // "WhatsAppDeliveryStatus" — the client-side ActivityResponse mirror in
+    // ApiClient.cs already shipped with these two exact names (confirmed by
+    // reading that file directly). System.Text.Json is case-sensitive by
+    // default in this codebase — a name mismatch here would silently
+    // deserialize both fields as null on every request, not throw. Matched
+    // to the existing client names rather than the other way around, since
+    // this server file has one caller (this record's own FromDomain) and
+    // the client type may have others not visible from here.
+    string? WhatsAppNumber,
+    string? Direction,
+    string? WhatsAppProviderMessageId,
+    string? DeliveryStatus)
 {
     internal static ActivityResponse FromDomain(Activity activity) => new(
         activity.Id.Value,
@@ -39,7 +60,11 @@ public sealed record ActivityResponse(
         activity.AssignedToUserId,
         activity.CreatedByUserId,
         activity.CreatedAt,
-        activity.CompletedAt);
+        activity.CompletedAt,
+        activity.WhatsAppNumber,
+        activity.Direction?.ToString(),
+        activity.ProviderMessageId,
+        activity.DeliveryStatus?.ToString());
 }
 
 // ── GetActivityTimelineQuery ─────────────────────────────────────────────────

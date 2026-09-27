@@ -99,7 +99,7 @@ else
             <RadzenButton Text="Add Contact" Icon="person_add"
                           ButtonStyle="ButtonStyle.Primary"
                           Size="ButtonSize.Small"
-                          Click="@(() => _showAddContact = true)"
+                          Click="@(() => Nav.NavigateTo($"/crm/accounts/{AccountId}/contacts/create"))"
                           Disabled="@(!_account.IsActive)" />
         </div>
 
@@ -193,60 +193,6 @@ else
     </div>
 }
 
-@* ── Add Contact Modal ────────────────────────────────────────────────────── *@
-@if (_showAddContact)
-{
-    <div class="modal-overlay" @onclick="@(() => { _showAddContact = false; _formError = string.Empty; })">
-        <div class="modal-content" @onclick:stopPropagation>
-            <div class="dialog-shell">
-                <h2 class="dialog-title">Add Contact</h2>
-
-                <div class="field-row">
-                    <div class="field-group">
-                        <label>First Name <span class="req">*</span></label>
-                        <RadzenTextBox @bind-Value="_contact.FirstName" class="rz-w-full" />
-                    </div>
-                    <div class="field-group">
-                        <label>Last Name <span class="req">*</span></label>
-                        <RadzenTextBox @bind-Value="_contact.LastName" class="rz-w-full" />
-                    </div>
-                </div>
-                <div class="field-group">
-                    <label>Job Title</label>
-                    <RadzenTextBox @bind-Value="_contact.JobTitle" class="rz-w-full" />
-                </div>
-                <div class="field-row">
-                    <div class="field-group">
-                        <label>Email</label>
-                        <RadzenTextBox @bind-Value="_contact.Email" class="rz-w-full" />
-                    </div>
-                    <div class="field-group">
-                        <label>Phone</label>
-                        <RadzenTextBox @bind-Value="_contact.Phone" class="rz-w-full" />
-                    </div>
-                </div>
-                <div class="field-group" style="flex-direction:row;align-items:center;gap:.5rem;">
-                    <RadzenCheckBox @bind-Value="_contact.IsPrimary" Name="isPrimary" />
-                    <label for="isPrimary" style="text-transform:none;letter-spacing:0;font-weight:400;">
-                        Set as primary contact
-                    </label>
-                </div>
-
-                @if (!string.IsNullOrEmpty(_formError))
-                { <div class="alert-error">@_formError</div> }
-
-                <div class="dialog-actions">
-                    <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
-                                  Click="@(() => { _showAddContact = false; _formError = string.Empty; })"
-                                  Disabled="@_saving" />
-                    <RadzenButton Text="Add Contact" ButtonStyle="ButtonStyle.Primary"
-                                  Click="@AddContact" IsBusy="@_saving" BusyText="Adding…" />
-                </div>
-            </div>
-        </div>
-    </div>
-}
-
 <style>
     .page-shell  { max-width: 1100px; margin: 0 auto; }
     .breadcrumb  { display: flex; align-items: center; gap: .5rem; font-size: .85rem; color: var(--rz-text-secondary-color); margin-bottom: 1.25rem; }
@@ -305,7 +251,6 @@ else
 
     private bool _loading = true;
     private bool _showEdit = false;
-    private bool _showAddContact = false;
     private bool _saving = false;
     private string _formError = string.Empty;
 
@@ -313,7 +258,6 @@ else
     private List<IESEnterprise.Web.Services.ContactResponse> _contacts = [];
 
     private EditForm    _edit    = new();
-    private ContactForm _contact = new();
 
     private static readonly string[] Industries =
     [
@@ -402,36 +346,7 @@ else
         finally { _saving = false; }
     }
 
-    private async Task AddContact()
-    {
-        if (_account is null) return;   // Add Contact button only renders when _account is loaded — defensive guard
-
-        _formError = string.Empty;
-        if (string.IsNullOrWhiteSpace(_contact.FirstName)) { _formError = "First name is required."; return; }
-        if (string.IsNullOrWhiteSpace(_contact.LastName)) { _formError = "Last name is required."; return; }
-
-        _saving = true;
-        try
-        {
-            await Api.CreateContactAsync(CurrentUser.TenantId.Value, _account.BusinessUnitId, AccountId,
-                new IESEnterprise.Web.Services.CreateContactApiRequest(
-                    TenantId: CurrentUser.TenantId.Value,
-                    BusinessUnitId: _account.BusinessUnitId,
-                    FirstName: _contact.FirstName.Trim(),
-                    LastName: _contact.LastName.Trim(),
-                    JobTitle: NullIfEmpty(_contact.JobTitle),
-                    Email: NullIfEmpty(_contact.Email),
-                    Phone: NullIfEmpty(_contact.Phone),
-                    IsPrimary: _contact.IsPrimary ? true : false));
-
-            Notifications.Notify(NotificationSeverity.Success, "Contact added");
-            _showAddContact = false;
-            _contact = new();
-            await LoadAsync();
-        }
-        catch (Exception ex) { _formError = ex.Message; }
-        finally { _saving = false; }
-    }
+    
 
     private static string? NullIfEmpty(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 
@@ -444,13 +359,4 @@ else
         public string? BillingCountry;
     }
 
-    private sealed class ContactForm
-    {
-        public string  FirstName = string.Empty;
-        public string  LastName  = string.Empty;
-        public string? JobTitle;
-        public string? Email;
-        public string? Phone;
-        public bool    IsPrimary = false;
-    }
 }

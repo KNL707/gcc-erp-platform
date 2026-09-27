@@ -103,6 +103,7 @@
                             <RadzenDropDownDataGridColumn Property="FullName" Title="Name" />
                             <RadzenDropDownDataGridColumn Property="AccountName" Title="Account" />
                             <RadzenDropDownDataGridColumn Property="Email" Title="Email" />
+                            <RadzenDropDownDataGridColumn Property="WhatsAppNumber" Title="WhatsApp" />
                         </Columns>
                     </RadzenDropDownDataGrid>
                 </RadzenFormField>
@@ -146,6 +147,19 @@
                                                   ButtonStyle="ButtonStyle.Danger"
                                                   IsBusy="@(_removingContactId == m.ContactId)"
                                                   Click="@(() => RemoveMemberAsync(m.ContactId))" />
+                                </Template>
+                            </RadzenDataGridColumn>
+                            <RadzenDataGridColumn TItem="IESEnterprise.Web.Services.SegmentMemberDto"
+                                                  Property="WhatsAppNumber" Title="WhatsApp #" Width="140px">
+                                <Template Context="m">
+                                    @if (string.IsNullOrWhiteSpace(m.WhatsAppNumber))
+                                    {
+                                        <RadzenBadge BadgeStyle="BadgeStyle.Warning" Text="No number" />
+                                    }
+                                    else
+                                    {
+                                        @m.WhatsAppNumber
+                                    }
                                 </Template>
                             </RadzenDataGridColumn>
                         </Columns>
@@ -458,9 +472,10 @@
             // See SegmentMember.cs for why this is captured at add-time
             // rather than looked up again at send time.
             var selectedIds = _selectedContactIds.ToHashSet();
+            
             var members = _availableContacts
                 .Where(c => selectedIds.Contains(c.ContactId))
-                .Select(c => new IESEnterprise.Web.Services.SegmentMemberInput(c.ContactId, c.Email))
+                .Select(c => new IESEnterprise.Web.Services.SegmentMemberInput(c.ContactId, c.Email, c.WhatsAppNumber))
                 .ToList();
 
             await Api.AddSegmentMembersAsync(_managingSegment.Id,

@@ -29,6 +29,48 @@ public sealed record ContactTagged(
     string Tag,
     DateTimeOffset OccurredAt) : IDomainEvent;
 
+/// <summary>
+/// Raised when an Account is merged into a survivor Account (Track 7 —
+/// Dedup/Merge). Consumed cross-context by ActivityLog to re-point
+/// Activity.RelatedEntityId rows off the loser (rule 5.46 — eventual
+/// consistency accepted). Implements ITenantScopedMessage — required for
+/// TenantContextConsumeFilter to resolve tenant context for the consumer.
+/// </summary>
+public sealed record AccountMerged(
+    Guid LoserAccountId,
+    Guid TenantId,
+    Guid SurvivorAccountId,
+    string SurvivorAccountName,
+    DateTimeOffset OccurredAt) : IDomainEvent, ITenantScopedMessage;
+/// <summary>
+/// Raised when a Contact is reassigned to a different Account as a
+/// consequence of an Account merge (Track 7 — DD-2). CRM-internal —
+/// unlike AccountMerged, no cross-context consumer needs this today,
+/// so it does NOT implement ITenantScopedMessage. Add that marker if a
+/// future consumer needs it, per the same rule that governs every other
+/// event in this file (only mark ITenantScopedMessage when something
+/// outside CRM actually consumes it via the Outbox).
+/// </summary>
+public sealed record ContactReassigned(
+    Guid ContactId,
+    Guid TenantId,
+    Guid PreviousAccountId,
+    Guid NewAccountId,
+    DateTimeOffset OccurredAt) : IDomainEvent;
+
+public sealed record LeadReassigned(
+    Guid LeadId,
+    Guid TenantId,
+    Guid PreviousAccountId,
+    Guid NewAccountId,
+    DateTimeOffset OccurredAt) : IDomainEvent;
+
+public sealed record OpportunityReassigned(
+    Guid OpportunityId,
+    Guid TenantId,
+    Guid PreviousAccountId,
+    Guid NewAccountId,
+    DateTimeOffset OccurredAt) : IDomainEvent;
 // Session 1 — expanded with optional contact fields at end
 public sealed record LeadCreated(
     Guid LeadId,
@@ -70,7 +112,7 @@ public sealed record LeadDisqualified(
 /// Cross-context boundary — published via MassTransit Outbox.
 /// </summary>
 public sealed record LeadConverted(Guid LeadId, Guid OpportunityId, Guid TenantId, Guid AccountId,
-    Guid? ContactId,string Title, Guid BusinessUnitId, DateTimeOffset OccurredAt,
+    Guid? ContactId, string Title, Guid BusinessUnitId, DateTimeOffset OccurredAt,
     decimal? EstimatedValue = null, int? ReadinessScore = null,
     string? PurchaseLikelihood = null) : IDomainEvent, ITenantScopedMessage;
 
@@ -208,4 +250,25 @@ public sealed record OpportunityAssigned(
     Guid AssignedToUserId,
     string AssignedToUserName,
     Guid AssignedByUserId,
+    DateTimeOffset OccurredAt) : IDomainEvent;
+
+/// <summary>
+/// Raised when a Contact is merged into a survivor Contact (Track 7 —
+/// DD-2.5). Consumed cross-context by ActivityLog to re-point
+/// Activity.RelatedEntityId rows off the loser, same rationale as
+/// AccountMerged. Implements ITenantScopedMessage for the same reason.
+/// </summary>
+public sealed record ContactMerged(
+    Guid LoserContactId,
+    Guid TenantId,
+    Guid SurvivorContactId,
+    string SurvivorContactName,
+    DateTimeOffset OccurredAt) : IDomainEvent, ITenantScopedMessage;
+
+public sealed record LeadContactReassigned(
+    Guid LeadId, Guid TenantId, Guid PreviousContactId, Guid NewContactId,
+    DateTimeOffset OccurredAt) : IDomainEvent;
+
+public sealed record OpportunityContactReassigned(
+    Guid OpportunityId, Guid TenantId, Guid PreviousContactId, Guid NewContactId,
     DateTimeOffset OccurredAt) : IDomainEvent;

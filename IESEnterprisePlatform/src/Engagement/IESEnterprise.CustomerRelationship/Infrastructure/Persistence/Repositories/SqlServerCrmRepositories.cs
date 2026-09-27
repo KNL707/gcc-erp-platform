@@ -80,6 +80,10 @@ public sealed class SqlServerContactRepository(CrmDbContext db) : IContactReposi
         db.Contacts.Update(contact);
         await db.SaveChangesAsync(ct);
     }
+
+    public async Task<Contact?> FindByWhatsAppNumberAsync(string whatsAppNumber, TenantId tenantId, CancellationToken ct = default) =>
+        await db.Contacts
+            .FirstOrDefaultAsync(c => c.WhatsAppNumber == whatsAppNumber && c.TenantId == tenantId, ct);
 }
 
 public sealed class SqlServerLeadRepository(CrmDbContext db, CrmOutboxDispatcher dispatcher) : ILeadRepository
@@ -120,6 +124,23 @@ public sealed class SqlServerLeadRepository(CrmDbContext db, CrmOutboxDispatcher
         dispatcher.Stage(lead.DomainEvents);
         await db.SaveChangesAsync(ct);
     }
+
+    
+    public async Task<IReadOnlyList<Lead>> GetByAccountIdAsync(
+    AccountId accountId, TenantId tenantId, CancellationToken ct = default) =>
+    await db.Leads
+        .Where(l => l.AccountId == accountId && l.TenantId == tenantId)
+        .ToListAsync(ct);
+
+    public async Task<IReadOnlyList<Lead>> GetByContactIdAsync(
+    ContactId contactId, TenantId tenantId, CancellationToken ct = default) =>
+    await db.Leads
+        .Where(l => l.ContactId == contactId && l.TenantId == tenantId)
+        .ToListAsync(ct);
+
+    public async Task<Lead?> FindByWhatsAppNumberAsync(string whatsAppNumber, TenantId tenantId, CancellationToken ct = default) =>
+        await db.Leads
+            .FirstOrDefaultAsync(l => l.WhatsAppNumber == whatsAppNumber && l.TenantId == tenantId, ct);
 }
 
 public sealed class SqlServerOpportunityRepository(CrmDbContext db, CrmOutboxDispatcher dispatcher) : IOpportunityRepository
@@ -165,6 +186,12 @@ public sealed class SqlServerOpportunityRepository(CrmDbContext db, CrmOutboxDis
         dispatcher.Stage(opportunity.DomainEvents);
         await db.SaveChangesAsync(ct);
     }
+
+    public async Task<IReadOnlyList<Opportunity>> GetByContactIdAsync(
+    ContactId contactId, TenantId tenantId, CancellationToken ct = default) =>
+    await db.Opportunities
+        .Where(o => o.ContactId == contactId && o.TenantId == tenantId)
+        .ToListAsync(ct);
 }
 
 // ── Opportunity Pipeline Stage Attachments enhancement — Session 2 ─────────

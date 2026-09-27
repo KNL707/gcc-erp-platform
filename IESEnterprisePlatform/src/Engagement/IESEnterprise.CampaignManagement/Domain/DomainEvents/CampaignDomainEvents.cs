@@ -1,3 +1,4 @@
+using IESEnterprise.CampaignManagement.Domain.ValueObjects;
 using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
 
 namespace IESEnterprise.CampaignManagement.Domain.DomainEvents;
@@ -63,6 +64,12 @@ public sealed record WorkflowStepAdded(
     Guid StepId,
     string StepName,
     DateTimeOffset OccurredAt) : IDomainEvent;
+public sealed record WorkflowStepRemoved(
+    Guid WorkflowCampaignId,
+    Guid TenantId,
+    Guid StepId,
+    int RemovedTransitionCount,
+    DateTimeOffset OccurredAt) : IDomainEvent;
 
 public sealed record WorkflowTransitionAdded(
     Guid WorkflowCampaignId,
@@ -99,13 +106,33 @@ public sealed record CampaignEnrollmentCreated(
 // This event fires every time an enrollment moves to a new step — whether
 // via the initial enroll (first step) or AdvanceStep() (subsequent steps).
 // The WorkflowStepExecutor consumer listens for this and triggers the
-// actual action (send email / alert SDR / tag contact / wait).
+// actual action (send email / alert SDR / tag contact / wait / send
+// WhatsApp message).
 //
 // Session 3: ContactEmail added so the event is self-contained (same
 // philosophy as CampaignResponseRecorded) — WorkflowStepExecutor never
 // needs a cross-context CRM lookup or an extra CampaignEnrollment query
 // just to send an email (ADR-004).
-
+//
+// FIX (Track 5 hardening session, post-WA-4): added ITenantScopedMessage.
+// This event's own TenantId property already satisfied the interface's
+// only member — it was simply never tagged when this record was written,
+// well before ITenantScopedMessage existed. Without the tag,
+// TenantContextConsumeFilter<T> silently no-ops for this message type
+// exactly as its own doc comment warns ("messages without this marker are
+// silently no-oped... potential wrong-tenant write risk") — confirmed as
+// the root cause of WorkflowStepExecutor faulting on every step type
+// (Email/AlertSDR/TagContact/Wait/SendWhatsAppMessage alike) with
+// "Tenant has not been resolved for this request" the moment
+// IActivityRepository became a constructor dependency and its
+// ActivityLogDbContext factory tried to read the (never-populated)
+// ambient ITenantContext. No other file needs to change — the filter is
+// already registered globally (Api/Program.cs's
+// cfg.UseConsumeFilter(typeof(TenantContextConsumeFilter<>), ctx)) and
+// already runs, in the same DI scope, before MassTransit constructs
+// WorkflowStepExecutor — it just had nothing to act on for this message
+// type until now. This is the same mechanism already proven working for
+// CampaignResponseRecorded below.
 public sealed record EnrollmentStepAdvanced(
     Guid EnrollmentId,
     Guid TenantId,
@@ -114,7 +141,15 @@ public sealed record EnrollmentStepAdvanced(
     Guid ContactId,
     Guid StepId,
     string? ContactEmail,
-    DateTimeOffset OccurredAt) : IDomainEvent;
+    DateTimeOffset OccurredAt,
+    // WA-4 Part 2 (Productivity Gap Closure Plan, Track 5) — appended after
+    // OccurredAt (rule 5.24 — optional params must trail required ones in a
+    // positional record), so every existing raise-site of this event keeps
+    // compiling unchanged. Same self-contained-event philosophy as
+    // ContactEmail above: WorkflowStepExecutor must never need a
+    // cross-context CRM lookup to execute a SendWhatsAppMessage step
+    // (ADR-004) — the number has to already be on the event.
+    string? ContactWhatsAppNumber = null) : IDomainEvent, ITenantScopedMessage;
 
 public sealed record EnrollmentCompleted(
     Guid CampaignEnrollmentId,
@@ -181,7 +216,8 @@ public sealed record SingleSendCampaignUpdated(
     Guid TenantId,
     string NewName,
     DateTimeOffset? NewScheduledAt,
-    DateTimeOffset OccurredAt) : IDomainEvent;
+    DateTimeOffset OccurredAt,
+    CampaignBudget? NewBudget = null) : IDomainEvent;   
 
 // Raised by WorkflowCampaign.Resume()
 public sealed record WorkflowCampaignResumed(

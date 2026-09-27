@@ -45,25 +45,49 @@ else
                     <RadzenRow Gap="1rem">
                         <RadzenColumn Size="6">
                             <RadzenFormField Text="Campaign" Variant="Variant.Outlined" Style="width:100%;">
+                                @* Single-select by default (Multiple is not set) — AllowFiltering
+                                   turns on the built-in search box inside the dropdown. *@
                                 <RadzenDropDown @bind-Value="_recordCampaignId"
                                                 Change="@OnRecordCampaignChanged"
                                                 Data="_allCampaigns"
                                                 TextProperty="Name"
                                                 ValueProperty="Id"
-                                                Placeholder="Select campaign..."
+                                                AllowFiltering="true"
+                                                FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive"
+                                                FilterOperator="StringFilterOperator.Contains"
+                                                Placeholder="Search campaign..."
                                                 Style="width:100%;"
                                                 Disabled="@(_loadingCampaigns || _allCampaigns.Count == 0)" />
                             </RadzenFormField>
                         </RadzenColumn>
                         <RadzenColumn Size="6">
                             <RadzenFormField Text="Contacts" Variant="Variant.Outlined" Style="width:100%;">
-                                @* Multi-select with a checkbox column, matching the Radzen
-                                   DropDownDataGrid "Multiple selection" reference pattern.
-                                   Data is AvailableContactsForSelectedCampaign — the
-                                   intersection of (a) the selected campaign's segment
-                                   membership (its real audience) and (b) contacts who
-                                   don't already have a response recorded for this
-                                   campaign. Never the raw, unfiltered contact list. *@
+                                @* Multi-select IS still supported here — Multiple="true" below,
+                                   with a visible per-row checkbox and a header "select all"
+                                   toggle, both driven by plain RadzenButton Click handlers
+                                   rather than a two-way Value/Change-bound RadzenCheckBox.
+                                   (An earlier attempt assumed the checkbox binding itself was
+                                   the cause of "select one, get everyone" — it wasn't; that
+                                   fix alone didn't resolve it, and is kept here mainly because
+                                   Click-driven toggles are still simpler to reason about.)
+                                   THE ACTUAL ROOT CAUSE: Data="_availableContacts" used to be
+                                   bound to a `=>` computed PROPERTY that ran a fresh `.ToList()`
+                                   on every single access — including every Razor render
+                                   triggered by clicking a checkbox. That handed
+                                   RadzenDropDownDataGrid a brand-new List<T> instance mid-click,
+                                   on essentially every interaction. Radzen's internal
+                                   multi-select/selected-index tracking keys off that Data
+                                   collection's identity, and swapping the collection out from
+                                   under an in-progress selection corrupted that bookkeeping —
+                                   which is what actually produced "select one, get everyone
+                                   selected" and "deselect one, get everyone cleared".
+                                   Fix: _availableContacts is now a plain FIELD, only reassigned
+                                   to a new List at well-defined moments (RefreshAvailableContacts,
+                                   called from OnRecordCampaignChanged / OpenRecordPanel / after a
+                                   successful record) — never implicitly on every render. Do not
+                                   turn this back into a computed property, and do not bind
+                                   Data to any other LINQ expression evaluated live in the
+                                   markup — always materialize into a stable field first. *@
                                 <RadzenDropDownDataGrid @ref="_contactGrid"
                                                          @bind-Value="_recordContactIds"
                                                          Chips="true"
@@ -71,29 +95,29 @@ else
                                                          FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive"
                                                          AllowClear="true"
                                                          Multiple="true"
-                                                         Data="AvailableContactsForSelectedCampaign"
+                                                         Data="_availableContacts"
                                                          TextProperty="Name"
                                                          ValueProperty="Id"
                                                          Placeholder="@(_recordCampaignId == Guid.Empty ? "Select a campaign first..." : "Select contact(s)...")"
                                                          Style="width:100%;"
                                                          Disabled="@(_loadingContacts || _loadingRespondedContacts || _recordCampaignId == Guid.Empty)">
                                     <Columns>
-                                        <RadzenDropDownDataGridColumn Width="44px" Sortable="false" Filterable="false">
+                                        <RadzenDropDownDataGridColumn Width="40px" Sortable="false" Filterable="false">
                                             <HeaderTemplate>
-                                                <RadzenCheckBox TValue="bool"
-                                                                TriState="false"
-                                                                Disabled="@(!_contactGrid!.AllowSelectAll)"
-                                                                Value="@(AvailableContactsForSelectedCampaign.Count > 0 && AvailableContactsForSelectedCampaign.All(c => _recordContactIds.Contains(c.Id)))"
-                                                                Change="@(args => _recordContactIds = args
-                                                                    ? _contactGrid!.View.Cast<ContactPickerItem>().Select(c => c.Id)
-                                                                    : Enumerable.Empty<Guid>())" />
+                                                <RadzenButton Icon="@(_availableContacts.Count > 0 && _availableContacts.All(c => _recordContactIds.Contains(c.Id)) ? "check_box" : "check_box_outline_blank")"
+                                                              ButtonStyle="ButtonStyle.Light"
+                                                              Variant="Variant.Text"
+                                                              Size="ButtonSize.Small"
+                                                              title="Select all / clear all"
+                                                              Click="@ToggleSelectAllContacts" />
                                             </HeaderTemplate>
                                             <Template Context="data">
-                                                <RadzenCheckBox TValue="bool"
-                                                                TriState="false"
-                                                                Value="@(_recordContactIds.Contains(((ContactPickerItem)data).Id))"
-                                                                Change="@(_ => _contactGrid!.SelectItem(data))"
-                                                                @onclick:stopPropagation="true" />
+                                                <RadzenButton Icon="@(_recordContactIds.Contains(((ContactPickerItem)data).Id) ? "check_box" : "check_box_outline_blank")"
+                                                              ButtonStyle="ButtonStyle.Light"
+                                                              Variant="Variant.Text"
+                                                              Size="ButtonSize.Small"
+                                                              Click="@(() => _contactGrid!.SelectItem(data))"
+                                                              @onclick:stopPropagation="true" />
                                             </Template>
                                         </RadzenDropDownDataGridColumn>
                                         <RadzenDropDownDataGridColumn Property="Name" Title="Name" />
@@ -106,7 +130,7 @@ else
                                     </RadzenText>
                                 }
                                 else if (_recordCampaignId != Guid.Empty
-                                         && AvailableContactsForSelectedCampaign.Count == 0
+                                         && _availableContacts.Count == 0
                                          && _respondedContactIds.Count > 0)
                                 {
                                     <RadzenText TextStyle="TextStyle.Caption" class="rz-mt-1">
@@ -115,7 +139,7 @@ else
                                     </RadzenText>
                                 }
                                 else if (_recordCampaignId != Guid.Empty
-                                         && AvailableContactsForSelectedCampaign.Count == 0)
+                                         && _availableContacts.Count == 0)
                                 {
                                     <RadzenText TextStyle="TextStyle.Caption" class="rz-mt-1">
                                         This campaign's segment has no contacts yet.
@@ -173,13 +197,16 @@ else
         @* ── Filter bar ──────────────────────────────────────────────────── *@
         <RadzenCard>
             <RadzenStack Orientation="Orientation.Horizontal" Gap="1rem" AlignItems="AlignItems.End">
-                <RadzenFormField Text="Filter by Campaign" Variant="Variant.Outlined">
+                <RadzenFormField Text="Filter by Campaign" Variant="Variant.Outlined" Style="flex:1 1 480px; max-width:640px;">
                     <RadzenDropDown @bind-Value="_filterCampaignId"
                                     Data="_allCampaigns"
                                     TextProperty="Name"
                                     ValueProperty="Id"
-                                    Placeholder="All campaigns"
-                                    Style="width:320px;"
+                                    AllowFiltering="true"
+                                    FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive"
+                                    FilterOperator="StringFilterOperator.Contains"
+                                    Placeholder="Search campaigns..."
+                                    Style="width:100%;"
                                     AllowClear="true"
                                     Disabled="@(_loadingCampaigns || _allCampaigns.Count == 0)" />
                 </RadzenFormField>
@@ -314,14 +341,33 @@ else
     // campaign — must be BOTH (a) a member of that campaign's segment (its
     // actual audience — not every contact in the tenant/BU) AND (b) not
     // already have a CampaignResponse recorded against this campaign.
-    // Both sets are populated by OnRecordCampaignChanged whenever
-    // _recordCampaignId changes.
-    private List<ContactPickerItem> AvailableContactsForSelectedCampaign =>
-        _recordCampaignId == Guid.Empty
+    //
+    // THIS MUST BE A FIELD, NOT A `=>` COMPUTED PROPERTY. It was one before,
+    // and that was the actual root cause of "select one contact, everyone
+    // gets selected" / "remove one, everyone gets removed": RadzenDropDownDataGrid's
+    // Data parameter was bound to a property that re-evaluates `.ToList()` on
+    // every single access — including every Razor render triggered by simply
+    // clicking a checkbox — so the grid received a BRAND NEW List<T> instance
+    // on essentially every interaction, mid-click. Radzen's internal
+    // multi-select tracking keys off that Data collection's identity, and
+    // swapping it out from under an in-progress selection corrupted its
+    // selected-index bookkeeping, which is what produced the "everyone
+    // selected / everyone cleared" behavior — not the checkbox/button markup,
+    // which was a red herring both previous times this was "fixed".
+    // This field is now only ever reassigned to a new List at well-defined
+    // moments (RefreshAvailableContacts, called from OnRecordCampaignChanged,
+    // OpenRecordPanel, and after a successful record) — never implicitly on
+    // every render.
+    private List<ContactPickerItem> _availableContacts = [];
+
+    private void RefreshAvailableContacts()
+    {
+        _availableContacts = _recordCampaignId == Guid.Empty
             ? []
             : _contactDisplays
                 .Where(c => _segmentContactIds.Contains(c.Id) && !_respondedContactIds.Contains(c.Id))
                 .ToList();
+    }
 
     // ── Lifecycle ────────────────────────────────────────────────────────────
     // TenantAwareComponentBase calls OnTenantLoadAsync after resolving
@@ -422,6 +468,7 @@ else
         {
             _respondedContactIds = [];
             _segmentContactIds   = [];
+            RefreshAvailableContacts();
             return;
         }
 
@@ -452,7 +499,32 @@ else
             Notifications.Notify(NotificationSeverity.Warning, "Could not load campaign audience",
                 ex.Message);
         }
-        finally { _loadingRespondedContacts = false; }
+        finally
+        {
+            _loadingRespondedContacts = false;
+            RefreshAvailableContacts();
+        }
+    }
+
+    /// <summary>
+    /// Select-all / clear-all for the Contacts picker header — deliberately a plain
+    /// method invoked from a RadzenButton's Click, not a checkbox bound via
+    /// Value/Change. See the comment above the Contacts RadzenDropDownDataGrid for
+    /// why: a Value/Change-bound checkbox whose Value is computed from selection
+    /// state can have its Change re-invoked by Radzen as a side effect of that
+    /// computed Value changing (e.g. selecting the one-and-only available contact
+    /// makes "all selected" become true on its own), not just from a real click —
+    /// which is what caused picking one contact to select everyone. A Click
+    /// EventCallback only ever runs from an actual click, so it can't misfire that way.
+    /// </summary>
+    private void ToggleSelectAllContacts()
+    {
+        var allSelected = _availableContacts.Count > 0
+            && _availableContacts.All(c => _recordContactIds.Contains(c.Id));
+
+        _recordContactIds = allSelected
+            ? []
+            : _availableContacts.Select(c => c.Id).ToList();
     }
 
     // ── Record response ───────────────────────────────────────────────────────
@@ -464,6 +536,7 @@ else
         _recordNotes        = string.Empty;
         _respondedContactIds = [];
         _segmentContactIds   = [];
+        _availableContacts   = [];
         _showRecord         = true;
 
         // Reload contacts if the initial load failed or returned empty
@@ -528,6 +601,8 @@ else
                     failed.Add($"{ResolveContactName(contactId)}: {ex.Message}");
                 }
             }
+
+            RefreshAvailableContacts();
 
             if (succeeded > 0)
             {

@@ -1,0 +1,270 @@
+﻿@page "/settings/whatsapp"
+@using IESEnterprise.Web.Services
+@inject IESEnterprise.Web.Services.ApiClient Api
+@inject ICurrentUserContext CurrentUser
+@inject NotificationService Notifications
+@inject DialogService Dialogs
+
+@* MULTI-NUMBER-PER-TENANT CHANGE (this session): this page moves from a
+   single tenant-wide Phone Number ID / API Token pair to a LIST of
+   numbers, one per Business Unit that has its own dedicated number, plus
+   an optional tenant-wide default used as a fallback for any BU without
+   one.
+
+   Still deliberately NOT using rule 5.20's ActiveBusinessUnitId cascade /
+   TenantAwareComponentBase — this page manages config for potentially
+   EVERY business unit at once (a tenant-wide admin surface), it isn't
+   scoped to "whichever BU the admin currently has active", so cascading
+   off ActiveBusinessUnitId would be wrong here, same reasoning as before,
+   just now more clearly worth stating since the page IS BU-aware in a
+   different sense (it lists all of them). Uses ICurrentUserContext
+   directly, calling InitialiseAsync() first per rule 5.20's baseline
+   requirement.
+
+   FLAGGED, NOT CONFIRMED: this file assumes ListBusinessUnitsForTenantAsync
+   (ApiClient.cs) returning BusinessUnitDto is the right source for the BU
+   picker — it's the closest existing method ("used by role-assignment
+   pickers where EnterpriseId is not in context", per its own doc comment),
+   reused here rather than inventing a new one. If this project has a
+   shared BU-picker component elsewhere (not found in the files reviewed
+   so far), swap the inline RadzenDropDown below for that component instead
+   of keeping this one bespoke to this page. *@
+
+<PageTitle>WhatsApp Settings</PageTitle>
+
+@if (!_isAuthorized)
+{
+    <RadzenStack Gap="1rem" class="rz-p-4" AlignItems="AlignItems.Center">
+        <RadzenIcon Icon="lock" Style="font-size:2rem; color:var(--rz-text-disabled-color);" />
+        <RadzenText TextStyle="TextStyle.Body1">
+            You don't have permission to view this page.
+        </RadzenText>
+    </RadzenStack>
+}
+else
+{
+<RadzenStack Gap="1.5rem" class="rz-p-4">
+    <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center">
+        <RadzenText TextStyle="TextStyle.H4">WhatsApp Business Settings</RadzenText>
+        @if (!_loading && _availableBusinessUnitsForNewEntry.Count > 0)
+        {
+            <RadzenButton Text="Add number" Icon="add" ButtonStyle="ButtonStyle.Primary" Click="@(() => OpenEditor(null))" />
+        }
+    </RadzenStack>
+
+    @if (_loading)
+    {
+        <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate"
+                                   Size="ProgressBarCircularSize.Small" />
+    }
+    else
+    {
+        <RadzenText TextStyle="TextStyle.Body2" class="rz-color-secondary">
+            Configure a WhatsApp Business number per Business Unit, or set a tenant-wide default that
+            any Business Unit without its own number will use. Find both values in
+            Meta for Developers → your App → WhatsApp → API Setup — the API token shown there by
+            default is temporary (~24 hours); for production use, generate a permanent System User token.
+        </RadzenText>
+
+        @* Tenant-wide default — always shown first, whether configured or not *@
+        <RadzenCard>
+            <RadzenStack Gap="0.5rem">
+                <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem" JustifyContent="JustifyContent.SpaceBetween">
+                    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
+                        <RadzenIcon Icon="@(_defaultConfig?.IsConfigured == true ? "check_circle" : "info")"
+                                    Style="@(_defaultConfig?.IsConfigured == true ? "color:#16a34a" : "color:#f59e0b")" />
+                        <RadzenStack Gap="0">
+                            <RadzenText TextStyle="TextStyle.Body1" class="rz-fw-bold">Tenant-wide default</RadzenText>
+                            <RadzenText TextStyle="TextStyle.Caption" class="rz-color-secondary">
+                                @(_defaultConfig?.IsConfigured == true
+                                    ? $"Used as a fallback — currently {_defaultConfig.PhoneNumberId}"
+                                    : "Not configured — Business Units without their own number cannot send yet.")
+                            </RadzenText>
+                        </RadzenStack>
+                    </RadzenStack>
+                    <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem">
+                        <RadzenButton Text="@(_defaultConfig?.IsConfigured == true ? "Edit" : "Set up")" Icon="edit"
+                                      ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                                      Click="@(() => OpenEditor(null))" />
+                        @if (_defaultConfig?.IsConfigured == true)
+                        {
+                            <RadzenButton Icon="delete" ButtonStyle="ButtonStyle.Danger" Variant="Variant.Flat" Size="ButtonSize.Small"
+                                          Click="@(() => RemoveAsync(null))" />
+                        }
+                    </RadzenStack>
+                </RadzenStack>
+            </RadzenStack>
+        </RadzenCard>
+
+        @* Per-Business-Unit numbers *@
+        @if (_businessUnitConfigs.Count == 0)
+        {
+            <RadzenText TextStyle="TextStyle.Body2" class="rz-color-secondary">
+                No Business Unit has its own dedicated number yet — all Business Units currently use the
+                tenant-wide default above.
+            </RadzenText>
+        }
+        else
+        {
+            @foreach (var config in _businessUnitConfigs)
+            {
+                <RadzenCard>
+                    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem" JustifyContent="JustifyContent.SpaceBetween">
+                        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
+                            <RadzenIcon Icon="@(config.IsConfigured ? "check_circle" : "info")"
+                                        Style="@(config.IsConfigured ? "color:#16a34a" : "color:#f59e0b")" />
+                            <RadzenStack Gap="0">
+                                <RadzenText TextStyle="TextStyle.Body1" class="rz-fw-bold">@config.BusinessUnitName</RadzenText>
+                                <RadzenText TextStyle="TextStyle.Caption" class="rz-color-secondary">
+                                    @config.PhoneNumberId
+                                </RadzenText>
+                            </RadzenStack>
+                        </RadzenStack>
+                        <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem">
+                            <RadzenButton Text="Edit" Icon="edit" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                                          Click="@(() => OpenEditor(config.BusinessUnitId))" />
+                            <RadzenButton Icon="delete" ButtonStyle="ButtonStyle.Danger" Variant="Variant.Flat" Size="ButtonSize.Small"
+                                          Click="@(() => RemoveAsync(config.BusinessUnitId))" />
+                        </RadzenStack>
+                    </RadzenStack>
+                </RadzenCard>
+            }
+        }
+    }
+</RadzenStack>
+}
+
+@code {
+    private bool _loading = true;
+    private bool _isAuthorized;
+
+    private WhatsAppBusinessUnitConfigDto? _defaultConfig;
+    private List<WhatsAppBusinessUnitConfigDto> _businessUnitConfigs = new();
+    private List<BusinessUnitDto> _allBusinessUnits = new();
+
+    // BUs that don't yet have their own dedicated number — offered in the
+    // "Add number" picker. A BU that already has one is edited via its
+    // own card's Edit button, not re-added here.
+    private List<BusinessUnitDto> _availableBusinessUnitsForNewEntry =>
+        _allBusinessUnits
+            .Where(bu => _businessUnitConfigs.All(c => c.BusinessUnitId != bu.Id))
+            .ToList();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await ((BlazorCurrentUserContext)CurrentUser).InitialiseAsync();
+
+        // Same role check as MainLayout.IsAdmin, kept in sync deliberately —
+        // NOT re-derived independently. NOTE (flagged, not fixed here,
+        // carried over from before this session): "EnterpriseAdministrator"
+        // was documented elsewhere in this project's history as a role that
+        // doesn't actually exist / was supposed to have been replaced by
+        // "Tenant / Platform Admin". Whether that fix ever fully landed is
+        // unconfirmed as of this change.
+        _isAuthorized = CurrentUser.HasPermission("Settings:ManageIntegrations");
+
+        if (_isAuthorized)
+            await LoadAsync();
+        else
+            _loading = false;
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            var configsTask = Api.ListWhatsAppConfigsAsync(CurrentUser.TenantId.Value);
+            var businessUnitsTask = Api.ListBusinessUnitsForTenantAsync(CurrentUser.TenantId.Value);
+            await Task.WhenAll(configsTask, businessUnitsTask);
+
+            var configs = configsTask.Result ?? new List<WhatsAppBusinessUnitConfigDto>();
+            _allBusinessUnits = (businessUnitsTask.Result ?? new List<BusinessUnitDto>())
+                .Where(bu => bu.IsActive)
+                .OrderBy(bu => bu.Name)
+                .ToList();
+
+            // Server-side ListWhatsAppConfigsQuery deliberately doesn't
+            // resolve BusinessUnitName (see its own comment) — join it here
+            // from the BU list this page already had to fetch anyway.
+            var businessUnitNamesById = _allBusinessUnits.ToDictionary(bu => bu.Id, bu => bu.Name);
+            configs = configs
+                .Select(c => c.BusinessUnitId is { } id && businessUnitNamesById.TryGetValue(id, out var name)
+                    ? c with { BusinessUnitName = name }
+                    : c)
+                .ToList();
+
+            _defaultConfig = configs.FirstOrDefault(c => c.BusinessUnitId is null);
+            _businessUnitConfigs = configs
+                .Where(c => c.BusinessUnitId is not null)
+                .OrderBy(c => c.BusinessUnitName)
+                .ToList();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Couldn't load WhatsApp settings", ex.Message);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task OpenEditor(Guid? businessUnitId)
+    {
+        var isNewBusinessUnitEntry = businessUnitId is not null
+            && _businessUnitConfigs.All(c => c.BusinessUnitId != businessUnitId);
+
+        var existing = businessUnitId is null
+            ? _defaultConfig
+            : _businessUnitConfigs.FirstOrDefault(c => c.BusinessUnitId == businessUnitId);
+
+        // businessUnitId == null AND no existing default config yet means
+        // this is "Add number" with no BU pre-selected — offer the picker.
+        // Otherwise the BU (or "tenant default") is already fixed by which
+        // button was clicked.
+        var offerBusinessUnitPicker = businessUnitId is null && existing?.IsConfigured != true
+            && _availableBusinessUnitsForNewEntry.Count > 0;
+
+        var result = await Dialogs.OpenAsync<WhatsAppNumberEditorDialog>(
+            existing?.IsConfigured == true ? "Edit WhatsApp number" : "Add WhatsApp number",
+            new Dictionary<string, object?>
+            {
+                { "IsConfigured", existing?.IsConfigured ?? false },
+                { "CurrentPhoneNumberId", existing?.PhoneNumberId ?? string.Empty },
+                { "FixedBusinessUnitId", businessUnitId },
+                { "FixedBusinessUnitName", existing?.BusinessUnitName },
+                { "OfferBusinessUnitPicker", offerBusinessUnitPicker },
+                { "AvailableBusinessUnits", _availableBusinessUnitsForNewEntry },
+            });
+
+        if (result is WhatsAppNumberEditorResult saved)
+        {
+            try
+            {
+                await Api.SaveWhatsAppConfigAsync(
+                    CurrentUser.TenantId.Value, saved.BusinessUnitId, saved.ApiToken, saved.PhoneNumberId);
+                Notifications.Notify(NotificationSeverity.Success, "Saved", "WhatsApp number updated.");
+                await LoadAsync();
+            }
+            catch (Exception ex)
+            {
+                Notifications.Notify(NotificationSeverity.Error, "Save failed", ex.Message);
+            }
+        }
+    }
+
+    private async Task RemoveAsync(Guid? businessUnitId)
+    {
+        try
+        {
+            await Api.DeleteWhatsAppConfigAsync(CurrentUser.TenantId.Value, businessUnitId);
+            Notifications.Notify(NotificationSeverity.Success, "Removed", "WhatsApp number removed.");
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Remove failed", ex.Message);
+        }
+    }
+}

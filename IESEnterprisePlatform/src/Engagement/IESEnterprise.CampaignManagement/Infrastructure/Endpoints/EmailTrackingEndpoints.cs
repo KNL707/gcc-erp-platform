@@ -52,6 +52,11 @@ public static class EmailTrackingEndpoints
         app.MapGet("/track/open/{tenantSlug}/{attemptId:guid}", HandleOpenAsync)
             .WithName("EmailOpenTracking")
             .ExcludeFromDescription(); // no need for this to show up in Swagger/OpenAPI
+
+        app.MapGet("/track/click/{tenantSlug}/{attemptId:guid}", HandleClickAsync)
+            .WithName("EmailClickTracking")
+            .ExcludeFromDescription();
+
         return app;
     }
 
@@ -134,6 +139,69 @@ public static class EmailTrackingEndpoints
         }
 
         return PixelResult();
+    }
+
+    private static async Task<IResult> HandleClickAsync(
+        string tenantSlug,
+        Guid attemptId,
+        string url,
+        ITenantConnectionResolver connResolver,
+        ITenantStore tenantStore,
+        ILoggerFactory loggerFactory,
+        ILogger<object> logger,
+        CancellationToken ct)
+    {
+        try
+        {
+            var connString = connResolver.Resolve(tenantSlug, "marketing");
+            var optionsBuilder = new DbContextOptionsBuilder<MarketingDbContext>();
+            optionsBuilder.UseSqlServer(connString);
+
+            var tenant = (await tenantStore.GetAllActiveAsync(ct))
+                .FirstOrDefault(t => string.Equals(t.Slug, tenantSlug, StringComparison.OrdinalIgnoreCase));
+            if (tenant is null)
+            {
+                logger.LogWarning(
+                    "EmailTrackingEndpoints: unknown tenant slug {TenantSlug} on click-tracking hit for attempt {AttemptId}",
+                    tenantSlug, attemptId);
+                return Results.Redirect(url);
+            }
+
+            var fixedTenantContext = new FixedTenantContextForTracking(tenant.TenantId.Value, tenantSlug);
+
+            optionsBuilder.AddInterceptors(
+                new TenantReadOnlySaveChangesInterceptor(fixedTenantContext, tenantStore),
+                new PoolTenantConnectionInterceptor(
+                    fixedTenantContext, loggerFactory.CreateLogger<PoolTenantConnectionInterceptor>()));
+
+            await using var db = new MarketingDbContext(
+                optionsBuilder.Options,
+                new FixedSchemaResolverForTracking("marketing"),
+                fixedTenantContext);
+
+            var typedTenantId = new TenantId(tenant.TenantId.Value);
+            var attempt = await db.CampaignSendAttempts
+                .FirstOrDefaultAsync(a => a.Id == new CampaignSendAttemptId(attemptId) && a.TenantId == typedTenantId, ct);
+
+            if (attempt is null)
+            {
+                logger.LogWarning(
+                    "EmailTrackingEndpoints: no CampaignSendAttempt {AttemptId} found for tenant {TenantSlug}",
+                    attemptId, tenantSlug);
+                return Results.Redirect(url);
+            }
+
+            attempt.RecordClick(DateTimeOffset.UtcNow, url);
+            await db.SaveChangesAsync(ct);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex,
+                "EmailTrackingEndpoints: failed recording click for attempt {AttemptId}, tenant {TenantSlug}",
+                attemptId, tenantSlug);
+        }
+
+        return Results.Redirect(url);
     }
 
     private static IResult PixelResult() =>

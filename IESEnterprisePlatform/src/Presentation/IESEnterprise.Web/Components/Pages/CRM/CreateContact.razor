@@ -1,0 +1,303 @@
+﻿@page "/crm/accounts/{AccountId:guid}/contacts/create"
+@attribute [Authorize]
+@inherits IESEnterprise.Web.Components.TenantAwareComponentBase
+@using IESEnterprise.Web.Auth
+@using IESEnterprise.Web.Services
+@inject IESEnterprise.Web.Services.ApiClient Api
+@inject ICurrentUserContext CurrentUser
+@inject NavigationManager Nav
+@inject NotificationService Notifications
+@rendermode InteractiveServer
+
+<PageTitle>Add Contact — @(_account?.Name ?? "Account")</PageTitle>
+
+<div class="cc-shell">
+
+    @if (_loading)
+    {
+        <div class="loading-state">
+            <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate" Size="ProgressBarCircularSize.Medium" />
+            <span>Loading account…</span>
+        </div>
+    }
+    else if (_account is null)
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Warning" ShowIcon="true">Account not found.</RadzenAlert>
+    }
+    else
+    {
+        <button class="cc-back" @onclick="@(() => Nav.NavigateTo($"/crm/accounts/{AccountId}"))">← Back to @_account.Name</button>
+        <div class="cc-header">
+            <div class="cc-title">Add Contact</div>
+            <div class="cc-sub">New contact for <strong>@_account.Name</strong></div>
+        </div>
+
+        @if (!string.IsNullOrEmpty(_formError))
+        {
+            <div class="form-error rz-mb-4">@_formError</div>
+        }
+
+        <RadzenTemplateForm TItem="ContactFormAnchor" Data="@_formAnchor" Submit="@OnSubmit">
+
+            <RadzenCard class="cc-card rz-mb-4">
+                <div class="cc-card-title">Contact Details</div>
+                <div class="cc-form-grid">
+                    <div class="field-group">
+                        <label>First Name <span class="req">*</span></label>
+                        <RadzenTextBox Name="ContactFirstName" @bind-Value="_contact.FirstName" Placeholder="First name" class="rz-w-full" />
+                        <RadzenRequiredValidator Component="ContactFirstName" Text="First name is required" Style="display:block" />
+                    </div>
+                    <div class="field-group">
+                        <label>Last Name <span class="req">*</span></label>
+                        <RadzenTextBox Name="ContactLastName" @bind-Value="_contact.LastName" Placeholder="Last name" class="rz-w-full" />
+                        <RadzenRequiredValidator Component="ContactLastName" Text="Last name is required" Style="display:block" />
+                    </div>
+                    <div class="field-group">
+                        <label>Job Title</label>
+                        <RadzenTextBox @bind-Value="_contact.JobTitle" Placeholder="Job title" class="rz-w-full" />
+                    </div>
+                    <div class="field-group">
+                        <label>Email</label>
+                        <RadzenTextBox Name="ContactEmail" @bind-Value="_contact.Email" Placeholder="name@company.com" class="rz-w-full" />
+                        <RadzenEmailValidator Component="ContactEmail" Text="Enter a valid email address" Style="display:block" />
+                    </div>
+                </div>
+            </RadzenCard>
+
+            <RadzenCard class="cc-card rz-mb-4">
+                <div class="cc-card-title">Phone &amp; WhatsApp</div>
+                <div class="cc-form-grid">
+                    <div class="field-group">
+                        <label>Phone</label>
+                        <RadzenTextBox @bind-Value="_contact.Phone" Placeholder="Phone number" class="rz-w-full" />
+                    </div>
+                    <div class="field-group">
+                        <label>WhatsApp Number</label>
+                        <RadzenTextBox Value="@(_waSameAsPhone ? _contact.Phone : _contact.WhatsAppNumber)"
+                                       ValueChanged="@((string v) => _contact.WhatsAppNumber = v)"
+                                       Disabled="@_waSameAsPhone"
+                                       Placeholder="WhatsApp number"
+                                       class="rz-w-full" />
+                    </div>
+                </div>
+                <div class="field-group checkbox-field-group">
+                    <label class="checkbox-label">
+                        <RadzenCheckBox @bind-Value="_waSameAsPhone" Name="WaSame" />
+                        <span>Use phone number for WhatsApp</span>
+                    </label>
+                </div>
+            </RadzenCard>
+
+            <div class="field-group checkbox-field-group rz-mb-4">
+                <label class="checkbox-label">
+                    <RadzenCheckBox @bind-Value="_contact.IsPrimary" Name="IsPrimary" />
+                    <span>Set as primary contact</span>
+                </label>
+            </div>
+
+            <div class="cc-actions">
+                <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
+                              Click="@(() => Nav.NavigateTo($"/crm/accounts/{AccountId}"))"
+                              Disabled="@_saving" />
+                <RadzenButton ButtonType="ButtonType.Submit" Text="Add Contact" ButtonStyle="ButtonStyle.Primary"
+                              IsBusy="@_saving" BusyText="Adding…" />
+            </div>
+        </RadzenTemplateForm>
+    }
+</div>
+
+<style>
+    .cc-shell {
+        max-width: 760px;
+        margin: 0 auto;
+    }
+
+    .cc-back {
+        background: none;
+        border: none;
+        color: var(--rz-primary);
+        cursor: pointer;
+        font-size: .85rem;
+        padding: 0;
+        margin-bottom: 1rem;
+    }
+
+    .cc-header {
+        margin-bottom: 1.5rem;
+    }
+
+    .cc-title {
+        font-size: 1.4rem;
+        font-weight: 700;
+    }
+
+    .cc-sub {
+        color: var(--rz-text-secondary-color);
+        font-size: .9rem;
+        margin-top: .25rem;
+    }
+
+    .cc-card {
+        padding: 1.25rem 1.5rem;
+    }
+
+    .cc-card-title {
+        font-size: .8rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: .04em;
+        color: var(--rz-text-secondary-color);
+        margin-bottom: 1rem;
+    }
+
+    .cc-form-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 1rem;
+    }
+
+    .field-group {
+        display: flex;
+        flex-direction: column;
+        gap: .35rem;
+        margin-bottom: 1rem;
+    }
+
+        .field-group label {
+            font-size: .75rem;
+            font-weight: 600;
+            color: var(--rz-text-secondary-color);
+            text-transform: uppercase;
+            letter-spacing: .04em;
+        }
+
+    .req {
+        color: #ef4444;
+    }
+
+    .checkbox-field-group {
+        margin-top: -.25rem;
+    }
+
+    .checkbox-label {
+        display: flex;
+        align-items: center;
+        gap: .5rem;
+        font-size: .875rem;
+        font-weight: 400;
+        text-transform: none;
+        letter-spacing: 0;
+        color: var(--rz-text-color);
+        cursor: pointer;
+    }
+
+    .cc-actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: .75rem;
+        margin-top: .5rem;
+    }
+
+    .form-error {
+        background: #fef2f2;
+        border: 1px solid #fecaca;
+        border-radius: 6px;
+        color: #991b1b;
+        font-size: .875rem;
+        padding: .75rem 1rem;
+    }
+
+    .loading-state {
+        display: flex;
+        align-items: center;
+        gap: 1rem;
+        padding: 3rem;
+        color: var(--rz-text-secondary-color);
+    }
+</style>
+
+@code {
+    [Parameter] public Guid AccountId { get; set; }
+
+    private bool _loading = true;
+    private bool _saving = false;
+    private string _formError = string.Empty;
+    private bool _waSameAsPhone = true;
+
+    private AccountResponse? _account;
+    private ContactForm _contact = new();
+
+    private sealed class ContactFormAnchor { }
+    private readonly ContactFormAnchor _formAnchor = new();
+
+    private sealed class ContactForm
+    {
+        public string FirstName = string.Empty;
+        public string LastName = string.Empty;
+        public string? JobTitle;
+        public string? Email;
+        public string? Phone;
+        public string? WhatsAppNumber;
+        public bool IsPrimary = false;
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (CurrentUser is IESEnterprise.Web.Auth.BlazorCurrentUserContext ctx)
+            await ctx.InitialiseAsync();
+        await base.OnInitializedAsync();
+    }
+
+    protected override async Task OnTenantLoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            _account = await Api.GetAccountAsync(TenantId, AccountId);
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Load failed", ex.Message);
+        }
+        finally { _loading = false; }
+    }
+
+    private async Task OnSubmit(ContactFormAnchor _)
+    {
+        _formError = string.Empty;
+        if (_account is null) return;
+
+        if (string.IsNullOrWhiteSpace(_contact.FirstName)) { _formError = "First name is required."; return; }
+        if (string.IsNullOrWhiteSpace(_contact.LastName)) { _formError = "Last name is required."; return; }
+
+        _saving = true;
+        try
+        {
+            // Same rule as CreateLead.razor: "same as phone" checked → mirrors Phone,
+            // WhatsAppOptIn=true. Unchecked → whatever was typed separately, OptIn=false.
+            var whatsAppNumber = _waSameAsPhone
+                ? NullIfEmpty(_contact.Phone)
+                : NullIfEmpty(_contact.WhatsAppNumber);
+
+            await Api.CreateContactAsync(TenantId, _account.BusinessUnitId, AccountId,
+                 new CreateContactApiRequest(
+                     TenantId: TenantId,
+                    BusinessUnitId: _account.BusinessUnitId,
+                    FirstName: _contact.FirstName.Trim(),
+                    LastName: _contact.LastName.Trim(),
+                    JobTitle: NullIfEmpty(_contact.JobTitle),
+                    Email: NullIfEmpty(_contact.Email),
+                    Phone: NullIfEmpty(_contact.Phone),
+                    IsPrimary: _contact.IsPrimary,
+                    WhatsAppNumber: whatsAppNumber,
+                    WhatsAppOptIn: _waSameAsPhone));
+
+            Notifications.Notify(NotificationSeverity.Success, "Contact added");
+            Nav.NavigateTo($"/crm/accounts/{AccountId}");
+        }
+        catch (Exception ex) { _formError = ex.Message; }
+        finally { _saving = false; }
+    }
+
+    private static string? NullIfEmpty(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+}

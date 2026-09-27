@@ -123,6 +123,8 @@ public sealed class PermissionSet : ValueObject
 
     public static PermissionSet Empty() => new([]);
 
+
+
     public static PermissionSet From(IEnumerable<string> permissions)
     {
         var list = permissions
@@ -150,6 +152,12 @@ public sealed class PermissionSet : ValueObject
     {
         if (string.IsNullOrWhiteSpace(requiredPermission))
             return false;
+
+        // Universal superadmin match — a role holding the literal "*:*" permission
+        // satisfies any check. Checked first, before resource-specific wildcard
+        // logic below, so it short-circuits cheaply for the common non-superadmin case.
+        if (_permissions.Contains("*:*", StringComparer.OrdinalIgnoreCase))
+            return true;
 
         // Wildcard: "Opportunity:*" satisfies "Opportunity:Read"
         var parts = requiredPermission.Split(':');

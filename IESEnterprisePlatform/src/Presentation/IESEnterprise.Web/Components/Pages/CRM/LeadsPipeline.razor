@@ -21,7 +21,7 @@
         </div>
         <RadzenButton Text="New Lead" Icon="person_add" ButtonStyle="ButtonStyle.Primary"
                       Style="border-radius:8px;font-weight:600;padding:.5rem 1.1rem;"
-                      Click="@(() => _showCreate = true)" />       
+                      Click="@(() => Nav.NavigateTo("/crm/leads/create"))" />       
     </div>
 
     @if (ClaimError is not null)
@@ -256,179 +256,6 @@
 </div>
 
 @* ════════════════════════ DIALOGS ════════════════════════ *@
-
-@* ── Create Lead ── *@
-@if (_showCreate)
-{
-    <div class="dlg-overlay" @onclick="@(() => { _showCreate = false; _formError = ""; })">
-        <div class="dlg-box dlg-box-wide" @onclick:stopPropagation="true">
-            <div class="dlg-header">
-                <h2 class="dlg-title">New Lead</h2>
-                <button class="dlg-close" @onclick="@(() => { _showCreate = false; _formError = ""; })">✕</button>
-            </div>
-            <RadzenTemplateForm TItem="CreateLeadFormAnchor" Data="@_createFormAnchor" Submit="@OnCreateLeadSubmit">
-            <div class="dlg-body">
-
-                @* ── Mode toggle ────────────────────────────────────────── *@
-                <div class="field-group">
-                    <label>Lead type</label>
-                    <RadzenSelectBar TValue="string"
-                                     Value="@_createMode"
-                                     ValueChanged="@(async (string? v) => await OnModeChanged(v))"
-                                     class="rz-w-full create-mode-toggle">
-                        <Items>
-                            <RadzenSelectBarItem Text="New Person"       Value="@("New")"      />
-                            <RadzenSelectBarItem Text="Existing Contact" Value="@("Existing")" />
-                        </Items>
-                    </RadzenSelectBar>
-                </div>
-
-                @* ── New Person fields ──────────────────────────────────── *@
-                @if (_createMode == "New")
-                {
-                    @* Row 1: First Name + Last Name *@
-                    <div class="field-row">
-                        <div class="field-group">
-                            <label>First Name <span class="req">*</span></label>
-                            <RadzenTextBox Name="CreateFirstName" @bind-Value="_createFirstName" Placeholder="Ahmed" class="rz-w-full" />
-                            <RadzenRequiredValidator Component="CreateFirstName" Text="First name is required" Style="display:block" />
-                        </div>
-                        <div class="field-group">
-                            <label>Last Name <span class="req">*</span></label>
-                            <RadzenTextBox Name="CreateLastName" @bind-Value="_createLastName" Placeholder="Al Rashidi" class="rz-w-full" />
-                            <RadzenRequiredValidator Component="CreateLastName" Text="Last name is required" Style="display:block" />
-                        </div>
-                    </div>
-                    @* Row 2: Email *@
-                    <div class="field-group">
-                        <label>Email <span class="req">*</span></label>
-                        <RadzenTextBox Name="CreateEmail" @bind-Value="_createEmail" Placeholder="ahmed@company.ae" class="rz-w-full" />
-                        <RadzenRequiredValidator Component="CreateEmail" Text="Email is required" Style="display:block" />
-                        <RadzenEmailValidator Component="CreateEmail" Text="Enter a valid email address" Style="display:block" />
-                    </div>
-                    @* Row 3: Phone + Job Title *@
-                    <div class="field-row">
-                        <div class="field-group">
-                            <label>Phone</label>
-                            <RadzenTextBox @bind-Value="_createPhone" Placeholder="+971 50 000 0000" class="rz-w-full" />
-                        </div>
-                        <div class="field-group">
-                            <label>Job Title</label>
-                            <RadzenTextBox @bind-Value="_createJobTitle" Placeholder="IT Director" class="rz-w-full" />
-                        </div>
-                    </div>
-                    @* Row 4: Company *@
-                    <div class="field-group">
-                        <label>Company</label>
-                        <RadzenTextBox @bind-Value="_createCompany" Placeholder="Al Futtaim Group" class="rz-w-full" />
-                    </div>
-                    @* Row 5: Country + City *@
-                    <div class="field-row">
-                        <div class="field-group">
-                            <label>Country</label>
-                            <RadzenDropDown @bind-Value="_createCountry" Data="@Countries" class="rz-w-full" />
-                        </div>
-                        <div class="field-group">
-                            <label>City</label>
-                            <RadzenTextBox @bind-Value="_createCity" Placeholder="Dubai" class="rz-w-full" />
-                        </div>
-                    </div>
-                }
-
-                @* ── Existing Contact fields ────────────────────────────── *@
-                else
-                {
-                    <div class="field-group">
-                        <label>Contact <span class="req">*</span></label>
-                        @if (_loadingContacts)
-                        {
-                            <p class="loading-note">Loading contacts…</p>
-                        }
-                        else if (_contacts.Count == 0)
-                        {
-                            <RadzenAlert AlertStyle="AlertStyle.Warning" ShowIcon="true"
-                                         Variant="Variant.Flat" AllowClose="false">
-                                No active contacts found in this business unit.
-                            </RadzenAlert>
-                        }
-                        else
-                        {
-                            <RadzenDropDownDataGrid TValue="Guid?"
-                                                    @bind-Value="_pickedContactId"
-                                                    Data="_contacts"
-                                                    ValueProperty="ContactId"
-                                                    TextProperty="FullName"
-                                                    AllowFiltering="true"
-                                                    FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive"
-                                                    Change="@OnContactPicked"
-                                                    Placeholder="Search by name, account or title…"
-                                                    class="rz-w-full">
-                                <Columns>
-                                    <RadzenDropDownDataGridColumn Property="FullName"    Title="Name"    Width="185px" />
-                                    <RadzenDropDownDataGridColumn Property="AccountName" Title="Account" Width="165px" />
-                                    <RadzenDropDownDataGridColumn Property="JobTitle"    Title="Title"   Width="140px" />
-                                </Columns>
-                            </RadzenDropDownDataGrid>
-                        }
-                    </div>
-                    @* Read-only account auto-fill *@
-                    @if (!string.IsNullOrEmpty(_createReadOnlyAccountName))
-                    {
-                        <div class="info-strip">
-                            <span class="info-strip-label">Account</span>
-                            <span class="info-strip-val">@_createReadOnlyAccountName</span>
-                        </div>
-                    }
-                }
-
-                @* ── Description — both modes ───────────────────────────── *@
-                <div class="field-group">
-                    <label>
-                        Description
-                        @if (_createMode == "New") { <span class="req">*</span> }
-                    </label>
-                    <RadzenTextArea @bind-Value="_createDescription"
-                                    Rows="2"
-                                    Placeholder="@(_createMode == "New"
-                                                    ? "Brief description of this lead…"
-                                                    : "Optional — defaults to contact name if left blank")"
-                                    class="rz-w-full" />
-                </div>
-
-                @* ── Source + Priority — both modes ────────────────────── *@
-                <div class="field-row">
-                    <div class="field-group">
-                        <label>Source <span class="req">*</span></label>
-                        <RadzenDropDown Name="CreateSource" @bind-Value="_createSource" Data="@LeadSources" class="rz-w-full" />
-                        <RadzenRequiredValidator Component="CreateSource" Text="Source is required" Style="display:block" />
-                    </div>
-                    <div class="field-group">
-                        <label>Priority</label>
-                        <RadzenDropDown @bind-Value="_createPriority" Data="@Priorities" class="rz-w-full" />
-                    </div>
-                </div>
-
-                @* ── Estimated Budget — both modes ──────────────────────── *@
-                <div class="field-group">
-                    <label>Estimated Budget</label>
-                    <RadzenNumeric TValue="decimal?" @bind-Value="_createBudget" Step="1000" Format="N0" class="rz-w-full" />
-                </div>
-
-                @if (!string.IsNullOrEmpty(_formError))
-                { <div class="form-error">@_formError</div> }
-
-            </div>
-            <div class="dlg-footer">
-                <RadzenButton Text="Cancel" ButtonType="ButtonType.Button" ButtonStyle="ButtonStyle.Light"
-                              Click="@(() => { _showCreate = false; _formError = ""; })"
-                              Disabled="@_saving" />
-                <RadzenButton Text="Create Lead" ButtonType="ButtonType.Submit" ButtonStyle="ButtonStyle.Primary"
-                              IsBusy="@_saving" BusyText="Creating…" />
-            </div>
-            </RadzenTemplateForm>
-        </div>
-    </div>
-}
 
 @* ── Disqualify Lead ── *@
 @if (_showDisqualify && _selected is not null)
@@ -828,19 +655,10 @@
 @code {
     private bool _loading         = true;
     private bool _saving          = false;
-    private bool _showCreate      = false;
     private bool _showDisqualify  = false;
     private bool _showConvert     = false;
 
     private string _formError        = string.Empty;
-
-    // ── Create dialog state ──────────────────────────────────────────────────
-    private string  _createFirstName = string.Empty;
-    private string  _createLastName  = string.Empty;
-    private string  _createEmail     = string.Empty;
-    private string  _createPhone     = string.Empty;
-    private string  _createJobTitle  = string.Empty;
-    private string  _createCompany   = string.Empty;
 
     // ── Edit Lead state ──────────────────────────────────────────────────────
     private bool     _showEdit             = false;
@@ -851,19 +669,6 @@
     private string   _editCompany          = string.Empty;
     private string   _editJobTitle         = string.Empty;
     private decimal? _editEstimatedBudget  = null;
-    private string  _createCountry   = "UAE";
-    private string  _createCity      = string.Empty;
-    private string  _createSource    = "Website";
-    private string  _createPriority  = "Medium";
-    private decimal? _createBudget   = null;
-
-    // Session 7 — mode toggle ("New" / "Existing") and contact picker state
-    private string  _createMode                = "New";
-    private string  _createDescription         = string.Empty;
-    private Guid?   _pickedContactId           = null;
-    private string  _createReadOnlyAccountName = string.Empty;
-    private bool    _loadingContacts           = false;
-    private List<ContactPickerDto> _contacts   = [];
 
     // ── Disqualify state ─────────────────────────────────────────────────────
     private string _disqualifyReason = string.Empty;
@@ -888,12 +693,6 @@
     private RadzenDataGrid<LeadItem>? _grid;
     private bool _groupApplied = false;
 
-    private static readonly string[] LeadSources =
-        ["Unknown", "Website", "Referral", "LinkedIn", "Exhibition",
-         "ColdCall", "Email", "Partner", "CampaignResponse"];
-
-    private static readonly string[] Priorities  = ["Low", "Medium", "High"];
-    private static readonly string[] Countries   = ["UAE", "KSA", "BHR", "Other"];
     private static readonly string[] Currencies  = ["AED", "SAR", "BHD", "USD"];
     private static readonly string[] AccountTypes = ["Prospect", "Partner", "Vendor", "Customer"];
 
@@ -1012,57 +811,6 @@
     // within this Blazor circuit so they never flash back into the grid even if
     // the server briefly still reports "Qualified".
     private readonly HashSet<Guid> _convertedThisSession = [];
-
-    // Session 7 — contact picker support ─────────────────────────────────────
-
-    /// <summary>
-    /// Loads active contacts with AccountName flattened (server-side join).
-    /// Cached per-circuit: re-fetched only if list is empty (e.g. after BU change).
-    /// Called lazily when user first switches to Existing Contact mode.
-    /// </summary>
-    private async Task LoadContactsAsync()
-    {
-        _loadingContacts = true;
-        try
-        {
-            var result = await Api.ListContactsForPickerAsync(TenantId, BusinessUnitId);
-            _contacts = result?.ToList() ?? [];
-        }
-        catch { /* non-fatal — empty list shows warning in dialog */ }
-        finally { _loadingContacts = false; }
-    }
-
-    /// <summary>
-    /// Fires when the user switches between New Person and Existing Contact modes.
-    /// Resets mode-specific state to prevent stale data bleeding between modes.
-    /// Loads the contact list lazily on first switch to Existing mode.
-    /// </summary>
-    private async Task OnModeChanged(string? newMode)
-    {
-        _createMode                = newMode ?? "New";
-        _pickedContactId           = null;
-        _createReadOnlyAccountName = string.Empty;
-        _formError                 = string.Empty;
-
-        if (_createMode == "Existing" && _contacts.Count == 0)
-            await LoadContactsAsync();
-    }
-
-    /// <summary>
-    /// Fires when a contact is selected in the RadzenDropDownDataGrid picker.
-    /// Resolves the matching AccountName from the cached contacts list and
-    /// displays it as a read-only field beneath the picker.
-    /// </summary>
-    private void OnContactPicked(object? value)
-    {
-        _createReadOnlyAccountName = string.Empty;
-        if (_pickedContactId.HasValue)
-        {
-            var contact = _contacts.FirstOrDefault(c => c.ContactId == _pickedContactId.Value);
-            _createReadOnlyAccountName = contact?.AccountName ?? string.Empty;
-        }
-    }
-
     // ── Mapping ──────────────────────────────────────────────────────────────
 
     /// <summary>
@@ -1262,88 +1010,6 @@
     }
 
     // ── Commands ─────────────────────────────────────────────────────────────
-
-    // Trivial anchor type for RadzenTemplateForm — the dialog's fields bind directly
-    // to local component fields (not to this model's properties); the form only needs
-    // a TItem/Data pair to host RadzenRequiredValidator/RadzenEmailValidator components
-    // and to raise Submit on Enter or the "Create Lead" submit button.
-    private sealed class CreateLeadFormAnchor { }
-    private readonly CreateLeadFormAnchor _createFormAnchor = new();
-
-    private async Task OnCreateLeadSubmit(CreateLeadFormAnchor _) => await CreateLead();
-
-    private async Task CreateLead()
-    {
-        _formError = string.Empty;
-
-        if (_createMode == "New")
-        {
-            if (string.IsNullOrWhiteSpace(_createDescription)) { _formError = "Description is required."; return; }
-            if (string.IsNullOrWhiteSpace(_createFirstName))   { _formError = "First name is required.";  return; }
-            if (string.IsNullOrWhiteSpace(_createLastName))    { _formError = "Last name is required.";   return; }
-            if (string.IsNullOrWhiteSpace(_createEmail))       { _formError = "Email is required.";       return; }
-        }
-        else
-        {
-            if (_pickedContactId is null) { _formError = "Please select a contact."; return; }
-        }
-
-        _saving = true;
-        try
-        {
-            if (_createMode == "New")
-            {
-                await Api.CreateLeadAsync(new CreateLeadRequest(
-                    TenantId,
-                    BusinessUnitId,
-                    Description:     _createDescription.Trim(),
-                    Source:          _createSource,
-                    FirstName:       _createFirstName.Trim(),
-                    LastName:        _createLastName.Trim(),
-                    Email:           _createEmail.Trim(),
-                    Phone:           string.IsNullOrWhiteSpace(_createPhone)    ? null : _createPhone.Trim(),
-                    Company:         string.IsNullOrWhiteSpace(_createCompany)  ? null : _createCompany.Trim(),
-                    JobTitle:        string.IsNullOrWhiteSpace(_createJobTitle) ? null : _createJobTitle.Trim(),
-                    Country:         string.IsNullOrWhiteSpace(_createCountry)  ? null : _createCountry,
-                    City:            string.IsNullOrWhiteSpace(_createCity)     ? null : _createCity.Trim(),
-                    Priority:        _createPriority,
-                    EstimatedBudget: _createBudget));
-            }
-            else
-            {
-                // Existing Contact mode: Description is optional — server falls back to
-                // contact.FullName when blank (CreateLeadHandler logic from Session 6).
-                await Api.CreateLeadAsync(new CreateLeadRequest(
-                    TenantId,
-                    BusinessUnitId,
-                    Description:     _createDescription.Trim(),
-                    Source:          _createSource,
-                    ContactId:       _pickedContactId,
-                    Priority:        _createPriority,
-                    EstimatedBudget: _createBudget));
-            }
-
-            Notifications.Notify(NotificationSeverity.Success, "Lead created");
-            _showCreate = false;
-
-            // Reset all create state
-            _createMode                = "New";
-            _createDescription         = string.Empty;
-            _createFirstName           = _createLastName = _createEmail   = string.Empty;
-            _createPhone               = _createJobTitle = _createCompany = string.Empty;
-            _createCity                = string.Empty;
-            _createCountry             = "UAE";
-            _createSource              = "Website";
-            _createPriority            = "Medium";
-            _createBudget              = null;
-            _pickedContactId           = null;
-            _createReadOnlyAccountName = string.Empty;
-
-            await LoadAsync();
-        }
-        catch (Exception ex) { _formError = ex.Message; }
-        finally { _saving = false; }
-    }
 
     private async Task DisqualifyLead()
     {

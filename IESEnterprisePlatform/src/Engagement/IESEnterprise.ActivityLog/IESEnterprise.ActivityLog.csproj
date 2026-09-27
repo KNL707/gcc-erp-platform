@@ -28,6 +28,7 @@
 		<ProjectReference Include="..\..\Foundation\IESEnterprise.SecurityAndAccess\IESEnterprise.SecurityAndAccess.csproj" />
 		<ProjectReference Include="..\..\Platform\IESEnterprise.Platform.SharedKernel\IESEnterprise.Platform.SharedKernel.csproj" />
 		<ProjectReference Include="..\..\Platform\IESEnterprise.Platform.Multitenancy\IESEnterprise.Platform.Multitenancy.csproj" />
+		<ProjectReference Include="..\..\Platform\IESEnterprise.WhatsAppGateway\IESEnterprise.WhatsAppGateway.csproj" />
 	</ItemGroup>
 
 	<ItemGroup>

@@ -1,0 +1,126 @@
+﻿@page "/settings/whatsapp/unmatched"
+@using IESEnterprise.Web.Services
+@inherits IESEnterprise.Web.Components.TenantAwareComponentBase
+@inject IESEnterprise.Web.Services.ApiClient Api
+@inject ICurrentUserContext CurrentUser
+@inject Radzen.DialogService DialogService
+@inject Radzen.NotificationService Notifications
+
+<PageTitle>WhatsApp Unmatched Messages</PageTitle>
+
+<RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center"
+             JustifyContent="JustifyContent.SpaceBetween" Style="margin-bottom:1rem;">
+    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap=".5rem">
+        <RadzenText TextStyle="TextStyle.H4" Style="margin:0;">WhatsApp Unmatched Messages</RadzenText>
+        @if (_pending.Count > 0)
+        {
+            <RadzenBadge BadgeStyle="BadgeStyle.Warning" Text="@_pending.Count.ToString()" />
+        }
+    </RadzenStack>
+    <RadzenButton Text="Refresh" Icon="refresh" ButtonStyle="ButtonStyle.Light"
+                  Click="@LoadAsync" IsBusy="@_loading" />
+</RadzenStack>
+
+<RadzenText TextStyle="TextStyle.Body2" Style="color:var(--rz-text-secondary-color); margin-bottom:1.5rem;">
+    Inbound WhatsApp messages from numbers that didn't match exactly one Contact or Lead.
+    Resolve each by linking it to the correct CRM record and Business Unit, or dismiss it.
+</RadzenText>
+
+@if (_loading)
+{
+    <RadzenText>Loading…</RadzenText>
+}
+else if (_pending.Count == 0)
+{
+    <RadzenCard Style="padding:2rem; text-align:center; color:var(--rz-text-secondary-color);">
+        <RadzenIcon Icon="task_alt" Style="font-size:2rem;" />
+        <RadzenText TextStyle="TextStyle.Body1" Style="margin-top:.5rem;">
+            Nothing pending — all inbound WhatsApp messages have matched a known Contact or Lead.
+        </RadzenText>
+    </RadzenCard>
+}
+else
+{
+    <RadzenStack Gap="1rem">
+        @foreach (var msg in _pending)
+        {
+            <RadzenCard Style="padding:1rem;">
+                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween"
+                             AlignItems="AlignItems.Start">
+                    <RadzenStack Gap=".25rem" Style="flex:1; min-width:0;">
+                        <RadzenStack Orientation="Orientation.Horizontal" Gap=".5rem" AlignItems="AlignItems.Center">
+                            <RadzenText TextStyle="TextStyle.Subtitle1" Style="margin:0; font-weight:600;">
+                                @msg.FromNumber
+                            </RadzenText>
+                            <RadzenBadge BadgeStyle="@(msg.Reason == "NoMatch" ? BadgeStyle.Info : BadgeStyle.Danger)"
+                                         Text="@(msg.Reason == "NoMatch" ? "Unknown number" : $"{msg.CandidateCount} possible matches")" />
+                        </RadzenStack>
+                        <RadzenText TextStyle="TextStyle.Body2" Style="margin:0; color:var(--rz-text-secondary-color);">
+                            @msg.MessageBody
+                        </RadzenText>
+                        <RadzenText TextStyle="TextStyle.Caption" Style="margin:0; color:var(--rz-text-disabled-color);">
+                            Received @msg.ReceivedAt.ToLocalTime().ToString("dd MMM yyyy, HH:mm")
+                        </RadzenText>
+                    </RadzenStack>
+                    <RadzenStack Orientation="Orientation.Horizontal" Gap=".5rem">
+                        <RadzenButton Text="Resolve" ButtonStyle="ButtonStyle.Primary" Size="ButtonSize.Small"
+                                      Click="@(() => OpenResolveDialog(msg))" />
+                        <RadzenButton Text="Dismiss" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                                      Click="@(() => DismissAsync(msg))" />
+                    </RadzenStack>
+                </RadzenStack>
+            </RadzenCard>
+        }
+    </RadzenStack>
+}
+
+@code {
+    private List<UnmatchedMessageDto> _pending = [];
+    private bool _loading;
+
+    protected override async Task OnTenantLoadAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            var result = await Api.ListPendingWhatsAppUnmatchedAsync(CurrentUser.TenantId.Value);
+            _pending = result?.ToList() ?? [];
+        }
+        catch
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Couldn't load unmatched messages.");
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task DismissAsync(UnmatchedMessageDto msg)
+    {
+        try
+        {
+            await Api.DismissWhatsAppUnmatchedAsync(msg.Id,
+                new DismissUnmatchedMessageRequest(CurrentUser.TenantId.Value, CurrentUser.UserId));
+            _pending.Remove(msg);
+            Notifications.Notify(NotificationSeverity.Success, "Dismissed.");
+        }
+        catch
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Failed to dismiss — try again.");
+        }
+    }
+
+    private async Task OpenResolveDialog(UnmatchedMessageDto msg)
+    {
+        // Placeholder — the actual resolve dialog (pick Contact/Lead + BU)
+        // needs the contact/lead picker component from LeadsPipeline.razor,
+        // which hasn't been provided yet. NOT built here — flagging rather
+        // than faking it with an unverified picker pattern.
+        Notifications.Notify(NotificationSeverity.Warning,
+            "Resolve dialog not yet built — needs the CRM picker component.");
+        await Task.CompletedTask;
+    }
+}

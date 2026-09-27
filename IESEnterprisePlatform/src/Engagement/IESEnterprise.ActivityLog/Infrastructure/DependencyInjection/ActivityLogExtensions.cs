@@ -35,7 +35,7 @@ public static class ActivityLogExtensions
         // per-context ITenantSchemaResolver registration anywhere — see
         // AuditLogExtensions.cs for the correct (i.e. absent) pattern.
         services.AddScoped<IActivityRepository, SqlServerActivityRepository>();
-
+        services.AddScoped<IWhatsAppUnmatchedMessageRepository, SqlServerWhatsAppUnmatchedMessageRepository>();
         return services;
     }
 }

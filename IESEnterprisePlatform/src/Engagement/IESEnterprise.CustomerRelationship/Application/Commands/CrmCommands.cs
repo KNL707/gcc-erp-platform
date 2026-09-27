@@ -71,7 +71,9 @@ public sealed record CreateContactCommand(
     string? JobTitle = null,
     string? Email = null,
     string? Phone = null,
-    bool IsPrimary = false) : ICommand<Guid>, IBusinessUnitScoped
+    bool IsPrimary = false,
+    string? WhatsAppNumber = null,
+    bool WhatsAppOptIn = false) : ICommand<Guid>, IBusinessUnitScoped
 {
     Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
 }
@@ -110,7 +112,9 @@ internal sealed class CreateContactHandler(
         var contact = Contact.Create(
             tenantId, accountId, account.BusinessUnitId,   // ← always derived, never from command
             command.FirstName, command.LastName,
-            command.JobTitle, email, phone, command.IsPrimary);
+            command.JobTitle, email, phone, command.IsPrimary,
+            whatsAppNumber: command.WhatsAppNumber,
+            whatsAppOptIn: command.WhatsAppOptIn);
 
         await contactRepository.AddAsync(contact, ct);
         return contact.Id.Value;
@@ -137,7 +141,9 @@ public sealed record CreateLeadCommand(
     string? Country = null,
     string? City = null,
     string Priority = "Medium",
-    decimal? EstimatedBudget = null) : ICommand<Guid>, IBusinessUnitScoped
+    decimal? EstimatedBudget = null,
+    string? WhatsAppNumber = null,
+    bool WhatsAppOptIn = false) : ICommand<Guid>, IBusinessUnitScoped
 {
     Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
 }
@@ -173,6 +179,7 @@ internal sealed class CreateLeadHandler(
         var phone = command.Phone;
         var company = command.Company;
         var jobTitle = command.JobTitle;
+        var whatsAppNumber = command.WhatsAppNumber;
 
         // Existing Contact picker (Phase 2, Session 7 UI): when a Contact is supplied,
         // its Account is authoritative — it overrides any AccountId passed separately,
@@ -206,6 +213,11 @@ internal sealed class CreateLeadHandler(
             if (string.IsNullOrWhiteSpace(email)) email = contact.Email?.Value;
             if (string.IsNullOrWhiteSpace(phone)) phone = contact.Phone?.Value;
             if (string.IsNullOrWhiteSpace(jobTitle)) jobTitle = contact.JobTitle;
+            // Existing Contact mode's WhatsApp field is always editable client-side
+            // and normally sent explicitly — this backfill only covers the edge
+            // case where the caller left it blank anyway.
+            if (string.IsNullOrWhiteSpace(whatsAppNumber))
+                whatsAppNumber = contact.WhatsAppNumber ?? contact.Phone?.Value;
 
             if (string.IsNullOrWhiteSpace(company))
             {
@@ -222,7 +234,9 @@ internal sealed class CreateLeadHandler(
             firstName, lastName,
             email, phone, company,
             jobTitle, command.Country, command.City,
-            command.EstimatedBudget, priority);
+            command.EstimatedBudget, priority,
+            whatsAppNumber: string.IsNullOrWhiteSpace(whatsAppNumber) ? null : whatsAppNumber,
+            whatsAppOptIn: command.WhatsAppOptIn);
 
         await leadRepository.AddAsync(lead, ct);
         return lead.Id.Value;
@@ -603,9 +617,16 @@ public sealed record GetLeadScoreSuggestionQuery(Guid TenantId, Guid LeadId)
     : IQuery<LeadScoreSuggestionResponse?>;
 
 public sealed record LeadScoreSuggestionResponse(
-    int SuggestedScore, string Narrative,
-    int? DaysSinceLastActivity, int ActivityCount, bool HasEstimatedBudget, decimal? EstimatedBudget,
-    string Priority, bool HasContactLinked, bool HasAccountLinked);
+    int SuggestedScore,
+    string Narrative,
+    int? DaysSinceLastActivity,
+    int ActivityCount,
+    bool HasEstimatedBudget,
+    decimal? EstimatedBudget,
+    string Priority,
+    bool HasContactLinked,
+    bool HasAccountLinked);
+
 
 internal sealed class GetLeadScoreSuggestionHandler(
     ILeadRepository leadRepository,

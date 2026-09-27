@@ -1,11 +1,15 @@
+using IESEnterprise.CustomerRelationship.Application.Commands;
+using IESEnterprise.CustomerRelationship.Application.Services;
 using IESEnterprise.CustomerRelationship.Application.Services.Ai;
 using IESEnterprise.CustomerRelationship.Domain.Aggregates;
 using IESEnterprise.CustomerRelationship.Domain.Exceptions;
 using IESEnterprise.CustomerRelationship.Domain.Ports.Repositories;
 using IESEnterprise.CustomerRelationship.Domain.ValueObjects;
+using IESEnterprise.Platform.AiFramework.Services.Ai;
 using IESEnterprise.Platform.Multitenancy;
 using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
+using MediatR;
 using System.Text.Json;
 
 namespace IESEnterprise.CustomerRelationship.Application.Queries;
@@ -45,19 +49,78 @@ public sealed record LeadResponse(
     // Session 6 — qualification-stage fields:
     int? ReadinessScore = null,
     string? PurchaseLikelihood = null,
-    // AI Platform Upgrade, Track A3 — AI Attributes pilot (Lead Fit Score).
-    // Populated ONLY by ListLeadsQueryHandler via a batch AiFieldValues
-    // lookup + `with` expression, post-MapToResponse. GetLeadQueryHandler's
-    // MapToResponse leaves these at their defaults (null/false) — this is
-    // deliberate, not an oversight: GetLeadQuery has no batch context to
-    // amortize a per-call AI lookup against, and this field's canonical,
-    // richer home is LeadDetailResponse (below) via GetLeadDetailQuery.
-    int? AiFitScore = null,
+        // AI Platform Upgrade, Track A3 — AI Attributes pilot (Lead Fit Score).
+        // Populated ONLY by ListLeadsQueryHandler via a batch AiFieldValues
+        // lookup + `with` expression, post-MapToResponse. GetLeadQueryHandler's
+        // MapToResponse leaves these at their defaults (null/false) — this is
+        // deliberate, not an oversight: GetLeadQuery has no batch context to
+        // amortize a per-call AI lookup against, and this field's canonical,
+        // richer home is LeadDetailResponse (below) via GetLeadDetailQuery.
+        int? AiFitScore = null,
     string? AiFitScoreRationale = null,
     decimal? AiFitScoreConfidence = null,
     bool AiFitScoreIsStale = false,
-    DateTimeOffset? AiFitScoreGeneratedAt = null);
+    DateTimeOffset? AiFitScoreGeneratedAt = null,
+    // Money Made — appended last, optional, rule 5.24. Lets the campaign-revenue
+    // composition at the Api layer reuse ListLeadsQuery as-is instead of a new
+    // CRM query. NOT independently confirmed that Lead's C# property is named
+    // exactly "CampaignResponseId" — inferred from the migration name
+    // (AddCampaignResponseIdToLeads) and the graph report's node of the same
+    // name; if the real property differs, fix the one line in MapToResponse below.
+    Guid? CampaignResponseId = null);// ─────────────────────────────────────────────────────────────────────────
 
+public sealed record LeadFitScoreSuggestionResponse(
+    bool Succeeded,
+    int? Score,
+    string? Rationale,
+    string ModelUsed,
+    string? Error);
+
+
+// TenantId is the ONLY parameter ApiClient.GetLeadScoreSuggestionAsync
+// actually sends (confirmed directly from ApiClient.cs — it does not send
+// businessUnitId or userId). Matching that exactly is what fixes the 400;
+// the earlier version's extra required params were never satisfiable by
+// the real caller.
+public sealed record GetLeadFitScoreSuggestionQuery(Guid TenantId, Guid LeadId)
+    : IRequest<LeadScoreSuggestionResponse?>;
+
+internal sealed class GetLeadFitScoreSuggestionHandler(
+    ILeadRepository leadRepository,
+    ILeadScoreNarrationService narrationService)
+    : IRequestHandler<GetLeadFitScoreSuggestionQuery, LeadScoreSuggestionResponse?>
+{
+    public async Task<LeadScoreSuggestionResponse?> Handle(
+        GetLeadFitScoreSuggestionQuery query, CancellationToken ct)
+    {
+        var tenantId = new TenantId(query.TenantId);
+
+        // ⚠️ Same caveat as the superseded version — I still don't have the
+        // real ILeadRepository.cs. FindByIdAsync(id, tenantId, ct) is this
+        // project's stated, repeatedly-enforced convention; if this doesn't
+        // compile, this line is the first thing to check.
+        var lead = await leadRepository.FindByIdAsync(new LeadId(query.LeadId), tenantId, ct);
+        if (lead is null)
+            return null; // endpoint maps this to 404 — see CrmEndpoints.cs
+
+        // See gap #2 in the file-level comment above.
+        var completedActivityTimestamps = Array.Empty<DateTimeOffset>();
+
+        var suggestion = await narrationService.GetSuggestionAsync(
+            lead, completedActivityTimestamps, ct);
+
+        return new LeadScoreSuggestionResponse(
+            suggestion.SuggestedScore,
+            suggestion.Narrative,
+            suggestion.Factors.DaysSinceLastActivity,
+            suggestion.Factors.ActivityCount,
+            suggestion.Factors.HasEstimatedBudget,
+            suggestion.Factors.EstimatedBudget,
+            suggestion.Factors.Priority,
+            suggestion.Factors.HasContactLinked,
+            suggestion.Factors.HasAccountLinked);
+    }
+}
 
 // ── Account queries ───────────────────────────────────────────────────────────
 
@@ -274,7 +337,8 @@ internal sealed class ListLeadsQueryHandler(
         l.Priority.ToString(),
         l.EstimatedBudget,
         l.ReadinessScore,
-        l.PurchaseLikelihood?.ToString());
+        l.PurchaseLikelihood?.ToString(),
+        CampaignResponseId: l.CampaignResponseId);
 }
 
 // AI Platform Upgrade, Track A3 — shared, defensive parsing for the
@@ -491,7 +555,8 @@ public sealed record ContactPickerResponse(
     string AccountName,
     string? Email,
     string? Phone,
-    string? JobTitle);
+    string? JobTitle,
+    string? WhatsAppNumber = null);
 
 [Permission("Contact:Read")]
 public sealed record ListContactsForPickerQuery(Guid TenantId, Guid BusinessUnitId)
@@ -523,7 +588,8 @@ internal sealed class ListContactsForPickerQueryHandler(
                 accountNames.TryGetValue(c.AccountId.Value, out var name) ? name : "Unknown Account",
                 c.Email?.Value,
                 c.Phone?.Value,
-                c.JobTitle))
+                c.JobTitle,
+                c.WhatsAppNumber))
             .ToList()
             .AsReadOnly();
     }

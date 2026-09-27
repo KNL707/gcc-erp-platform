@@ -21,6 +21,13 @@ public interface IContactRepository
     Task<IReadOnlyList<Contact>> GetByBusinessUnitAsync(Guid businessUnitId, TenantId tenantId, CancellationToken ct = default);
     Task AddAsync(Contact contact, CancellationToken ct = default);
     Task UpdateAsync(Contact contact, CancellationToken ct = default);
+
+    // WA-3 — tenant-scoped, same reasoning as ILeadRepository.
+    // FindByWhatsAppNumberAsync above. Check THIS first, before falling back
+    // to the Lead lookup — a Contact is the more authoritative/permanent
+    // record; an inbound message from someone already in the CRM should
+    // attach to their real Contact, not spawn a redundant Lead.
+    Task<Contact?> FindByWhatsAppNumberAsync(string whatsAppNumber, TenantId tenantId, CancellationToken ct = default);
 }
 
 public interface ILeadRepository
@@ -35,6 +42,18 @@ public interface ILeadRepository
     // indexed lookup on the real CampaignResponseId column, replacing the
     // previous Description.Contains("ResponseId=...") string-scan approach.
     Task<Lead?> FindByCampaignResponseIdAsync(Guid campaignResponseId, TenantId tenantId, CancellationToken ct = default);
+    Task<IReadOnlyList<Lead>> GetByAccountIdAsync(AccountId accountId, TenantId tenantId, CancellationToken ct = default);
+    Task<IReadOnlyList<Lead>> GetByContactIdAsync(ContactId contactId, TenantId tenantId, CancellationToken ct = default);
+
+    // WA-3 — tenant-scoped, NOT BU-scoped (matches FindByCampaignResponseIdAsync's
+    // shape above, not GetByStatusAsync's). We're searching across the whole
+    // tenant for any existing Lead with this number, regardless of which BU
+    // it's in — a WhatsApp number belongs to a tenant, not a BU (see
+    // WhatsAppTenantConfigResolver's key convention: one number per tenant).
+    // Callers must check IContactRepository.FindByWhatsAppNumberAsync FIRST —
+    // a Contact is the more authoritative record when both could match.
+    Task<Lead?> FindByWhatsAppNumberAsync(string whatsAppNumber, TenantId tenantId, CancellationToken ct = default);
+
 }
 
 public interface IOpportunityRepository
@@ -46,5 +65,6 @@ public interface IOpportunityRepository
     Task AddAsync(Opportunity opportunity, CancellationToken ct = default);
     Task UpdateAsync(Opportunity opportunity, CancellationToken ct = default);
     Task<IReadOnlyList<Opportunity>> GetByBusinessUnitAsync(Guid businessUnitId, TenantId tenantId, CancellationToken ct);
+    Task<IReadOnlyList<Opportunity>> GetByContactIdAsync(ContactId contactId, TenantId tenantId, CancellationToken ct = default);
 
 }

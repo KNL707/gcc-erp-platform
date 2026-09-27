@@ -42,6 +42,7 @@ public sealed record AddWorkflowStepCommand(
     string? ActionData = null)
     : ICommand<Guid>, IBusinessUnitScoped;   // returns StepId.Value
 
+
 [Permission("Campaign:Manage")]
 public sealed record AddWorkflowTransitionCommand(
     Guid TenantId,
@@ -61,6 +62,13 @@ public sealed record ActivateWorkflowCampaignCommand(
 
 [Permission("Campaign:Manage")]
 public sealed record PauseWorkflowCampaignCommand(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid WorkflowCampaignId)
+    : ICommand, IBusinessUnitScoped;
+
+[Permission("Campaign:Manage")]
+public sealed record ResumeWorkflowCampaignCommand(
     Guid TenantId,
     Guid BusinessUnitId,
     Guid WorkflowCampaignId)

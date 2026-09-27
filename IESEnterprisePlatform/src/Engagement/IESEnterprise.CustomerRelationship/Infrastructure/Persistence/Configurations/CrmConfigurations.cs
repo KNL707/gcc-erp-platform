@@ -53,6 +53,10 @@ internal sealed class AccountConfiguration : IEntityTypeConfiguration<Account>
             .HasMaxLength(100);
         builder.HasIndex(a => new { a.TenantId, a.BusinessUnitId }).HasDatabaseName("IX_Accounts_Tenant_BU");
         builder.HasIndex(a => a.Name).HasDatabaseName("IX_Accounts_Name");
+
+        builder.Property(a => a.MergedIntoAccountId);
+        builder.HasIndex(a => a.MergedIntoAccountId).HasDatabaseName("IX_Accounts_MergedInto");
+
     }
 }
 
@@ -98,6 +102,12 @@ internal sealed class ContactConfiguration : IEntityTypeConfiguration<Contact>
         });
         builder.HasIndex(c => c.AccountId).HasDatabaseName("IX_Contacts_AccountId");
         builder.HasIndex(c => new { c.TenantId, c.BusinessUnitId }).HasDatabaseName("IX_Contacts_Tenant_BU");
+        builder.Property(c => c.MergedIntoContactId);
+        builder.HasIndex(c => c.MergedIntoContactId).HasDatabaseName("IX_Contacts_MergedInto");
+        builder.Property(c => c.WhatsAppNumber)
+                .HasMaxLength(30);
+        builder.Property(c => c.WhatsAppOptIn)
+                .IsRequired();
     }
 }
 

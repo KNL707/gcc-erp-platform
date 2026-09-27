@@ -9,11 +9,11 @@ namespace IESEnterprise.Platform.Provisioning.Infrastructure.Services;
 /// default anymore — see ProvisioningExtensions.cs, which registers
 /// SqlServerKeyVaultService instead.
 ///
-/// Fixed this session: this class had drifted out of sync with
-/// IKeyVaultService's current shape (GetSecretAsync/SetSecretAsync by plain
-/// string key), still implementing an older StoreSecretAsync/ResolveSecretAsync
-/// contract keyed by SecretRef/TenantId that no longer exists on the
-/// interface — a straight compile error (CS0535), not a design change.
+/// Updated this session: added DeleteSecretAsync/ListKeysByPrefixAsync to
+/// match IKeyVaultService's new shape (WhatsApp multi-number-per-tenant
+/// support — see WhatsAppServerSide.SPEC.md). Same drift risk noted in this
+/// class's own history applies here too — if IKeyVaultService changes again,
+/// this class needs to change with it or it's a straight CS0535 next time.
 /// </summary>
 public sealed class NullKeyVaultService : IKeyVaultService
 {
@@ -29,5 +29,19 @@ public sealed class NullKeyVaultService : IKeyVaultService
     {
         _secrets[key] = value;
         return Task.CompletedTask;
+    }
+
+    public Task DeleteSecretAsync(string key, CancellationToken ct = default)
+    {
+        _secrets.TryRemove(key, out _);
+        return Task.CompletedTask;
+    }
+
+    public Task<IReadOnlyList<string>> ListKeysByPrefixAsync(string prefix, CancellationToken ct = default)
+    {
+        IReadOnlyList<string> matches = _secrets.Keys
+            .Where(k => k.StartsWith(prefix, StringComparison.Ordinal))
+            .ToList();
+        return Task.FromResult(matches);
     }
 }

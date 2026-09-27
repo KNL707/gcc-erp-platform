@@ -2,6 +2,7 @@
 using IESEnterprise.Platform.Provisioning.Domain.Ports.Repositories;
 using IESEnterprise.SecurityAndAccess.Domain.DomainEvents;
 using MassTransit;
+using Microsoft.Extensions.Logging;
 
 // Disambiguation alias — Provisioning.Domain.ValueObjects.TenantId and
 // SharedKernel.Domain.ValueObjects.TenantId are two distinct types with the
@@ -51,52 +52,41 @@ namespace IESEnterprise.Api.Messaging;
 /// no domain events of its own, no command/handler indirection — the consumer
 /// writes directly to the repository, since there is no invariant here beyond
 /// "this row exists or it doesn't."
+///
+/// Logging: ILogger, IDs only — the user's email address is deliberately NOT
+/// logged (PII). Exceptions are not caught-and-rethrown for logging purposes;
+/// MassTransit already logs the fault and applies retry / dead-letter, so
+/// logging here as well would double-report every failure.
 /// </summary>
-public sealed class UserCreatedDirectoryConsumer : IConsumer<UserCreated>
+public sealed class UserCreatedDirectoryConsumer(
+    ITenantUserDirectoryRepository directoryRepository,
+    ITenantRepository tenantRepository,
+    ILogger<UserCreatedDirectoryConsumer> logger) : IConsumer<UserCreated>
 {
-    private readonly ITenantUserDirectoryRepository _directoryRepository;
-    private readonly ITenantRepository _tenantRepository;
-
-    public UserCreatedDirectoryConsumer(
-        ITenantUserDirectoryRepository directoryRepository,
-        ITenantRepository tenantRepository)
-    {
-        _directoryRepository = directoryRepository;
-        _tenantRepository = tenantRepository;
-    }
-
     public async Task Consume(ConsumeContext<UserCreated> context)
     {
         var evt = context.Message;
         var ct = context.CancellationToken;
 
-        Console.WriteLine($"[DEBUG] Consume() ENTERED for {context.Message.Email}");
+        using var scope = logger.BeginScope(new Dictionary<string, object>
+        {
+            ["TenantId"] = evt.TenantId.Value,
+            ["UserId"] = evt.UserId.Value
+        });
+
         // ── Idempotency guard ────────────────────────────────────────────────
         // Outbox delivery is at-least-once. ITenantUserDirectoryRepository's own
         // doc comment names ExistsAsync explicitly as the guard for this exact
         // scenario ("outbox redelivery is expected, not exceptional") — same
-        // guard TenantAdminSeeder.cs already reuses for its own hand-built write,
-        // and the same idempotency discipline CampaignResponseRecordedConsumer
-        // uses (fail loudly if the check itself fails, don't silently proceed).
-        bool alreadyExists;
-        try
-        {
-            alreadyExists = await _directoryRepository.ExistsAsync(
-                evt.Email, evt.TenantId.Value, ct);
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine(
-                $"[ERROR] Idempotency check failed for UserCreated {evt.UserId.Value} " +
-                $"(tenant {evt.TenantId.Value}): {ex}");
-            throw; // let MassTransit retry the whole message
-        }
+        // guard TenantAdminSeeder.cs already reuses for its own hand-built write.
+        // If the check itself throws, the exception propagates and MassTransit
+        // retries the whole message (do NOT swallow it and proceed).
+        var alreadyExists = await directoryRepository.ExistsAsync(
+            evt.Email, evt.TenantId.Value, ct);
 
         if (alreadyExists)
         {
-            Console.WriteLine(
-                $"[INFO] Directory entry for '{evt.Email}' in tenant {evt.TenantId.Value} " +
-                "already exists — skipping duplicate delivery.");
+            logger.LogInformation("Duplicate UserCreated delivery skipped; directory entry already exists");
             return;
         }
 
@@ -107,18 +97,16 @@ public sealed class UserCreatedDirectoryConsumer : IConsumer<UserCreated>
         // UserCreated carries, per User.cs). ITenantRepository.FindByIdAsync
         // expects Provisioning's own TenantId — convert via .Value, per rule 5.7
         // (every strongly-typed ID here is a plain record wrapping Guid).
-        var tenant = await _tenantRepository.FindByIdAsync(
+        var tenant = await tenantRepository.FindByIdAsync(
             new ProvisioningTenantId(evt.TenantId.Value), ct);
         if (tenant is null)
         {
             // Should be structurally impossible — a User cannot be created
-            // against a TenantId that doesn't exist. Don't let that surprise
-            // fail silently if it ever happens.
-            var message =
+            // against a TenantId that doesn't exist. Throw so it faults loudly
+            // (MassTransit logs it with the full exception) instead of failing silently.
+            throw new InvalidOperationException(
                 $"UserCreated for TenantId {evt.TenantId.Value} but no matching " +
-                "Tenant was found — cannot resolve slug for directory entry.";
-            Console.WriteLine($"[ERROR] {message}");
-            throw new InvalidOperationException(message);
+                "Tenant was found — cannot resolve slug for directory entry.");
         }
 
         // ⚠️ UNVERIFIED LINE — confirm against the real Tenant.cs before trusting
@@ -130,19 +118,8 @@ public sealed class UserCreatedDirectoryConsumer : IConsumer<UserCreated>
 
         var entry = TenantUserDirectoryEntry.Create(evt.Email, evt.TenantId.Value, tenantSlug);
 
-        try
-        {
-            await _directoryRepository.AddAsync(entry, ct);
-            Console.WriteLine(
-                $"[INFO] Directory entry created for '{evt.Email}' -> tenant " +
-                $"{evt.TenantId.Value} ('{tenantSlug}').");
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine(
-                $"[ERROR] Failed to write directory entry for '{evt.Email}' " +
-                $"(tenant {evt.TenantId.Value}): {ex}");
-            throw; // let MassTransit retry / dead-letter
-        }
+        await directoryRepository.AddAsync(entry, ct);
+
+        logger.LogInformation("Directory entry created for tenant '{TenantSlug}'", tenantSlug);
     }
 }

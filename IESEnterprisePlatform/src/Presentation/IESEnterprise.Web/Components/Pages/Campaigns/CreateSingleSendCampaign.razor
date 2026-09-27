@@ -1,5 +1,6 @@
 @page "/campaigns/create/single"
 @attribute [Authorize]
+@inject IJSRuntime JS
 @inject IESEnterprise.Web.Services.ApiClient Api
 @inject IESEnterprise.Web.Auth.ICurrentUserContext UserContext
 @inject NavigationManager Nav
@@ -21,6 +22,68 @@
             <RadzenFormField Text="Campaign Name" Variant="Variant.Outlined">
                 <RadzenTextBox @bind-Value="_name" Placeholder="e.g. Q3 Product Launch" Style="width:100%;" />
             </RadzenFormField>
+
+            <RadzenFormField Text="Channel" Variant="Variant.Outlined">
+                <RadzenDropDown @bind-Value="_channel" Data="@(new[] { "Email", "WhatsApp" })"
+                                Style="width:100%;" Change="@OnChannelChanged" />
+            </RadzenFormField>
+            @if (_channel == "WhatsApp")
+            {
+                <RadzenFieldset>
+                    <HeaderTemplate>
+                        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap=".4rem">
+                            <RadzenIcon Icon="chat" />
+                            <span>WhatsApp Template</span>
+                        </RadzenStack>
+                    </HeaderTemplate>
+                    <ChildContent>
+                        <RadzenStack Gap="1rem">
+                            <RadzenAlert AlertStyle="AlertStyle.Info" Variant="Variant.Flat" ShowIcon="true" Size="AlertSize.Small">
+                                This references a template already approved in your Meta WhatsApp
+                                Business account — it isn't created here. The name and language must
+                                match exactly, or the send will fail.
+                            </RadzenAlert>
+
+                            <RadzenFormField Text="Template Name" Variant="Variant.Outlined">
+                                <RadzenTextBox @bind-Value="_waTemplateName"
+                                               Placeholder="e.g. clarionsphere_crm_intro" Style="width:100%;" />
+                            </RadzenFormField>
+
+                            <RadzenFormField Text="Language Code" Variant="Variant.Outlined">
+                                <RadzenTextBox @bind-Value="_waLanguageCode" Placeholder="e.g. en_US" Style="width:100%;" />
+                            </RadzenFormField>
+
+                            <div>
+                                <RadzenText TextStyle="TextStyle.Subtitle2" Style="margin-bottom:.4rem;">
+                                    Body Parameters
+                                </RadzenText>
+                                <RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-text-secondary-color); margin-bottom:.6rem;">
+                                    Enter the value for each placeholder in your template's approved body text,
+                                    in order — the same for every recipient (no per-contact personalization yet).
+                                </RadzenText>
+
+                                @for (int i = 0; i < _waBodyParameters.Count; i++)
+                                {
+                                    var idx = i;
+                                    <RadzenStack Orientation="Orientation.Horizontal" Gap=".5rem" AlignItems="AlignItems.Center"
+                                                 Style="margin-bottom:.5rem;">
+                                        <RadzenBadge BadgeStyle="BadgeStyle.Light" Text="@($"{{{{{idx + 1}}}}}")"
+                                                     Style="min-width:2.5rem; text-align:center;" />
+                                        <RadzenTextBox @bind-Value="_waBodyParameters[idx]"
+                                                       Placeholder="@($"Value for placeholder {{{{{idx + 1}}}}}")" Style="flex:1;" />
+                                        <RadzenButton Icon="close" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                                                      Click="@(() => _waBodyParameters.RemoveAt(idx))" />
+                                    </RadzenStack>
+                                }
+                                <RadzenButton Text="Add Parameter" Icon="add" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                                              Click="@(() => _waBodyParameters.Add(string.Empty))" />
+                            </div>
+                        </RadzenStack>
+                    </ChildContent>
+                </RadzenFieldset>
+            }
+            <RadzenCheckBox @bind-Value="_isAbTest" Name="abTest" Disabled="@(_channel == "WhatsApp")"
+                            Change="@((bool v) => OnAbTestToggled(v))" />
 
             <RadzenFormField Text="Audience Segment" Variant="Variant.Outlined">
                 <RadzenDropDown @bind-Value="_segmentId"
@@ -259,6 +322,16 @@
         finally { _loadingTemplates = false; }
     }
 
+    private string _channel = "Email";
+    private string _waTemplateName = string.Empty;
+    private string _waLanguageCode = "en_US";
+    private List<string> _waBodyParameters = [];
+
+    private void OnChannelChanged(object value)
+    {
+        if (_channel == "WhatsApp") _isAbTest = false;
+    }
+
     private async Task SaveAsync(bool schedule = false, bool sendNow = false)
     {
         // ── Validation ────────────────────────────────────────────────────────
@@ -280,6 +353,12 @@
             return;
         }
 
+        if (_channel == "WhatsApp" && string.IsNullOrWhiteSpace(_waTemplateName))
+        {
+            Notifications.Notify(NotificationSeverity.Warning, "Validation", "WhatsApp template name is required.");
+            return;
+        }
+
         // A/B ratio validation — ratios must sum to exactly 1.0
         if (_isAbTest)
         {
@@ -296,6 +375,7 @@
                 return;
             }
         }
+
 
         _saving = true;
         try
@@ -320,7 +400,8 @@
             {
                 newCampaignId = await Api.CreateSingleSendCampaignAsync(new IESEnterprise.Web.Services.CreateSingleSendCampaignRequest(
                     UserContext.TenantId.Value, ActiveBusinessUnitId, _name, _segmentId,
-                    _variantATemplateId.ToString(), _variantASplitRatio, _variantALabel));
+                    _variantATemplateId.ToString(), _variantASplitRatio, _variantALabel,
+                    _channel, _waTemplateName, _waLanguageCode, _waBodyParameters));
             }
 
             if (schedule && _scheduledAt.HasValue)

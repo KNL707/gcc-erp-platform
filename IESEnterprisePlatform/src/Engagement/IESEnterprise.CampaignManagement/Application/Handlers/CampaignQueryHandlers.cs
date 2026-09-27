@@ -206,7 +206,7 @@ internal sealed class GetSingleSendCampaignHandler(
             campaign.Status.ToString(),
             campaign.IsAbTest,
             campaign.SegmentId,
-            segment?.Name,                          // null if segment was archived/deleted
+            segment?.Name,
             campaign.ScheduledAt,
             campaign.CreatedAt,
             campaign.VariantA?.TemplateId ?? string.Empty,
@@ -214,7 +214,11 @@ internal sealed class GetSingleSendCampaignHandler(
             campaign.VariantA?.SplitRatio ?? 0m,
             campaign.VariantB?.TemplateId,
             campaign.VariantB?.Label,
-            campaign.VariantB?.SplitRatio);
+            campaign.VariantB?.SplitRatio,
+            campaign.Channel.ToString(),
+            campaign.WhatsAppTemplate?.TemplateName,
+            campaign.WhatsAppTemplate?.LanguageCode,
+            campaign.WhatsAppTemplate?.BodyParameters);
     }
 }
 
@@ -229,7 +233,7 @@ internal sealed class GetSegmentMembersHandler(ICampaignSegmentRepository repo)
         if (segment is null) return [];
 
         return segment.Members
-            .Select(m => new SegmentMemberDto(m.ContactId, m.Email, m.AddedAt))
+            .Select(m => new SegmentMemberDto(m.ContactId, m.Email, m.AddedAt, m.WhatsAppNumber))
             .ToList();
     }
 }

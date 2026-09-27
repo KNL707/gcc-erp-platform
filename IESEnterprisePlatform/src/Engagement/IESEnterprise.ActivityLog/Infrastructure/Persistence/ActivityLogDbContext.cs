@@ -17,6 +17,7 @@ public sealed class ActivityLogDbContext : DbContext
     }
 
     public DbSet<Activity> Activities => Set<Activity>();
+    public DbSet<WhatsAppUnmatchedMessage> WhatsAppUnmatchedMessages => Set<WhatsAppUnmatchedMessage>();  // ← new
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -26,5 +27,6 @@ public sealed class ActivityLogDbContext : DbContext
         // Explicit registration only — NEVER ApplyConfigurationsFromAssembly.
         // Confirmed cause of empty migrations in this codebase (rule 5.13).
         modelBuilder.ApplyConfiguration(new ActivityConfiguration());
+        modelBuilder.ApplyConfiguration(new WhatsAppUnmatchedMessageConfiguration());  // ← new
     }
 }

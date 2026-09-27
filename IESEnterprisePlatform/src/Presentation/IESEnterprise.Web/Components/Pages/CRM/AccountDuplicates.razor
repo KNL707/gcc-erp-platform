@@ -1,0 +1,485 @@
+﻿@page "/crm/duplicates/accounts"
+@using IESEnterprise.Web.Auth
+@using IESEnterprise.Web.Services
+@inject IESEnterprise.Web.Services.ApiClient Api
+@inject IESEnterprise.Web.Auth.ICurrentUserContext UserContext
+@inject NavigationManager Nav
+@inject NotificationService Notifications
+@rendermode InteractiveServer
+
+<PageTitle>Duplicate Accounts — CRM</PageTitle>
+
+<div class="page-shell">
+
+    <div class="page-header">
+        <div>
+            <h1 class="page-title">Duplicate Accounts</h1>
+            <p class="page-sub">Accounts sharing an exact normalized name</p>
+        </div>
+        <RadzenButton Text="Refresh" Icon="refresh" ButtonStyle="ButtonStyle.Light"
+                      Click="@LoadAsync" />
+    </div>
+
+    @if (_loading)
+    {
+        <div class="loading-state">
+            <RadzenProgressBarCircular ShowValue="false"
+                                       Mode="ProgressBarMode.Indeterminate"
+                                       Size="ProgressBarCircularSize.Medium" />
+            <span>Scanning for duplicates…</span>
+        </div>
+    }
+    else if (_candidates.Count == 0)
+    {
+        <div class="empty-state">
+            <span class="material-icons empty-icon">check_circle</span>
+            <p>No duplicate accounts found in this Business Unit.</p>
+        </div>
+    }
+    else
+    {
+        <RadzenDataGrid Data="@_candidates"
+                        TItem="DuplicateCandidateResponse"
+                        AllowPaging="true"
+                        PageSize="20"
+                        PagerHorizontalAlign="HorizontalAlign.Right"
+                        class="crm-grid">
+            <Columns>
+                <RadzenDataGridColumn TItem="DuplicateCandidateResponse" Title="Account 1" Width="260px">
+                    <Template Context="c">@c.Entity1Display</Template>
+                </RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="DuplicateCandidateResponse" Title="Account 2" Width="260px">
+                    <Template Context="c">@c.Entity2Display</Template>
+                </RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="DuplicateCandidateResponse" Property="MatchReason" Title="Match Reason" Width="180px">
+                    <Template Context="c">
+                        <span class="badge badge-prospect">@c.MatchReason</span>
+                    </Template>
+                </RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="DuplicateCandidateResponse" Title="" Width="140px" Sortable="false">
+                    <Template Context="c">
+                        <RadzenButton Text="Review & Merge" ButtonStyle="ButtonStyle.Primary"
+                                      Size="ButtonSize.Small"
+                                      Click="@(() => OpenMerge(c))" />
+                    </Template>
+                </RadzenDataGridColumn>
+            </Columns>
+        </RadzenDataGrid>
+    }
+
+</div>
+
+@* ── Merge Dialog ─────────────────────────────────────────────────────────── *@
+@if (_showMerge)
+{
+    <div class="modal-overlay" @onclick="@CloseMerge">
+        <div class="modal-content" @onclick:stopPropagation>
+            <div class="dialog-shell">
+                <h2 class="dialog-title">Merge Accounts</h2>
+
+                @if (_survivorAccount is null || _loserAccount is null)
+                {
+                    <div class="loading-state"><span>Loading account details…</span></div>
+                }
+                else
+                {
+                    <div class="field-group">
+                        <label>Survivor Account (kept, receives all records)</label>
+                        <RadzenDropDown @bind-Value="_survivorId"
+                                        Data="@_pairAccounts"
+                                        TextProperty="Name"
+                                        ValueProperty="AccountId"
+                                        Change="@OnSurvivorChanged"
+                                        class="rz-w-full" />
+                    </div>
+
+                    <div class="field-group">
+                        <label>Account Name <span class="req">*</span></label>
+                        <RadzenTextBox @bind-Value="_resolved.Name" class="rz-w-full" />
+                    </div>
+
+                    <div class="field-row">
+                        <div class="field-group">
+                            <label>Industry <span class="req">*</span></label>
+                            <RadzenDropDown @bind-Value="_resolved.Industry"
+                                            Data="@RealIndustries"
+                                            class="rz-w-full" />
+                        </div>
+                        <div class="field-group">
+                            <label>Website</label>
+                            <RadzenTextBox @bind-Value="_resolved.Website" class="rz-w-full" />
+                        </div>
+                    </div>
+
+                    <div class="field-row">
+                        <div class="field-group">
+                            <label>Billing City</label>
+                            <RadzenTextBox @bind-Value="_resolved.BillingCity" class="rz-w-full" />
+                        </div>
+                        <div class="field-group">
+                            <label>Billing Country</label>
+                            <RadzenTextBox @bind-Value="_resolved.BillingCountry" class="rz-w-full" />
+                        </div>
+                    </div>
+
+                    @* Email/Phone — restricted to picking one of the two EXISTING
+                       values (survivor's or loser's), never free-text. This is a
+                       structural guardrail, not just convention: constructing
+                       EmailAddress/PhoneNumber VOs from arbitrary user input
+                       mid-merge (after other aggregates may already be
+                       re-pointed) risks an unhandled throw with no transaction
+                       to roll back. Both dropdown option lists are built only
+                       from the two source accounts' own already-valid values. *@
+                    <div class="field-row">
+                        <div class="field-group">
+                            <label>Email</label>
+                            <RadzenDropDown @bind-Value="_resolved.Email"
+                                            Data="@_emailOptions"
+                                            AllowClear="true"
+                                            Placeholder="Keep unset"
+                                            class="rz-w-full" />
+                        </div>
+                        <div class="field-group">
+                            <label>Phone</label>
+                            <RadzenDropDown @bind-Value="_resolved.Phone"
+                                            Data="@_phoneOptions"
+                                            AllowClear="true"
+                                            Placeholder="Keep unset"
+                                            class="rz-w-full" />
+                        </div>
+                    </div>
+
+                    <div class="merge-warning">
+                        <span class="material-icons">warning</span>
+                        <span>
+                            This merge is permanent. All Contacts, Leads, and Opportunities on the
+                            non-survivor account will be reassigned to the survivor, and the
+                            non-survivor account will be deactivated.
+                        </span>
+                    </div>
+
+                    @if (!string.IsNullOrEmpty(_formError))
+                    {
+                        <div class="alert-error">@_formError</div>
+                    }
+
+                    <div class="dialog-actions">
+                        <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
+                                      Click="@CloseMerge" Disabled="@_saving" />
+                        <RadzenButton Text="Merge Accounts" ButtonStyle="ButtonStyle.Danger"
+                                      Click="@ConfirmMerge"
+                                      IsBusy="@_saving" BusyText="Merging…" />
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+<style>
+    .page-shell {
+        max-width: 1200px;
+        margin: 0 auto;
+    }
+
+    .page-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        margin-bottom: 1.5rem;
+    }
+
+    .page-title {
+        font-size: 1.5rem;
+        font-weight: 700;
+        color: var(--rz-text-color);
+        margin: 0 0 .2rem;
+    }
+
+    .page-sub {
+        color: var(--rz-text-secondary-color);
+        font-size: .875rem;
+        margin: 0;
+    }
+
+    .loading-state {
+        display: flex;
+        align-items: center;
+        gap: 1rem;
+        padding: 3rem;
+        color: var(--rz-text-secondary-color);
+    }
+
+    .empty-state {
+        text-align: center;
+        padding: 4rem 2rem;
+        color: var(--rz-text-secondary-color);
+    }
+
+    .empty-icon {
+        font-size: 3rem;
+        display: block;
+        margin-bottom: 1rem;
+        opacity: .4;
+    }
+
+    .badge {
+        padding: .2rem .6rem;
+        border-radius: 999px;
+        font-size: .75rem;
+        font-weight: 600;
+    }
+
+    .badge-prospect {
+        background: #e0e7ff;
+        color: #3730a3;
+    }
+
+    .dialog-shell {
+        padding: 1.5rem;
+        min-width: 520px;
+        max-width: 640px;
+    }
+
+    .dialog-title {
+        font-size: 1.1rem;
+        font-weight: 700;
+        margin: 0 0 1.25rem;
+    }
+
+    .dialog-actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: .75rem;
+        margin-top: 1.5rem;
+        padding-top: 1rem;
+        border-top: 1px solid var(--rz-border-disabled-color);
+    }
+
+    .modal-overlay {
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        background: rgba(0,0,0,.5);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        z-index: 1000;
+    }
+
+    .modal-content {
+        background: var(--rz-base-background-color);
+        border-radius: 8px;
+        box-shadow: 0 10px 40px rgba(0,0,0,.2);
+    }
+
+    .field-row {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 1rem;
+    }
+
+    .field-group {
+        display: flex;
+        flex-direction: column;
+        gap: .35rem;
+        margin-bottom: 1rem;
+    }
+
+        .field-group label {
+            font-size: .75rem;
+            font-weight: 600;
+            color: var(--rz-text-secondary-color);
+            text-transform: uppercase;
+            letter-spacing: .04em;
+        }
+
+    .req {
+        color: #ef4444;
+    }
+
+    .alert-error {
+        background: #fef2f2;
+        border: 1px solid #fecaca;
+        border-radius: 6px;
+        color: #991b1b;
+        font-size: .875rem;
+        padding: .75rem 1rem;
+        margin-bottom: 1rem;
+    }
+
+    .merge-warning {
+        display: flex;
+        gap: .6rem;
+        align-items: flex-start;
+        background: #fffbeb;
+        border: 1px solid #fde68a;
+        border-radius: 6px;
+        color: #92400e;
+        font-size: .8rem;
+        padding: .75rem 1rem;
+        margin-bottom: 1rem;
+    }
+</style>
+
+@code {
+    [CascadingParameter(Name = "ActiveBusinessUnitId")]
+    private Guid ActiveBusinessUnitId { get; set; }
+
+    private Guid _loadedBuId = Guid.Empty;
+    private bool _loading = true;
+    private bool _showMerge = false;
+    private bool _saving = false;
+    private string _formError = string.Empty;
+
+    private List<DuplicateCandidateResponse> _candidates = [];
+
+    private DuplicateCandidateResponse? _selectedPair;
+    private AccountResponse? _survivorAccount;
+    private AccountResponse? _loserAccount;
+    private List<AccountResponse> _pairAccounts = [];
+    private Guid _survivorId;
+    private ResolvedFields _resolved = new();
+    private List<string> _emailOptions = [];
+    private List<string> _phoneOptions = [];
+
+    // Real enum values — NOT AccountList.razor's stale hardcoded list (which
+    // includes non-existent values like "Finance"/"Education" and is missing
+    // "Construction"/"Trading"/"Government"). Matches CrmValueObjects.cs's
+    // Industry enum exactly. Pre-existing bug in AccountList.razor, not fixed
+    // here — out of scope for DD-3, but not propagated into this screen.
+    private static readonly string[] RealIndustries =
+    [
+        "Unknown", "Construction", "RealEstate", "Trading", "Manufacturing",
+        "Retail", "FinancialServices", "Healthcare", "Technology", "Logistics",
+        "Hospitality", "Government", "ProfessionalServices", "Aviation", "HORECA"
+    ];
+
+    protected override async Task OnInitializedAsync()
+    {
+        await ((BlazorCurrentUserContext)UserContext).InitialiseAsync();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (ActiveBusinessUnitId == Guid.Empty || ActiveBusinessUnitId == _loadedBuId) return;
+        if (!RendererInfo.IsInteractive) return;
+        _loadedBuId = ActiveBusinessUnitId;
+        try { await LoadAsync(); } catch (HttpRequestException) { }
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            var result = await Api.FindDuplicateAccountsAsync(UserContext.TenantId.Value, ActiveBusinessUnitId);
+            _candidates = result?.ToList() ?? [];
+        }
+        catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message); }
+        finally { _loading = false; }
+    }
+
+    private async Task OpenMerge(DuplicateCandidateResponse pair)
+    {
+        _selectedPair = pair;
+        _formError = string.Empty;
+        _showMerge = true;
+        _survivorAccount = null;
+        _loserAccount = null;
+
+        var a1 = await Api.GetAccountAsync(UserContext.TenantId.Value, pair.EntityId1);
+        var a2 = await Api.GetAccountAsync(UserContext.TenantId.Value, pair.EntityId2);
+        if (a1 is null || a2 is null)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Error", "Could not load one or both accounts.");
+            _showMerge = false;
+            return;
+        }
+
+        _pairAccounts = [a1, a2];
+        _survivorId = a1.AccountId;
+        ApplySurvivorDefaults(a1, a2);
+    }
+
+    private void OnSurvivorChanged(object value)
+    {
+        var survivor = _pairAccounts.First(a => a.AccountId == _survivorId);
+        var loser = _pairAccounts.First(a => a.AccountId != _survivorId);
+        ApplySurvivorDefaults(survivor, loser);
+    }
+
+    private void ApplySurvivorDefaults(AccountResponse survivor, AccountResponse loser)
+    {
+        _survivorAccount = survivor;
+        _loserAccount = loser;
+
+        _resolved = new ResolvedFields
+        {
+            Name = survivor.Name,
+            Industry = survivor.Industry,
+            Website = string.IsNullOrWhiteSpace(survivor.Website) ? loser.Website : survivor.Website,
+            BillingCity = string.IsNullOrWhiteSpace(survivor.BillingCity) ? loser.BillingCity : survivor.BillingCity,
+            BillingCountry = string.IsNullOrWhiteSpace(survivor.BillingCountry) ? loser.BillingCountry : survivor.BillingCountry,
+        };
+
+        _emailOptions = new[] { survivor.Email, loser.Email }
+            .Where(e => !string.IsNullOrWhiteSpace(e)).Distinct().ToList()!;
+        _phoneOptions = new[] { survivor.Phone, loser.Phone }
+            .Where(p => !string.IsNullOrWhiteSpace(p)).Distinct().ToList()!;
+        _resolved.Email = survivor.Email ?? loser.Email;
+        _resolved.Phone = survivor.Phone ?? loser.Phone;
+    }
+
+    private void CloseMerge()
+    {
+        _showMerge = false;
+        _formError = string.Empty;
+    }
+
+    private async Task ConfirmMerge()
+    {
+        _formError = string.Empty;
+        if (string.IsNullOrWhiteSpace(_resolved.Name)) { _formError = "Account name is required."; return; }
+        if (_survivorAccount is null || _loserAccount is null) return;
+
+        _saving = true;
+        try
+        {
+            await Api.MergeAccountsAsync(new MergeAccountsApiRequest(
+                TenantId: UserContext.TenantId.Value,
+                BusinessUnitId: ActiveBusinessUnitId,
+                SurvivorAccountId: _survivorAccount.AccountId,
+                LoserAccountId: _loserAccount.AccountId,
+                ResolvedName: _resolved.Name.Trim(),
+                ResolvedIndustry: _resolved.Industry,
+                ResolvedWebsite: NullIfEmpty(_resolved.Website),
+                ResolvedBillingCity: NullIfEmpty(_resolved.BillingCity),
+                ResolvedBillingCountry: NullIfEmpty(_resolved.BillingCountry),
+                ResolvedEmail: NullIfEmpty(_resolved.Email),
+                ResolvedPhone: NullIfEmpty(_resolved.Phone)));
+
+            Notifications.Notify(NotificationSeverity.Success, "Accounts merged",
+                $"Merged into {_resolved.Name}");
+            _showMerge = false;
+            await LoadAsync();
+        }
+        catch (Exception ex) { _formError = ex.Message; }
+        finally { _saving = false; }
+    }
+
+    private static string? NullIfEmpty(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+
+    private sealed class ResolvedFields
+    {
+        public string Name = string.Empty;
+        public string Industry = "Unknown";
+        public string? Website;
+        public string? BillingCity;
+        public string? BillingCountry;
+        public string? Email;
+        public string? Phone;
+    }
+}

@@ -44,6 +44,9 @@ namespace IESEnterprise.EnterpriseStructure.Infrastructure.Persistence.Migration
                         .HasColumnType("bit")
                         .HasColumnName("IsActive");
 
+                    b.Property<bool>("IsPrimary")
+                        .HasColumnType("bit");
+
                     b.Property<Guid>("LegalReportingUnitId")
                         .HasColumnType("uniqueidentifier")
                         .HasColumnName("LegalReportingUnitId");
@@ -61,6 +64,10 @@ namespace IESEnterprise.EnterpriseStructure.Infrastructure.Persistence.Migration
                     b.HasKey("Id");
 
                     b.HasIndex("DivisionId");
+
+                    b.HasIndex("TenantId")
+                        .IsUnique()
+                        .HasFilter("[IsPrimary] = 1");
 
                     b.HasIndex("TenantId", "DivisionId")
                         .HasDatabaseName("IX_BusinessUnits_TenantId_DivisionId");

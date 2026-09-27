@@ -44,4 +44,8 @@
 		<ProjectReference Include="..\IESEnterprise.Platform.Provisioning\IESEnterprise.Platform.Provisioning.csproj" />
 	</ItemGroup>
 
+	<ItemGroup>
+	  <Folder Include="Domain\Events\" />
+	</ItemGroup>
+
 </Project>

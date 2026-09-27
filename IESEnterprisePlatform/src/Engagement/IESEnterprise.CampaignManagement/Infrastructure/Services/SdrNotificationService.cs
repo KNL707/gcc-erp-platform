@@ -15,7 +15,8 @@ internal sealed class SdrNotificationService(
     ILogger<SdrNotificationService> logger) : ISdrNotificationService
 {
     public async Task AlertAsync(
-        Guid contactId, Guid tenantId, string? actionData, CancellationToken ct = default)
+        Guid contactId, Guid tenantId, Guid businessUnitId, string? actionData,
+        IReadOnlyList<string>? targetRoles = null, CancellationToken ct = default)
     {
         var tenant = await tenantStore.FindByIdAsync(new TenantId(tenantId), ct);
         if (tenant is null)
@@ -39,9 +40,7 @@ internal sealed class SdrNotificationService(
         // PoolTenantConnectionInterceptor, SESSION_CONTEXT('TenantId') was
         // never set on this connection — any RLS-protected write here would
         // see it as unresolved. Without TenantReadOnlySaveChangesInterceptor,
-        // a suspended/read-only tenant's writes would not be blocked. This
-        // was the one call site in this file that already had the real
-        // TenantId in hand and still didn't attach either interceptor.
+        // a suspended/read-only tenant's writes would not be blocked.
         var fixedTenantContext = new FixedTenantContext(tenantId);
         optionsBuilder.AddInterceptors(
             new TenantReadOnlySaveChangesInterceptor(fixedTenantContext, tenantStore),
@@ -53,15 +52,32 @@ internal sealed class SdrNotificationService(
             new FixedSchemaResolver("marketing"),
             fixedTenantContext);
 
+        // FIXED — the caller (WorkflowStepExecutor) always has the real
+        // BusinessUnitId in hand (off EnrollmentStepAdvanced.BusinessUnitId,
+        // Session 3's self-contained-event fields), and now passes it
+        // through instead of this method silently discarding it as
+        // Guid.Empty. Every alert created before this fix has
+        // BusinessUnitId = Guid.Empty on the persisted row — a one-time
+        // backfill/cleanup for those rows is a separate, deliberate decision,
+        // not something this change does automatically.
+        //
+        // TargetRoles stored with a leading AND trailing comma delimiter
+        // (",Role A,Role B,") specifically so SqlServerSdrNotificationRepository
+        // can match a single role safely with `LIKE '%,' + @role + ',%'` — a
+        // plain `string.Join(',', roles)` with no boundary delimiters would
+        // make "Sales Rep" a false-positive substring match against a stored
+        // "Sales Representative" role.
         var notification = SdrNotification.Create(
-            tenantId, Guid.Empty, contactId, actionData ?? "(no message)");
+            tenantId, businessUnitId, contactId, actionData ?? "(no message)",
+            targetRoles is { Count: > 0 } ? $",{string.Join(',', targetRoles)}," : null);
 
         db.SdrNotifications.Add(notification);
         await db.SaveChangesAsync(ct);
 
         logger.LogInformation(
-            "SdrNotificationService: persisted alert for contact {ContactId} — '{Message}'",
-            contactId, actionData);
+            "SdrNotificationService: persisted alert for contact {ContactId}, BU {BusinessUnitId}, " +
+            "roles [{TargetRoles}] — '{Message}'",
+            contactId, businessUnitId, targetRoles is null ? "" : string.Join(", ", targetRoles), actionData);
     }
 
     private sealed class FixedSchemaResolver(string schema) : ITenantSchemaResolver

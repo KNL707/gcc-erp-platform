@@ -9,7 +9,7 @@ using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using MassTransit;
 using MediatR;
-using Microsoft.Identity.Client;
+using Microsoft.Extensions.Logging;
 using AccountId = IESEnterprise.CustomerRelationship.Domain.ValueObjects.AccountId;
 
 namespace IESEnterprise.CustomerRelationship.Infrastructure.Messaging;
@@ -25,18 +25,28 @@ namespace IESEnterprise.CustomerRelationship.Infrastructure.Messaging;
 /// us the contact clicked/replied, not that the lead is sales-ready, and
 /// skipping the review step meant qualified/converted leads could carry
 /// incomplete or wrong information the rep never had a chance to correct.
+///
+/// Logging: uses ILogger (structured, severity-aware, flows to the Aspire
+/// dashboard / OpenTelemetry). IDs only — no names, emails or phone numbers
+/// are ever written to logs. Exceptions are NOT caught-and-rethrown here for
+/// logging purposes: MassTransit already logs the fault and applies its
+/// retry / dead-letter policy, so logging as well would double-report every
+/// failure.
 /// </summary>
-public sealed class CampaignResponseRecordedConsumer : IConsumer<CampaignResponseRecorded>
+public sealed class CampaignResponseRecordedConsumer(
+    IMediator mediator,
+    ILogger<CampaignResponseRecordedConsumer> logger) : IConsumer<CampaignResponseRecorded>
 {
-    private readonly IMediator _mediator;
-
-    public CampaignResponseRecordedConsumer(IMediator mediator)
-        => _mediator = mediator;
-
     public async Task Consume(ConsumeContext<CampaignResponseRecorded> context)
     {
         var evt = context.Message;
         var ct = context.CancellationToken;
+
+        using var scope = logger.BeginScope(new Dictionary<string, object>
+        {
+            ["TenantId"] = evt.TenantId,
+            ["CampaignResponseId"] = evt.CampaignResponseId
+        });
 
         // ── Idempotency guard ────────────────────────────────────────────────
         // Outbox delivery is at-least-once (CampaignOutboxPublisher retries on
@@ -48,6 +58,10 @@ public sealed class CampaignResponseRecordedConsumer : IConsumer<CampaignRespons
         // an indexed lookup, not the old Description.Contains("ResponseId=...")
         // string-scan this consumer used before that column existed.
         //
+        // If the check itself throws, the exception propagates (deliberately —
+        // do NOT swallow it and proceed to create a possible duplicate) and
+        // MassTransit retries the whole message.
+        //
         // Known transition-period caveat: Leads created before this column was
         // added only carry the old "[sys:...ResponseId=...]" marker in
         // Description with CampaignResponseId left NULL. If one of THOSE
@@ -56,36 +70,31 @@ public sealed class CampaignResponseRecordedConsumer : IConsumer<CampaignRespons
         // response. Not solved here — would need a one-time backfill of
         // CampaignResponseId from the old Description marker for pre-existing
         // rows if that risk needs closing.
-        try
-        {
-            var existing = await _mediator.Send(
-                new SystemFindLeadByCampaignResponseIdQuery(evt.TenantId, evt.CampaignResponseId), ct);
+        //
+        // Note: check-then-create is not atomic. Two concurrent redeliveries can
+        // both pass this guard; a filtered unique index on Lead.CampaignResponseId
+        // (WHERE CampaignResponseId IS NOT NULL) is the real backstop.
+        var existing = await mediator.Send(
+            new SystemFindLeadByCampaignResponseIdQuery(evt.TenantId, evt.CampaignResponseId), ct);
 
-            if (existing is not null)
-            {
-                Console.WriteLine(
-                    $"[INFO] CampaignResponse {evt.CampaignResponseId} already processed " +
-                    $"(Lead {existing} exists with matching CampaignResponseId) — skipping duplicate delivery.");
-                return;
-            }
-        }
-        catch (Exception ex)
+        if (existing is not null)
         {
-            // If the idempotency check itself fails, do NOT silently proceed to
-            // create a duplicate — fail loudly so MassTransit retries the whole
-            // message rather than risk a double-create.
-            Console.WriteLine(
-                $"[ERROR] Idempotency check failed for CampaignResponse {evt.CampaignResponseId}: {ex}");
-            throw;
+            logger.LogInformation(
+                "Duplicate delivery skipped; Lead {LeadId} already exists for this CampaignResponse",
+                existing);
+            return;
         }
 
-        // Resolve contact to get AccountId and display name
+        // Resolve contact to get AccountId and display name.
+        // Failure here is tolerated (Lead is still created, just without contact
+        // details) but is logged as a warning WITH the exception because it
+        // produces a silently degraded Lead.
         Guid? accountId = null;
         string contactName = string.Empty;
         ContactResponse? contact = null;
         try
         {
-            contact = await _mediator.Send(
+            contact = await mediator.Send(
                 new SystemGetContactQuery(evt.TenantId, evt.ContactId), ct);
             accountId = contact?.AccountId;
             contactName = contact is not null
@@ -94,8 +103,9 @@ public sealed class CampaignResponseRecordedConsumer : IConsumer<CampaignRespons
         }
         catch (Exception ex)
         {
-            Console.WriteLine(
-                $"[WARN] SystemGetContactQuery failed for ContactId={evt.ContactId}: {ex.Message}");
+            logger.LogWarning(ex,
+                "Contact {ContactId} lookup failed; creating Lead without contact details",
+                evt.ContactId);
         }
 
         // Build a human-readable description.
@@ -125,34 +135,21 @@ public sealed class CampaignResponseRecordedConsumer : IConsumer<CampaignRespons
         if (!string.IsNullOrWhiteSpace(evt.Notes))
             description += $" Notes: {evt.Notes.Trim()}";
 
-        // Create the lead
-        Guid leadId;
-        try
-        {
-            leadId = await _mediator.Send(
-                                        new SystemCreateLeadCommand(
-                                            TenantId: evt.TenantId,
-                                            BusinessUnitId: evt.BusinessUnitId,
-                                            Description: description,
-                                            Source: "CampaignResponse",
-                                            AccountId: accountId,
-                                            ContactId: evt.ContactId,
-                                            FirstName: contact?.FirstName,
-                                            LastName: contact?.LastName,
-                                            Email: contact?.Email,
-                                            JobTitle: contact?.JobTitle,
-                                            CampaignResponseId: evt.CampaignResponseId),
-                                        ct);
-
-            Console.WriteLine(
-                $"[INFO] Lead {leadId} created for contact {evt.ContactId}, response={evt.ResponseType}");
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine(
-                $"[ERROR] Failed to create Lead from CampaignResponse {evt.CampaignResponseId}: {ex}");
-            throw; // let MassTransit retry / dead-letter
-        }
+        // Create the lead. Exceptions propagate to MassTransit (retry / dead-letter).
+        var leadId = await mediator.Send(
+            new SystemCreateLeadCommand(
+                TenantId: evt.TenantId,
+                BusinessUnitId: evt.BusinessUnitId,
+                Description: description,
+                Source: "CampaignResponse",
+                AccountId: accountId,
+                ContactId: evt.ContactId,
+                FirstName: contact?.FirstName,
+                LastName: contact?.LastName,
+                Email: contact?.Email,
+                JobTitle: contact?.JobTitle,
+                CampaignResponseId: evt.CampaignResponseId),
+            ct);
 
         // Leads created from a campaign response are intentionally left at
         // New/initial status, regardless of ResponseType. They previously
@@ -163,9 +160,9 @@ public sealed class CampaignResponseRecordedConsumer : IConsumer<CampaignRespons
         // qualifying skipped the step where a rep reviews/fills in the
         // lead's captured details before deciding to qualify it themselves
         // from the Leads screen (QualifyLeadCommand).
-        Console.WriteLine(
-            $"[INFO] Lead {leadId} created as New (ResponseType={evt.ResponseType}); " +
-            "left for manual review/qualification.");
+        logger.LogInformation(
+            "Lead {LeadId} created as New for Contact {ContactId} (ResponseType={ResponseType}); left for manual review/qualification",
+            leadId, evt.ContactId, evt.ResponseType);
     }
 }
 
@@ -198,6 +195,11 @@ internal sealed class SystemCreateLeadHandler(ILeadRepository leadRepository)
     }
 }
 
+// NOTE: SystemQualifyLead / SystemConvertLead / SystemDisqualifyLead below are no
+// longer dispatched by CampaignResponseRecordedConsumer (auto-qualify/convert was
+// removed by design). They are left untouched here because other callers have not
+// been ruled out — grep for usages and delete if none remain.
+
 public sealed record SystemQualifyLeadCommand(
     Guid TenantId, Guid BusinessUnitId,
     Guid LeadId, Guid? AccountId, Guid QualifiedByUserId) : ISystemCommand<Unit>;
@@ -224,10 +226,10 @@ internal sealed class SystemQualifyLeadHandler(ILeadRepository leadRepository)
 }
 
 /// <summary>
-/// System-scoped variant of ConvertLeadCommand. Dispatched only by
-/// CampaignResponseRecordedConsumer immediately after auto-qualification,
-/// completing the full nurture-to-opportunity cycle for inbound campaign
-/// responses without requiring a sales rep to manually click Convert.
+/// System-scoped variant of ConvertLeadCommand. Formerly dispatched by
+/// CampaignResponseRecordedConsumer immediately after auto-qualification;
+/// that flow has been removed (see consumer summary). Retained pending a
+/// check for other callers.
 /// </summary>
 public sealed record SystemConvertLeadCommand(
     Guid TenantId, Guid BusinessUnitId,

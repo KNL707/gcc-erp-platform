@@ -2,10 +2,13 @@
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using IESEnterprise.SalesManagement.Domain.Ports.Repositories;
 using MassTransit;
+using Microsoft.Extensions.Logging;
 
 namespace IESEnterprise.SalesManagement.Infrastructure.Messaging;
 
-public sealed class OpportunityWonConsumer(ISalesPipelineRepository pipelineRepository) : IConsumer<OpportunityWon>
+public sealed class OpportunityWonConsumer(
+    ISalesPipelineRepository pipelineRepository,
+    ILogger<OpportunityWonConsumer> logger) : IConsumer<OpportunityWon>
 {
     public async Task Consume(ConsumeContext<OpportunityWon> context)
     {
@@ -13,26 +16,30 @@ public sealed class OpportunityWonConsumer(ISalesPipelineRepository pipelineRepo
         var ct = context.CancellationToken;
         var tenantId = new TenantId(evt.TenantId);
 
+        using var scope = logger.BeginScope(new Dictionary<string, object>
+        {
+            ["TenantId"] = evt.TenantId,
+            ["OpportunityId"] = evt.OpportunityId
+        });
+
         var entry = await pipelineRepository.FindByOpportunityIdAsync(evt.OpportunityId, tenantId, ct);
         if (entry is null)
         {
-            Console.WriteLine(
-                $"[WARN] OpportunityWonConsumer: no SalesPipelineEntry found for " +
-                $"Opportunity {evt.OpportunityId} — skipping.");
+            // Expected for Opportunities created directly (not via lead conversion) —
+            // SalesPipelineEntry is only created by LeadConvertedConsumer.
+            logger.LogInformation("No SalesPipelineEntry for this Opportunity; Won not mirrored");
             return;
         }
 
         if (entry.IsWon)
         {
-            Console.WriteLine(
-                $"[INFO] SalesPipelineEntry for Opportunity {evt.OpportunityId} already Won " +
-                "— skipping duplicate delivery.");
+            logger.LogInformation("Duplicate OpportunityWon delivery skipped; entry already Won");
             return;
         }
 
         entry.MarkWon();
         await pipelineRepository.UpdateAsync(entry, ct);
 
-        Console.WriteLine($"[INFO] SalesPipelineEntry marked Won for Opportunity {evt.OpportunityId}");
+        logger.LogInformation("SalesPipelineEntry marked Won");
     }
 }

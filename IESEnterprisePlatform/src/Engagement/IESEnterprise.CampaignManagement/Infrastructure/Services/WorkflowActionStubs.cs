@@ -36,18 +36,15 @@ internal sealed class StubEmailDispatcher : IEmailDispatcher
     // NEW — Session 2. Kept as a log-only stub for interface completeness;
     // SmtpEmailDispatcher is the registered implementation actually used by
     // CampaignSendWorker (see CampaignManagementExtensions.cs).
-    public Task SendDirectAsync(
-        string toEmail,
-        string subject,
-        string htmlBody,
-        Guid tenantId,
-        CancellationToken ct = default)
+    public Task<string?> SendDirectAsync(
+    string toEmail, string subject, string htmlBody, Guid tenantId,
+    CancellationToken ct = default, Guid? sendAttemptId = null, string? tenantSlug = null)
     {
         _logger.LogInformation(
             "[STUB] SendDirectEmail → to {ToEmail}, tenant {TenantId}, subject: '{Subject}'",
             toEmail, tenantId, subject);
 
-        return Task.CompletedTask;
+        return Task.FromResult<string?>(null);
     }
 }
 
@@ -63,14 +60,20 @@ internal sealed class StubSdrNotificationService : ISdrNotificationService
         => _logger = logger;
 
     public Task AlertAsync(
-        Guid contactId,
-        Guid tenantId,
-        string? actionData,
-        CancellationToken ct = default)
+        Guid tenantId,       
+        Guid contactId,      
+        Guid campaignId,      
+        string? message,
+        IReadOnlyList<string>? recipients,
+        CancellationToken cancellationToken = default)
     {
         _logger.LogInformation(
-            "[STUB] AlertSDR → contact {ContactId}, tenant {TenantId}, message: '{ActionData}'",
-            contactId, tenantId, actionData ?? "(none)");
+            "[STUB] AlertSDR → tenantId: {TenantId}, contactId: {ContactId}, campaignId: {CampaignId}, message: '{Message}', recipients: {Recipients}",
+            tenantId,
+            contactId,
+            campaignId,
+            message ?? "(none)",
+            recipients != null ? string.Join(", ", recipients) : "(none)");
 
         return Task.CompletedTask;
     }

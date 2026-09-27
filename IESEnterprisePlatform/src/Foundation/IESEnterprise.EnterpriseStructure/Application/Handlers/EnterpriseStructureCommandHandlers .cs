@@ -152,24 +152,76 @@ internal sealed class CreateBusinessUnitHandler(IBusinessUnitRepository repo)
         return bu.Id.Value;
     }
 }
-
 internal sealed class DeactivateBusinessUnitHandler(IBusinessUnitRepository repo)
     : IRequestHandler<DeactivateBusinessUnitCommand, Unit>
 {
-    public async Task<Unit> Handle(DeactivateBusinessUnitCommand cmd, CancellationToken ct)
+    public async Task<Unit> Handle(DeactivateBusinessUnitCommand command, CancellationToken ct)
     {
-        var tenantId = new TenantId(cmd.TenantId);
-        var businessUnitId = new BusinessUnitId(cmd.BusinessUnitId);
+        var tenantId = new TenantId(command.TenantId);
+        var bu = await repo.FindByIdAsync(new BusinessUnitId(command.BusinessUnitId), tenantId, ct)
+            ?? throw new BusinessUnitNotFoundException(command.BusinessUnitId);
 
-        var bu = await repo.FindByIdAsync(businessUnitId, tenantId, ct)
-            ?? throw new BusinessUnitNotFoundException(cmd.BusinessUnitId);
+        // Guard: cannot deactivate the only active BU
+        var activeCount = await repo.CountActiveByTenantIdAsync(tenantId, ct);
+        if (activeCount <= 1)
+        {
+            throw new InvalidOperationException(
+                "Cannot deactivate a tenant's only active Business Unit. " +
+                "Activate or create another Business Unit first.");
+        }
 
-        bu.Deactivate();
+        var wasPrimary = bu.IsPrimary;
+
+        bu.Deactivate(); // domain should also clear IsPrimary when deactivating
         await repo.UpdateAsync(bu, ct);
+
+        if (wasPrimary)
+        {
+            // Same selection rule as migration backfill — oldest remaining active BU
+            var replacement = await repo.FindOldestActiveExcludingAsync(tenantId, bu.Id, ct);
+            if (replacement is not null)
+            {
+                replacement.SetAsPrimary();
+                await repo.UpdateAsync(replacement, ct);
+            }
+        }
+
         return Unit.Value;
     }
 }
 
+public sealed record SetPrimaryBusinessUnitCommand(Guid TenantId, Guid BusinessUnitId) : IRequest<Unit>;
+
+internal sealed class SetPrimaryBusinessUnitHandler(IBusinessUnitRepository repo)
+    : IRequestHandler<SetPrimaryBusinessUnitCommand, Unit>
+{
+    public async Task<Unit> Handle(SetPrimaryBusinessUnitCommand command, CancellationToken ct)
+    {
+        var tenantId = new TenantId(command.TenantId);
+
+        var newPrimary = await repo.FindByIdAsync(new BusinessUnitId(command.BusinessUnitId), tenantId, ct)
+            ?? throw new BusinessUnitNotFoundException(command.BusinessUnitId);
+
+        if (!newPrimary.IsActive)
+            throw new InvalidOperationException("Cannot set an inactive Business Unit as primary.");
+
+        var currentPrimary = await repo.FindPrimaryByTenantIdAsync(tenantId, ct);
+
+        if (currentPrimary?.Id == newPrimary.Id)
+            return Unit.Value; // already primary — no-op
+
+        currentPrimary?.UnsetAsPrimary();
+        newPrimary.SetAsPrimary();
+
+        // Both changes in the same unit of work
+        if (currentPrimary is not null)
+            await repo.UpdateAsync(currentPrimary, ct);
+
+        await repo.UpdateAsync(newPrimary, ct);
+
+        return Unit.Value;
+    }
+}
 // =============================================================================
 // LEGAL ENTITY
 // =============================================================================

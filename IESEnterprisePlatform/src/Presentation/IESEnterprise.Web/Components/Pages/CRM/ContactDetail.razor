@@ -172,6 +172,20 @@ else
                                        Style="width:100%" class="rz-mt-1" />
                     </RadzenColumn>
                 </RadzenRow>
+                <RadzenRow class="rz-mb-3">
+                    <RadzenColumn Size="12">
+                        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
+                            <RadzenCheckBox @bind-Value="_editWhatsAppOptIn" Name="waOptIn" />
+                            <RadzenLabel Text="Same as phone number (WhatsApp)" Component="waOptIn" />
+                        </RadzenStack>
+                        @if (_editWhatsAppOptIn)
+                        {
+                            <RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-text-secondary-color)" class="rz-mt-1">
+                                WhatsApp: @(string.IsNullOrWhiteSpace(_editPhone) ? "—" : _editPhone)
+                            </RadzenText>
+                        }
+                    </RadzenColumn>
+                </RadzenRow>
 
                 @if (!string.IsNullOrEmpty(_formError))
                 {
@@ -219,11 +233,12 @@ else
     private string           _formError = string.Empty;
     private ContactResponse? _contact;
 
-    private string  _editFirstName = string.Empty;
-    private string  _editLastName  = string.Empty;
+    private string _editFirstName = string.Empty;
+    private string _editLastName = string.Empty;
     private string? _editJobTitle;
     private string? _editEmail;
     private string? _editPhone;
+    private bool _editWhatsAppOptIn;
 
     // ── Lifecycle ──────────────────────────────────────────────────────────────
     // TenantAwareComponentBase resolves TenantId/BusinessUnitId then calls this.
@@ -247,12 +262,13 @@ else
     private void OpenEdit()
     {
         _editFirstName = _contact!.FirstName;
-        _editLastName  = _contact.LastName;
-        _editJobTitle  = _contact.JobTitle;
-        _editEmail     = _contact.Email;
-        _editPhone     = _contact.Phone;
-        _formError     = string.Empty;
-        _showEdit      = true;
+        _editLastName = _contact.LastName;
+        _editJobTitle = _contact.JobTitle;
+        _editEmail = _contact.Email;
+        _editPhone = _contact.Phone;
+        _editWhatsAppOptIn = _contact.WhatsAppOptIn;
+        _formError = string.Empty;
+        _showEdit = true;
     }
 
     private void CloseEdit()
@@ -284,7 +300,9 @@ else
                     _editLastName.Trim(),
                     NullIfEmpty(_editJobTitle),
                     NullIfEmpty(_editEmail),
-                    NullIfEmpty(_editPhone)));
+                    NullIfEmpty(_editPhone),
+                    WhatsAppNumber: _editWhatsAppOptIn ? NullIfEmpty(_editPhone) : null,
+                    WhatsAppOptIn: _editWhatsAppOptIn));
 
             Notifications.Notify(NotificationSeverity.Success, "Contact updated");
             CloseEdit();

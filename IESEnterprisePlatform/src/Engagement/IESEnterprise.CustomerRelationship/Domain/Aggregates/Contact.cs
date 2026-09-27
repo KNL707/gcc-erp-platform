@@ -58,16 +58,10 @@ public sealed class Contact : AggregateRoot<ContactId>
     private Contact() : base(new ContactId(Guid.NewGuid())) { }
 
     private Contact(
-        ContactId id,
-        TenantId tenantId,
-        AccountId accountId,
-        Guid businessUnitId,
-        string firstName,
-        string lastName,
-        string? jobTitle,
-        EmailAddress? email,
-        PhoneNumber? phone,
-        bool isPrimary) : base(id)
+    ContactId id, TenantId tenantId, AccountId accountId, Guid businessUnitId,
+    string firstName, string lastName, string? jobTitle,
+    EmailAddress? email, PhoneNumber? phone, bool isPrimary,
+    string? whatsAppNumber = null, bool whatsAppOptIn = false) : base(id)
     {
         TenantId = tenantId;
         AccountId = accountId;
@@ -80,6 +74,8 @@ public sealed class Contact : AggregateRoot<ContactId>
         IsPrimary = isPrimary;
         IsActive = true;
         CreatedAt = DateTimeOffset.UtcNow;
+        WhatsAppNumber = string.IsNullOrWhiteSpace(whatsAppNumber) ? null : whatsAppNumber.Trim();
+        WhatsAppOptIn = whatsAppOptIn;
     }
 
     public static Contact Create(
@@ -91,7 +87,9 @@ public sealed class Contact : AggregateRoot<ContactId>
         string? jobTitle = null,
         EmailAddress? email = null,
         PhoneNumber? phone = null,
-        bool isPrimary = false)
+        bool isPrimary = false,
+        string? whatsAppNumber = null,
+        bool whatsAppOptIn = false)
     {
         if (string.IsNullOrWhiteSpace(firstName))
             throw new CrmDomainException("Contact first name is required.");
@@ -101,7 +99,8 @@ public sealed class Contact : AggregateRoot<ContactId>
         var contact = new Contact(
             ContactId.New(), tenantId, accountId, businessUnitId,
             firstName.Trim(), lastName.Trim(), jobTitle?.Trim(),
-            email, phone, isPrimary);
+            email, phone, isPrimary,
+            whatsAppNumber, whatsAppOptIn);
 
         contact.RaiseDomainEvent(new ContactCreated(
             contact.Id.Value, accountId.Value, tenantId.Value,
@@ -172,4 +171,46 @@ public sealed class Contact : AggregateRoot<ContactId>
         RaiseDomainEvent(new ContactTagged(
             Id.Value, TenantId.Value, normalized, DateTimeOffset.UtcNow));
     }
+
+    /// <summary>
+    /// Reassigns this Contact to a different Account. Used by MergeAccountsHandler
+    /// when the Contact's current Account has been merged into a survivor.
+    /// Unlike Create()'s AccountId (immutable at construction in the original
+    /// design intent), this is an explicit, event-raising state change — distinct
+    /// from Lead/Opportunity's Link*() methods, which are silent by design.
+    /// </summary>
+    public void ReassignAccount(AccountId newAccountId)
+    {
+        if (newAccountId.Value == AccountId.Value)
+            throw new CrmDomainException($"Contact '{Id}' is already assigned to Account '{newAccountId}'.");
+
+        var previousAccountId = AccountId;
+        AccountId = newAccountId;
+
+        RaiseDomainEvent(new ContactReassigned(
+            Id.Value, TenantId.Value, previousAccountId.Value, newAccountId.Value, DateTimeOffset.UtcNow));
+    }
+
+    public Guid? MergedIntoContactId { get; private set; }
+
+    /// <summary>
+    /// Marks this Contact as merged into a survivor. Sets IsActive=false
+    /// directly, mirroring Account.MarkMergedInto's reasoning — this Contact's
+    /// Lead/Opportunity references have already been re-pointed by the same
+    /// handler before this is called, so there's nothing left "active" about it.
+    /// </summary>
+    public void MarkMergedInto(Guid survivorContactId, string survivorContactName)
+    {
+        if (MergedIntoContactId is not null)
+            throw new CrmDomainException($"Contact '{Id}' has already been merged.");
+        if (survivorContactId == Id.Value)
+            throw new CrmDomainException("A contact cannot be merged into itself.");
+
+        MergedIntoContactId = survivorContactId;
+        IsActive = false;
+
+        RaiseDomainEvent(new ContactMerged(
+            Id.Value, TenantId.Value, survivorContactId, survivorContactName, DateTimeOffset.UtcNow));
+    }
+
 }
