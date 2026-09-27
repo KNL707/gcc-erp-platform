@@ -1,6 +1,8 @@
-﻿using MediatR;
-using IESEnterprise.ActivityLog.Application.Commands;
+﻿using IESEnterprise.ActivityLog.Application.Commands;
 using IESEnterprise.ActivityLog.Application.Queries;
+using IESEnterprise.CampaignManagement.Application.Commands;
+using MediatR;
+using Microsoft.AspNetCore.Mvc;
 
 namespace IESEnterprise.Api.Endpoints;
 
@@ -39,6 +41,28 @@ public static class WhatsAppConfigEndpoints
         {
             await sender.Send(new DeleteWhatsAppConfigCommand(tenantId, businessUnitId), ct);
             return Results.NoContent();
+        });
+        // Add to WhatsAppConfigEndpoints.cs (or wherever the settings group lives)
+        group.MapPost("/{tenantId:guid}/insights/enable", async (
+            Guid tenantId, [FromQuery] Guid businessUnitId, [FromQuery] bool consentConfirmed,
+            ISender sender, CancellationToken ct) =>
+        {
+            await sender.Send(new EnableWhatsAppTemplateInsightsCommand(tenantId, businessUnitId, consentConfirmed), ct);
+            return Results.NoContent();
+        });
+        // TPL-4 — template list, cursor-paginated per addendum §2/§3.
+        // ASSUMED route: nested under the existing config group
+        // (/api/whatsapp-config/templates) since no dedicated templates
+        // endpoint group was ever confirmed to exist. Move to its own
+        // MapGroup("/api/whatsapp-templates") if that's the intended shape.
+        group.MapGet("/templates", async (
+            [FromQuery] Guid tenantId, [FromQuery] Guid? businessUnitId,
+            [FromQuery] string? afterCursor, [FromQuery] int pageSize,
+            ISender sender, CancellationToken ct) =>
+        {
+            var result = await sender.Send(
+                new ListWhatsAppTemplatesQuery(tenantId, businessUnitId, afterCursor, pageSize == 0 ? 25 : pageSize), ct);
+            return Results.Ok(result);
         });
     }
 }

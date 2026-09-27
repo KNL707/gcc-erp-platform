@@ -28,7 +28,6 @@ using IESEnterprise.Platform.Provisioning.Infrastructure.DependencyInjection;
 using IESEnterprise.Platform.Provisioning.Infrastructure.Messaging;
 using IESEnterprise.Platform.Provisioning.Infrastructure.Persistence;
 using IESEnterprise.Platform.Provisioning.Infrastructure.Persistence.Outbox;
-using IESEnterprise.WhatsAppGateway.Infrastructure;
 using IESEnterprise.SalesManagement.Infrastructure.DependencyInjection;
 using IESEnterprise.SecurityAndAccess.Application.Commands;
 using IESEnterprise.SecurityAndAccess.Application.Ports;
@@ -47,6 +46,7 @@ using OpenIddict.Server.AspNetCore;
 using Polly;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
+using IESEnterprise.WhatsAppGateway.Infrastructure.DependencyInjection;
 
 
 

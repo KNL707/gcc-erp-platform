@@ -3,7 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Http.Resilience;
 using Polly;
 
-namespace IESEnterprise.WhatsAppGateway.Infrastructure;
+namespace IESEnterprise.WhatsAppGateway.Infrastructure.DependencyInjection;
 
 public static class WhatsAppGatewayExtensions
 {
@@ -18,6 +18,8 @@ public static class WhatsAppGatewayExtensions
     {
         services.AddScoped<WhatsAppTenantConfigResolver>();
         services.AddScoped<IWhatsAppProvider, MetaWhatsAppBusinessProvider>();
+        services.AddHttpClient("meta-graph");
+        services.AddScoped<IWhatsAppTemplateGateway, MetaWhatsAppTemplateGateway>();
 
         services.AddHttpClient("MetaWhatsAppCloudApi", http =>
         {

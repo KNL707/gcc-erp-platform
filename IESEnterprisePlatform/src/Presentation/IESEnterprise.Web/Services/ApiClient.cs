@@ -1659,6 +1659,25 @@ public sealed class ApiClient
         return GetAsync<PagedResultDto<UserSummaryDto>>($"/api/security/users{qs}", ct);
     }
 
+    /// <summary>Cursor-paginated WhatsApp template list. Maps to GET /api/whatsapp-config/templates.
+    /// No arbitrary page-jump — Meta's list is cursor-based (addendum §2 items 1/10), so
+    /// only forward/back-one-page is supported, matching UserList.razor's UI shape even
+    /// though the underlying mechanism differs from ListUsersAsync's offset paging.</summary>
+    public Task<WhatsAppTemplatePageDto?> ListWhatsAppTemplatesAsync(
+        Guid tenantId,
+        Guid? businessUnitId,
+        string? afterCursor = null,
+        int pageSize = 25,
+        CancellationToken ct = default)
+    {
+        var qs = BuildQueryString(
+            ("tenantId", tenantId.ToString()),
+            ("businessUnitId", businessUnitId?.ToString()),
+            ("afterCursor", afterCursor),
+            ("pageSize", pageSize.ToString()));
+        return GetAsync<WhatsAppTemplatePageDto>($"/api/whatsapp-config/templates{qs}", ct);
+    }
+
     /// <summary>Full user detail including role assignments and data access policies.</summary>
     public Task<UserDetailDto?> GetUserDetailAsync(
         Guid userId, Guid tenantId, CancellationToken ct = default)
@@ -2634,6 +2653,15 @@ public sealed record SdrNotificationDto(
 public sealed record MarkSdrNotificationReadRequest(Guid TenantId, Guid BusinessUnitId, Guid UserId);
 
 // ── New request records ───────────────────────────────────────────────────────
+
+public sealed record WhatsAppTemplateDto(string TemplateId, string Name, string Category, string Language, string Status);
+
+public sealed record WhatsAppTemplatePageDto(
+    IReadOnlyList<WhatsAppTemplateDto> Items, string? NextCursor, string? PreviousCursor)
+{
+    public bool HasNextPage => NextCursor is not null;
+    public bool HasPreviousPage => PreviousCursor is not null;
+}
 
 public sealed record ScheduleSingleSendCampaignRequest(
     Guid TenantId,

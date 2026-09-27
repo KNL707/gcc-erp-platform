@@ -412,4 +412,6 @@ public static class WhatsAppWebhookEndpoints
         [property: JsonPropertyName("status")] string Status,
         [property: JsonPropertyName("timestamp")] string? Timestamp,
         [property: JsonPropertyName("recipient_id")] string? RecipientId);
+
 }
+

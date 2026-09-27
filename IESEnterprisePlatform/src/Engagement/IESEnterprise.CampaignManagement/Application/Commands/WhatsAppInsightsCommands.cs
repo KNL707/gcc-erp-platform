@@ -16,26 +16,32 @@ namespace IESEnterprise.CampaignManagement.Application.Commands;
 [Permission("Settings:ManageIntegrations")]
 public sealed record EnableWhatsAppTemplateInsightsCommand(
     Guid TenantId,
-    Guid BusinessUnitId) : IRequest;
+    Guid BusinessUnitId,
+    bool ConsentConfirmed) : ICommand, IBusinessUnitScoped
+{
+    Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
+}
 
 internal sealed class EnableWhatsAppTemplateInsightsHandler(
     ITenantStore tenantStore,
     IWhatsAppProvider provider,
     WhatsAppTenantConfigResolver configResolver,
-    WhatsAppTemplateCacheService cache) : IRequestHandler<EnableWhatsAppTemplateInsightsCommand>
+    WhatsAppTemplateCacheService cache) : IRequestHandler<EnableWhatsAppTemplateInsightsCommand, Unit>
 {
-    public async Task Handle(EnableWhatsAppTemplateInsightsCommand command, CancellationToken ct)
+    public async Task<Unit> Handle(EnableWhatsAppTemplateInsightsCommand command, CancellationToken ct)
     {
+        if (!command.ConsentConfirmed)
+            throw new InvalidOperationException(
+                "WhatsApp template insights cannot be enabled without explicit tenant consent " +
+                "(this change is permanent on Meta's side).");
+
         var tenant = await tenantStore.FindByIdAsync(new TenantId(command.TenantId), ct)
             ?? throw new InvalidOperationException($"Tenant '{command.TenantId}' could not be resolved.");
 
-        // 1) Meta — irreversible
         await provider.EnableTemplateInsightsAsync(tenant.Slug, command.BusinessUnitId, ct);
-
-        // 2) Local flag only after Meta confirms
         await configResolver.SetInsightsEnabledFlagAsync(tenant.Slug, enabled: true, ct);
-
-        // 3) Drop any cached "not enabled" status
         await cache.InvalidateInsightsFlagAsync(tenant.Slug, ct);
+
+        return Unit.Value;
     }
 }

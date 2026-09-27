@@ -1,0 +1,136 @@
+﻿@page "/settings/whatsapp-templates"
+@attribute [Authorize]
+@inherits IESEnterprise.Web.Components.TenantAwareComponentBase
+@using IESEnterprise.Web.Services
+@inject ApiClient Api
+
+<PageTitle>WhatsApp Templates</PageTitle>
+
+<RadzenStack Gap="1.5rem">
+
+    <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center">
+        <RadzenStack Gap="0.25rem">
+            <RadzenText TextStyle="TextStyle.H5" TagName="TagName.H1" Style="margin:0;font-weight:600;">WhatsApp Templates</RadzenText>
+            <RadzenText TextStyle="TextStyle.Body2" Style="color:var(--rz-text-secondary-color);margin:0;">
+                Approved message templates for this WhatsApp Business Account.
+            </RadzenText>
+        </RadzenStack>
+    </RadzenStack>
+
+    @* Search intentionally omitted — addendum §3 TPL-4: name-filter match
+       behavior (exact vs. substring) is unverified against Meta's docs
+       (item 7). Do not add search here until the spike resolves it. *@
+
+    @if (_errorMessage is not null)
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Danger" ShowIcon="true" Variant="Variant.Flat" Close="@(() => _errorMessage = null)">
+            @_errorMessage
+        </RadzenAlert>
+    }
+
+    <RadzenCard Style="padding:0;overflow:hidden;">
+        <RadzenDataGrid Data="_templates" TItem="WhatsAppTemplateDto" IsLoading="_loading"
+                        AllowSorting="true" AllowPaging="false" ColumnWidth="180px" Style="border:none;">
+            <Columns>
+                <RadzenDataGridColumn TItem="WhatsAppTemplateDto" Property="Name" Title="Name" Width="240px" />
+                <RadzenDataGridColumn TItem="WhatsAppTemplateDto" Property="Category" Title="Category" Width="140px">
+                    <Template Context="t">
+                        <RadzenBadge BadgeStyle="@CategoryBadgeStyle(t.Category)" Text="@t.Category" />
+                    </Template>
+                </RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="WhatsAppTemplateDto" Property="Language" Title="Language" Width="110px" />
+                <RadzenDataGridColumn TItem="WhatsAppTemplateDto" Property="Status" Title="Status" Width="130px">
+                    <Template Context="t">
+                        <RadzenBadge BadgeStyle="@StatusBadgeStyle(t.Status)" Text="@t.Status" />
+                    </Template>
+                </RadzenDataGridColumn>
+                @* Delivered/Read Rate columns deliberately NOT here —
+                   addendum §3 TPL-4: analytics load per-row on click/expand
+                   only, never in the root grid. That's TPL-5's screen. *@
+            </Columns>
+        </RadzenDataGrid>
+    </RadzenCard>
+
+    <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.Center" AlignItems="AlignItems.Center" Gap="0.5rem">
+        <RadzenButton Icon="chevron_left" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                      Disabled="@(_cursorStack.Count == 0)" Click="GoBack" />
+        <RadzenText TextStyle="TextStyle.Body2">Page @(_cursorStack.Count + 1)</RadzenText>
+        <RadzenButton Icon="chevron_right" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                      Disabled="@(!(_page?.HasNextPage ?? false))" Click="GoNext" />
+    </RadzenStack>
+
+</RadzenStack>
+
+@code {
+    private IReadOnlyList<WhatsAppTemplateDto> _templates = [];
+    private WhatsAppTemplatePageDto? _page;
+    private bool _loading = true;
+    private string? _errorMessage;
+    private string? _currentCursor;
+
+    // Meta's cursor pagination only reliably supports one step back via
+    // its own "before" token; to support Back across more than one hop
+    // without relying on that, keep our own visited-cursor stack and pop
+    // it. Deliberate simplification — flagging rather than guessing that
+    // Meta's "before" token alone is sufficient across N pages.
+    private readonly Stack<string?> _cursorStack = new();
+
+    protected override async Task OnTenantLoadAsync() => await LoadAsync(null);
+
+    private async Task LoadAsync(string? afterCursor)
+    {
+        _loading = true;
+        _errorMessage = null;
+        try
+        {
+            // ASSUMED semantics — passing null businessUnitId falls back to
+            // the tenant-default WhatsApp config per SaveWhatsAppConfigCommand's
+            // own BusinessUnitId? shape. Passing the active BU explicitly
+            // here instead — confirm this is the intended behavior (BU-scoped
+            // override vs. always-tenant-default) before relying on it.
+            _page = await Api.ListWhatsAppTemplatesAsync(
+                TenantId, BusinessUnitId == Guid.Empty ? null : BusinessUnitId, afterCursor);
+            _templates = _page?.Items ?? [];
+            _currentCursor = afterCursor;
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = $"Failed to load templates: {ex.Message}";
+            _templates = [];
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task GoNext()
+    {
+        if (_page?.NextCursor is not { } next) return;
+        _cursorStack.Push(_currentCursor);
+        await LoadAsync(next);
+    }
+
+    private async Task GoBack()
+    {
+        if (_cursorStack.Count == 0) return;
+        var prev = _cursorStack.Pop();
+        await LoadAsync(prev);
+    }
+
+    private static BadgeStyle CategoryBadgeStyle(string category) => category switch
+    {
+        "MARKETING" => BadgeStyle.Primary,
+        "UTILITY" => BadgeStyle.Info,
+        "AUTHENTICATION" => BadgeStyle.Warning,
+        _ => BadgeStyle.Light
+    };
+
+    private static BadgeStyle StatusBadgeStyle(string status) => status switch
+    {
+        "APPROVED" => BadgeStyle.Success,
+        "PENDING" => BadgeStyle.Warning,
+        "REJECTED" or "DISABLED" => BadgeStyle.Danger,
+        _ => BadgeStyle.Light
+    };
+}
