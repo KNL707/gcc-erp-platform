@@ -6,7 +6,6 @@ namespace IESEnterprise.WhatsAppGateway.Infrastructure;
 /// <summary>
 /// Credentials for a tenant/BU WhatsApp number.
 /// WabaId is required for message_templates list and template_analytics (TPL-1).
-/// Send paths only need PhoneNumberId + AccessToken; analytics/list throw if WabaId missing.
 /// </summary>
 public sealed record WhatsAppTenantConfig(
     string PhoneNumberId,
@@ -15,26 +14,14 @@ public sealed record WhatsAppTenantConfig(
 
 /// <summary>
 /// Resolves tenant WhatsApp credentials via IKeyVaultService.
-///
-/// Key convention:
-///   BU-scoped:
-///     whatsapp--{tenantSlug}--{businessUnitId}--api-token
-///     whatsapp--{tenantSlug}--{businessUnitId}--phone-number-id
-///     whatsapp--{tenantSlug}--{businessUnitId}--waba-id
-///   Tenant-default / legacy:
-///     whatsapp--{tenantSlug}--api-token
-///     whatsapp--{tenantSlug}--phone-number-id
-///     whatsapp--{tenantSlug}--waba-id
-///   Reverse map (webhook):
-///     whatsapp-phonemap--{phoneNumberId} -&gt; {tenantSlug}|{businessUnitId|default}
-///
-/// Resolution: BU-scoped first, then tenant-default fallback.
+/// Also stores IsInsightsEnabled as whatsapp--{slug}--insights-enabled = "true".
 /// </summary>
 public sealed class WhatsAppTenantConfigResolver(IKeyVaultService keyVault)
 {
     private static string LegacyTokenKey(string tenantSlug) => $"whatsapp--{tenantSlug}--api-token";
     private static string LegacyPhoneKey(string tenantSlug) => $"whatsapp--{tenantSlug}--phone-number-id";
     private static string LegacyWabaKey(string tenantSlug) => $"whatsapp--{tenantSlug}--waba-id";
+    private static string InsightsEnabledKey(string tenantSlug) => $"whatsapp--{tenantSlug}--insights-enabled";
 
     private static string BuTokenKey(string tenantSlug, Guid businessUnitId) =>
         $"whatsapp--{tenantSlug}--{businessUnitId:D}--api-token";
@@ -69,9 +56,6 @@ public sealed class WhatsAppTenantConfigResolver(IKeyVaultService keyVault)
         throw new WhatsAppTenantNotConfiguredException(tenantSlug, businessUnitId);
     }
 
-    /// <summary>
-    /// Same as ResolveAsync but requires a non-empty WABA ID (list/analytics paths).
-    /// </summary>
     public async Task<WhatsAppTenantConfig> ResolveWithWabaAsync(
         string tenantSlug, Guid businessUnitId, CancellationToken ct = default)
     {
@@ -85,6 +69,17 @@ public sealed class WhatsAppTenantConfigResolver(IKeyVaultService keyVault)
 
         return config;
     }
+
+    public Task<string?> GetInsightsEnabledFlagAsync(string tenantSlug, CancellationToken ct = default) =>
+        keyVault.GetSecretAsync(InsightsEnabledKey(tenantSlug), ct);
+
+    /// <summary>
+    /// Persist local IsInsightsEnabled. Only call after Meta enable succeeds.
+    /// </summary>
+    public Task SetInsightsEnabledFlagAsync(string tenantSlug, bool enabled, CancellationToken ct = default) =>
+        enabled
+            ? keyVault.SetSecretAsync(InsightsEnabledKey(tenantSlug), "true", ct)
+            : keyVault.DeleteSecretAsync(InsightsEnabledKey(tenantSlug), ct);
 
     public async Task<(string TenantSlug, Guid? BusinessUnitId)?> ResolveTenantByPhoneNumberIdAsync(
         string phoneNumberId, CancellationToken ct = default)
