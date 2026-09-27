@@ -12,7 +12,7 @@ namespace IESEnterprise.CampaignManagement.Application.Queries;
 
 /// <summary>
 /// List Meta message templates for the tenant/BU WABA.
-/// Permission: Campaigns:ViewTemplates (addendum TPL-2/TPL-3 — do not reuse Settings:ManageIntegrations).
+/// Permission: Campaigns:ViewTemplates (addendum — not Settings:ManageIntegrations).
 /// </summary>
 [Permission("Campaigns:ViewTemplates")]
 public sealed record ListWhatsAppTemplatesQuery(
@@ -38,8 +38,8 @@ public sealed record WhatsAppTemplateDto(
     string? QualityScore);
 
 /// <summary>
-/// Template analytics. Short-circuits with InsightsNotEnabled when local flag is false.
-/// Never calls Meta analytics until insights are enabled for the tenant.
+/// Template analytics. Short-circuits when IsInsightsEnabled is false — never calls Meta.
+/// IncludePreviousPeriod doubles API load (v1 scope confirmed).
 /// </summary>
 [Permission("Campaigns:ViewTemplates")]
 public sealed record GetWhatsAppTemplateAnalyticsQuery(
@@ -78,7 +78,9 @@ internal sealed class ListWhatsAppTemplatesHandler(
     public async Task<ListWhatsAppTemplatesResult> Handle(
         ListWhatsAppTemplatesQuery query, CancellationToken ct)
     {
-        var tenant = await ResolveTenantAsync(tenantStore, query.TenantId, ct);
+        var tenant = await tenantStore.FindByIdAsync(new TenantId(query.TenantId), ct)
+            ?? throw new InvalidOperationException($"Tenant '{query.TenantId}' could not be resolved.");
+
         var filterKey = $"{query.Name}|{query.NameOrContent}|{query.Status}|{query.Limit}";
         var cacheKey = WhatsAppTemplateCacheService.ListKey(
             tenant.Slug, query.BusinessUnitId, query.AfterCursor, filterKey);
@@ -107,14 +109,6 @@ internal sealed class ListWhatsAppTemplatesHandler(
         await cache.SetAsync(cacheKey, result, ct: ct);
         return result;
     }
-
-    private static async Task<ITenantInfo> ResolveTenantAsync(
-        ITenantStore tenantStore, Guid tenantId, CancellationToken ct)
-    {
-        var tenant = await tenantStore.FindByIdAsync(new TenantId(tenantId), ct)
-            ?? throw new InvalidOperationException($"Tenant '{tenantId}' could not be resolved.");
-        return tenant;
-    }
 }
 
 internal sealed class GetWhatsAppTemplateAnalyticsHandler(
@@ -141,7 +135,7 @@ internal sealed class GetWhatsAppTemplateAnalyticsHandler(
                 PreviousPeriod: null);
         }
 
-        var ids = query.TemplateIds ?? [];
+        var ids = query.TemplateIds ?? Array.Empty<string>();
         var fingerprint = Fingerprint(ids);
         var cacheKey = WhatsAppTemplateCacheService.AnalyticsKey(
             tenant.Slug,
@@ -181,9 +175,6 @@ internal sealed class GetWhatsAppTemplateAnalyticsHandler(
     internal static async Task<bool> IsInsightsEnabledAsync(
         WhatsAppTenantConfigResolver configResolver, string tenantSlug, CancellationToken ct)
     {
-        // Persisted as KeyVault secret (same store as other WhatsApp config) —
-        // avoids a second table and matches multi-tenant secret pattern.
-        // Value must be exactly "true" after successful Meta enable (TPL-3).
         var raw = await configResolver.GetInsightsEnabledFlagAsync(tenantSlug, ct);
         return string.Equals(raw, "true", StringComparison.OrdinalIgnoreCase);
     }
@@ -217,12 +208,4 @@ internal sealed class GetWhatsAppInsightsStatusHandler(
             configResolver, tenant.Slug, ct);
         return new WhatsAppInsightsStatusResult(enabled);
     }
-}
-
-/// <summary>
-/// Minimal surface of ITenantStore tenant model used here (Slug as string).
-/// </summary>
-file interface ITenantInfo
-{
-    string Slug { get; }
 }
