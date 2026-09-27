@@ -69,12 +69,12 @@ internal sealed class SaveWhatsAppConfigHandler(
         if (command.BusinessUnitId is { } businessUnitId)
         {
             await configResolver.SetBusinessUnitConfigAsync(
-                tenant.Slug, businessUnitId, command.PhoneNumberId, command.ApiToken, ct);
+                tenant.Slug, businessUnitId, command.PhoneNumberId, command.ApiToken, command.PhoneNumberId, ct);
         }
         else
         {
             await configResolver.SetTenantDefaultConfigAsync(
-                tenant.Slug, command.PhoneNumberId, command.ApiToken, ct);
+                tenant.Slug, command.PhoneNumberId, command.ApiToken, command.PhoneNumberId, ct);
         }
     }
 }
