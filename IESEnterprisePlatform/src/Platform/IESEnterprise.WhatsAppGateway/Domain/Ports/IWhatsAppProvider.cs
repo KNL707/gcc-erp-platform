@@ -33,6 +33,8 @@ public interface IWhatsAppProvider
 
     /// <summary>
     /// Template send — required for bulk/campaign and outside the 24-hour window.
+    /// <paramref name="headerImageLink"/> is required when the Meta template header is IMAGE
+    /// (public HTTPS URL). Omit for text-only / no-header templates.
     /// </summary>
     Task<string> SendTemplateMessageAsync(
         string tenantSlug,
@@ -41,6 +43,7 @@ public interface IWhatsAppProvider
         string templateName,
         string languageCode,
         IReadOnlyList<string> bodyParameters,
+        string? headerImageLink = null,
         CancellationToken ct = default);
 
     /// <summary>
@@ -51,11 +54,6 @@ public interface IWhatsAppProvider
         string providerMessageId,
         CancellationToken ct = default);
 
-    /// <summary>
-    /// Lists message templates for the WABA resolved for this tenant/BU.
-    /// Cursor-paginated; pass <paramref name="afterCursor"/> from a prior page's NextCursor.
-    /// Filter name/name_or_content behavior is Meta-side and not fully documented — treat as opaque until sandbox spike.
-    /// </summary>
     Task<WhatsAppTemplateListPage> ListMessageTemplatesAsync(
         string tenantSlug,
         Guid businessUnitId,
@@ -63,12 +61,6 @@ public interface IWhatsAppProvider
         string? afterCursor = null,
         CancellationToken ct = default);
 
-    /// <summary>
-    /// Template analytics via GET /{WABA_ID}/template_analytics.
-    /// Internally batches templateIds into groups of ≤10, runs with capped concurrency,
-    /// follows paging.cursors, and retries on Meta error 80008.
-    /// Callers must not invoke this when tenant has not enabled insights (IsInsightsEnabled).
-    /// </summary>
     Task<WhatsAppTemplateAnalyticsResult> GetTemplateAnalyticsAsync(
         string tenantSlug,
         Guid businessUnitId,
@@ -78,10 +70,6 @@ public interface IWhatsAppProvider
         IReadOnlyList<string>? metricTypes = null,
         CancellationToken ct = default);
 
-    /// <summary>
-    /// POST /{WABA_ID}?is_enabled_for_insights=true — irreversible on Meta's side.
-    /// Only call after explicit tenant consent is captured in UI.
-    /// </summary>
     Task EnableTemplateInsightsAsync(
         string tenantSlug,
         Guid businessUnitId,
