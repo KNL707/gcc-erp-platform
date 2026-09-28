@@ -1,9 +1,13 @@
 @page "/settings/whatsapp"
 @using IESEnterprise.Web.Services
+@inherits IESEnterprise.Web.Components.TenantAwareComponentBase
 @inject IESEnterprise.Web.Services.ApiClient Api
 @inject ICurrentUserContext CurrentUser
 @inject NotificationService Notifications
 @inject DialogService Dialogs
+@inject BearerTokenAccessor TokenAccessor
+@inject TenantSlugAccessor SlugAccessor
+@inject AuthenticationStateProvider AuthStateProvider
 
 <PageTitle>WhatsApp Settings</PageTitle>
 
@@ -15,6 +19,12 @@
             You don't have permission to view this page.
         </RadzenText>
     </RadzenStack>
+}
+else if (ClaimError is not null)
+{
+    <RadzenAlert AlertStyle="AlertStyle.Danger" ShowIcon="true" Variant="Variant.Flat" class="rz-m-4">
+        @ClaimError
+    </RadzenAlert>
 }
 else
 {
@@ -120,15 +130,55 @@ else
             .Where(bu => _businessUnitConfigs.All(c => c.BusinessUnitId != bu.Id))
             .ToList();
 
-    protected override async Task OnInitializedAsync()
+    /// <summary>
+    /// Same path as every other authenticated screen: resolve claims (incl. access token)
+    /// via base, then load. Do not call API before token is on BearerTokenAccessor.
+    /// </summary>
+    protected override async Task OnTenantLoadAsync()
     {
+        // Ensure CurrentUser permissions + token/slug are warm (MainLayout may already have done this).
         await ((BlazorCurrentUserContext)CurrentUser).InitialiseAsync();
-        _isAuthorized = CurrentUser.HasPermission("Settings:ManageIntegrations");
+        await EnsureApiAuthHeadersAsync();
 
-        if (_isAuthorized)
-            await LoadAsync();
-        else
+        _isAuthorized = CurrentUser.HasPermission("Settings:ManageIntegrations")
+                     || CurrentUser.HasPermission("*:*");
+
+        if (!_isAuthorized)
+        {
             _loading = false;
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(TokenAccessor.Token))
+        {
+            Notifications.Notify(
+                NotificationSeverity.Error,
+                "Couldn't load WhatsApp settings",
+                "Access token is missing from your session. Sign out and sign in again, then retry.");
+            _loading = false;
+            return;
+        }
+
+        await LoadAsync();
+    }
+
+    /// <summary>
+    /// Re-copy access token + tenant slug from the live auth state into the accessors
+    /// ApiClient reads. Fixes circuits where InitialiseAsync ran before the cookie principal
+    /// had urn:oidc:access_token, or base resolve and CurrentUser diverged.
+    /// </summary>
+    private async Task EnsureApiAuthHeadersAsync()
+    {
+        var state = await AuthStateProvider.GetAuthenticationStateAsync();
+        var user = state.User;
+        if (user.Identity?.IsAuthenticated != true)
+            return;
+
+        SlugAccessor.Slug = user.FindFirst("tenant_slug")?.Value ?? string.Empty;
+
+        TokenAccessor.Token =
+            user.FindFirst("urn:oidc:access_token")?.Value
+            ?? user.FindFirst("access_token")?.Value;
     }
 
     private async Task LoadAsync()
@@ -136,13 +186,12 @@ else
         _loading = true;
         try
         {
-            // WhatsApp config is required for this page.
-            // Business-unit list is best-effort: a 401 there must NOT blank the whole page
-            // (seen when /api/enterprise/business-units fails while /api/whatsapp-config succeeds).
+            await EnsureApiAuthHeadersAsync();
+
             IReadOnlyList<WhatsAppBusinessUnitConfigDto>? configs = null;
             try
             {
-                configs = await Api.ListWhatsAppConfigsAsync(CurrentUser.TenantId.Value);
+                configs = await Api.ListWhatsAppConfigsAsync(TenantId);
             }
             catch (Exception ex)
             {
@@ -154,7 +203,7 @@ else
 
             try
             {
-                var bus = await Api.ListBusinessUnitsForTenantAsync(CurrentUser.TenantId.Value);
+                var bus = await Api.ListBusinessUnitsForTenantAsync(TenantId);
                 _allBusinessUnits = (bus ?? new List<BusinessUnitDto>())
                     .Where(bu => bu.IsActive)
                     .OrderBy(bu => bu.Name)
@@ -162,7 +211,6 @@ else
             }
             catch
             {
-                // Keep page usable: names/picker may be empty until enterprise list auth is fixed.
                 _allBusinessUnits = new();
             }
 
@@ -192,6 +240,8 @@ else
 
     private async Task OpenEditor(Guid? businessUnitId)
     {
+        await EnsureApiAuthHeadersAsync();
+
         var existing = businessUnitId is null
             ? _defaultConfig
             : _businessUnitConfigs.FirstOrDefault(c => c.BusinessUnitId == businessUnitId);
@@ -216,8 +266,9 @@ else
         {
             try
             {
+                await EnsureApiAuthHeadersAsync();
                 await Api.SaveWhatsAppConfigAsync(
-                    CurrentUser.TenantId.Value,
+                    TenantId,
                     saved.BusinessUnitId,
                     saved.ApiToken,
                     saved.PhoneNumberId,
@@ -236,7 +287,8 @@ else
     {
         try
         {
-            await Api.DeleteWhatsAppConfigAsync(CurrentUser.TenantId.Value, businessUnitId);
+            await EnsureApiAuthHeadersAsync();
+            await Api.DeleteWhatsAppConfigAsync(TenantId, businessUnitId);
             Notifications.Notify(NotificationSeverity.Success, "Removed", "WhatsApp number removed.");
             await LoadAsync();
         }
