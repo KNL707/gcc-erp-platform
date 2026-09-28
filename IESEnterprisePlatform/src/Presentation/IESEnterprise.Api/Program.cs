@@ -326,8 +326,10 @@ builder.Services.AddAuthentication(options =>
 builder.Services.AddAuthorization(options =>
 {
     options.DefaultPolicy = new Microsoft.AspNetCore.Authorization.AuthorizationPolicyBuilder(
-            CookieAuthenticationDefaults.AuthenticationScheme)
-        .RequireAuthenticatedUser().Build();
+            CookieAuthenticationDefaults.AuthenticationScheme,
+            OpenIddict.Validation.AspNetCore.OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme)
+        .RequireAuthenticatedUser()
+        .Build();
     options.FallbackPolicy = null;
 });
 
