@@ -82,16 +82,10 @@ public static class WhatsAppWebhookEndpoints
 
                 foreach (var change in entry.Changes ?? [])
                 {
-                    if (change.Field == "message_template_status_update"
-                        && change.TemplateStatusValue is { } templateStatus)
+                    if (change.Field == "message_template_status_update" && change.Value is not null)
                     {
                         await HandleTemplateStatusUpdateAsync(
-                            wabaId,
-                            templateStatus,
-                            configResolver,
-                            templateCache,
-                            logger,
-                            ct);
+                            wabaId, change.Value, configResolver, templateCache, logger, ct);
                         continue;
                     }
 
@@ -115,13 +109,9 @@ public static class WhatsAppWebhookEndpoints
         return app;
     }
 
-    /// <summary>
-    /// Meta field message_template_status_update — value shape is NOT the messages payload.
-    /// Uses message_template_id / event / reason; resolves tenant via WABA reverse map.
-    /// </summary>
     private static async Task HandleTemplateStatusUpdateAsync(
         string? wabaId,
-        WhatsAppTemplateStatusValue status,
+        WhatsAppWebhookValue value,
         WhatsAppTenantConfigResolver configResolver,
         WhatsAppTemplateCacheService templateCache,
         ILogger logger,
@@ -130,25 +120,26 @@ public static class WhatsAppWebhookEndpoints
         if (string.IsNullOrWhiteSpace(wabaId))
         {
             logger.LogWarning(
-                "WhatsApp webhook: template status update missing WABA id (entry.id) — dropping (template {TemplateId}, event {Event})",
-                status.MessageTemplateId, status.Event);
+                "WhatsApp webhook: template status update missing WABA id — template {TemplateId} event {Event}",
+                value.MessageTemplateId, value.Event);
             return;
         }
 
-        var resolved = await configResolver.ResolveTenantByWabaIdAsync(wabaId, ct);
+        var resolved = await configResolver.ResolveTenantByWabaIdAsync(wabaId, ct)
+            ?? await configResolver.ResolveTenantsByWabaIdAsync(wabaId, ct);
+
         if (resolved is null)
         {
             logger.LogWarning(
-                "WhatsApp webhook: no tenant mapped for WABA {WabaId} — dropping template status for {TemplateId} ({Event}/{Reason})",
-                wabaId, status.MessageTemplateId, status.Event, status.Reason);
+                "WhatsApp webhook: no tenant mapped for WABA {WabaId} — template {TemplateId} ({Event}/{Reason})",
+                wabaId, value.MessageTemplateId, value.Event, value.Reason);
             return;
         }
 
         logger.LogInformation(
             "WhatsApp webhook: template {TemplateId} event={Event} reason={Reason} tenant={TenantSlug}",
-            status.MessageTemplateId, status.Event, status.Reason, resolved.Value.TenantSlug);
+            value.MessageTemplateId, value.Event, value.Reason, resolved.Value.TenantSlug);
 
-        // Coarse eviction — list cache keys include filters; TTL also covers residual entries.
         await templateCache.InvalidateInsightsFlagAsync(resolved.Value.TenantSlug, ct);
     }
 
@@ -165,21 +156,19 @@ public static class WhatsAppWebhookEndpoints
         if (resolved is null)
         {
             logger.LogWarning(
-                "WhatsApp webhook: no tenant found for phone_number_id {PhoneNumberId} — " +
-                "dropping status update for message {MessageId}", phoneNumberId, status.Id);
+                "WhatsApp webhook: no tenant for phone_number_id {PhoneNumberId} — message {MessageId}",
+                phoneNumberId, status.Id);
             return;
         }
 
         var tenantSummary = await tenantStore.FindBySlugAsync(resolved.Value.TenantSlug, ct);
         if (tenantSummary is null) return;
 
-        var tenantId = tenantSummary.TenantId;
-        var activity = await activityRepository.FindByProviderMessageIdAsync(status.Id, tenantId, ct);
-
+        var activity = await activityRepository.FindByProviderMessageIdAsync(status.Id, tenantSummary.TenantId, ct);
         if (activity is null)
         {
             logger.LogInformation(
-                "WhatsApp webhook: no Activity found for message {MessageId} (tenant {TenantSlug})",
+                "WhatsApp webhook: no Activity for message {MessageId} (tenant {TenantSlug})",
                 status.Id, resolved.Value.TenantSlug);
             return;
         }
@@ -195,9 +184,7 @@ public static class WhatsAppWebhookEndpoints
 
         if (newStatus is null)
         {
-            logger.LogWarning(
-                "WhatsApp webhook: unrecognized status value '{Status}' for message {MessageId}",
-                status.Status, status.Id);
+            logger.LogWarning("WhatsApp webhook: unrecognized status '{Status}' for {MessageId}", status.Status, status.Id);
             return;
         }
 
@@ -208,9 +195,7 @@ public static class WhatsAppWebhookEndpoints
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex,
-                "WhatsApp webhook: failed to apply status '{Status}' to Activity for message {MessageId}",
-                status.Status, status.Id);
+            logger.LogWarning(ex, "WhatsApp webhook: failed to apply status '{Status}' for {MessageId}", status.Status, status.Id);
         }
     }
 
@@ -232,8 +217,8 @@ public static class WhatsAppWebhookEndpoints
         if (resolved is null)
         {
             logger.LogWarning(
-                "WhatsApp webhook: no tenant found for phone_number_id {PhoneNumberId} — " +
-                "dropping inbound message from {From}", phoneNumberId, message.From);
+                "WhatsApp webhook: no tenant for phone_number_id {PhoneNumberId} — from {From}",
+                phoneNumberId, message.From);
             return;
         }
 
@@ -254,8 +239,8 @@ public static class WhatsAppWebhookEndpoints
             if (!Enum.TryParse<RelatedEntityType>(match.EntityType, ignoreCase: true, out var relatedType))
             {
                 logger.LogWarning(
-                    "WhatsApp webhook: matched entity type '{EntityType}' is not a recognized " +
-                    "RelatedEntityType — dropping inbound message from {From}", match.EntityType, message.From);
+                    "WhatsApp webhook: unknown RelatedEntityType '{EntityType}' — from {From}",
+                    match.EntityType, message.From);
                 return;
             }
 
@@ -276,10 +261,6 @@ public static class WhatsAppWebhookEndpoints
                 createdByUserId: Guid.Empty);
 
             await activityRepository.AddAsync(activity, ct);
-
-            logger.LogInformation(
-                "WhatsApp webhook: inbound message from {From} matched {EntityType} {EntityId} — logged",
-                message.From, match.EntityType, match.EntityId);
         }
         else
         {
@@ -298,11 +279,6 @@ public static class WhatsAppWebhookEndpoints
                 providerMessageId: message.Id ?? string.Empty);
 
             await unmatchedMessageRepository.AddAsync(unmatched, ct);
-
-            logger.LogInformation(
-                "WhatsApp webhook: inbound message from {From} had {Count} CRM match(es) — " +
-                "filed to the unmatched review queue under Business Unit {BusinessUnitId}",
-                message.From, candidates.Count, businessUnitId);
         }
     }
 
@@ -315,9 +291,7 @@ public static class WhatsAppWebhookEndpoints
         var primary = businessUnits?.OrderBy(bu => bu.Name).FirstOrDefault();
         if (primary is null)
         {
-            logger.LogError(
-                "WhatsApp webhook: tenant {TenantId} has no active Business Units — using Guid.Empty",
-                tenantId);
+            logger.LogError("WhatsApp webhook: tenant {TenantId} has no BUs — Guid.Empty", tenantId);
             return Guid.Empty;
         }
 
@@ -346,8 +320,6 @@ public static class WhatsAppWebhookEndpoints
             Encoding.UTF8.GetBytes(computedHex), Encoding.UTF8.GetBytes(expectedHex.ToLowerInvariant()));
     }
 
-    // ── Wire DTOs ─────────────────────────────────────────────────────────────
-
     private sealed record WhatsAppWebhookPayload(
         [property: JsonPropertyName("object")] string? Object,
         [property: JsonPropertyName("entry")] IReadOnlyList<WhatsAppWebhookEntry>? Entry);
@@ -356,35 +328,21 @@ public static class WhatsAppWebhookEndpoints
         [property: JsonPropertyName("id")] string? Id,
         [property: JsonPropertyName("changes")] IReadOnlyList<WhatsAppWebhookChange>? Changes);
 
+    private sealed record WhatsAppWebhookChange(
+        [property: JsonPropertyName("value")] WhatsAppWebhookValue? Value,
+        [property: JsonPropertyName("field")] string? Field);
+
     /// <summary>
-    /// Polymorphic change: messages vs message_template_status_update use different value shapes.
-    /// System.Text.Json will bind whichever properties are present.
+    /// Unified value: messages webhook fields + template-status fields.
+    /// Unused properties stay null per field type.
     /// </summary>
-    private sealed class WhatsAppWebhookChange
-    {
-        [JsonPropertyName("field")]
-        public string? Field { get; set; }
-
-        [JsonPropertyName("value")]
-        public WhatsAppWebhookValue? Value { get; set; }
-
-        /// <summary>
-        /// When field is message_template_status_update, Meta puts template fields on value.
-        /// Bound from the same JSON object as Value via custom read — simplified: dual-bind via raw.
-        /// </summary>
-        [JsonPropertyName("value")]
-        public WhatsAppTemplateStatusValue? TemplateStatusValue { get; set; }
-    }
-
     private sealed record WhatsAppWebhookValue(
         [property: JsonPropertyName("messaging_product")] string? MessagingProduct,
         [property: JsonPropertyName("metadata")] WhatsAppMetadata? Metadata,
         [property: JsonPropertyName("contacts")] IReadOnlyList<WhatsAppContactProfile>? Contacts,
         [property: JsonPropertyName("messages")] IReadOnlyList<WhatsAppInboundMessage>? Messages,
-        [property: JsonPropertyName("statuses")] IReadOnlyList<WhatsAppStatusEntry>? Statuses);
-
-    /// <summary>message_template_status_update value payload (not the messages envelope).</summary>
-    private sealed record WhatsAppTemplateStatusValue(
+        [property: JsonPropertyName("statuses")] IReadOnlyList<WhatsAppStatusEntry>? Statuses,
+        // message_template_status_update
         [property: JsonPropertyName("message_template_id")] long? MessageTemplateId,
         [property: JsonPropertyName("message_template_name")] string? MessageTemplateName,
         [property: JsonPropertyName("message_template_language")] string? MessageTemplateLanguage,
