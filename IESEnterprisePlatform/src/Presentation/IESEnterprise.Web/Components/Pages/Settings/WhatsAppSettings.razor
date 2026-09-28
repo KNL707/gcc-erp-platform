@@ -86,7 +86,7 @@ else
                             <RadzenIcon Icon="@(config.IsConfigured ? "check_circle" : "info")"
                                         Style="@(config.IsConfigured ? "color:#16a34a" : "color:#f59e0b")" />
                             <RadzenStack Gap="0">
-                                <RadzenText TextStyle="TextStyle.Body1" class="rz-fw-bold">@config.BusinessUnitName</RadzenText>
+                                <RadzenText TextStyle="TextStyle.Body1" class="rz-fw-bold">@(config.BusinessUnitName ?? config.BusinessUnitId?.ToString() ?? "Business Unit")</RadzenText>
                                 <RadzenText TextStyle="TextStyle.Caption" class="rz-color-secondary">
                                     @config.PhoneNumberId
                                     @(string.IsNullOrWhiteSpace(config.WabaId) ? " · WABA not set" : $" · WABA {config.WabaId}")
@@ -136,25 +136,46 @@ else
         _loading = true;
         try
         {
-            var configsTask = Api.ListWhatsAppConfigsAsync(CurrentUser.TenantId.Value);
-            var businessUnitsTask = Api.ListBusinessUnitsForTenantAsync(CurrentUser.TenantId.Value);
-            await Task.WhenAll(configsTask, businessUnitsTask);
+            // WhatsApp config is required for this page.
+            // Business-unit list is best-effort: a 401 there must NOT blank the whole page
+            // (seen when /api/enterprise/business-units fails while /api/whatsapp-config succeeds).
+            IReadOnlyList<WhatsAppBusinessUnitConfigDto>? configs = null;
+            try
+            {
+                configs = await Api.ListWhatsAppConfigsAsync(CurrentUser.TenantId.Value);
+            }
+            catch (Exception ex)
+            {
+                Notifications.Notify(NotificationSeverity.Error, "Couldn't load WhatsApp settings", ex.Message);
+                _defaultConfig = null;
+                _businessUnitConfigs = new();
+                return;
+            }
 
-            var configs = configsTask.Result ?? new List<WhatsAppBusinessUnitConfigDto>();
-            _allBusinessUnits = (businessUnitsTask.Result ?? new List<BusinessUnitDto>())
-                .Where(bu => bu.IsActive)
-                .OrderBy(bu => bu.Name)
-                .ToList();
+            try
+            {
+                var bus = await Api.ListBusinessUnitsForTenantAsync(CurrentUser.TenantId.Value);
+                _allBusinessUnits = (bus ?? new List<BusinessUnitDto>())
+                    .Where(bu => bu.IsActive)
+                    .OrderBy(bu => bu.Name)
+                    .ToList();
+            }
+            catch
+            {
+                // Keep page usable: names/picker may be empty until enterprise list auth is fixed.
+                _allBusinessUnits = new();
+            }
 
+            var list = (configs ?? Array.Empty<WhatsAppBusinessUnitConfigDto>()).ToList();
             var businessUnitNamesById = _allBusinessUnits.ToDictionary(bu => bu.Id, bu => bu.Name);
-            configs = configs
+            list = list
                 .Select(c => c.BusinessUnitId is { } id && businessUnitNamesById.TryGetValue(id, out var name)
                     ? c with { BusinessUnitName = name }
                     : c)
                 .ToList();
 
-            _defaultConfig = configs.FirstOrDefault(c => c.BusinessUnitId is null);
-            _businessUnitConfigs = configs
+            _defaultConfig = list.FirstOrDefault(c => c.BusinessUnitId is null);
+            _businessUnitConfigs = list
                 .Where(c => c.BusinessUnitId is not null)
                 .OrderBy(c => c.BusinessUnitName)
                 .ToList();
