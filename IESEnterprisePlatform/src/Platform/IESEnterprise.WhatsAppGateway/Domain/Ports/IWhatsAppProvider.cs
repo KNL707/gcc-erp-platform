@@ -41,6 +41,7 @@ public interface IWhatsAppProvider
         string templateName,
         string languageCode,
         IReadOnlyList<string> bodyParameters,
+        string? headerImageLink = null,
         CancellationToken ct = default);
 
     /// <summary>

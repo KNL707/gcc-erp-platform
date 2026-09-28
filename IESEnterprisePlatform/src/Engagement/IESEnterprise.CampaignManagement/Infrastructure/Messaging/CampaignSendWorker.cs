@@ -400,6 +400,8 @@ public sealed class CampaignSendWorker(
 
             try
             {
+                var headerImageLink = configuration["WhatsAppGateway:DefaultHeaderImageUrl"];
+
                 var providerMessageId = await whatsAppProvider.SendTemplateMessageAsync(
                     tenantSlug,
                     campaign.BusinessUnitId,
@@ -407,6 +409,7 @@ public sealed class CampaignSendWorker(
                     template.TemplateName,
                     template.LanguageCode,
                     template.BodyParameters,
+                    headerImageLink,   // ← ADD
                     ct);
 
                 attempt.MarkSent();

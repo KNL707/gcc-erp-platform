@@ -63,7 +63,7 @@ public sealed class MetaWhatsAppBusinessProvider(
 
     public async Task<string> SendTemplateMessageAsync(
         string tenantSlug, Guid businessUnitId, string toPhoneE164, string templateName, string languageCode,
-        IReadOnlyList<string> bodyParameters, CancellationToken ct = default)
+        IReadOnlyList<string> bodyParameters, string? headerImageLink = null, CancellationToken ct = default)
     {
         var config = await configResolver.ResolveAsync(tenantSlug, businessUnitId, ct);
         var apiVersion = GraphApiVersion();
@@ -71,10 +71,24 @@ public sealed class MetaWhatsAppBusinessProvider(
 
         var requestUri = $"https://graph.facebook.com/{apiVersion}/{config.PhoneNumberId}/messages";
 
-        MetaTemplateComponent[]? components = bodyParameters.Count > 0
-            ? [new MetaTemplateComponent(
-                  "body",
-                  bodyParameters.Select(p => new MetaTemplateParameter("text", p)).ToArray())]
+        var componentList = new List<MetaTemplateComponent>();
+
+        if (!string.IsNullOrWhiteSpace(headerImageLink))
+        {
+            componentList.Add(new MetaTemplateComponent(
+                "header",
+                [new MetaTemplateParameter("image", Text: null, Image: new MetaMediaLink(headerImageLink))]));
+        }
+
+        if (bodyParameters.Count > 0)
+        {
+            componentList.Add(new MetaTemplateComponent(
+                "body",
+                bodyParameters.Select(p => new MetaTemplateParameter("text", p)).ToArray()));
+        }
+
+        MetaTemplateComponent[]? components = componentList.Count > 0
+            ? componentList.ToArray()
             : null;
 
         var payload = new MetaSendTemplateRequest(
@@ -429,8 +443,12 @@ public sealed class MetaWhatsAppBusinessProvider(
         [property: JsonPropertyName("parameters")] MetaTemplateParameter[] Parameters);
 
     private sealed record MetaTemplateParameter(
-        [property: JsonPropertyName("type")] string Type,
-        [property: JsonPropertyName("text")] string Text);
+    [property: JsonPropertyName("type")] string Type,
+    [property: JsonPropertyName("text")] string? Text = null,
+    [property: JsonPropertyName("image")] MetaMediaLink? Image = null);
+
+    private sealed record MetaMediaLink(
+        [property: JsonPropertyName("link")] string Link);
 
     private sealed record MetaSendMessageResponse(
         [property: JsonPropertyName("messages")] IReadOnlyList<MetaMessageIdEntry> Messages);

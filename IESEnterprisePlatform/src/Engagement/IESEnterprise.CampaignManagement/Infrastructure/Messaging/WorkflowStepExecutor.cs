@@ -346,6 +346,9 @@ public sealed class WorkflowStepExecutor(
         }
         try
         {
+            var headerImageLink =
+                payload.HeaderImageLink
+                ?? configuration["WhatsAppGateway:DefaultHeaderImageUrl"];
             var providerMessageId = await whatsAppProvider.SendTemplateMessageAsync(
                 tenantSlug,
                 evt.BusinessUnitId,
@@ -353,6 +356,7 @@ public sealed class WorkflowStepExecutor(
                 payload.TemplateName,
                 payload.LanguageCode,
                 payload.BodyParameters ?? [],
+                headerImageLink,
                 ct);
             logger.LogInformation(
                 "WorkflowStepExecutor: sent WhatsApp template '{TemplateName}' to {WhatsAppNumber} " +
@@ -415,7 +419,8 @@ public sealed class WorkflowStepExecutor(
     private sealed record WhatsAppStepPayload(
         string? TemplateName,
         string? LanguageCode,
-        List<string>? BodyParameters);
+        List<string>? BodyParameters,
+        string? HeaderImageLink);
 
     private sealed record AlertSdrStepPayload(
         string? Message,
