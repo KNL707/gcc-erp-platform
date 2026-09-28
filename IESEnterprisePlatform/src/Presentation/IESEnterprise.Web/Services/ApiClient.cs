@@ -822,8 +822,7 @@ public sealed class ApiClient
     /// SetTenantDefaultConfigAsync split on the gateway side.
     /// </summary>
     public Task SaveWhatsAppConfigAsync(
-    Guid tenantId, Guid? businessUnitId, string apiToken, string phoneNumberId,
-    string? wabaId = null, CancellationToken ct = default) =>
+    Guid tenantId, Guid? businessUnitId, string apiToken, string phoneNumberId, string? wabaId = null, CancellationToken ct = default) =>
     PostAsync("/api/whatsapp-config",
         new SaveWhatsAppConfigRequest(tenantId, businessUnitId, apiToken, phoneNumberId, wabaId), ct);
 
@@ -2033,6 +2032,8 @@ public sealed record LeadScoreSuggestionDto(
     int? DaysSinceLastActivity, int ActivityCount, bool HasEstimatedBudget, decimal? EstimatedBudget,
     string Priority, bool HasContactLinked, bool HasAccountLinked);
 
+
+
 // MULTI-NUMBER-PER-TENANT CHANGE (this session) — replaces the old
 // WhatsAppConfigStatusResponse (single number, tenant-only) and
 // SaveWhatsAppConfigRequest (same). BusinessUnitId = null represents the
@@ -2040,10 +2041,11 @@ public sealed record LeadScoreSuggestionDto(
 // mirrors the gateway's SetBusinessUnitConfigAsync vs.
 // SetTenantDefaultConfigAsync split.
 public sealed record WhatsAppBusinessUnitConfigDto(
-    Guid? BusinessUnitId, string? BusinessUnitName, bool IsConfigured, string? PhoneNumberId);
+    Guid? BusinessUnitId, string? BusinessUnitName, bool IsConfigured, string? PhoneNumberId, string? WabaId = null);
 public sealed record SaveWhatsAppConfigRequest(
     Guid TenantId, Guid? BusinessUnitId, string ApiToken, string PhoneNumberId, string? WabaId = null);
-public sealed record WhatsAppNumberEditorResult(Guid? BusinessUnitId, string PhoneNumberId, string ApiToken);
+public sealed record WhatsAppNumberEditorResult(Guid? BusinessUnitId, string PhoneNumberId, string ApiToken, string? WabaId = null);
+
 // Analytics columns (Delivered/Read Rate) deliberately excluded from this
 // list DTO — per the confirmed scope cut, those load on-demand per row,
 // not at list-render time (batched-call/rate-limit risk).
