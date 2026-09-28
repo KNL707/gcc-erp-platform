@@ -258,7 +258,7 @@ public sealed class CampaignSendWorker(
         if (campaign.Channel == CampaignChannel.WhatsApp)
         {
             await ProcessWhatsAppAttemptsAsync(
-                campaign, tenantSlug, whatsAppProvider, activityRepository, pendingAttempts, membersById, ct);
+                campaign, tenantSlug, whatsAppProvider, activityRepository, pendingAttempts, membersById, configuration, ct);
         }
         else
         {
@@ -372,6 +372,7 @@ public sealed class CampaignSendWorker(
         IActivityRepository activityRepository,
         List<CampaignSendAttempt> pendingAttempts,
         Dictionary<Guid, SegmentMember> membersById,
+        IConfiguration configuration,
         CancellationToken ct)
     {
         // Guarded defensively even though SingleSendCampaign.Create() already
@@ -409,7 +410,7 @@ public sealed class CampaignSendWorker(
                     template.TemplateName,
                     template.LanguageCode,
                     template.BodyParameters,
-                    headerImageLink,   // ← ADD
+                    headerImageLink,
                     ct);
 
                 attempt.MarkSent();
