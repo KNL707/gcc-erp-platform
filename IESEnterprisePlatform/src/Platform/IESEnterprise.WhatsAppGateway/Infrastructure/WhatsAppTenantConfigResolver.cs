@@ -180,10 +180,23 @@ public sealed class WhatsAppTenantConfigResolver(IKeyVaultService keyVault)
         var buPrefix = $"whatsapp--{tenantSlug}--";
         var buKeys = await keyVault.ListKeysByPrefixAsync(buPrefix, ct);
 
-        foreach (var key in buKeys.Where(k => k.EndsWith("--phone-number-id", StringComparison.Ordinal)))
+        // BU keys: whatsapp--{slug}--{guid}--phone-number-id
+        // Tenant default: whatsapp--{slug}--phone-number-id  (handled separately below)
+        // Parsing the default key with the BU range used to yield Substring length -2.
+        const string phoneSuffix = "--phone-number-id";
+        foreach (var key in buKeys.Where(k => k.EndsWith(phoneSuffix, StringComparison.Ordinal)))
         {
-            var middle = key[buPrefix.Length..^"--phone-number-id".Length];
-            if (!Guid.TryParse(middle, out var businessUnitId))
+            if (key.Length <= buPrefix.Length)
+                continue;
+
+            var withoutPrefix = key[buPrefix.Length..];
+
+            // Default form has no GUID segment — withoutPrefix is exactly "phone-number-id".
+            if (!withoutPrefix.EndsWith(phoneSuffix, StringComparison.Ordinal))
+                continue;
+
+            var middle = withoutPrefix[..^phoneSuffix.Length];
+            if (string.IsNullOrEmpty(middle) || !Guid.TryParse(middle, out var businessUnitId))
                 continue;
 
             var phoneNumberId = await keyVault.GetSecretAsync(key, ct);
