@@ -333,6 +333,7 @@ builder.Services.AddAuthorization(options =>
     options.FallbackPolicy = null;
 });
 
+
 builder.Services.AddOpenApi();
 builder.Services.AddHostedService<OpenIddictSeeder>();
 builder.Services.AddHostedService<DevTenantSeeder>();
