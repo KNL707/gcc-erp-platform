@@ -1,7 +1,7 @@
 using IESEnterprise.ActivityLog.Application.Commands;
-using IESEnterprise.ActivityLog.Application.Queries;
+using ActivityLogQueries = IESEnterprise.ActivityLog.Application.Queries;
 using IESEnterprise.CampaignManagement.Application.Commands;
-using IESEnterprise.CampaignManagement.Application.Queries;
+using CampaignQueries = IESEnterprise.CampaignManagement.Application.Queries;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
 
@@ -16,7 +16,7 @@ public static class WhatsAppConfigEndpoints
 
         group.MapGet("", async (Guid tenantId, ISender sender, CancellationToken ct) =>
         {
-            var result = await sender.Send(new ListWhatsAppConfigsQuery(tenantId), ct);
+            var result = await sender.Send(new ActivityLogQueries.ListWhatsAppConfigsQuery(tenantId), ct);
             return Results.Ok(result);
         });
 
@@ -40,19 +40,19 @@ public static class WhatsAppConfigEndpoints
             return Results.NoContent();
         });
 
-        // List — ActivityLog query → IWhatsAppTemplateGateway (canonical list path)
+        // List — ActivityLog only (IWhatsAppTemplateGateway)
         group.MapGet("/templates", async (
             [FromQuery] Guid tenantId, [FromQuery] Guid? businessUnitId,
             [FromQuery] string? afterCursor, [FromQuery] int pageSize,
             ISender sender, CancellationToken ct) =>
         {
             var result = await sender.Send(
-                new ListWhatsAppTemplatesQuery(tenantId, businessUnitId, afterCursor, pageSize == 0 ? 25 : pageSize), ct);
+                new ActivityLogQueries.ListWhatsAppTemplatesQuery(
+                    tenantId, businessUnitId, afterCursor, pageSize == 0 ? 25 : pageSize), ct);
             return Results.Ok(result);
         });
 
-        // Analytics — CampaignManagement query → IWhatsAppProvider.GetTemplateAnalyticsAsync
-        // (batch ≤10, cursor follow, 80008 retry, IsInsightsEnabled short-circuit)
+        // Analytics — CampaignManagement only (IWhatsAppProvider.GetTemplateAnalyticsAsync)
         group.MapGet("/templates/analytics", async (
             [FromQuery] Guid tenantId,
             [FromQuery] Guid businessUnitId,
@@ -68,7 +68,7 @@ public static class WhatsAppConfigEndpoints
                 : templateIds.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
             var result = await sender.Send(
-                new GetWhatsAppTemplateAnalyticsQuery(
+                new CampaignQueries.GetWhatsAppTemplateAnalyticsQuery(
                     tenantId, businessUnitId, start, end, ids, includePreviousPeriod), ct);
             return Results.Ok(result);
         });
@@ -76,7 +76,8 @@ public static class WhatsAppConfigEndpoints
         group.MapGet("/{tenantId:guid}/insights/status", async (
             Guid tenantId, ISender sender, CancellationToken ct) =>
         {
-            var result = await sender.Send(new GetWhatsAppInsightsStatusQuery(tenantId), ct);
+            var result = await sender.Send(
+                new CampaignQueries.GetWhatsAppInsightsStatusQuery(tenantId), ct);
             return Results.Ok(result);
         });
     }

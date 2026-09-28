@@ -10,36 +10,11 @@ using MediatR;
 
 namespace IESEnterprise.CampaignManagement.Application.Queries;
 
-/// <summary>
-/// List Meta message templates for the tenant/BU WABA.
-/// Permission: Campaigns:ViewTemplates (addendum — not Settings:ManageIntegrations).
-/// </summary>
-[Permission("Campaigns:ViewTemplates")]
-public sealed record ListWhatsAppTemplatesQuery(
-    Guid TenantId,
-    Guid BusinessUnitId,
-    string? Name = null,
-    string? NameOrContent = null,
-    string? Status = null,
-    string? AfterCursor = null,
-    int Limit = 50) : IRequest<ListWhatsAppTemplatesResult>;
-
-public sealed record ListWhatsAppTemplatesResult(
-    IReadOnlyList<WhatsAppTemplateDto> Templates,
-    string? NextCursor,
-    string? PreviousCursor);
-
-public sealed record WhatsAppTemplateDto(
-    string Id,
-    string Name,
-    string Status,
-    string Category,
-    string Language,
-    string? QualityScore);
+// NOTE: ListWhatsAppTemplatesQuery lives ONLY in ActivityLog (IWhatsAppTemplateGateway).
+// This file owns analytics + insights status only — avoids CS0104 ambiguous reference.
 
 /// <summary>
 /// Template analytics. Short-circuits when IsInsightsEnabled is false — never calls Meta.
-/// IncludePreviousPeriod doubles API load (v1 scope confirmed).
 /// </summary>
 [Permission("Campaigns:ViewTemplates")]
 public sealed record GetWhatsAppTemplateAnalyticsQuery(
@@ -69,47 +44,6 @@ public sealed record WhatsAppTemplateAnalyticsPointDto(
 public sealed record GetWhatsAppInsightsStatusQuery(Guid TenantId) : IRequest<WhatsAppInsightsStatusResult>;
 
 public sealed record WhatsAppInsightsStatusResult(bool IsInsightsEnabled);
-
-internal sealed class ListWhatsAppTemplatesHandler(
-    ITenantStore tenantStore,
-    IWhatsAppProvider provider,
-    WhatsAppTemplateCacheService cache) : IRequestHandler<ListWhatsAppTemplatesQuery, ListWhatsAppTemplatesResult>
-{
-    public async Task<ListWhatsAppTemplatesResult> Handle(
-        ListWhatsAppTemplatesQuery query, CancellationToken ct)
-    {
-        var tenant = await tenantStore.FindByIdAsync(new TenantId(query.TenantId), ct)
-            ?? throw new InvalidOperationException($"Tenant '{query.TenantId}' could not be resolved.");
-
-        var filterKey = $"{query.Name}|{query.NameOrContent}|{query.Status}|{query.Limit}";
-        var cacheKey = WhatsAppTemplateCacheService.ListKey(
-            tenant.Slug, query.BusinessUnitId, query.AfterCursor, filterKey);
-
-        var cached = await cache.GetAsync<ListWhatsAppTemplatesResult>(cacheKey, ct);
-        if (cached is not null)
-            return cached;
-
-        var page = await provider.ListMessageTemplatesAsync(
-            tenant.Slug,
-            query.BusinessUnitId,
-            new WhatsAppTemplateListFilter(
-                query.Name,
-                query.NameOrContent,
-                query.Status,
-                query.Limit),
-            query.AfterCursor,
-            ct);
-
-        var result = new ListWhatsAppTemplatesResult(
-            page.Templates.Select(t => new WhatsAppTemplateDto(
-                t.Id, t.Name, t.Status, t.Category, t.Language, t.QualityScore)).ToList(),
-            page.NextCursor,
-            page.PreviousCursor);
-
-        await cache.SetAsync(cacheKey, result, ct: ct);
-        return result;
-    }
-}
 
 internal sealed class GetWhatsAppTemplateAnalyticsHandler(
     ITenantStore tenantStore,
