@@ -3,10 +3,6 @@ using IESEnterprise.WhatsAppGateway.Domain;
 
 namespace IESEnterprise.WhatsAppGateway.Infrastructure;
 
-/// <summary>
-/// Credentials for a tenant/BU WhatsApp number.
-/// WabaId is required for message_templates list and template_analytics (TPL-1).
-/// </summary>
 public sealed record WhatsAppTenantConfig(
     string PhoneNumberId,
     string AccessToken,
@@ -14,7 +10,10 @@ public sealed record WhatsAppTenantConfig(
 
 /// <summary>
 /// Resolves tenant WhatsApp credentials via IKeyVaultService.
-/// Also stores IsInsightsEnabled as whatsapp--{slug}--insights-enabled = "true".
+/// Reverse maps:
+///   whatsapp-phonemap--{phoneNumberId} -&gt; {slug}|{buId|default}
+///   whatsapp-wabamap--{wabaId} -&gt; {slug}|{buId|default}  (template-status webhooks)
+/// Insights: whatsapp--{slug}--insights-enabled = "true"
 /// </summary>
 public sealed class WhatsAppTenantConfigResolver(IKeyVaultService keyVault)
 {
@@ -31,6 +30,7 @@ public sealed class WhatsAppTenantConfigResolver(IKeyVaultService keyVault)
         $"whatsapp--{tenantSlug}--{businessUnitId:D}--waba-id";
 
     private static string PhoneMapKey(string phoneNumberId) => $"whatsapp-phonemap--{phoneNumberId}";
+    private static string WabaMapKey(string wabaId) => $"whatsapp-wabamap--{wabaId}";
 
     public async Task<WhatsAppTenantConfig> ResolveAsync(
         string tenantSlug, Guid businessUnitId, CancellationToken ct = default)
@@ -73,9 +73,6 @@ public sealed class WhatsAppTenantConfigResolver(IKeyVaultService keyVault)
     public Task<string?> GetInsightsEnabledFlagAsync(string tenantSlug, CancellationToken ct = default) =>
         keyVault.GetSecretAsync(InsightsEnabledKey(tenantSlug), ct);
 
-    /// <summary>
-    /// Persist local IsInsightsEnabled. Only call after Meta enable succeeds.
-    /// </summary>
     public Task SetInsightsEnabledFlagAsync(string tenantSlug, bool enabled, CancellationToken ct = default) =>
         enabled
             ? keyVault.SetSecretAsync(InsightsEnabledKey(tenantSlug), "true", ct)
@@ -85,17 +82,27 @@ public sealed class WhatsAppTenantConfigResolver(IKeyVaultService keyVault)
         string phoneNumberId, CancellationToken ct = default)
     {
         var raw = await keyVault.GetSecretAsync(PhoneMapKey(phoneNumberId), ct);
-        if (string.IsNullOrWhiteSpace(raw))
+        return ParseMapValue(raw);
+    }
+
+    /// <summary>
+    /// Reverse lookup for message_template_status_update webhooks (entry.id = WABA id).
+    /// Returns a single mapping when present; one WABA is assumed owned by one tenant/BU config.
+    /// </summary>
+    public async Task<(string TenantSlug, Guid? BusinessUnitId)?> ResolveTenantByWabaIdAsync(
+        string wabaId, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(wabaId))
             return null;
 
-        var parts = raw.Split('|', 2);
-        var tenantSlug = parts[0];
-        Guid? businessUnitId = parts.Length > 1 && Guid.TryParse(parts[1], out var parsed)
-            ? parsed
-            : null;
-
-        return (tenantSlug, businessUnitId);
+        var raw = await keyVault.GetSecretAsync(WabaMapKey(wabaId), ct);
+        return ParseMapValue(raw);
     }
+
+    /// <summary>Alias used by some webhook drafts — same as ResolveTenantByWabaIdAsync.</summary>
+    public Task<(string TenantSlug, Guid? BusinessUnitId)?> ResolveTenantsByWabaIdAsync(
+        string wabaId, CancellationToken ct = default) =>
+        ResolveTenantByWabaIdAsync(wabaId, ct);
 
     public async Task SetBusinessUnitConfigAsync(
         string tenantSlug,
@@ -108,7 +115,11 @@ public sealed class WhatsAppTenantConfigResolver(IKeyVaultService keyVault)
         await keyVault.SetSecretAsync(BuTokenKey(tenantSlug, businessUnitId), accessToken, ct);
         await keyVault.SetSecretAsync(BuPhoneKey(tenantSlug, businessUnitId), phoneNumberId, ct);
         if (!string.IsNullOrWhiteSpace(wabaId))
+        {
             await keyVault.SetSecretAsync(BuWabaKey(tenantSlug, businessUnitId), wabaId, ct);
+            await keyVault.SetSecretAsync(WabaMapKey(wabaId), $"{tenantSlug}|{businessUnitId:D}", ct);
+        }
+
         await keyVault.SetSecretAsync(PhoneMapKey(phoneNumberId), $"{tenantSlug}|{businessUnitId:D}", ct);
     }
 
@@ -122,7 +133,11 @@ public sealed class WhatsAppTenantConfigResolver(IKeyVaultService keyVault)
         await keyVault.SetSecretAsync(LegacyTokenKey(tenantSlug), accessToken, ct);
         await keyVault.SetSecretAsync(LegacyPhoneKey(tenantSlug), phoneNumberId, ct);
         if (!string.IsNullOrWhiteSpace(wabaId))
+        {
             await keyVault.SetSecretAsync(LegacyWabaKey(tenantSlug), wabaId, ct);
+            await keyVault.SetSecretAsync(WabaMapKey(wabaId), $"{tenantSlug}|default", ct);
+        }
+
         await keyVault.SetSecretAsync(PhoneMapKey(phoneNumberId), $"{tenantSlug}|default", ct);
     }
 
@@ -130,6 +145,7 @@ public sealed class WhatsAppTenantConfigResolver(IKeyVaultService keyVault)
         string tenantSlug, Guid businessUnitId, CancellationToken ct = default)
     {
         var phoneNumberId = await keyVault.GetSecretAsync(BuPhoneKey(tenantSlug, businessUnitId), ct);
+        var wabaId = await keyVault.GetSecretAsync(BuWabaKey(tenantSlug, businessUnitId), ct);
 
         await keyVault.DeleteSecretAsync(BuTokenKey(tenantSlug, businessUnitId), ct);
         await keyVault.DeleteSecretAsync(BuPhoneKey(tenantSlug, businessUnitId), ct);
@@ -137,11 +153,14 @@ public sealed class WhatsAppTenantConfigResolver(IKeyVaultService keyVault)
 
         if (!string.IsNullOrWhiteSpace(phoneNumberId))
             await keyVault.DeleteSecretAsync(PhoneMapKey(phoneNumberId), ct);
+        if (!string.IsNullOrWhiteSpace(wabaId))
+            await keyVault.DeleteSecretAsync(WabaMapKey(wabaId), ct);
     }
 
     public async Task RemoveTenantDefaultConfigAsync(string tenantSlug, CancellationToken ct = default)
     {
         var phoneNumberId = await keyVault.GetSecretAsync(LegacyPhoneKey(tenantSlug), ct);
+        var wabaId = await keyVault.GetSecretAsync(LegacyWabaKey(tenantSlug), ct);
 
         await keyVault.DeleteSecretAsync(LegacyTokenKey(tenantSlug), ct);
         await keyVault.DeleteSecretAsync(LegacyPhoneKey(tenantSlug), ct);
@@ -149,6 +168,8 @@ public sealed class WhatsAppTenantConfigResolver(IKeyVaultService keyVault)
 
         if (!string.IsNullOrWhiteSpace(phoneNumberId))
             await keyVault.DeleteSecretAsync(PhoneMapKey(phoneNumberId), ct);
+        if (!string.IsNullOrWhiteSpace(wabaId))
+            await keyVault.DeleteSecretAsync(WabaMapKey(wabaId), ct);
     }
 
     public async Task<IReadOnlyList<(Guid? BusinessUnitId, string PhoneNumberId, string? WabaId)>> ListConfiguredNumbersAsync(
@@ -181,6 +202,20 @@ public sealed class WhatsAppTenantConfigResolver(IKeyVaultService keyVault)
         }
 
         return results;
+    }
+
+    private static (string TenantSlug, Guid? BusinessUnitId)? ParseMapValue(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return null;
+
+        var parts = raw.Split('|', 2);
+        var tenantSlug = parts[0];
+        Guid? businessUnitId = parts.Length > 1 && Guid.TryParse(parts[1], out var parsed)
+            ? parsed
+            : null;
+
+        return (tenantSlug, businessUnitId);
     }
 
     private static string? NullIfWhiteSpace(string? value) =>
