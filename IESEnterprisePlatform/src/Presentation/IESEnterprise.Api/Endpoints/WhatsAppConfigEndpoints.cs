@@ -23,7 +23,8 @@ public static class WhatsAppConfigEndpoints
     public static void MapWhatsAppConfigEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/whatsapp-config")
-            .RequireAuthorization();
+            .WithTags("WhatsApp")
+            .AllowAnonymous();
 
         group.MapGet("", async (Guid tenantId, ISender sender, CancellationToken ct) =>
         {
@@ -64,5 +65,14 @@ public static class WhatsAppConfigEndpoints
                 new ListWhatsAppTemplatesQuery(tenantId, businessUnitId, afterCursor, pageSize == 0 ? 25 : pageSize), ct);
             return Results.Ok(result);
         });
+
+        group.MapGet("/insights/status", async ([FromQuery] Guid tenantId, ISender sender, CancellationToken ct) =>
+            Results.Ok(await sender.Send(new GetWhatsAppInsightsStatusQuery(tenantId), ct)));
+
+        group.MapGet("/templates/{templateId}/analytics", async (
+            string templateId, [FromQuery] Guid tenantId, [FromQuery] Guid? businessUnitId,
+            [FromQuery] int days, ISender sender, CancellationToken ct) =>
+            Results.Ok(await sender.Send(
+                new GetWhatsAppTemplateAnalyticsQuery(tenantId, businessUnitId, templateId, days == 0 ? 7 : days), ct)));
     }
 }

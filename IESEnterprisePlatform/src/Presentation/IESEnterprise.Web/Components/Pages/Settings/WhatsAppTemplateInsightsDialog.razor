@@ -1,0 +1,111 @@
+@using IESEnterprise.Web.Services
+@inject ApiClient Api
+@inject DialogService Dialog
+
+<RadzenStack Gap="1rem" Style="min-width:560px;">
+    @if (_loading)
+    {
+        <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate" />
+    }
+    else if (_error is not null)
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Danger" ShowIcon="true" AllowClose="false">@_error</RadzenAlert>
+    }
+    else if (!_enabled)
+    {
+        @* Legal copy is INTERIM — addendum §3/§4 decision #9: Legal/Compliance must sign off before this ships to a real tenant. *@
+        <RadzenAlert AlertStyle="AlertStyle.Warning" ShowIcon="true" AllowClose="false">
+            Enabling template insights is <b>permanent and cannot be reversed</b>. It also allows Meta to track
+            link clicks and collect anonymized chat data for this WhatsApp Business Account.
+        </RadzenAlert>
+        <RadzenCheckBox @bind-Value="_consent" Name="consent" />
+        <RadzenLabel Text="I understand this is irreversible and I am authorised to enable it." Component="consent" />
+        <RadzenButton Text="Enable insights" Disabled="@(!_consent || _busy)" Click="EnableAsync" />
+    }
+    else
+    {
+        <RadzenSelectBar @bind-Value="_days" TValue="int" Change="@(_ => LoadAsync())">
+            <Items>
+                <RadzenSelectBarItem Text="7 days" Value="7" />
+                <RadzenSelectBarItem Text="14 days" Value="14" />
+                <RadzenSelectBarItem Text="30 days" Value="30" />
+                <RadzenSelectBarItem Text="90 days" Value="90" />
+            </Items>
+        </RadzenSelectBar>
+
+        @if (_data is not null)
+        {
+            @if (_data.ReadClickWindowLimited)
+            {
+                <RadzenAlert AlertStyle="AlertStyle.Info" ShowIcon="true" AllowClose="false">
+                    Read and click counts reflect only the most recent 7 days of each message. Sent and delivered are accurate for the full range.
+                </RadzenAlert>
+            }
+            <RadzenRow Gap="1rem">
+                <RadzenColumn Size="3"><RadzenText TextStyle="TextStyle.Overline">Sent</RadzenText><RadzenText TextStyle="TextStyle.H5">@_data.Sent</RadzenText></RadzenColumn>
+                <RadzenColumn Size="3"><RadzenText TextStyle="TextStyle.Overline">Delivered</RadzenText><RadzenText TextStyle="TextStyle.H5">@_data.Delivered (@Pct(_data.Delivered, _data.Sent))</RadzenText></RadzenColumn>
+                <RadzenColumn Size="3"><RadzenText TextStyle="TextStyle.Overline">Read</RadzenText><RadzenText TextStyle="TextStyle.H5">@_data.Read (@Pct(_data.Read, _data.Delivered))</RadzenText></RadzenColumn>
+                <RadzenColumn Size="3"><RadzenText TextStyle="TextStyle.Overline">Clicked</RadzenText><RadzenText TextStyle="TextStyle.H5">@_data.Clicked</RadzenText></RadzenColumn>
+            </RadzenRow>
+            <RadzenDataGrid Data="_data.Daily" TItem="WhatsAppInsightsDailyDto" AllowPaging="false" Style="max-height:280px;">
+                <Columns>
+                    <RadzenDataGridColumn TItem="WhatsAppInsightsDailyDto" Property="Date" Title="Date" FormatString="{0:dd MMM}" />
+                    <RadzenDataGridColumn TItem="WhatsAppInsightsDailyDto" Property="Sent" Title="Sent" />
+                    <RadzenDataGridColumn TItem="WhatsAppInsightsDailyDto" Property="Delivered" Title="Delivered" />
+                    <RadzenDataGridColumn TItem="WhatsAppInsightsDailyDto" Property="Read" Title="Read" />
+                    <RadzenDataGridColumn TItem="WhatsAppInsightsDailyDto" Property="Clicked" Title="Clicked" />
+                </Columns>
+            </RadzenDataGrid>
+        }
+    }
+</RadzenStack>
+
+@code {
+    [Parameter] public Guid TenantId { get; set; }
+    [Parameter] public Guid BusinessUnitId { get; set; }
+    [Parameter] public string TemplateId { get; set; } = "";
+
+    private bool _loading = true, _enabled, _consent, _busy;
+    private string? _error;
+    private int _days = 7;
+    private WhatsAppInsightsDto? _data;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await base.OnInitializedAsync();
+        try
+        {
+            _enabled = (await Api.GetWhatsAppInsightsStatusAsync(TenantId))?.Enabled ?? false;
+            if (_enabled) await LoadAsync();
+        }
+        catch (Exception ex) { _error = ex.Message; }
+        _loading = false;
+    }
+
+    private async Task EnableAsync()
+    {
+        _busy = true;
+        try
+        {
+            // Local flag is set server-side only after Meta confirms (addendum §3 TPL-3).
+            await Api.EnableWhatsAppInsightsAsync(TenantId, BusinessUnitId);
+            _enabled = true;
+            await LoadAsync();
+        }
+        catch (Exception ex) { _error = $"Could not enable insights: {ex.Message}"; }
+        _busy = false;
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _error = null;
+            _data = await Api.GetWhatsAppInsightsAsync(
+                TenantId, BusinessUnitId == Guid.Empty ? null : BusinessUnitId, TemplateId, _days);
+        }
+        catch (Exception ex) { _error = $"Failed to load insights: {ex.Message}"; }
+    }
+
+    private static string Pct(long n, long d) => d == 0 ? "—" : $"{n * 100.0 / d:0.#}%";
+}

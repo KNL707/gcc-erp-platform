@@ -107,6 +107,7 @@ internal sealed class ListWhatsAppTemplatesHandler(
             page.PreviousCursor);
 
         await cache.SetAsync(cacheKey, result, ct: ct);
+        await cache.TrackListKeyAsync(tenant.Slug, cacheKey, ct);
         return result;
     }
 }
@@ -169,6 +170,7 @@ internal sealed class GetWhatsAppTemplateAnalyticsHandler(
             PreviousPeriod: previous);
 
         await cache.SetAsync(cacheKey, result, ct: ct);
+        await cache.TrackAnalyticsKeyAsync(tenant.Slug, ids, cacheKey, ct);
         return result;
     }
 

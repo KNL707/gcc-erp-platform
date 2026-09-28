@@ -822,9 +822,46 @@ public sealed class ApiClient
     /// SetTenantDefaultConfigAsync split on the gateway side.
     /// </summary>
     public Task SaveWhatsAppConfigAsync(
-        Guid tenantId, Guid? businessUnitId, string apiToken, string phoneNumberId, CancellationToken ct = default) =>
-        PostAsync("/api/whatsapp-config",
-            new SaveWhatsAppConfigRequest(tenantId, businessUnitId, apiToken, phoneNumberId), ct);
+    Guid tenantId, Guid? businessUnitId, string apiToken, string phoneNumberId,
+    string? wabaId = null, CancellationToken ct = default) =>
+    PostAsync("/api/whatsapp-config",
+        new SaveWhatsAppConfigRequest(tenantId, businessUnitId, apiToken, phoneNumberId, wabaId), ct);
+
+    /// <summary>
+    /// nameFilter is accepted here but NOT wired into WhatsAppTemplates.razor's
+    /// UI yet — search stays disabled pending the technical spike confirming
+    /// whether Meta's name/name_or_content filter is exact-match or prefix
+    /// (flagged repeatedly in the earlier review, never resolved). The
+    /// parameter exists so the contract doesn't need to change again once that
+    /// spike lands — only the UI's disabled state does.
+    /// </summary>
+    public Task<PagedWhatsAppTemplatesDto?> ListWhatsAppTemplatesAsync(
+        Guid tenantId, string? afterCursor = null, string? nameFilter = null,
+        int pageSize = 25, CancellationToken ct = default)
+    {
+        var qs = BuildQueryString(
+            ("tenantId", tenantId.ToString()),
+            ("pageSize", pageSize.ToString()),
+            ("afterCursor", afterCursor),
+            ("nameFilter", nameFilter));
+        return GetAsync<PagedWhatsAppTemplatesDto>($"/api/whatsapp/templates{qs}", ct);
+    }
+
+    public Task EnableWhatsAppInsightsAsync(
+    Guid tenantId, Guid businessUnitId, CancellationToken ct = default) =>
+    PostAsync<object>(
+        $"/api/whatsapp-config/{tenantId}/insights/enable?businessUnitId={businessUnitId}&consentConfirmed=true",
+        new { }, ct);
+    public Task<WhatsAppInsightsStatusDto?> GetWhatsAppInsightsStatusAsync(
+    Guid tenantId, CancellationToken ct = default) =>
+    GetAsync<WhatsAppInsightsStatusDto>($"/api/whatsapp-config/insights/status?tenantId={tenantId}", ct);
+
+    public Task<WhatsAppInsightsDto?> GetWhatsAppInsightsAsync(
+        Guid tenantId, Guid? businessUnitId, string templateId, int days, CancellationToken ct = default) =>
+        GetAsync<WhatsAppInsightsDto>(
+            $"/api/whatsapp-config/templates/{Uri.EscapeDataString(templateId)}/analytics"
+            + BuildQueryString(("tenantId", tenantId.ToString()), ("businessUnitId", businessUnitId?.ToString()),
+                               ("days", days.ToString())), ct);
 
     /// <summary>
     /// Removes the number configured for a specific Business Unit (that BU
@@ -2005,8 +2042,20 @@ public sealed record LeadScoreSuggestionDto(
 public sealed record WhatsAppBusinessUnitConfigDto(
     Guid? BusinessUnitId, string? BusinessUnitName, bool IsConfigured, string? PhoneNumberId);
 public sealed record SaveWhatsAppConfigRequest(
-    Guid TenantId, Guid? BusinessUnitId, string ApiToken, string PhoneNumberId);
+    Guid TenantId, Guid? BusinessUnitId, string ApiToken, string PhoneNumberId, string? WabaId = null);
 public sealed record WhatsAppNumberEditorResult(Guid? BusinessUnitId, string PhoneNumberId, string ApiToken);
+// Analytics columns (Delivered/Read Rate) deliberately excluded from this
+// list DTO — per the confirmed scope cut, those load on-demand per row,
+// not at list-render time (batched-call/rate-limit risk).
+public sealed record WhatsAppTemplateSummaryDto(string Name, string Language, string Category, string Status);
+
+public sealed record PagedWhatsAppTemplatesDto(IReadOnlyList<WhatsAppTemplateSummaryDto> Items, string? NextCursor);
+
+public sealed record WhatsAppInsightsStatusDto(bool Enabled);
+public sealed record WhatsAppInsightsDailyDto(DateOnly Date, long Sent, long Delivered, long Read, long Clicked);
+public sealed record WhatsAppInsightsDto(
+    bool InsightsEnabled, int Days, long Sent, long Delivered, long Read, long Clicked,
+    IReadOnlyList<WhatsAppInsightsDailyDto> Daily, bool ReadClickWindowLimited);
 
 public sealed record CreateContactApiRequest(
     Guid TenantId, Guid BusinessUnitId, string FirstName, string LastName,

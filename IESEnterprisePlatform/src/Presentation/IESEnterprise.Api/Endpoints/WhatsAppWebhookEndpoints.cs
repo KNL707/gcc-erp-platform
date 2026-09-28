@@ -1,14 +1,15 @@
-﻿using System.Security.Cryptography;
-using System.Text;
-using System.Text.Json.Serialization;
-using IESEnterprise.ActivityLog.Domain.Aggregates;
+﻿using IESEnterprise.ActivityLog.Domain.Aggregates;
 using IESEnterprise.ActivityLog.Domain.Ports.Repositories;
 using IESEnterprise.ActivityLog.Domain.ValueObjects;
-using WhatsAppMessageStatus = IESEnterprise.ActivityLog.Domain.ValueObjects.WhatsAppMessageStatus;
+using IESEnterprise.CampaignManagement.Application.Services;
 using IESEnterprise.Platform.Multitenancy;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using IESEnterprise.WhatsAppGateway.Infrastructure;
 using Microsoft.AspNetCore.Mvc;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json.Serialization;
+using WhatsAppMessageStatus = IESEnterprise.ActivityLog.Domain.ValueObjects.WhatsAppMessageStatus;
 
 namespace IESEnterprise.Api.Endpoints;
 
@@ -99,6 +100,11 @@ public static class WhatsAppWebhookEndpoints
             {
                 foreach (var change in entry.Changes ?? [])
                 {
+                    if (change.Field == "message_template_status_update")
+                    {
+                        await HandleTemplateStatusUpdateAsync(entry.Id, change.Value, configResolver, templateCache, logger, ct);
+                        continue;
+                    }
                     if (change.Field != "messages" || change.Value?.Metadata?.PhoneNumberId is not { } phoneNumberId)
                         continue;
 
@@ -117,6 +123,34 @@ public static class WhatsAppWebhookEndpoints
         }).WithName("ReceiveWhatsAppWebhook");
 
         return app;
+    }
+
+    private static async Task HandleTemplateStatusUpdateAsync(
+    string? wabaId,
+    WhatsAppWebhookValue? value,
+    WhatsAppTenantConfigResolver configResolver,
+    WhatsAppTemplateCacheService cache,
+    ILogger logger,
+    CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(wabaId) || value?.MessageTemplateId is not { } templateId)
+            return;
+
+        var tenants = await configResolver.ResolveTenantsByWabaIdAsync(wabaId, ct);
+        if (tenants.Count == 0)
+        {
+            logger.LogWarning(
+                "WhatsApp webhook: no tenant mapped to WABA {WabaId} — template {TemplateId} " +
+                "status change not evicted (cache self-clears within 15 min)", wabaId, templateId);
+            return;
+        }
+
+        foreach (var slug in tenants.Select(t => t.TenantSlug).Distinct())
+            await cache.InvalidateTemplateAsync(slug, templateId.ToString(), ct);
+
+        logger.LogInformation(
+            "WhatsApp webhook: template {TemplateId} → {Event}{Reason}; cache evicted",
+            templateId, value.Event, value.Reason is null ? "" : $" ({value.Reason})");
     }
 
     private static async Task HandleStatusUpdateAsync(
@@ -377,7 +411,10 @@ public static class WhatsAppWebhookEndpoints
 
     private sealed record WhatsAppWebhookChange(
         [property: JsonPropertyName("value")] WhatsAppWebhookValue? Value,
-        [property: JsonPropertyName("field")] string? Field);
+        [property: JsonPropertyName("field")] string? Field,
+        [property: JsonPropertyName("event")] string? Event,
+        [property: JsonPropertyName("message_template_id")] long? MessageTemplateId,
+        [property: JsonPropertyName("reason")] string? Reason);
 
     private sealed record WhatsAppWebhookValue(
         [property: JsonPropertyName("messaging_product")] string? MessagingProduct,

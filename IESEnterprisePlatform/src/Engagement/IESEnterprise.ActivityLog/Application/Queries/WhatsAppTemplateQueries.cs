@@ -1,4 +1,4 @@
-ï»¿using IESEnterprise.Platform.Multitenancy;
+using IESEnterprise.Platform.Multitenancy;
 using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using IESEnterprise.WhatsAppGateway.Infrastructure;
@@ -6,7 +6,7 @@ using MediatR;
 
 namespace IESEnterprise.ActivityLog.Application.Queries;
 
-// Addendum Â§3 TPL-3 â€” dedicated read permission, do not reuse
+// Addendum §3 TPL-3 — dedicated read permission, do not reuse
 // Settings:ManageIntegrations for viewing.
 [Permission("Campaigns:ViewTemplates")]
 public sealed record ListWhatsAppTemplatesQuery(
@@ -44,11 +44,11 @@ internal sealed class ListWhatsAppTemplatesHandler(
         // Guid.Empty is safe here: ResolveAsync's internal chain checks
         // BU-specific keys first (a Guid.Empty-keyed secret will never
         // exist), then falls through to the tenant-default (Legacy*) keys
-        // â€” same effective result as "no BU" was meant to produce.
+        // — same effective result as "no BU" was meant to produce.
         var effectiveBusinessUnitId = query.BusinessUnitId ?? Guid.Empty;
 
         // Throws WhatsAppTenantNotConfiguredException (no config at all) or
-        // WhatsAppGatewayException (config exists but no WABA ID) â€” both are
+        // WhatsAppGatewayException (config exists but no WABA ID) — both are
         // this resolver's own domain exceptions; not re-wrapped here.
         var config = await configResolver.ResolveWithWabaAsync(tenant.Slug, effectiveBusinessUnitId, ct);
 
@@ -59,5 +59,23 @@ internal sealed class ListWhatsAppTemplatesHandler(
             result.Items.Select(t => new WhatsAppTemplateDto(t.Id, t.Name, t.Category, t.Language, t.Status)).ToList(),
             result.NextCursor,
             result.PreviousCursor);
+    }
+}
+
+public sealed record WhatsAppInsightsStatusDto(bool Enabled);
+
+[Permission("Campaigns:ViewTemplates")]
+public sealed record GetWhatsAppInsightsStatusQuery(Guid TenantId) : IRequest<WhatsAppInsightsStatusDto>;
+
+internal sealed class GetWhatsAppInsightsStatusHandler(
+    ITenantStore tenantStore, WhatsAppTenantConfigResolver resolver)
+    : IRequestHandler<GetWhatsAppInsightsStatusQuery, WhatsAppInsightsStatusDto>
+{
+    public async Task<WhatsAppInsightsStatusDto> Handle(GetWhatsAppInsightsStatusQuery q, CancellationToken ct)
+    {
+        var tenant = await tenantStore.FindByIdAsync(new TenantId(q.TenantId), ct)
+            ?? throw new InvalidOperationException($"Tenant '{q.TenantId}' could not be resolved.");
+        return new WhatsAppInsightsStatusDto(string.Equals(
+            await resolver.GetInsightsEnabledFlagAsync(tenant.Slug, ct), "true", StringComparison.OrdinalIgnoreCase));
     }
 }

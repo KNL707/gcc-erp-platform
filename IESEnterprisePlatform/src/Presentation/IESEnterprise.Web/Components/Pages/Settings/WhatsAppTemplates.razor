@@ -1,8 +1,9 @@
-ï»¿@page "/settings/whatsapp-templates"
+@page "/settings/whatsapp-templates"
 @attribute [Authorize]
 @inherits IESEnterprise.Web.Components.TenantAwareComponentBase
 @using IESEnterprise.Web.Services
 @inject ApiClient Api
+@inject DialogService Dialog
 
 <PageTitle>WhatsApp Templates</PageTitle>
 
@@ -17,7 +18,7 @@
         </RadzenStack>
     </RadzenStack>
 
-    @* Search intentionally omitted â€” addendum Â§3 TPL-4: name-filter match
+    @* Search intentionally omitted — addendum §3 TPL-4: name-filter match
        behavior (exact vs. substring) is unverified against Meta's docs
        (item 7). Do not add search here until the spike resolves it. *@
 
@@ -44,8 +45,14 @@
                         <RadzenBadge BadgeStyle="@StatusBadgeStyle(t.Status)" Text="@t.Status" />
                     </Template>
                 </RadzenDataGridColumn>
-                @* Delivered/Read Rate columns deliberately NOT here â€”
-                   addendum Â§3 TPL-4: analytics load per-row on click/expand
+                <RadzenDataGridColumn TItem="WhatsAppTemplateDto" Title="" Width="120px" Sortable="false">
+                    <Template Context="t">
+                        <RadzenButton Text="Insights" Icon="insights" Size="ButtonSize.Small"
+                                      ButtonStyle="ButtonStyle.Light" Click="@(() => OpenInsights(t))" />
+                    </Template>
+                </RadzenDataGridColumn>
+                @* Delivered/Read Rate columns deliberately NOT here —
+                   addendum §3 TPL-4: analytics load per-row on click/expand
                    only, never in the root grid. That's TPL-5's screen. *@
             </Columns>
         </RadzenDataGrid>
@@ -71,7 +78,7 @@
     // Meta's cursor pagination only reliably supports one step back via
     // its own "before" token; to support Back across more than one hop
     // without relying on that, keep our own visited-cursor stack and pop
-    // it. Deliberate simplification â€” flagging rather than guessing that
+    // it. Deliberate simplification — flagging rather than guessing that
     // Meta's "before" token alone is sufficient across N pages.
     private readonly Stack<string?> _cursorStack = new();
 
@@ -83,10 +90,10 @@
         _errorMessage = null;
         try
         {
-            // ASSUMED semantics â€” passing null businessUnitId falls back to
+            // ASSUMED semantics — passing null businessUnitId falls back to
             // the tenant-default WhatsApp config per SaveWhatsAppConfigCommand's
             // own BusinessUnitId? shape. Passing the active BU explicitly
-            // here instead â€” confirm this is the intended behavior (BU-scoped
+            // here instead — confirm this is the intended behavior (BU-scoped
             // override vs. always-tenant-default) before relying on it.
             _page = await Api.ListWhatsAppTemplatesAsync(
                 TenantId, BusinessUnitId == Guid.Empty ? null : BusinessUnitId, afterCursor);

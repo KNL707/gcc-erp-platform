@@ -1,20 +1,20 @@
-ï»¿using System.Net.Http.Json;
+using System.Net.Http.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
 
 namespace IESEnterprise.WhatsAppGateway.Infrastructure;
 
 /// <summary>
-/// TPL-1 (list-template portion only) â€” Meta Graph API client for the
+/// TPL-1 (list-template portion only) — Meta Graph API client for the
 /// /message_templates list edge. Does NOT cover template_analytics
-/// (separate edge, â‰¤10-ID batching, is_enabled_for_insights gating) â€”
+/// (separate edge, =10-ID batching, is_enabled_for_insights gating) —
 /// that's TPL-5's concern, not needed for TPL-4's grid.
 ///
-/// ASSUMED â€” no existing WhatsAppGateway HTTP client file was sent this
+/// ASSUMED — no existing WhatsAppGateway HTTP client file was sent this
 /// session. HttpClient wiring below follows ApiClient.cs's confirmed
 /// pattern (named client via IHttpClientFactory, auth header per-request).
 /// If this project already has a named Meta HttpClient registration under
-/// a different name, replace HttpClientName below â€” do not register a
+/// a different name, replace HttpClientName below — do not register a
 /// second one.
 /// </summary>
 public interface IWhatsAppTemplateGateway
@@ -33,7 +33,7 @@ public sealed record WhatsAppTemplateSummary(
     string Id,
     string Name,
     string Category,   // MARKETING | UTILITY | AUTHENTICATION
-    string Language,   // e.g. "en_US" â€” NOT "en"; this exact mismatch is
+    string Language,   // e.g. "en_US" — NOT "en"; this exact mismatch is
                        // cited in the addendum as a prior real incident
     string Status);     // APPROVED | PENDING | REJECTED | ...
 
@@ -41,9 +41,9 @@ public sealed class MetaWhatsAppTemplateGateway(
     IHttpClientFactory httpClientFactory,
     ILogger<MetaWhatsAppTemplateGateway> logger) : IWhatsAppTemplateGateway
 {
-    // ASSUMED â€” name invented, no existing registration confirmed.
+    // ASSUMED — name invented, no existing registration confirmed.
     private const string HttpClientName = "meta-graph";
-    // ASSUMED â€” pin to whatever this Meta App is actually configured
+    // ASSUMED — pin to whatever this Meta App is actually configured
     // against; not confirmed from any file this session.
     private const string GraphApiVersion = "v21.0";
 
@@ -54,9 +54,9 @@ public sealed class MetaWhatsAppTemplateGateway(
         var http = httpClientFactory.CreateClient(HttpClientName);
         http.BaseAddress ??= new Uri($"https://graph.facebook.com/{GraphApiVersion}/");
 
-        // Endpoint shape per addendum Â§2 item 1 â€” GET /<WABA_ID>/message_templates,
+        // Endpoint shape per addendum §2 item 1 — GET /<WABA_ID>/message_templates,
         // NOT the dotted ?fields=X.start().end() filter syntax used by sibling
-        // analytics edges. Cursor param is "after", confirmed Â§2 item 10.
+        // analytics edges. Cursor param is "after", confirmed §2 item 10.
         var url = $"{wabaId}/message_templates?fields=id,name,category,language,status&limit={limit}"
                  + (string.IsNullOrEmpty(afterCursor) ? "" : $"&after={Uri.EscapeDataString(afterCursor)}");
 
@@ -75,10 +75,10 @@ public sealed class MetaWhatsAppTemplateGateway(
             PreviousCursor: payload.Paging?.Cursors?.Before);
     }
 
-    // Addendum Â§2 item 9 / Â§3 TPL-1 â€” 80008 is the one documented failure
+    // Addendum §2 item 9 / §3 TPL-1 — 80008 is the one documented failure
     // mode Meta confirms happens but never quantifies (no published
     // per-app ceiling). One retry, fixed 2s backoff. Deliberately simple
-    // pending the spike's real findings on this app's actual tier â€” NOT
+    // pending the spike's real findings on this app's actual tier — NOT
     // a final retry policy.
     private async Task<HttpResponseMessage> SendWithRetryOn80008Async(
         HttpClient http, HttpRequestMessage request, CancellationToken ct)
@@ -89,7 +89,7 @@ public sealed class MetaWhatsAppTemplateGateway(
         var body = await response.Content.ReadAsStringAsync(ct);
         if (!body.Contains("\"code\":80008")) return response;
 
-        logger.LogWarning("Meta Graph API rate limit (80008) â€” retrying once after backoff");
+        logger.LogWarning("Meta Graph API rate limit (80008) — retrying once after backoff");
         await Task.Delay(TimeSpan.FromSeconds(2), ct);
 
         using var retry = new HttpRequestMessage(request.Method, request.RequestUri);
