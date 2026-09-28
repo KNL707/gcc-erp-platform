@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
@@ -547,6 +546,3 @@ public sealed class MetaWhatsAppBusinessProvider(
         public long? Clicked { get; set; }
     }
 }
-=======
-PLACEHOLDER_META
->>>>>>> b991d52328d924551c195519852eac07a6918407

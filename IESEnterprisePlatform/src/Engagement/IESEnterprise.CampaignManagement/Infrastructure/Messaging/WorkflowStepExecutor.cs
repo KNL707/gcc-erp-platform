@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 ﻿using System.Text.Json;
 using IESEnterprise.ActivityLog.Domain.Aggregates;
 using IESEnterprise.ActivityLog.Domain.Ports.Repositories;
@@ -453,6 +452,4 @@ public sealed class WorkflowStepExecutor(
 // stub services need to resolve, all of which are registered without
 // per-request state.
 // ===========================================================================
-=======
-PLACEHOLDER_WORKFLOW
->>>>>>> b991d52328d924551c195519852eac07a6918407
+

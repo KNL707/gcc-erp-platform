@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 ﻿using IESEnterprise.ActivityLog.Domain.Aggregates;
 using IESEnterprise.ActivityLog.Domain.Ports.Repositories;
 using IESEnterprise.ActivityLog.Domain.ValueObjects;
@@ -542,6 +541,3 @@ public sealed class CampaignSendWorker(
         public bool IsResolved => true;
     }
 }
-=======
-PLACEHOLDER_WORKER
->>>>>>> b991d52328d924551c195519852eac07a6918407
