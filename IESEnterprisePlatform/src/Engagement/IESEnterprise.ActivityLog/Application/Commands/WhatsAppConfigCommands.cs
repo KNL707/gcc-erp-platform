@@ -29,15 +29,16 @@ internal sealed class SaveWhatsAppConfigHandler(
         var tenant = await tenantStore.FindByIdAsync(tenantId, ct)
             ?? throw new InvalidOperationException($"Tenant '{command.TenantId}' could not be resolved.");
 
+        // WabaId is required for templates/analytics; may be null only for send-only setups.
         if (command.BusinessUnitId is { } businessUnitId)
         {
             await configResolver.SetBusinessUnitConfigAsync(
-                tenant.Slug, businessUnitId, command.PhoneNumberId, command.ApiToken, command.PhoneNumberId, ct);
+                tenant.Slug, businessUnitId, command.PhoneNumberId, command.ApiToken, command.WabaId, ct);
         }
         else
         {
             await configResolver.SetTenantDefaultConfigAsync(
-                tenant.Slug, command.PhoneNumberId, command.ApiToken, command.PhoneNumberId, ct);
+                tenant.Slug, command.PhoneNumberId, command.ApiToken, command.WabaId, ct);
         }
     }
 }
