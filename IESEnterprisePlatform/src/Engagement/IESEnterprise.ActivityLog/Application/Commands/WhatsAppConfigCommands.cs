@@ -29,6 +29,7 @@ internal sealed class SaveWhatsAppConfigHandler(
         var tenant = await tenantStore.FindByIdAsync(tenantId, ct)
             ?? throw new InvalidOperationException($"Tenant '{command.TenantId}' could not be resolved.");
 
+        // WabaId is required for templates/analytics; may be null only for send-only setups.
         if (command.BusinessUnitId is { } businessUnitId)
         {
             await configResolver.SetBusinessUnitConfigAsync(

@@ -1,20 +1,3 @@
-﻿@* NEW COMPONENT (this session) — extracted out of WhatsAppSettings.razor's
-   old inline form so the same add/edit UI can be reused for both the
-   tenant-default entry and every per-Business-Unit entry, instead of
-   duplicating the form markup once per case.
-
-   ASSUMPTION FLAGGED, NOT CONFIRMED: this assumes DialogService.OpenAsync<T>
-   with a Dictionary<string,object> parameter bag is how modal dialogs are
-   opened elsewhere in this codebase (standard Radzen pattern) — no example
-   of an existing dialog component was available in the files reviewed so
-   far to confirm the exact convention (e.g. whether dialogs here return a
-   typed result via DialogService.Close(result), or use some other
-   callback/EventCallback pattern instead). If this project uses a
-   different convention, the OpenAsync call in WhatsAppSettings.razor and
-   this file's DialogService.Close(...) calls are the only two places that
-   need to change to match it — the validation/guard logic below is
-   convention-independent. *@
-
 @using IESEnterprise.Web.Services
 @inject DialogService DialogService
 
@@ -50,6 +33,14 @@
         </RadzenFormField>
         <RadzenRequiredValidator Component="PhoneNumberId" Text="Phone Number ID is required." />
 
+        <RadzenFormField Text="WhatsApp Business Account ID (WABA ID)" Style="width:100%">
+            <RadzenTextBox @bind-Value="@_form.WabaId" Name="WabaId" />
+        </RadzenFormField>
+        <RadzenText TextStyle="TextStyle.Caption" class="rz-color-secondary">
+            Required for template list and analytics. Meta for Developers → your App → WhatsApp → API Setup
+            (or Business Manager → WhatsApp Accounts). Numeric ID, not the phone number ID.
+        </RadzenText>
+
         <RadzenFormField Text="@(IsConfigured ? "New API Access Token (leave blank to keep current)" : "API Access Token")"
                          Style="width:100%">
             <RadzenPassword @bind-Value="@_form.ApiToken" Name="ApiToken" />
@@ -60,15 +51,15 @@
         }
 
         <RadzenText TextStyle="TextStyle.Caption" class="rz-color-secondary">
-            Find both values in Meta for Developers → your App → WhatsApp → API Setup.
+            Phone Number ID and API token: Meta for Developers → your App → WhatsApp → API Setup.
+            Prefer a permanent System User token in production (default UI token expires ~24h).
         </RadzenText>
 
         @if (_blankTokenOnUpdateError)
         {
             <RadzenAlert AlertStyle="AlertStyle.Danger" Variant="Variant.Flat">
                 Enter a new API token, or this save would erase the existing one. Updating only the Phone
-                Number ID without also re-entering the token is not supported yet — a known gap in the
-                backend command, not this form (carried over from the original single-number design).
+                Number ID without also re-entering the token is not supported yet.
             </RadzenAlert>
         }
 
@@ -82,6 +73,7 @@
 @code {
     [Parameter] public bool IsConfigured { get; set; }
     [Parameter] public string CurrentPhoneNumberId { get; set; } = string.Empty;
+    [Parameter] public string CurrentWabaId { get; set; } = string.Empty;
     [Parameter] public Guid? FixedBusinessUnitId { get; set; }
     [Parameter] public string? FixedBusinessUnitName { get; set; }
     [Parameter] public bool OfferBusinessUnitPicker { get; set; }
@@ -94,6 +86,7 @@
     protected override void OnInitialized()
     {
         _form.PhoneNumberId = CurrentPhoneNumberId;
+        _form.WabaId = CurrentWabaId;
         _selectedBusinessUnitId = FixedBusinessUnitId;
     }
 
@@ -101,9 +94,6 @@
     {
         _blankTokenOnUpdateError = false;
 
-        // Same guard as the original single-number form: if already
-        // configured and the admin left ApiToken blank, don't silently
-        // send an empty token that would overwrite a working one.
         if (IsConfigured && string.IsNullOrWhiteSpace(_form.ApiToken))
         {
             _blankTokenOnUpdateError = true;
@@ -112,12 +102,17 @@
 
         var businessUnitId = OfferBusinessUnitPicker ? _selectedBusinessUnitId : FixedBusinessUnitId;
 
-        DialogService.Close(new WhatsAppNumberEditorResult(businessUnitId, _form.PhoneNumberId, _form.ApiToken));
+        DialogService.Close(new WhatsAppNumberEditorResult(
+            businessUnitId,
+            _form.PhoneNumberId,
+            _form.ApiToken,
+            string.IsNullOrWhiteSpace(_form.WabaId) ? null : _form.WabaId.Trim()));
     }
 
     private sealed class WhatsAppNumberEditorFormModel
     {
         public string PhoneNumberId { get; set; } = string.Empty;
+        public string WabaId { get; set; } = string.Empty;
         public string ApiToken { get; set; } = string.Empty;
     }
 }
