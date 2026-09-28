@@ -39,7 +39,8 @@ builder.Services.AddScoped<BearerTokenAccessor>();
 builder.Services.AddScoped<ICurrentUserContext>(sp =>
     new BlazorCurrentUserContext(
         sp.GetRequiredService<AuthenticationStateProvider>(),
-        sp.GetRequiredService<BearerTokenAccessor>()));
+        sp.GetRequiredService<BearerTokenAccessor>(),
+        sp.GetRequiredService<TenantSlugAccessor>()));
 
 builder.Services.AddScoped<IESEnterprise.Web.Services.EnterpriseContext>();
 
