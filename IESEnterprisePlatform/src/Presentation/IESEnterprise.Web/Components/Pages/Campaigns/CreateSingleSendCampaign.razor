@@ -82,9 +82,6 @@
                     </ChildContent>
                 </RadzenFieldset>
             }
-            <RadzenCheckBox @bind-Value="_isAbTest" Name="abTest" Disabled="@(_channel == "WhatsApp")"
-                            Change="@((bool v) => OnAbTestToggled(v))" />
-
             <RadzenFormField Text="Audience Segment" Variant="Variant.Outlined">
                 <RadzenDropDown @bind-Value="_segmentId"
                                 Data="_segments"
@@ -133,6 +130,8 @@
                                   Style="width:100%;" />
             </RadzenFormField>
 
+            @if (_channel != "WhatsApp")
+            {
             @* ── A/B toggle ───────────────────────────────────────────────────── *@
             <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
                 <RadzenCheckBox @bind-Value="_isAbTest" Name="abTest"
@@ -203,6 +202,7 @@
                         </RadzenFormField>
                     </RadzenStack>
                 </RadzenFieldset>
+            }
             }
 
             <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
@@ -329,7 +329,24 @@
 
     private void OnChannelChanged(object value)
     {
-        if (_channel == "WhatsApp") _isAbTest = false;
+        _showRatioWarning = false;
+        if (_channel == "WhatsApp")
+        {
+            // Clear email-only state so nothing stale is submitted.
+            _isAbTest = false;
+            _variantATemplateId = Guid.Empty;
+            _variantBTemplateId = Guid.Empty;
+            _variantALabel = "Variant A";
+            _variantBLabel = "Variant B";
+            _variantASplitRatio = 1.0m;
+            _variantBSplitRatio = 0.5m;
+            if (string.IsNullOrWhiteSpace(_waLanguageCode)) _waLanguageCode = "en_US";
+        }
+        else
+        {
+            _waTemplateName = string.Empty;
+            _waBodyParameters = [];
+        }
     }
 
     private async Task SaveAsync(bool schedule = false, bool sendNow = false)
@@ -347,16 +364,24 @@
             return;
         }
 
-        if (_variantATemplateId == Guid.Empty)
+        if (_channel != "WhatsApp" && _variantATemplateId == Guid.Empty)
         {
             Notifications.Notify(NotificationSeverity.Warning, "Validation", "Please select an email template for Variant A.");
             return;
         }
 
-        if (_channel == "WhatsApp" && string.IsNullOrWhiteSpace(_waTemplateName))
+        if (_channel == "WhatsApp")
         {
-            Notifications.Notify(NotificationSeverity.Warning, "Validation", "WhatsApp template name is required.");
-            return;
+            if (string.IsNullOrWhiteSpace(_waTemplateName))
+            {
+                Notifications.Notify(NotificationSeverity.Warning, "Validation", "WhatsApp template name is required.");
+                return;
+            }
+            if (string.IsNullOrWhiteSpace(_waLanguageCode))
+            {
+                Notifications.Notify(NotificationSeverity.Warning, "Validation", "WhatsApp language code is required.");
+                return;
+            }
         }
 
         // A/B ratio validation — ratios must sum to exactly 1.0
@@ -389,7 +414,7 @@
             // campaign's id — the same call the detail page's "Schedule" action uses.
             Guid newCampaignId;
 
-            if (_isAbTest)
+            if (_isAbTest && _channel != "WhatsApp")
             {
                 newCampaignId = await Api.CreateAbTestCampaignAsync(new IESEnterprise.Web.Services.CreateAbTestCampaignRequest(
                     UserContext.TenantId.Value, ActiveBusinessUnitId, _name, _segmentId,
@@ -400,7 +425,9 @@
             {
                 newCampaignId = await Api.CreateSingleSendCampaignAsync(new IESEnterprise.Web.Services.CreateSingleSendCampaignRequest(
                     UserContext.TenantId.Value, ActiveBusinessUnitId, _name, _segmentId,
-                    _variantATemplateId.ToString(), _variantASplitRatio, _variantALabel,
+                    _channel == "WhatsApp" ? string.Empty : _variantATemplateId.ToString(),
+                    _channel == "WhatsApp" ? 1.0m : _variantASplitRatio,
+                    _channel == "WhatsApp" ? string.Empty : _variantALabel,
                     _channel, _waTemplateName, _waLanguageCode, _waBodyParameters));
             }
 

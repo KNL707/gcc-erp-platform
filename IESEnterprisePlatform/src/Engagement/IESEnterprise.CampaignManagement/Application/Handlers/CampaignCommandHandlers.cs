@@ -53,7 +53,10 @@ internal sealed class CreateSingleSendCampaignHandler(ISingleSendCampaignReposit
         if (!Enum.TryParse<CampaignChannel>(cmd.Channel, ignoreCase: true, out var channel))
             throw new CampaignDomainException($"'{cmd.Channel}' is not a valid campaign channel.");
 
-        var variantA = new EmailVariant(cmd.VariantATemplateId, cmd.VariantASplitRatio, cmd.VariantALabel);
+        // WhatsApp campaigns carry no email variant.
+        EmailVariant? variantA = channel == CampaignChannel.WhatsApp
+            ? null
+            : new EmailVariant(cmd.VariantATemplateId, cmd.VariantASplitRatio, cmd.VariantALabel);
 
         WhatsAppTemplateVariant? whatsAppTemplate = channel == CampaignChannel.WhatsApp
             ? new WhatsAppTemplateVariant(

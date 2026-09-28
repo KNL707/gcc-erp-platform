@@ -245,7 +245,9 @@ public sealed class SingleSendCampaign : AggregateRoot<SingleSendCampaignId>
     Guid businessUnitId,
     string name,
     Guid segmentId,
-    EmailVariant variantA,
+    // Nullable: a WhatsApp campaign has no email variant. Required (enforced
+    // below) when channel == Email.
+    EmailVariant? variantA,
     // WA-2 — appended at the end, optional, rule 5.24. Existing callers
     // (CreateSingleSendCampaignHandler etc.) keep compiling unchanged.
     CampaignChannel channel = CampaignChannel.Email,
@@ -264,6 +266,9 @@ public sealed class SingleSendCampaign : AggregateRoot<SingleSendCampaignId>
         if (channel == CampaignChannel.WhatsApp && whatsAppTemplate is null)
             throw new CampaignDomainException(
                 "A WhatsApp template must be provided when Channel is WhatsApp.");
+        if (channel == CampaignChannel.Email && variantA is null)
+            throw new CampaignDomainException(
+                "An email variant (template) must be provided when Channel is Email.");
 
         var campaign = new SingleSendCampaign
         {
