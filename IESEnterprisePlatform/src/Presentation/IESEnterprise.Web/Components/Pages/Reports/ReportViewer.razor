@@ -99,7 +99,7 @@
     private readonly Dictionary<string, string> _filterValues = new();
     private readonly Dictionary<string, DateTime?> _dateValues = new();
 
-    protected override async Task OnTenantReadyAsync()
+    protected override async Task OnTenantLoadAsync()
     {
         await LoadDefinitionAsync();
     }
