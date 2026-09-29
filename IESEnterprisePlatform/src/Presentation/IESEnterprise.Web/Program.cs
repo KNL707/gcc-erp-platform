@@ -107,15 +107,14 @@ builder.Services.AddHttpClient("api", (sp, client) =>
     options.Retry.Delay = TimeSpan.FromSeconds(5);
 });
 
-builder.Services.AddScoped<ApiClient>();
 // RPT-D — report client reuses the named "api" HttpClient
-builder.Services.AddScoped(sp =>
-{
-    var factory = sp.GetRequiredService<IHttpClientFactory>();
-    return new ReportApiClient(factory.CreateClient("api"));
-});
+// RPT-D — report client reuses the named "api" HttpClient
+builder.Services.AddScoped(sp => new ReportApiClient(
+    sp.GetRequiredService<IHttpClientFactory>().CreateClient("api"),
+    sp.GetRequiredService<TenantSlugAccessor>(),
+    sp.GetRequiredService<BearerTokenAccessor>()));
 
-
+builder.Services.AddScoped<ApiClient>();
 
 // ── Cookie + OpenIddict Client authentication ─────────────────────────────────
 var serverStartTime = DateTimeOffset.UtcNow;
