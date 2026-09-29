@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <OutputType>Library</OutputType>
+    <RootNamespace>IESEnterprise.Reporting.Abstractions</RootNamespace>
+    <AssemblyName>IESEnterprise.Reporting.Abstractions</AssemblyName>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <!--
+    RPT-0 contract freeze.
+    This project must remain free of EF Core, ASP.NET Core, MassTransit,
+    and any other infrastructure packages. Architecture tests enforce this.
+  -->
+
+</Project>
