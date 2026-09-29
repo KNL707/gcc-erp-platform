@@ -52,10 +52,10 @@ public sealed class MetaWhatsAppBusinessProvider(
             logger.LogWarning(
                 "WhatsApp send failed for tenant {TenantSlug}, BU {BusinessUnitId}: {StatusCode} {Body}",
                 tenantSlug, businessUnitId, response.StatusCode, errorBody);
+
             throw new WhatsAppGatewayException(
                 $"Meta WhatsApp Cloud API rejected the send for tenant '{tenantSlug}' " +
-                $"(business unit '{businessUnitId}') ({(int)response.StatusCode} {response.StatusCode}). " +
-                "See logs for the response body.");
+                $"(business unit '{businessUnitId}'): {ExtractMetaErrorMessage(errorBody)}");
         }
 
         return await ParseMessageIdResponseAsync(response, tenantSlug, ct);
@@ -109,8 +109,7 @@ public sealed class MetaWhatsAppBusinessProvider(
                 tenantSlug, businessUnitId, templateName, languageCode, response.StatusCode, errorBody);
             throw new WhatsAppGatewayException(
                 $"Meta WhatsApp Cloud API rejected the template send ('{templateName}', '{languageCode}') " +
-                $"for tenant '{tenantSlug}' (business unit '{businessUnitId}') " +
-                $"({(int)response.StatusCode} {response.StatusCode}). See logs for the full response.");
+                $"for tenant '{tenantSlug}' (business unit '{businessUnitId}'): {ExtractMetaErrorMessage(errorBody)}");
         }
 
         return await ParseMessageIdResponseAsync(response, tenantSlug, ct);
@@ -164,7 +163,7 @@ public sealed class MetaWhatsAppBusinessProvider(
                 tenantSlug, businessUnitId, response.StatusCode, errorBody);
             throw new WhatsAppGatewayException(
                 $"Meta rejected message_templates list for tenant '{tenantSlug}' " +
-                $"({(int)response.StatusCode}). See logs.");
+                $"(business unit '{businessUnitId}'): {ExtractMetaErrorMessage(errorBody)}");
         }
 
         var page = await response.Content.ReadFromJsonAsync<MetaTemplateListResponse>(JsonOptions, ct)
@@ -256,7 +255,7 @@ public sealed class MetaWhatsAppBusinessProvider(
                 tenantSlug, businessUnitId, response.StatusCode, errorBody);
             throw new WhatsAppGatewayException(
                 $"Meta rejected is_enabled_for_insights for tenant '{tenantSlug}' " +
-                $"({(int)response.StatusCode}). See logs.");
+                $"(business unit '{businessUnitId}'): {ExtractMetaErrorMessage(errorBody)}");
         }
     }
 
@@ -306,7 +305,7 @@ public sealed class MetaWhatsAppBusinessProvider(
                     tenantSlug, businessUnitId, response.StatusCode, errorBody);
                 throw new WhatsAppGatewayException(
                     $"Meta rejected template_analytics for tenant '{tenantSlug}' " +
-                    $"({(int)response.StatusCode}). See logs.");
+                    $"(business unit '{businessUnitId}'): {ExtractMetaErrorMessage(errorBody)}");
             }
 
             var payload = await response.Content.ReadFromJsonAsync<MetaTemplateAnalyticsEnvelope>(JsonOptions, ct)
@@ -411,6 +410,32 @@ public sealed class MetaWhatsAppBusinessProvider(
         return result.Messages.FirstOrDefault()?.Id
             ?? throw new WhatsAppGatewayException(
                 $"Meta's response for tenant '{tenantSlug}' contained no message ID.");
+    }
+
+    private static string ExtractMetaErrorMessage(string errorBody)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(errorBody);
+            if (doc.RootElement.TryGetProperty("error", out var err))
+            {
+                var userMsg = err.TryGetProperty("error_user_msg", out var um) ? um.GetString() : null;
+                var message = err.TryGetProperty("message", out var m) ? m.GetString() : null;
+                var code = err.TryGetProperty("code", out var c) && c.TryGetInt32(out var codeVal) ? codeVal : (int?)null;
+                var subcode = err.TryGetProperty("error_subcode", out var sc) && sc.TryGetInt32(out var subVal) ? subVal : (int?)null;
+
+                var text = !string.IsNullOrWhiteSpace(userMsg) ? userMsg
+                         : !string.IsNullOrWhiteSpace(message) ? message
+                         : "Meta rejected the request with no message.";
+
+                return code is not null
+                    ? $"{text} (code {code}{(subcode is not null ? $", subcode {subcode}" : "")})"
+                    : text;
+            }
+        }
+        catch (JsonException) { /* not Meta's usual error shape — fall through */ }
+
+        return errorBody.Length > 300 ? errorBody[..300] + "…" : errorBody;
     }
 
     // ── Wire DTOs ─────────────────────────────────────────────────────────

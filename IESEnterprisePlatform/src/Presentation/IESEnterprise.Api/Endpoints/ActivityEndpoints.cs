@@ -2,6 +2,7 @@
 using IESEnterprise.ActivityLog.Application.Queries;
 using IESEnterprise.ActivityLog.Domain.Exceptions;
 using IESEnterprise.SalesManagement.Application.Commands;
+using IESEnterprise.WhatsAppGateway.Domain;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
 
@@ -125,19 +126,22 @@ public static class ActivityEndpoints
                     req.ToPhoneE164, req.Body, req.SentByUserId), ct);
                 return Results.Created($"/api/activities/{id}", id);
             }
+            catch (WhatsAppTenantNotConfiguredException ex)
+            {
+                // Distinct from a generic gateway failure — UI can show
+                // "WhatsApp isn't set up for your workspace yet" specifically.
+                return Results.BadRequest(new { errors = new[] { ex.Message } });
+            }
+            catch (WhatsAppGatewayException ex)
+            {
+                // Now carries Meta's actual error text (see ExtractMetaErrorMessage
+                // in MetaWhatsAppBusinessProvider) instead of "see logs".
+                return Results.BadRequest(new { errors = new[] { ex.Message } });
+            }
             catch (ActivityDomainException ex)
             {
                 return Results.BadRequest(new { errors = new[] { ex.Message } });
             }
-            // NOTE: WhatsAppTenantNotConfiguredException (thrown by
-            // SendWhatsAppMessageHandler, re-thrown deliberately unwrapped
-            // per its own comment) is NOT caught here — it will currently
-            // surface as an unhandled 500, not a clean 400. If the UI needs
-            // to distinguish "tenant has no WhatsApp config" from a generic
-            // failure, add a second catch block for that specific type. Not
-            // added here because I haven't seen that exception's actual
-            // type/namespace confirmed — check WhatsAppGateway's exception
-            // types before wiring this, don't guess the catch clause.
         }).WithName("SendWhatsAppMessage");
 
         // =====================================================================
@@ -225,7 +229,7 @@ public static class ActivityEndpoints
 
         group.MapGet("/my-tasks", async (
         [FromQuery] Guid tenantId,
-        [FromQuery] Guid businessUnitId,   
+        [FromQuery] Guid businessUnitId,
         [FromQuery] Guid userId,
         IMediator mediator, CancellationToken ct) =>
         {
