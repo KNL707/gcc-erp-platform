@@ -34,6 +34,9 @@ using IESEnterprise.SecurityAndAccess.Application.Ports;
 using IESEnterprise.SecurityAndAccess.Application.Queries;
 using IESEnterprise.SecurityAndAccess.Infrastructure.DependencyInjection;
 using IESEnterprise.SecurityAndAccess.Infrastructure.Services;
+using IESEnterprise.Reporting;
+using IESEnterprise.Reporting.Dummy;
+using IESEnterprise.Reporting.Infrastructure;
 using MassTransit;
 using MediatR;
 using Microsoft.AspNetCore.Authentication;
@@ -58,6 +61,10 @@ builder.Services.AddScoped<ICurrentUser, HttpContextCurrentUser>();
 builder.Services.AddScoped<IOutboxDispatcher, MassTransitOutboxDispatcher>();
 builder.Services.AddMemoryCache();
 builder.Services.AddWhatsAppDistributedCache(builder.Configuration); // TPL-2
+// Reporting (RPT-C)
+builder.Services.AddReporting();
+builder.Services.AddReportingInfrastructure();
+builder.Services.AddReport<DummyLeadPipelineDefinition, DummyLeadPipelineHandler>();
 // ── MediatR ───────────────────────────────────────────────────────────────────
 builder.Services.AddMediatR(cfg =>
 {
@@ -524,10 +531,7 @@ app.MapTenantAdminSetupEndpoints();
 app.MapEnterpriseEndpoints();
 app.MapProvisioningEndpoints();
 app.MapCampaignEndpoints();
-app.MapEmailTrackingEndpoints(); // anonymous — hit by external mail-client image
-                                 // requests, no tenant header available (see
-                                 // EmailTrackingEndpoints.cs); route is
-                                 // /track/open/{tenantSlug}/{attemptId:guid}
+app.MapEmailTrackingEndpoints(); 
 app.MapCrmEndpoints();
 app.MapActivityEndpoints();
 app.MapWhatsAppWebhookEndpoints();
@@ -540,6 +544,7 @@ app.MapWorkspaceLookupEndpoints();
 app.MapAccessRequestEndpoints();
 app.MapAiWorkflowEndpoints();
 app.MapWhatsAppUnmatchedEndpoints();
+app.MapReportEndpoints();
 // ── GET /connect/authorize ────────────────────────────────────────────────────
 app.MapGet("/connect/authorize", async (HttpContext ctx) =>
 {
