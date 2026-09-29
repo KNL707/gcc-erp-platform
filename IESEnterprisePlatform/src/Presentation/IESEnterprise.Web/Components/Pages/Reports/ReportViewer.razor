@@ -13,11 +13,11 @@
     <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center">
         <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" AlignItems="AlignItems.Center">
             <RadzenButton Icon="arrow_back" ButtonStyle="ButtonStyle.Light" Click="@(() => Nav.NavigateTo("/reports"))" />
-            <RadzenText TextStyle="H4">@(_definition?.Title ?? Key)</RadzenText>
+            <RadzenText TextStyle="TextStyle.H4">@(_definition?.Title ?? Key)</RadzenText>
         </RadzenStack>
         <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem">
             <RadzenButton Text="Run" Icon="play_arrow" ButtonStyle="ButtonStyle.Primary" Click="RunAsync" Disabled="_busy" />
-            <RadzenSplitButton Text="Export" Icon="download" Click="@(args => ExportAsync(args.Item.Value?.ToString() ?? "xlsx"))" Disabled="_busy">
+            <RadzenSplitButton Text="Export" Icon="download" Click="OnExportClick" Disabled="_busy">
                 <ChildContent>
                     <RadzenSplitButtonItem Text="Excel (xlsx)" Value="xlsx" Icon="grid_on" />
                     <RadzenSplitButtonItem Text="CSV" Value="csv" Icon="description" />
@@ -29,7 +29,7 @@
 
     @if (_error is not null)
     {
-        <RadzenAlert AlertStyle="AlertStyle.Danger" Variant="Variant.Flat" Text="_error" />
+        <RadzenAlert AlertStyle="AlertStyle.Danger" Variant="Variant.Flat" Text="@_error" />
     }
 
     @if (_definition is not null)
@@ -64,23 +64,23 @@
 
         @if (_result is not null)
         {
-            <RadzenDataGrid Data="@_result.Rows" TItem="Dictionary<string, object?>"
+            <RadzenDataGrid Data="@_rows" TItem="Dictionary<string, object>"
                             AllowPaging="true" PageSize="@_pageSize" Count="@_result.TotalCount"
                             AllowSorting="false" Density="Density.Compact">
                 <Columns>
                     @foreach (var col in _definition.Columns)
                     {
-                        <RadzenDataGridColumn TItem="Dictionary<string, object?>"
+                        <RadzenDataGridColumn TItem="Dictionary<string, object>"
                                               Title="@col.Header"
                                               Property="@col.Field">
                             <Template Context="row">
-                                @(row.TryGetValue(col.Field, out var v) ? v : null)
+                                @(row.TryGetValue(col.Field, out var v) ? v : "")
                             </Template>
                         </RadzenDataGridColumn>
                     }
                 </Columns>
             </RadzenDataGrid>
-            <RadzenText TextStyle="Caption" class="rz-text-secondary">
+            <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary">
                 @_result.TotalCount row(s) · generated @_result.GeneratedAt.ToLocalTime().ToString("g")
             </RadzenText>
         }
@@ -92,6 +92,7 @@
 
     private ReportCatalogItemDto? _definition;
     private ReportResultDto? _result;
+    private List<Dictionary<string, object>> _rows = new();
     private bool _busy;
     private bool _allMyBus;
     private string? _error;
@@ -151,7 +152,6 @@
             SortBy: null,
             Desc: false);
     }
-
     private async Task RunAsync()
     {
         if (_definition is null) return;
@@ -159,7 +159,17 @@
         _error = null;
         try
         {
-            _result = await Reports.RunAsync(Key, BuildRequest());
+            var result = await Reports.RunAsync(Key, BuildRequest());
+            if (result is null)
+            {
+                _error = "The report returned no data.";
+                return;
+            }
+
+            _result = result;
+            _rows = result.Rows
+                .Select(r => r.ToDictionary(kv => kv.Key, kv => kv.Value ?? (object)string.Empty))
+                .ToList();
         }
         catch (Exception ex)
         {
@@ -170,6 +180,10 @@
             _busy = false;
         }
     }
+
+    // args is the clicked item; null when the main "Export" button itself is clicked
+    private Task OnExportClick(RadzenSplitButtonItem? item)
+        => ExportAsync(item?.Value?.ToString() ?? "xlsx");
 
     private async Task ExportAsync(string format)
     {

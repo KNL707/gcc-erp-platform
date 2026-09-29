@@ -1,12 +1,13 @@
+using DocumentFormat.OpenXml.Office2016.Drawing.ChartDrawing;
 using FluentValidation;
 using IESEnterprise.ActivityLog.Infrastructure.DependencyInjection;
 using IESEnterprise.AiOrchestration.Infrastructure.DependencyInjection;
 using IESEnterprise.Api.Auth;
 using IESEnterprise.Api.Endpoints;
+using IESEnterprise.Api.Infrastructure;
 using IESEnterprise.Api.Messaging;
 using IESEnterprise.Api.Seed;
 using IESEnterprise.Api.Services.Ai;
-using IESEnterprise.Api.Infrastructure;
 using IESEnterprise.AuditLog.Infrastructure.DependencyInjection;
 using IESEnterprise.AuditLog.Infrastructure.Messaging;
 using IESEnterprise.CampaignManagement.Infrastructure.DependencyInjection;
@@ -28,15 +29,17 @@ using IESEnterprise.Platform.Provisioning.Infrastructure.DependencyInjection;
 using IESEnterprise.Platform.Provisioning.Infrastructure.Messaging;
 using IESEnterprise.Platform.Provisioning.Infrastructure.Persistence;
 using IESEnterprise.Platform.Provisioning.Infrastructure.Persistence.Outbox;
+using IESEnterprise.Reporting;
+using IESEnterprise.Reporting.Abstractions;
+using IESEnterprise.Reporting.Crm;
+using IESEnterprise.Reporting.Infrastructure;
 using IESEnterprise.SalesManagement.Infrastructure.DependencyInjection;
 using IESEnterprise.SecurityAndAccess.Application.Commands;
 using IESEnterprise.SecurityAndAccess.Application.Ports;
 using IESEnterprise.SecurityAndAccess.Application.Queries;
 using IESEnterprise.SecurityAndAccess.Infrastructure.DependencyInjection;
 using IESEnterprise.SecurityAndAccess.Infrastructure.Services;
-using IESEnterprise.Reporting;
-using IESEnterprise.Reporting.Dummy;
-using IESEnterprise.Reporting.Infrastructure;
+using IESEnterprise.WhatsAppGateway.Infrastructure.DependencyInjection;
 using MassTransit;
 using MediatR;
 using Microsoft.AspNetCore.Authentication;
@@ -49,7 +52,6 @@ using OpenIddict.Server.AspNetCore;
 using Polly;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
-using IESEnterprise.WhatsAppGateway.Infrastructure.DependencyInjection;
 
 
 
@@ -64,7 +66,7 @@ builder.Services.AddWhatsAppDistributedCache(builder.Configuration); // TPL-2
 // Reporting (RPT-C)
 builder.Services.AddReporting();
 builder.Services.AddReportingInfrastructure();
-builder.Services.AddReport<DummyLeadPipelineDefinition, DummyLeadPipelineHandler>();
+builder.Services.AddScoped<IReportHandler, CrmLeadPipelineHandler>();
 // ── MediatR ───────────────────────────────────────────────────────────────────
 builder.Services.AddMediatR(cfg =>
 {

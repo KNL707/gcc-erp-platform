@@ -1,16 +1,19 @@
 using FluentValidation;
 using IESEnterprise.Platform.Multitenancy;
 using IESEnterprise.SecurityAndAccess.Application.Handlers;
+using IESEnterprise.SecurityAndAccess.Application.Ports;
 using IESEnterprise.SecurityAndAccess.Application.Validators;
 using IESEnterprise.SecurityAndAccess.Domain.Aggregates;
 using IESEnterprise.SecurityAndAccess.Domain.Ports.Repositories;
 using IESEnterprise.SecurityAndAccess.Infrastructure.Persistence;
 using IESEnterprise.SecurityAndAccess.Infrastructure.Persistence.Outbox;
 using IESEnterprise.SecurityAndAccess.Infrastructure.Persistence.Repositories;
+using IESEnterprise.SecurityAndAccess.Infrastructure.Services;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace IESEnterprise.SecurityAndAccess.Infrastructure.DependencyInjection;
 
@@ -39,9 +42,7 @@ public static class SecurityExtensions
             // Session 7 — blocks writes for Suspended/Readonly tenants, pre-SaveChanges.
             // Registered here (runtime), NOT in SecurityDbContextFactory (design-time
             // migrations tooling) — see TenantReadOnlySaveChangesInterceptor's doc comment.
-            opts.AddInterceptors(new TenantReadOnlySaveChangesInterceptor(
-                tenantContext,
-                sp.GetRequiredService<ITenantStore>()));
+
             opts.AddInterceptors(
                 new TenantReadOnlySaveChangesInterceptor(tenantContext, sp.GetRequiredService<ITenantStore>()),
                 new PoolTenantConnectionInterceptor(tenantContext,
@@ -58,7 +59,6 @@ public static class SecurityExtensions
         services.AddScoped<IApplicationRoleRepository, SqlServerApplicationRoleRepository>();
         services.AddScoped<IDataAccessPolicyRepository, SqlServerDataAccessPolicyRepository>();
         services.AddScoped<IOutboxDispatcher,MassTransitOutboxDispatcher>();
-        services.AddScoped<IPasswordResetTokenRepository, SqlServerPasswordResetTokenRepository>();
         services.AddScoped<IPasswordResetTokenRepository, SqlServerPasswordResetTokenRepository>();
         // SqlServerUserPreferencesStore confirmed working: table schema verified
         // (security.UserPreferences — UserId, TenantId, Theme, UpdatedAt columns
@@ -78,6 +78,12 @@ public static class SecurityExtensions
         // ── MediatR handlers registered via AddMediatR in Api project ─────────
         // Register MediatR handlers from this assembly
         services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(typeof(SecurityExtensions).Assembly));
+
+        // ── Permission service (consumed by IESEnterprise.Reporting and AuthorisationBehaviour) ──
+        services.AddHttpContextAccessor();
+        services.TryAddScoped<ICurrentUser, HttpContextCurrentUser>();
+        services.AddScoped<IESEnterprise.SecurityAndAccess.Application.Ports.IPermissionService,
+                           SqlServerPermissionService>();
 
         return services;
     }
