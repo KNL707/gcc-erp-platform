@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk.Web">
+<Project Sdk="Microsoft.NET.Sdk.Web">
 
 	<PropertyGroup>
 		<TargetFramework>net10.0</TargetFramework>
@@ -45,6 +45,9 @@
 		<ProjectReference Include="..\..\Platform\IESEnterprise.Platform.SharedKernel\IESEnterprise.Platform.SharedKernel.csproj" />
 		<ProjectReference Include="..\..\Platform\IESEnterprise.Platform.Provisioning\IESEnterprise.Platform.Provisioning.csproj" />
 		<ProjectReference Include="..\..\Platform\IESEnterprise.Platform.Multitenancy\IESEnterprise.Platform.Multitenancy.csproj" />
+		<ProjectReference Include="..\..\Platform\IESEnterprise.Reporting.Abstractions\IESEnterprise.Reporting.Abstractions.csproj" />
+		<ProjectReference Include="..\..\Platform\IESEnterprise.Reporting\IESEnterprise.Reporting.csproj" />
+		<ProjectReference Include="..\..\Platform\IESEnterprise.Reporting.Infrastructure\IESEnterprise.Reporting.Infrastructure.csproj" />
 		<ProjectReference Include="..\..\Foundation\IESEnterprise.EnterpriseStructure\IESEnterprise.EnterpriseStructure.csproj" />
 		<ProjectReference Include="..\..\Foundation\IESEnterprise.SecurityAndAccess\IESEnterprise.SecurityAndAccess.csproj" />
 		<ProjectReference Include="..\..\Financial\IESEnterprise.FinancialLedger\IESEnterprise.FinancialLedger.csproj" />
