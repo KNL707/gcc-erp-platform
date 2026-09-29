@@ -1,0 +1,77 @@
+@page "/reports"
+@using IESEnterprise.Web.Models
+@using IESEnterprise.Web.Services
+@inherits TenantAwareComponentBase
+@inject ReportApiClient Reports
+@inject NavigationManager Nav
+
+<PageTitle>Reports</PageTitle>
+
+<RadzenStack Gap="1rem" class="rz-p-4">
+    <RadzenText TextStyle="H4">Reports</RadzenText>
+
+    @if (_loading)
+    {
+        <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate" />
+    }
+    else if (_error is not null)
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Danger" Variant="Variant.Flat" Text="_error" />
+    }
+    else if (_catalog.Count == 0)
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Info" Variant="Variant.Flat"
+                     Text="No reports are available for your permissions." />
+    }
+    else
+    {
+        @foreach (var group in _catalog.GroupBy(c => c.Module).OrderBy(g => g.Key))
+        {
+            <RadzenText TextStyle="H6" class="rz-mt-3">@group.Key</RadzenText>
+            <RadzenRow Gap="1rem">
+                @foreach (var report in group.OrderBy(r => r.Title))
+                {
+                    <RadzenColumn Size="12" SizeMD="6" SizeLG="4">
+                        <RadzenCard class="rz-p-3" Style="cursor:pointer;height:100%"
+                                    @onclick="() => Open(report.Key)">
+                            <RadzenText TextStyle="H6">@report.Title</RadzenText>
+                            <RadzenText TextStyle="Body2" class="rz-text-secondary">@report.Key</RadzenText>
+                        </RadzenCard>
+                    </RadzenColumn>
+                }
+            </RadzenRow>
+        }
+    }
+</RadzenStack>
+
+@code {
+    private bool _loading = true;
+    private string? _error;
+    private List<ReportCatalogItemDto> _catalog = [];
+
+    protected override async Task OnTenantReadyAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _error = null;
+        try
+        {
+            var items = await Reports.GetCatalogAsync(TenantId);
+            _catalog = items.ToList();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void Open(string key) => Nav.NavigateTo($"/reports/{key}");
+}

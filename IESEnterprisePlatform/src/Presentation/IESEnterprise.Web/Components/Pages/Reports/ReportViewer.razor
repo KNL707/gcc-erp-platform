@@ -1,0 +1,194 @@
+@page "/reports/{Key}"
+@using IESEnterprise.Web.Models
+@using IESEnterprise.Web.Services
+@using Microsoft.JSInterop
+@inherits TenantAwareComponentBase
+@inject ReportApiClient Reports
+@inject IJSRuntime Js
+@inject NavigationManager Nav
+
+<PageTitle>@(_definition?.Title ?? "Report")</PageTitle>
+
+<RadzenStack Gap="1rem" class="rz-p-4">
+    <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center">
+        <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" AlignItems="AlignItems.Center">
+            <RadzenButton Icon="arrow_back" ButtonStyle="ButtonStyle.Light" Click="@(() => Nav.NavigateTo("/reports"))" />
+            <RadzenText TextStyle="H4">@(_definition?.Title ?? Key)</RadzenText>
+        </RadzenStack>
+        <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem">
+            <RadzenButton Text="Run" Icon="play_arrow" ButtonStyle="ButtonStyle.Primary" Click="RunAsync" Disabled="_busy" />
+            <RadzenSplitButton Text="Export" Icon="download" Click="@(args => ExportAsync(args.Item.Value?.ToString() ?? "xlsx"))" Disabled="_busy">
+                <ChildContent>
+                    <RadzenSplitButtonItem Text="Excel (xlsx)" Value="xlsx" Icon="grid_on" />
+                    <RadzenSplitButtonItem Text="CSV" Value="csv" Icon="description" />
+                    <RadzenSplitButtonItem Text="PDF" Value="pdf" Icon="picture_as_pdf" />
+                </ChildContent>
+            </RadzenSplitButton>
+        </RadzenStack>
+    </RadzenStack>
+
+    @if (_error is not null)
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Danger" Variant="Variant.Flat" Text="_error" />
+    }
+
+    @if (_definition is not null)
+    {
+        <RadzenCard class="rz-p-3">
+            <RadzenRow Gap="0.75rem" AlignItems="AlignItems.End">
+                <RadzenColumn Size="12" SizeMD="3">
+                    <RadzenCheckBox @bind-Value="_allMyBus" Name="allBus" />
+                    <RadzenLabel Text="All my Business Units" Component="allBus" class="rz-ml-2" />
+                </RadzenColumn>
+                @foreach (var f in _definition.Filters)
+                {
+                    <RadzenColumn Size="12" SizeMD="3">
+                        <RadzenLabel Text="@f.Label" />
+                        @if (f.Type is "Select" && f.Options is not null)
+                        {
+                            <RadzenDropDown Data="@f.Options" @bind-Value="_filterValues[f.Key]"
+                                            Placeholder="@($"Select {f.Label}")" Style="width:100%" AllowClear="true" />
+                        }
+                        else if (f.Type is "Date")
+                        {
+                            <RadzenDatePicker @bind-Value="_dateValues[f.Key]" Style="width:100%" DateFormat="yyyy-MM-dd" />
+                        }
+                        else
+                        {
+                            <RadzenTextBox @bind-Value="_filterValues[f.Key]" Style="width:100%" Placeholder="@f.Label" />
+                        }
+                    </RadzenColumn>
+                }
+            </RadzenRow>
+        </RadzenCard>
+
+        @if (_result is not null)
+        {
+            <RadzenDataGrid Data="@_result.Rows" TItem="Dictionary<string, object?>"
+                            AllowPaging="true" PageSize="@_pageSize" Count="@_result.TotalCount"
+                            AllowSorting="false" Density="Density.Compact">
+                <Columns>
+                    @foreach (var col in _definition.Columns)
+                    {
+                        <RadzenDataGridColumn TItem="Dictionary<string, object?>"
+                                              Title="@col.Header"
+                                              Property="@col.Field">
+                            <Template Context="row">
+                                @(row.TryGetValue(col.Field, out var v) ? v : null)
+                            </Template>
+                        </RadzenDataGridColumn>
+                    }
+                </Columns>
+            </RadzenDataGrid>
+            <RadzenText TextStyle="Caption" class="rz-text-secondary">
+                @_result.TotalCount row(s) · generated @_result.GeneratedAt.ToLocalTime().ToString("g")
+            </RadzenText>
+        }
+    }
+</RadzenStack>
+
+@code {
+    [Parameter] public string Key { get; set; } = "";
+
+    private ReportCatalogItemDto? _definition;
+    private ReportResultDto? _result;
+    private bool _busy;
+    private bool _allMyBus;
+    private string? _error;
+    private int _pageSize = 50;
+    private readonly Dictionary<string, string> _filterValues = new();
+    private readonly Dictionary<string, DateTime?> _dateValues = new();
+
+    protected override async Task OnTenantReadyAsync()
+    {
+        await LoadDefinitionAsync();
+    }
+
+    private async Task LoadDefinitionAsync()
+    {
+        _error = null;
+        try
+        {
+            var catalog = await Reports.GetCatalogAsync(TenantId);
+            _definition = catalog.FirstOrDefault(c =>
+                string.Equals(c.Key, Key, StringComparison.OrdinalIgnoreCase));
+
+            if (_definition is null)
+            {
+                _error = $"Report '{Key}' was not found or you lack permission.";
+                return;
+            }
+
+            foreach (var f in _definition.Filters)
+            {
+                _filterValues.TryAdd(f.Key, string.Empty);
+                if (f.Type is "Date")
+                    _dateValues.TryAdd(f.Key, null);
+            }
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private ReportRunRequestDto BuildRequest()
+    {
+        var filters = new Dictionary<string, string>(_filterValues);
+        foreach (var (k, v) in _dateValues)
+        {
+            if (v.HasValue)
+                filters[k] = v.Value.ToString("yyyy-MM-dd");
+        }
+
+        return new ReportRunRequestDto(
+            TenantId: TenantId,
+            BusinessUnitId: BusinessUnitId,
+            AllMyBusinesses: _allMyBus,
+            Filters: filters,
+            Page: 1,
+            PageSize: _pageSize,
+            SortBy: null,
+            Desc: false);
+    }
+
+    private async Task RunAsync()
+    {
+        if (_definition is null) return;
+        _busy = true;
+        _error = null;
+        try
+        {
+            _result = await Reports.RunAsync(Key, BuildRequest());
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task ExportAsync(string format)
+    {
+        if (_definition is null) return;
+        _busy = true;
+        _error = null;
+        try
+        {
+            var file = await Reports.ExportAsync(Key, format, BuildRequest());
+            var b64 = Convert.ToBase64String(file.Bytes);
+            await Js.InvokeVoidAsync("iesDownloadFile", file.FileName, file.ContentType, b64);
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}
