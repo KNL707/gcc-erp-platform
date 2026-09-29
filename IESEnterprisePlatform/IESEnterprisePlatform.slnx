@@ -28,6 +28,7 @@
     <Project Path="src/Platform/IESEnterprise.Platform.Multitenancy/IESEnterprise.Platform.Multitenancy.csproj" />
     <Project Path="src/Platform/IESEnterprise.Platform.Provisioning/IESEnterprise.Platform.Provisioning.csproj" />
     <Project Path="src/Platform/IESEnterprise.Platform.SharedKernel/IESEnterprise.Platform.SharedKernel.csproj" />
+    <Project Path="src/Platform/IESEnterprise.Reporting.Abstractions/IESEnterprise.Reporting.Abstractions.csproj" />
     <Project Path="src/Platform/IESEnterprise.WhatsAppGateway/IESEnterprise.WhatsAppGateway.csproj" Id="674b3831-8e06-41a4-a28c-fc52c8d5b35a" />
   </Folder>
   <Folder Name="/src/Presentation/">
