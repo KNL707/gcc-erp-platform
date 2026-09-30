@@ -6,6 +6,7 @@ namespace IESEnterprise.Reporting.Enterprise;
 
 /// <summary>
 /// Business unit directory restricted to effectiveBusinessUnitIds (rule 5.51).
+/// PK column is BusinessUnitId (not Id).
 /// </summary>
 public sealed class EnterpriseBuDirectoryHandler(
     ITenantContext tenant,
@@ -36,7 +37,7 @@ public sealed class EnterpriseBuDirectoryHandler(
             buParams.Add($"@bu{i}");
             parameters.Add(new SqlParameter($"@bu{i}", effectiveBusinessUnitIds[i]));
         }
-        where.Add($"b.Id IN ({string.Join(",", buParams)})");
+        where.Add($"b.BusinessUnitId IN ({string.Join(",", buParams)})");
 
         if (request.Filters.TryGetValue("Status", out var status) && !string.IsNullOrWhiteSpace(status))
         {
