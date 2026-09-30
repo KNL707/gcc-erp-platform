@@ -72,7 +72,7 @@
                     {
                         <RadzenDataGridColumn TItem="Dictionary<string, object>"
                                               Title="@col.Header"
-                                              Property="@col.Field">
+                                              Sortable="false">
                             <Template Context="row">
                                 @(row.TryGetValue(col.Field, out var v) ? v : "")
                             </Template>

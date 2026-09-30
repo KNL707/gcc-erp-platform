@@ -40,8 +40,23 @@ public static class ReportEndpoints
                 d.Module,
                 d.Title,
                 d.RequiredPermission,
-                Columns = d.Columns,
-                Filters = d.Filters
+                Columns = d.Columns.Select(c => new
+                {
+                    c.Field,
+                    c.Header,
+                    Type = c.Type.ToString(),
+                    c.Format,
+                    c.Exportable,
+                    c.Sortable
+                }),
+                Filters = d.Filters.Select(f => new
+                {
+                    f.Key,
+                    f.Label,
+                    Type = f.Type.ToString(),
+                    f.Options,
+                    f.Required
+                })
             });
 
             return Results.Ok(dto);

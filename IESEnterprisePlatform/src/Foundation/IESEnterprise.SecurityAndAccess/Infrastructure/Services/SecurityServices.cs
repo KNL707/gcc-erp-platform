@@ -102,8 +102,10 @@ public sealed class SqlServerPermissionService(
         if (cache.TryGetValue(cacheKey, out bool cached))
             return cached;
 
-        var user = await userRepository.FindByIdAsync(
-            userId, currentUser.TenantId, cancellationToken);
+        //var user = await userRepository.FindByIdAsync(
+        //    userId, currentUser.TenantId, cancellationToken);
+        var user = await userRepository.FindByIdWithAssignmentsAsync(
+              userId, currentUser.TenantId, cancellationToken);
 
         if (user is null || !user.IsActive)
         {

@@ -53,8 +53,10 @@ public sealed class ReportExecutionService
     {
         var visible = new List<IReportDefinition>();
         foreach (var d in _registry.All.OrderBy(x => x.Module).ThenBy(x => x.Title))
+        {
             if (await CanRunAsync(d.RequiredPermission, businessUnitId, ct))
                 visible.Add(d);
+        }
         return visible;
     }
 

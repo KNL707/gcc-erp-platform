@@ -1,14 +1,13 @@
 using IESEnterprise.AuditLog.Application.Commands;
+using IESEnterprise.Platform.Multitenancy;
 using IESEnterprise.Reporting.Abstractions;
 using MediatR;
 
 namespace IESEnterprise.Reporting.Infrastructure;
 
-/// <summary>
-/// Maps <see cref="ReportAuditEvent"/> onto the existing <c>RecordAuditEntryCommand</c>.
-/// No second audit mechanism is introduced (rule 5.49).
-/// </summary>
-public sealed class ReportAuditWriter(IMediator mediator) : IReportAuditWriter
+public sealed class ReportAuditWriter(
+    IMediator mediator,
+    ITenantContext tenantContext) : IReportAuditWriter
 {
     public async Task WriteAsync(ReportAuditEvent e, CancellationToken cancellationToken)
     {
@@ -16,9 +15,13 @@ public sealed class ReportAuditWriter(IMediator mediator) : IReportAuditWriter
             ? $"Exported report '{e.ReportKey}' as {e.ExportFormat} ({e.RowCount} rows)"
             : $"Ran report '{e.ReportKey}' ({e.RowCount} rows)";
 
+        var slug = tenantContext.CurrentTenantSlug;
+        if (string.IsNullOrWhiteSpace(slug))
+            slug = e.TenantId.ToString("N"); // last-resort fallback
+
         await mediator.Send(new RecordAuditEntryCommand(
             TenantId: e.TenantId,
-            TenantSlug: string.Empty,
+            TenantSlug: slug,
             BusinessUnitId: e.BusinessUnitId,
             SourceContext: "Reporting",
             Action: e.Action == "Export" ? "Report.Export" : "Report.Run",
