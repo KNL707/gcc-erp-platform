@@ -31,8 +31,13 @@ using IESEnterprise.Platform.Provisioning.Infrastructure.Persistence;
 using IESEnterprise.Platform.Provisioning.Infrastructure.Persistence.Outbox;
 using IESEnterprise.Reporting;
 using IESEnterprise.Reporting.Abstractions;
+using IESEnterprise.Reporting.Campaign;
 using IESEnterprise.Reporting.Crm;
+using IESEnterprise.Reporting.Enterprise;
 using IESEnterprise.Reporting.Infrastructure;
+using IESEnterprise.Reporting.Ops;
+using IESEnterprise.Reporting.Sales;
+using IESEnterprise.Reporting.Security;
 using IESEnterprise.SalesManagement.Infrastructure.DependencyInjection;
 using IESEnterprise.SecurityAndAccess.Application.Commands;
 using IESEnterprise.SecurityAndAccess.Application.Ports;
@@ -67,6 +72,15 @@ builder.Services.AddWhatsAppDistributedCache(builder.Configuration); // TPL-2
 builder.Services.AddReporting();
 builder.Services.AddReportingInfrastructure();
 builder.Services.AddReport<CrmLeadPipelineDefinition, CrmLeadPipelineHandler>();
+builder.Services.AddReport<CrmOpportunityPipelineDefinition, CrmOpportunityPipelineHandler>();
+builder.Services.AddReport<CrmLeadConversionDefinition, CrmLeadConversionHandler>();
+builder.Services.AddReport<CampaignPerformanceDefinition, CampaignPerformanceHandler>();
+builder.Services.AddReport<SalesQuoteRegisterDefinition, SalesQuoteRegisterHandler>();
+builder.Services.AddReport<SalesQuoteWinRateDefinition, SalesQuoteWinRateHandler>();
+builder.Services.AddReport<SecurityRoleAssignmentMatrixDefinition, SecurityRoleAssignmentMatrixHandler>();
+builder.Services.AddReport<SecurityUserDirectoryDefinition, SecurityUserDirectoryHandler>();
+builder.Services.AddReport<OpsAuditActivityDefinition, OpsAuditActivityHandler>();
+builder.Services.AddReport<EnterpriseBuDirectoryDefinition, EnterpriseBuDirectoryHandler>();
 // ── MediatR ───────────────────────────────────────────────────────────────────
 builder.Services.AddMediatR(cfg =>
 {
