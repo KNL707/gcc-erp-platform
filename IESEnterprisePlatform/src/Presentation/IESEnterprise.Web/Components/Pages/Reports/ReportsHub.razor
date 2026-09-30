@@ -60,7 +60,7 @@
         _error = null;
         try
         {
-            var items = await Reports.GetCatalogAsync(TenantId);
+            var items = await Reports.GetCatalogAsync(TenantId, BusinessUnitId);
             _catalog = items.ToList();
         }
         catch (Exception ex)

@@ -110,7 +110,7 @@
         _error = null;
         try
         {
-            var catalog = await Reports.GetCatalogAsync(TenantId);
+            var catalog = await Reports.GetCatalogAsync(TenantId, BusinessUnitId);
             _definition = catalog.FirstOrDefault(c =>
                 string.Equals(c.Key, Key, StringComparison.OrdinalIgnoreCase));
 

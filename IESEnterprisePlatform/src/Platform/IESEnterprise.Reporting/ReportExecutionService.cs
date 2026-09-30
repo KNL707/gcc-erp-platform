@@ -15,6 +15,7 @@ namespace IESEnterprise.Reporting;
 /// </summary>
 public sealed class ReportExecutionService
 {
+    private const string CoarseRun = "Report:Run"; 
     private readonly IReportRegistry _registry;
     private readonly IEnumerable<IReportHandler> _handlers;
     private readonly IEnumerable<IReportExporter> _exporters;
@@ -41,15 +42,20 @@ public sealed class ReportExecutionService
         _logger = logger;
     }
 
-    public IReadOnlyList<IReportDefinition> GetCatalog(IReadOnlyList<string> callerPermissions)
+    public IReadOnlyList<IReportDefinition> GetCatalog(IReadOnlyList<string> callerPermissions) =>
+    _registry.All
+        .Where(d => Matches(callerPermissions, d.RequiredPermission))
+        .OrderBy(d => d.Module).ThenBy(d => d.Title)
+        .ToList();
+
+    public async Task<IReadOnlyList<IReportDefinition>> GetCatalogAsync(
+    Guid businessUnitId, CancellationToken ct)
     {
-        return _registry.All
-            .Where(d => callerPermissions.Contains(d.RequiredPermission, StringComparer.OrdinalIgnoreCase)
-                     || callerPermissions.Any(p => p.EndsWith(":*", StringComparison.Ordinal)
-                         && d.RequiredPermission.StartsWith(p[..^1], StringComparison.OrdinalIgnoreCase)))
-            .OrderBy(d => d.Module)
-            .ThenBy(d => d.Title)
-            .ToList();
+        var visible = new List<IReportDefinition>();
+        foreach (var d in _registry.All.OrderBy(x => x.Module).ThenBy(x => x.Title))
+            if (await CanRunAsync(d.RequiredPermission, businessUnitId, ct))
+                visible.Add(d);
+        return visible;
     }
 
     public async Task<ReportResult> RunAsync(
@@ -62,10 +68,7 @@ public sealed class ReportExecutionService
             ?? throw new KeyNotFoundException($"Report '{key}' is not registered.");
 
         var userId = _currentUser.Id;
-        var hasPermission = await _permissions.HasAsync(
-            userId, definition.RequiredPermission, request.BusinessUnitId, ct);
-
-        if (!hasPermission)
+        if (!await CanRunAsync(definition.RequiredPermission, request.BusinessUnitId, ct))
             throw new UnauthorizedAccessException(
                 $"Missing permission '{definition.RequiredPermission}' for report '{key}'.");
 
@@ -137,6 +140,23 @@ public sealed class ReportExecutionService
         return (bytes, exporter.ContentType, fileName);
     }
 
+    public static bool Matches(IReadOnlyCollection<string> perms, string required)
+    {
+        if (perms.Contains("*:*", StringComparer.OrdinalIgnoreCase)) return true;
+        if (perms.Contains(required, StringComparer.OrdinalIgnoreCase)) return true;
+
+        var module = required[..(required.IndexOf(':') + 1)];   // "Report:"
+        if (perms.Contains(module + "*", StringComparer.OrdinalIgnoreCase)) return true;
+
+        return !required.Equals(ReportPermissions.Export, StringComparison.OrdinalIgnoreCase)
+            && perms.Contains(CoarseRun, StringComparer.OrdinalIgnoreCase);   // Run never implies Export
+    }
+
+    private async Task<bool> CanRunAsync(string required, Guid buId, CancellationToken ct) =>
+        await _permissions.HasAsync(_currentUser.Id, required, buId, ct)
+        || await _permissions.HasAsync(_currentUser.Id, CoarseRun, buId, ct);
+
+
     private static IReadOnlyList<Guid> ComputeEffectiveBusinessUnits(
         ReportRequest request,
         IReadOnlyList<Guid> allowed)
@@ -149,4 +169,6 @@ public sealed class ReportExecutionService
 
         return Array.Empty<Guid>();
     }
+
+
 }

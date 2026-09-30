@@ -11,11 +11,13 @@ public static class ReportEndpoints
     {
         var group = app.MapGroup("/api/reports")
             .WithTags("Reports")
-            .AllowAnonymous(); // Phase 1 pattern; real checks live inside ReportExecutionService
+            .RequireAuthorization();   // uses DefaultPolicy: Cookie + OpenIddict bearer, authenticated user required
 
         // GET /api/reports/catalog?tenantId=
+        // GET /api/reports/catalog?tenantId=&businessUnitId=
         group.MapGet("/catalog", async (
             [FromQuery] Guid tenantId,
+            [FromQuery] Guid? businessUnitId,
             ReportExecutionService exec,
             HttpContext http,
             CancellationToken ct) =>
@@ -23,8 +25,14 @@ public static class ReportEndpoints
             if (tenantId == Guid.Empty)
                 return Results.BadRequest("tenantId is required.");
 
-            var permissions = ExtractPermissions(http.User);
-            var catalog = exec.GetCatalog(permissions);
+            var buId = businessUnitId is { } b && b != Guid.Empty
+                ? b
+                : ExtractAllowedBusinessUnits(http.User).FirstOrDefault();
+
+            if (buId == Guid.Empty)
+                return Results.BadRequest("businessUnitId is required.");
+
+            var catalog = await exec.GetCatalogAsync(buId, ct);
 
             var dto = catalog.Select(d => new
             {
@@ -125,15 +133,6 @@ public static class ReportEndpoints
         });
 
         return app;
-    }
-
-    private static IReadOnlyList<string> ExtractPermissions(ClaimsPrincipal user)
-    {
-        var raw = user.FindFirstValue("permissions")
-               ?? user.FindFirstValue("permission")
-               ?? string.Empty;
-
-        return raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
     }
 
     private static IReadOnlyList<Guid> ExtractAllowedBusinessUnits(ClaimsPrincipal user)

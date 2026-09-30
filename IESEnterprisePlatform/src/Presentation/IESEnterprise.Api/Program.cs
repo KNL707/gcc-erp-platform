@@ -66,7 +66,7 @@ builder.Services.AddWhatsAppDistributedCache(builder.Configuration); // TPL-2
 // Reporting (RPT-C)
 builder.Services.AddReporting();
 builder.Services.AddReportingInfrastructure();
-builder.Services.AddScoped<IReportHandler, CrmLeadPipelineHandler>();
+builder.Services.AddReport<CrmLeadPipelineDefinition, CrmLeadPipelineHandler>();
 // ── MediatR ───────────────────────────────────────────────────────────────────
 builder.Services.AddMediatR(cfg =>
 {

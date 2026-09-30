@@ -36,14 +36,15 @@ public sealed class ReportApiClient
     }
 
     public async Task<IReadOnlyList<ReportCatalogItemDto>> GetCatalogAsync(
-        Guid tenantId, CancellationToken ct = default)
+        Guid tenantId, Guid businessUnitId, CancellationToken ct = default)
     {
-        using var request = CreateRequest(HttpMethod.Get, $"/api/reports/catalog?tenantId={tenantId}");
+        using var request = CreateRequest(HttpMethod.Get, $"/api/reports/catalog?tenantId={tenantId}&businessUnitId={businessUnitId}");
         using var response = await _http.SendAsync(request, ct);
         await EnsureSuccessAsync(response, ct);
 
         var list = await response.Content
             .ReadFromJsonAsync<List<ReportCatalogItemDto>>(JsonOpts, ct);
+
         return list ?? [];
     }
 
