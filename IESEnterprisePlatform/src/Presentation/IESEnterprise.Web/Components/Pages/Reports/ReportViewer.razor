@@ -1,4 +1,5 @@
 @page "/reports/{Key}"
+@using System.Text.Json
 @using IESEnterprise.Web.Models
 @using IESEnterprise.Web.Services
 @using Microsoft.JSInterop
@@ -100,7 +101,6 @@
 
         @if (_result is not null)
         {
-            @* KPI tiles from server Totals *@
             @if (_result.Totals is { Count: > 0 })
             {
                 <RadzenRow Gap="0.75rem">
@@ -121,7 +121,6 @@
                 </RadzenRow>
             }
 
-            @* Status distribution chart when a Status column exists *@
             @if (_statusChart.Count > 0)
             {
                 <RadzenCard class="rz-p-3">
@@ -228,7 +227,6 @@
                 filters[k] = v.Value.ToString("yyyy-MM-dd");
         }
 
-        // Never send empty BU — pipeline intersects with allowed_bus server-side
         return new ReportRunRequestDto(
             TenantId: TenantId,
             BusinessUnitId: BusinessUnitId,
@@ -255,8 +253,11 @@
             }
 
             _result = result;
+            // Unwrap JsonElement so Convert / chart code never sees System.Text.Json types
             _rows = result.Rows
-                .Select(r => r.ToDictionary(kv => kv.Key, kv => kv.Value ?? (object)string.Empty))
+                .Select(r => r.ToDictionary(
+                    kv => kv.Key,
+                    kv => Unwrap(kv.Value) ?? (object)string.Empty))
                 .ToList();
 
             RebuildStatusChart();
@@ -271,18 +272,58 @@
         }
     }
 
+    private static object? Unwrap(object? value)
+    {
+        if (value is JsonElement el)
+        {
+            return el.ValueKind switch
+            {
+                JsonValueKind.String => el.GetString(),
+                JsonValueKind.Number when el.TryGetInt64(out var l) => l,
+                JsonValueKind.Number when el.TryGetDecimal(out var d) => d,
+                JsonValueKind.True => true,
+                JsonValueKind.False => false,
+                JsonValueKind.Null or JsonValueKind.Undefined => null,
+                _ => el.ToString()
+            };
+        }
+        return value;
+    }
+
+    private static double ToDouble(object? value)
+    {
+        value = Unwrap(value);
+        if (value is null) return 0;
+        if (value is double d) return d;
+        if (value is float f) return f;
+        if (value is decimal m) return (double)m;
+        if (value is int i) return i;
+        if (value is long l) return l;
+        return double.TryParse(value.ToString(), out var parsed) ? parsed : 0;
+    }
+
     private void RebuildStatusChart()
     {
         _statusChart = [];
         if (_rows.Count == 0) return;
 
-        // Prefer LeadCount column (summary reports); else count rows by Status
         if (_rows[0].ContainsKey("LeadCount") && _rows[0].ContainsKey("Status"))
         {
             _statusChart = _rows
                 .Select(r => new StatusPoint(
                     r.TryGetValue("Status", out var s) ? s?.ToString() ?? "" : "",
-                    Convert.ToDouble(r.TryGetValue("LeadCount", out var c) ? c : 0)))
+                    ToDouble(r.TryGetValue("LeadCount", out var c) ? c : 0)))
+                .Where(p => !string.IsNullOrWhiteSpace(p.Status))
+                .ToList();
+            return;
+        }
+
+        if (_rows[0].ContainsKey("QuoteCount") && _rows[0].ContainsKey("Status"))
+        {
+            _statusChart = _rows
+                .Select(r => new StatusPoint(
+                    r.TryGetValue("Status", out var s) ? s?.ToString() ?? "" : "",
+                    ToDouble(r.TryGetValue("QuoteCount", out var c) ? c : 0)))
                 .Where(p => !string.IsNullOrWhiteSpace(p.Status))
                 .ToList();
             return;
@@ -307,20 +348,27 @@
         {
             yield return key switch
             {
-                "PipelineValue" or "EstimatedValue" =>
-                    new("Pipeline Value", val.ToString("C2"), "payments", "#E8F5E9", "#2E7D32"),
+                "PipelineValue" or "EstimatedValue" or "CustomerTotal" or "BudgetAmount" =>
+                    new(key is "CustomerTotal" ? "Customer Total" : key is "BudgetAmount" ? "Budget" : "Pipeline Value",
+                        val.ToString("C2"), "payments", "#E8F5E9", "#2E7D32"),
                 "OpenCount" =>
                     new("Open", val.ToString("N0"), "pending_actions", "#E3F2FD", "#1565C0"),
-                "WonCount" =>
-                    new("Won", val.ToString("N0"), "emoji_events", "#E8F5E9", "#2E7D32"),
-                "LostCount" =>
-                    new("Lost", val.ToString("N0"), "thumb_down", "#FFEBEE", "#C62828"),
-                "WinRate" or "ConversionRate" =>
-                    new(key == "WinRate" ? "Win Rate" : "Conversion Rate", $"{val:N1}%", "trending_up", "#FFF3E0", "#E65100"),
-                "TotalLeads" or "LeadCount" =>
-                    new("Total Leads", val.ToString("N0"), "groups", "#E3F2FD", "#1565C0"),
-                "Converted" =>
-                    new("Converted", val.ToString("N0"), "check_circle", "#E8F5E9", "#2E7D32"),
+                "WonCount" or "Accepted" =>
+                    new(key == "Accepted" ? "Accepted" : "Won", val.ToString("N0"), "emoji_events", "#E8F5E9", "#2E7D32"),
+                "LostCount" or "Rejected" =>
+                    new(key == "Rejected" ? "Rejected" : "Lost", val.ToString("N0"), "thumb_down", "#FFEBEE", "#C62828"),
+                "WinRate" or "ConversionRate" or "OpenRate" or "ClickRate" =>
+                    new(key switch
+                    {
+                        "WinRate" => "Win Rate",
+                        "ConversionRate" => "Conversion Rate",
+                        "OpenRate" => "Open Rate",
+                        _ => "Click Rate"
+                    }, $"{val:N1}%", "trending_up", "#FFF3E0", "#E65100"),
+                "TotalLeads" or "LeadCount" or "Quotes" or "Users" or "Campaigns" or "Entries" or "BusinessUnits" =>
+                    new(key, val.ToString("N0"), "groups", "#E3F2FD", "#1565C0"),
+                "Converted" or "Sent" or "Opened" or "Clicked" =>
+                    new(key, val.ToString("N0"), "check_circle", "#E8F5E9", "#2E7D32"),
                 "Qualified" =>
                     new("Qualified", val.ToString("N0"), "verified", "#F3E5F5", "#6A1B9A"),
                 _ => new(key, val.ToString("N2"), "analytics", "#F5F5F5", "#424242"),
@@ -330,7 +378,11 @@
 
     private static string FormatCell(Dictionary<string, object> row, ReportColumnDto col)
     {
-        if (!row.TryGetValue(col.Field, out var v) || v is null || v is string s && string.IsNullOrWhiteSpace(s))
+        if (!row.TryGetValue(col.Field, out var v) || v is null)
+            return "—";
+
+        v = Unwrap(v);
+        if (v is null || v is string s && string.IsNullOrWhiteSpace(s))
             return "—";
 
         return col.Type switch

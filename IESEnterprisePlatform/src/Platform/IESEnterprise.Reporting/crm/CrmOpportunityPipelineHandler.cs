@@ -7,6 +7,7 @@ namespace IESEnterprise.Reporting.Crm;
 
 /// <summary>
 /// Opportunity pipeline — scoped strictly to effectiveBusinessUnitIds (rule 5.51).
+/// PK column is OpportunityId (not Id).
 /// </summary>
 public sealed class CrmOpportunityPipelineHandler(
     ITenantContext tenant,
@@ -75,11 +76,11 @@ public sealed class CrmOpportunityPipelineHandler(
 
         var whereSql = string.Join(" AND ", where);
         var orderBy = request.SortBy is not null && SortMap.TryGetValue(request.SortBy, out var col)
-            ? $"{col} {(request.Desc ? "DESC" : "ASC")}, o.Id"
-            : "o.CreatedAt DESC, o.Id";
+            ? $"{col} {(request.Desc ? "DESC" : "ASC")}, o.OpportunityId"
+            : "o.CreatedAt DESC, o.OpportunityId";
 
         var pageSql = $"""
-            SELECT o.Id,
+            SELECT o.OpportunityId,
                    o.Title,
                    o.Status,
                    o.EstimatedValue,
