@@ -81,6 +81,9 @@ builder.Services.AddReport<SecurityRoleAssignmentMatrixDefinition, SecurityRoleA
 builder.Services.AddReport<SecurityUserDirectoryDefinition, SecurityUserDirectoryHandler>();
 builder.Services.AddReport<OpsAuditActivityDefinition, OpsAuditActivityHandler>();
 builder.Services.AddReport<EnterpriseBuDirectoryDefinition, EnterpriseBuDirectoryHandler>();
+builder.Services.AddReport<CrmStalledLeadsDefinition, CrmStalledLeadsHandler>();
+builder.Services.AddReport<CrmOpportunityWonLostDefinition, CrmOpportunityWonLostHandler>();
+builder.Services.AddReport<SecurityRolePermissionsDefinition, SecurityRolePermissionsHandler>();
 // ── MediatR ───────────────────────────────────────────────────────────────────
 builder.Services.AddMediatR(cfg =>
 {
