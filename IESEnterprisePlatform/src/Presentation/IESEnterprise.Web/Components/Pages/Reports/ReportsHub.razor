@@ -7,8 +7,40 @@
 
 <PageTitle>Reports</PageTitle>
 
-<RadzenStack Gap="1rem" class="rz-p-4">
-    <RadzenText TextStyle="TextStyle.H4">Reports</RadzenText>
+<style>
+    .rpt-card {
+        cursor: pointer;
+        height: 100%;
+        transition: box-shadow .15s ease, transform .15s ease;
+        border: 1px solid var(--rz-border-color);
+    }
+    .rpt-card:hover {
+        box-shadow: 0 6px 18px rgba(0,0,0,.08);
+        transform: translateY(-1px);
+    }
+    .rpt-module-badge {
+        display: inline-block;
+        font-size: .7rem;
+        font-weight: 600;
+        letter-spacing: .04em;
+        text-transform: uppercase;
+        color: var(--rz-primary);
+        background: color-mix(in srgb, var(--rz-primary) 12%, transparent);
+        padding: .2rem .5rem;
+        border-radius: 4px;
+        margin-bottom: .5rem;
+    }
+</style>
+
+<RadzenStack Gap="1.25rem" class="rz-p-4">
+    <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center">
+        <RadzenStack Gap="0.15rem">
+            <RadzenText TextStyle="TextStyle.H4" class="rz-mb-0">Reports</RadzenText>
+            <RadzenText TextStyle="TextStyle.Body2" class="rz-text-secondary rz-mb-0">
+                Analytical views scoped to your Business Unit access
+            </RadzenText>
+        </RadzenStack>
+    </RadzenStack>
 
     @if (_loading)
     {
@@ -27,19 +59,23 @@
     {
         @foreach (var group in _catalog.GroupBy(c => c.Module).OrderBy(g => g.Key))
         {
-            <RadzenText TextStyle="TextStyle.H6" class="rz-mt-3">@group.Key</RadzenText>
-            <RadzenRow Gap="1rem">
-                @foreach (var report in group.OrderBy(r => r.Title))
-                {
-                    <RadzenColumn Size="12" SizeMD="6" SizeLG="4">
-                        <RadzenCard class="rz-p-3" Style="cursor:pointer;height:100%"
-                                    @onclick="() => Open(report.Key)">
-                            <RadzenText TextStyle="TextStyle.H6">@report.Title</RadzenText>
-                            <RadzenText TextStyle="TextStyle.Body2" class="rz-text-secondary">@report.Key</RadzenText>
-                        </RadzenCard>
-                    </RadzenColumn>
-                }
-            </RadzenRow>
+            <RadzenStack Gap="0.75rem">
+                <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-mb-0">@group.Key</RadzenText>
+                <RadzenRow Gap="1rem">
+                    @foreach (var report in group.OrderBy(r => r.Title))
+                    {
+                        <RadzenColumn Size="12" SizeMD="6" SizeLG="4">
+                            <RadzenCard class="rz-p-4 rpt-card" @onclick="() => Open(report.Key)">
+                                <div class="rpt-module-badge">@report.Module</div>
+                                <RadzenText TextStyle="TextStyle.H6" class="rz-mb-1">@report.Title</RadzenText>
+                                <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary rz-mb-0">
+                                    @report.Key · @report.Columns.Count columns
+                                </RadzenText>
+                            </RadzenCard>
+                        </RadzenColumn>
+                    }
+                </RadzenRow>
+            </RadzenStack>
         }
     }
 </RadzenStack>

@@ -9,15 +9,51 @@
 
 <PageTitle>@(_definition?.Title ?? "Report")</PageTitle>
 
+<style>
+    .rpt-kpi {
+        display: flex;
+        align-items: center;
+        gap: 0.85rem;
+        padding: 1rem 1.1rem;
+        height: 100%;
+    }
+    .rpt-kpi-icon {
+        width: 44px;
+        height: 44px;
+        border-radius: 10px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 1.25rem;
+        flex-shrink: 0;
+    }
+    .rpt-kpi-label {
+        font-size: .75rem;
+        color: var(--rz-text-secondary-color);
+        margin: 0;
+    }
+    .rpt-kpi-value {
+        font-size: 1.25rem;
+        font-weight: 600;
+        margin: 0;
+        line-height: 1.2;
+    }
+</style>
+
 <RadzenStack Gap="1rem" class="rz-p-4">
     <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center">
         <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" AlignItems="AlignItems.Center">
             <RadzenButton Icon="arrow_back" ButtonStyle="ButtonStyle.Light" Click="@(() => Nav.NavigateTo("/reports"))" />
-            <RadzenText TextStyle="TextStyle.H4">@(_definition?.Title ?? Key)</RadzenText>
+            <RadzenStack Gap="0">
+                <RadzenText TextStyle="TextStyle.H4" class="rz-mb-0">@(_definition?.Title ?? Key)</RadzenText>
+                <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary rz-mb-0">
+                    @(_allMyBus ? "All accessible Business Units" : "Current Business Unit")
+                </RadzenText>
+            </RadzenStack>
         </RadzenStack>
         <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem">
             <RadzenButton Text="Run" Icon="play_arrow" ButtonStyle="ButtonStyle.Primary" Click="RunAsync" Disabled="_busy" />
-            <RadzenSplitButton Text="Export" Icon="download" Click="OnExportClick" Disabled="_busy">
+            <RadzenSplitButton Text="Export" Icon="download" Click="OnExportClick" Disabled="_busy || _result is null">
                 <ChildContent>
                     <RadzenSplitButtonItem Text="Excel (xlsx)" Value="xlsx" Icon="grid_on" />
                     <RadzenSplitButtonItem Text="CSV" Value="csv" Icon="description" />
@@ -29,7 +65,7 @@
 
     @if (_error is not null)
     {
-        <RadzenAlert AlertStyle="AlertStyle.Danger" Variant="Variant.Flat" Text="@_error" />
+        <RadzenAlert AlertStyle="AlertStyle.Danger" Variant="Variant.Flat" Text="@_error" Closeable="true" />
     }
 
     @if (_definition is not null)
@@ -64,25 +100,71 @@
 
         @if (_result is not null)
         {
-            <RadzenDataGrid Data="@_rows" TItem="Dictionary<string, object>"
-                            AllowPaging="true" PageSize="@_pageSize" Count="@_result.TotalCount"
-                            AllowSorting="false" Density="Density.Compact">
-                <Columns>
-                    @foreach (var col in _definition.Columns)
+            @* KPI tiles from server Totals *@
+            @if (_result.Totals is { Count: > 0 })
+            {
+                <RadzenRow Gap="0.75rem">
+                    @foreach (var kpi in BuildKpis())
                     {
-                        <RadzenDataGridColumn TItem="Dictionary<string, object>"
-                                              Title="@col.Header"
-                                              Sortable="false">
-                            <Template Context="row">
-                                @(row.TryGetValue(col.Field, out var v) ? v : "")
-                            </Template>
-                        </RadzenDataGridColumn>
+                        <RadzenColumn Size="12" SizeSM="6" SizeLG="3">
+                            <RadzenCard class="rpt-kpi">
+                                <div class="rpt-kpi-icon" style="background:@kpi.Bg;color:@kpi.Fg">
+                                    <RadzenIcon Icon="@kpi.Icon" />
+                                </div>
+                                <div>
+                                    <p class="rpt-kpi-label">@kpi.Label</p>
+                                    <p class="rpt-kpi-value">@kpi.Value</p>
+                                </div>
+                            </RadzenCard>
+                        </RadzenColumn>
                     }
-                </Columns>
-            </RadzenDataGrid>
+                </RadzenRow>
+            }
+
+            @* Status distribution chart when a Status column exists *@
+            @if (_statusChart.Count > 0)
+            {
+                <RadzenCard class="rz-p-3">
+                    <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-mb-2">Distribution by Status</RadzenText>
+                    <RadzenChart Style="height:260px">
+                        <RadzenColumnSeries Data="@_statusChart" CategoryProperty="Status" ValueProperty="Count" Title="Count" />
+                        <RadzenCategoryAxis Padding="10" />
+                        <RadzenValueAxis>
+                            <RadzenGridLines Visible="true" />
+                        </RadzenValueAxis>
+                        <RadzenLegend Visible="false" />
+                    </RadzenChart>
+                </RadzenCard>
+            }
+
+            <RadzenCard class="rz-p-0" Style="overflow:hidden">
+                <RadzenDataGrid Data="@_rows" TItem="Dictionary<string, object>"
+                                AllowPaging="true" PageSize="@_pageSize" Count="@_result.TotalCount"
+                                AllowSorting="false" Density="Density.Compact"
+                                class="rz-border-0">
+                    <Columns>
+                        @foreach (var col in _definition.Columns)
+                        {
+                            <RadzenDataGridColumn TItem="Dictionary<string, object>"
+                                                  Title="@col.Header"
+                                                  Sortable="false">
+                                <Template Context="row">
+                                    @FormatCell(row, col)
+                                </Template>
+                            </RadzenDataGridColumn>
+                        }
+                    </Columns>
+                </RadzenDataGrid>
+            </RadzenCard>
+
             <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary">
                 @_result.TotalCount row(s) · generated @_result.GeneratedAt.ToLocalTime().ToString("g")
             </RadzenText>
+        }
+        else if (!_busy)
+        {
+            <RadzenAlert AlertStyle="AlertStyle.Info" Variant="Variant.Flat"
+                         Text="Set filters and click Run to load this report." />
         }
     }
 </RadzenStack>
@@ -93,12 +175,16 @@
     private ReportCatalogItemDto? _definition;
     private ReportResultDto? _result;
     private List<Dictionary<string, object>> _rows = new();
+    private List<StatusPoint> _statusChart = new();
     private bool _busy;
     private bool _allMyBus;
     private string? _error;
     private int _pageSize = 50;
     private readonly Dictionary<string, string> _filterValues = new();
     private readonly Dictionary<string, DateTime?> _dateValues = new();
+
+    private sealed record StatusPoint(string Status, double Count);
+    private sealed record KpiTile(string Label, string Value, string Icon, string Bg, string Fg);
 
     protected override async Task OnTenantLoadAsync()
     {
@@ -142,6 +228,7 @@
                 filters[k] = v.Value.ToString("yyyy-MM-dd");
         }
 
+        // Never send empty BU — pipeline intersects with allowed_bus server-side
         return new ReportRunRequestDto(
             TenantId: TenantId,
             BusinessUnitId: BusinessUnitId,
@@ -152,6 +239,7 @@
             SortBy: null,
             Desc: false);
     }
+
     private async Task RunAsync()
     {
         if (_definition is null) return;
@@ -170,6 +258,8 @@
             _rows = result.Rows
                 .Select(r => r.ToDictionary(kv => kv.Key, kv => kv.Value ?? (object)string.Empty))
                 .ToList();
+
+            RebuildStatusChart();
         }
         catch (Exception ex)
         {
@@ -181,7 +271,81 @@
         }
     }
 
-    // args is the clicked item; null when the main "Export" button itself is clicked
+    private void RebuildStatusChart()
+    {
+        _statusChart = [];
+        if (_rows.Count == 0) return;
+
+        // Prefer LeadCount column (summary reports); else count rows by Status
+        if (_rows[0].ContainsKey("LeadCount") && _rows[0].ContainsKey("Status"))
+        {
+            _statusChart = _rows
+                .Select(r => new StatusPoint(
+                    r.TryGetValue("Status", out var s) ? s?.ToString() ?? "" : "",
+                    Convert.ToDouble(r.TryGetValue("LeadCount", out var c) ? c : 0)))
+                .Where(p => !string.IsNullOrWhiteSpace(p.Status))
+                .ToList();
+            return;
+        }
+
+        if (_rows[0].ContainsKey("Status"))
+        {
+            _statusChart = _rows
+                .GroupBy(r => r.TryGetValue("Status", out var s) ? s?.ToString() ?? "" : "")
+                .Where(g => !string.IsNullOrWhiteSpace(g.Key))
+                .Select(g => new StatusPoint(g.Key, g.Count()))
+                .OrderByDescending(p => p.Count)
+                .ToList();
+        }
+    }
+
+    private IEnumerable<KpiTile> BuildKpis()
+    {
+        if (_result?.Totals is null) yield break;
+
+        foreach (var (key, val) in _result.Totals)
+        {
+            yield return key switch
+            {
+                "PipelineValue" or "EstimatedValue" =>
+                    new("Pipeline Value", val.ToString("C2"), "payments", "#E8F5E9", "#2E7D32"),
+                "OpenCount" =>
+                    new("Open", val.ToString("N0"), "pending_actions", "#E3F2FD", "#1565C0"),
+                "WonCount" =>
+                    new("Won", val.ToString("N0"), "emoji_events", "#E8F5E9", "#2E7D32"),
+                "LostCount" =>
+                    new("Lost", val.ToString("N0"), "thumb_down", "#FFEBEE", "#C62828"),
+                "WinRate" or "ConversionRate" =>
+                    new(key == "WinRate" ? "Win Rate" : "Conversion Rate", $"{val:N1}%", "trending_up", "#FFF3E0", "#E65100"),
+                "TotalLeads" or "LeadCount" =>
+                    new("Total Leads", val.ToString("N0"), "groups", "#E3F2FD", "#1565C0"),
+                "Converted" =>
+                    new("Converted", val.ToString("N0"), "check_circle", "#E8F5E9", "#2E7D32"),
+                "Qualified" =>
+                    new("Qualified", val.ToString("N0"), "verified", "#F3E5F5", "#6A1B9A"),
+                _ => new(key, val.ToString("N2"), "analytics", "#F5F5F5", "#424242"),
+            };
+        }
+    }
+
+    private static string FormatCell(Dictionary<string, object> row, ReportColumnDto col)
+    {
+        if (!row.TryGetValue(col.Field, out var v) || v is null || v is string s && string.IsNullOrWhiteSpace(s))
+            return "—";
+
+        return col.Type switch
+        {
+            "Currency" or "Decimal" when decimal.TryParse(v.ToString(), out var d) => d.ToString(col.Format ?? "N2"),
+            "Percentage" when decimal.TryParse(v.ToString(), out var p) => $"{p:N1}%",
+            "Integer" when long.TryParse(v.ToString(), out var n) => n.ToString("N0"),
+            "Date" or "DateTime" when DateTimeOffset.TryParse(v.ToString(), out var dto) =>
+                dto.ToLocalTime().ToString(col.Format ?? (col.Type == "Date" ? "yyyy-MM-dd" : "g")),
+            "Date" or "DateTime" when DateTime.TryParse(v.ToString(), out var dt) =>
+                dt.ToString(col.Format ?? (col.Type == "Date" ? "yyyy-MM-dd" : "g")),
+            _ => v.ToString() ?? "—"
+        };
+    }
+
     private Task OnExportClick(RadzenSplitButtonItem? item)
         => ExportAsync(item?.Value?.ToString() ?? "xlsx");
 
