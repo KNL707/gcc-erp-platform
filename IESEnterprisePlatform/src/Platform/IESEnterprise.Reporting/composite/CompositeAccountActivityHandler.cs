@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using IESEnterprise.Platform.Multitenancy;
 using IESEnterprise.Reporting.Abstractions;
 using Microsoft.Data.SqlClient;
@@ -6,9 +7,12 @@ using Microsoft.Data.SqlClient;
 namespace IESEnterprise.Reporting.Composite;
 
 /// <summary>
-/// Activities linked to Accounts (RelatedEntityType = Account).
-/// Optional AccountId filter for single-account 360 timeline.
-/// Display names resolved in-process (CRM + security).
+/// Account 360 activity timeline.
+/// Most CRM work is logged against Lead / Contact / Opportunity — not Account.
+/// When an Account is selected we expand to that account plus its contacts,
+/// leads, and opportunities, then load matching activities (in-process).
+/// Without an account filter we show activities whose related entity is Account
+/// OR any Lead/Contact/Opportunity that has an AccountId (account-linked work).
 /// </summary>
 public sealed class CompositeAccountActivityHandler(
     ITenantContext tenant,
@@ -20,6 +24,15 @@ public sealed class CompositeAccountActivityHandler(
 
     private static readonly string[] AllowedTypes =
         ["Task", "Call", "Meeting", "Note", "Email", "WhatsAppMessage"];
+
+    private sealed class RelatedKey
+    {
+        public string Type = "";
+        public Guid Id;
+        public Guid? AccountId;
+        public string AccountName = "";
+        public string RelatedLabel = "";
+    }
 
     public async Task<ReportResult> RunAsync(
         ReportRequest request,
@@ -34,10 +47,26 @@ public sealed class CompositeAccountActivityHandler(
         var page = Math.Max(request.Page, 1);
         var filters = request.Filters ?? new Dictionary<string, string>();
 
+        Guid? filterAccountId = null;
+        if (filters.TryGetValue("AccountId", out var accountRaw)
+            && !string.IsNullOrWhiteSpace(accountRaw)
+            && Guid.TryParse(accountRaw, out var aid)
+            && aid != Guid.Empty)
+        {
+            filterAccountId = aid;
+        }
+
+        // 1) Build related-entity set from CRM (Account + Contacts + Leads + Opps)
+        var related = await LoadRelatedEntitiesAsync(
+            tenantId, effectiveBusinessUnitIds, filterAccountId, cancellationToken);
+
+        if (related.Count == 0)
+            return Empty();
+
+        // 2) Query activities matching those related keys
         var where = new List<string>
         {
             "a.TenantId = @TenantId",
-            "a.RelatedEntityType = N'Account'",
             "a.IsDeleted = 0"
         };
         var parameters = new List<SqlParameter> { new("@TenantId", tenantId) };
@@ -50,14 +79,26 @@ public sealed class CompositeAccountActivityHandler(
         }
         where.Add($"a.BusinessUnitId IN ({string.Join(",", buParams)})");
 
-        if (filters.TryGetValue("AccountId", out var accountRaw)
-            && !string.IsNullOrWhiteSpace(accountRaw)
-            && Guid.TryParse(accountRaw, out var accountId)
-            && accountId != Guid.Empty)
+        // (RelatedEntityType, RelatedEntityId) IN (...)
+        var orParts = new List<string>();
+        var iRel = 0;
+        foreach (var g in related.GroupBy(r => r.Type))
         {
-            where.Add("a.RelatedEntityId = @AccountId");
-            parameters.Add(new SqlParameter("@AccountId", accountId));
+            var typeParam = $"@rt{iRel}";
+            parameters.Add(new SqlParameter(typeParam, g.Key));
+            var idParams = new List<string>();
+            var j = 0;
+            foreach (var r in g)
+            {
+                var p = $"@rid{iRel}_{j}";
+                idParams.Add(p);
+                parameters.Add(new SqlParameter(p, r.Id));
+                j++;
+            }
+            orParts.Add($"(a.RelatedEntityType = {typeParam} AND a.RelatedEntityId IN ({string.Join(",", idParams)}))");
+            iRel++;
         }
+        where.Add($"({string.Join(" OR ", orParts)})");
 
         if (filters.TryGetValue("Type", out var type) && !string.IsNullOrWhiteSpace(type))
         {
@@ -84,6 +125,7 @@ public sealed class CompositeAccountActivityHandler(
             SELECT a.Type,
                    a.Status,
                    a.Subject,
+                   a.RelatedEntityType,
                    a.RelatedEntityId,
                    a.AssignedToUserId,
                    a.DueAt,
@@ -97,7 +139,6 @@ public sealed class CompositeAccountActivityHandler(
 
         var totalsSql = $"""
             SELECT COUNT(*),
-                   COUNT(DISTINCT a.RelatedEntityId),
                    SUM(CASE WHEN a.Type = N'Task' AND a.Status = N'Open' THEN 1 ELSE 0 END),
                    SUM(CASE WHEN a.Status = N'Completed' THEN 1 ELSE 0 END)
             FROM activitylog.Activities a
@@ -109,19 +150,23 @@ public sealed class CompositeAccountActivityHandler(
         await conn.OpenAsync(cancellationToken);
         await SetTenant(conn, tenantId, cancellationToken);
 
-        int total, accounts, openTasks, completed;
+        int total, openTasks, completed;
         await using (var cmd = new SqlCommand(totalsSql, conn))
         {
             cmd.Parameters.AddRange(Clone(parameters));
             await using var r = await cmd.ExecuteReaderAsync(cancellationToken);
             await r.ReadAsync(cancellationToken);
             total = r.GetInt32(0);
-            accounts = r.IsDBNull(1) ? 0 : Convert.ToInt32(r.GetValue(1));
-            openTasks = r.IsDBNull(2) ? 0 : Convert.ToInt32(r.GetValue(2));
-            completed = r.IsDBNull(3) ? 0 : Convert.ToInt32(r.GetValue(3));
+            openTasks = r.IsDBNull(1) ? 0 : Convert.ToInt32(r.GetValue(1));
+            completed = r.IsDBNull(2) ? 0 : Convert.ToInt32(r.GetValue(2));
         }
 
-        var raw = new List<(string Type, string Status, string Subject, Guid? AccountId, Guid? AssigneeId, object? DueAt, object? OccurredAt, object? CreatedAt)>();
+        var relatedLookup = related.ToDictionary(
+            x => (x.Type, x.Id),
+            x => x,
+            new RelKeyComparer());
+
+        var raw = new List<(string Type, string Status, string Subject, string RelType, Guid? RelId, Guid? AssigneeId, object? DueAt, object? OccurredAt, object? CreatedAt)>();
         await using (var cmd = new SqlCommand(pageSql, conn))
         {
             cmd.Parameters.AddRange(Clone(parameters));
@@ -134,39 +179,50 @@ public sealed class CompositeAccountActivityHandler(
                     r.IsDBNull(0) ? "" : r.GetString(0),
                     r.IsDBNull(1) ? "" : r.GetString(1),
                     r.IsDBNull(2) ? "" : r.GetString(2),
-                    r.IsDBNull(3) ? null : r.GetGuid(3),
+                    r.IsDBNull(3) ? "" : r.GetString(3),
                     r.IsDBNull(4) ? null : r.GetGuid(4),
-                    r.IsDBNull(5) ? null : r.GetValue(5),
+                    r.IsDBNull(5) ? null : r.GetGuid(5),
                     r.IsDBNull(6) ? null : r.GetValue(6),
-                    r.IsDBNull(7) ? null : r.GetValue(7)));
+                    r.IsDBNull(7) ? null : r.GetValue(7),
+                    r.IsDBNull(8) ? null : r.GetValue(8)));
             }
         }
-
-        var accountNames = await LoadAccountNamesAsync(
-            tenantId,
-            raw.Where(x => x.AccountId is not null).Select(x => x.AccountId!.Value).Distinct().ToList(),
-            cancellationToken);
 
         var userNames = await LoadUserNamesAsync(
             tenantId,
             raw.Where(x => x.AssigneeId is not null).Select(x => x.AssigneeId!.Value).Distinct().ToList(),
             cancellationToken);
 
-        var rows = raw.Select(x => (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?>
+        var distinctAccounts = new HashSet<Guid>();
+        var rows = new List<IReadOnlyDictionary<string, object?>>();
+        foreach (var x in raw)
         {
-            ["Type"] = x.Type,
-            ["Status"] = x.Status,
-            ["Subject"] = x.Subject,
-            ["AccountName"] = x.AccountId is null
-                ? ""
-                : accountNames.GetValueOrDefault(x.AccountId.Value, "Account"),
-            ["AssigneeName"] = x.AssigneeId is null
-                ? ""
-                : userNames.GetValueOrDefault(x.AssigneeId.Value, "Unknown user"),
-            ["DueAt"] = x.DueAt,
-            ["OccurredAt"] = x.OccurredAt,
-            ["CreatedAt"] = x.CreatedAt,
-        }).ToList();
+            var accountName = "";
+            var relatedLabel = x.RelType;
+            if (x.RelId is { } rid && relatedLookup.TryGetValue((x.RelType, rid), out var meta))
+            {
+                accountName = meta.AccountName;
+                relatedLabel = string.IsNullOrWhiteSpace(meta.RelatedLabel)
+                    ? $"{x.RelType}"
+                    : $"{x.RelType}: {meta.RelatedLabel}";
+                if (meta.AccountId is { } acc)
+                    distinctAccounts.Add(acc);
+            }
+
+            rows.Add(new Dictionary<string, object?>
+            {
+                ["Type"] = x.Type,
+                ["Status"] = x.Status,
+                ["Subject"] = string.IsNullOrWhiteSpace(x.Subject) ? relatedLabel : x.Subject,
+                ["AccountName"] = accountName,
+                ["AssigneeName"] = x.AssigneeId is null
+                    ? ""
+                    : userNames.GetValueOrDefault(x.AssigneeId.Value, "Unknown user"),
+                ["DueAt"] = x.DueAt,
+                ["OccurredAt"] = x.OccurredAt,
+                ["CreatedAt"] = x.CreatedAt,
+            });
+        }
 
         return new ReportResult(
             Rows: rows,
@@ -174,45 +230,248 @@ public sealed class CompositeAccountActivityHandler(
             Totals: new Dictionary<string, decimal>
             {
                 ["Activities"] = total,
-                ["Accounts"] = accounts,
+                ["Accounts"] = filterAccountId.HasValue ? 1 : distinctAccounts.Count,
                 ["OpenTasks"] = openTasks,
                 ["Completed"] = completed,
             },
             GeneratedAt: DateTimeOffset.UtcNow);
     }
 
-    private async Task<Dictionary<Guid, string>> LoadAccountNamesAsync(
-        Guid tenantId, List<Guid> ids, CancellationToken ct)
+    private async Task<List<RelatedKey>> LoadRelatedEntitiesAsync(
+        Guid tenantId,
+        IReadOnlyList<Guid> buIds,
+        Guid? filterAccountId,
+        CancellationToken ct)
     {
-        var map = new Dictionary<Guid, string>();
-        if (ids.Count == 0) return map;
-
-        var parameters = new List<SqlParameter> { new("@TenantId", tenantId) };
-        var list = new List<string>();
-        for (var i = 0; i < ids.Count; i++)
-        {
-            list.Add($"@a{i}");
-            parameters.Add(new SqlParameter($"@a{i}", ids[i]));
-        }
-
-        var sql = $"""
-            SELECT a.AccountId, COALESCE(NULLIF(LTRIM(RTRIM(a.Name)), N''), N'Account')
-            FROM crm.Accounts a
-            WHERE a.TenantId = @TenantId AND a.AccountId IN ({string.Join(",", list)});
-            """;
-
+        var result = new List<RelatedKey>();
         var connString = connections.Resolve(tenant.CurrentTenantSlug, "crm");
         await using var conn = new SqlConnection(connString);
         await conn.OpenAsync(ct);
         await SetTenant(conn, tenantId, ct);
 
-        await using var cmd = new SqlCommand(sql, conn);
-        cmd.Parameters.AddRange(Clone(parameters));
-        await using var r = await cmd.ExecuteReaderAsync(ct);
-        while (await r.ReadAsync(ct))
-            map[r.GetGuid(0)] = r.IsDBNull(1) ? "Account" : r.GetString(1);
+        var buParams = new List<string>();
+        var parameters = new List<SqlParameter> { new("@TenantId", tenantId) };
+        for (var i = 0; i < buIds.Count; i++)
+        {
+            buParams.Add($"@bu{i}");
+            parameters.Add(new SqlParameter($"@bu{i}", buIds[i]));
+        }
+        var buSql = string.Join(",", buParams);
 
-        return map;
+        if (filterAccountId is { } accountId)
+        {
+            parameters.Add(new SqlParameter("@AccountId", accountId));
+
+            // Account itself
+            await using (var cmd = new SqlCommand($"""
+                SELECT a.AccountId, a.Name
+                FROM crm.Accounts a
+                WHERE a.TenantId = @TenantId
+                  AND a.AccountId = @AccountId
+                  AND a.BusinessUnitId IN ({buSql});
+                """, conn))
+            {
+                cmd.Parameters.AddRange(Clone(parameters));
+                await using var r = await cmd.ExecuteReaderAsync(ct);
+                while (await r.ReadAsync(ct))
+                {
+                    var id = r.GetGuid(0);
+                    var name = r.IsDBNull(1) ? "Account" : r.GetString(1);
+                    result.Add(new RelatedKey
+                    {
+                        Type = "Account",
+                        Id = id,
+                        AccountId = id,
+                        AccountName = name,
+                        RelatedLabel = name,
+                    });
+                }
+            }
+
+            // Contacts of account
+            await using (var cmd = new SqlCommand($"""
+                SELECT c.ContactId, a.AccountId, a.Name,
+                       COALESCE(NULLIF(LTRIM(RTRIM(CONCAT(c.FirstName, N' ', c.LastName))), N''), c.Email, N'Contact')
+                FROM crm.Contacts c
+                INNER JOIN crm.Accounts a ON a.AccountId = c.AccountId AND a.TenantId = c.TenantId
+                WHERE c.TenantId = @TenantId
+                  AND c.AccountId = @AccountId
+                  AND a.BusinessUnitId IN ({buSql});
+                """, conn))
+            {
+                cmd.Parameters.AddRange(Clone(parameters));
+                await using var r = await cmd.ExecuteReaderAsync(ct);
+                while (await r.ReadAsync(ct))
+                {
+                    result.Add(new RelatedKey
+                    {
+                        Type = "Contact",
+                        Id = r.GetGuid(0),
+                        AccountId = r.GetGuid(1),
+                        AccountName = r.IsDBNull(2) ? "" : r.GetString(2),
+                        RelatedLabel = r.IsDBNull(3) ? "Contact" : r.GetString(3),
+                    });
+                }
+            }
+
+            // Leads linked to account
+            await using (var cmd = new SqlCommand($"""
+                SELECT l.LeadId, l.AccountId, a.Name,
+                       COALESCE(
+                         NULLIF(LTRIM(RTRIM(CONCAT(l.FirstName, N' ', l.LastName))), N''),
+                         NULLIF(LTRIM(RTRIM(l.Company)), N''),
+                         NULLIF(LTRIM(RTRIM(l.Description)), N''),
+                         N'Lead')
+                FROM crm.Leads l
+                LEFT JOIN crm.Accounts a ON a.AccountId = l.AccountId AND a.TenantId = l.TenantId
+                WHERE l.TenantId = @TenantId
+                  AND l.AccountId = @AccountId
+                  AND l.BusinessUnitId IN ({buSql});
+                """, conn))
+            {
+                cmd.Parameters.AddRange(Clone(parameters));
+                await using var r = await cmd.ExecuteReaderAsync(ct);
+                while (await r.ReadAsync(ct))
+                {
+                    result.Add(new RelatedKey
+                    {
+                        Type = "Lead",
+                        Id = r.GetGuid(0),
+                        AccountId = r.IsDBNull(1) ? null : r.GetGuid(1),
+                        AccountName = r.IsDBNull(2) ? "" : r.GetString(2),
+                        RelatedLabel = r.IsDBNull(3) ? "Lead" : r.GetString(3),
+                    });
+                }
+            }
+
+            // Opportunities linked to account
+            await using (var cmd = new SqlCommand($"""
+                SELECT o.OpportunityId, o.AccountId, a.Name,
+                       COALESCE(NULLIF(LTRIM(RTRIM(o.Title)), N''), N'Opportunity')
+                FROM crm.Opportunities o
+                LEFT JOIN crm.Accounts a ON a.AccountId = o.AccountId AND a.TenantId = o.TenantId
+                WHERE o.TenantId = @TenantId
+                  AND o.AccountId = @AccountId
+                  AND o.BusinessUnitId IN ({buSql});
+                """, conn))
+            {
+                cmd.Parameters.AddRange(Clone(parameters));
+                await using var r = await cmd.ExecuteReaderAsync(ct);
+                while (await r.ReadAsync(ct))
+                {
+                    result.Add(new RelatedKey
+                    {
+                        Type = "Opportunity",
+                        Id = r.GetGuid(0),
+                        AccountId = r.IsDBNull(1) ? null : r.GetGuid(1),
+                        AccountName = r.IsDBNull(2) ? "" : r.GetString(2),
+                        RelatedLabel = r.IsDBNull(3) ? "Opportunity" : r.GetString(3),
+                    });
+                }
+            }
+
+            return result;
+        }
+
+        // No account filter — all account-linked entities in BU scope
+        await using (var cmd = new SqlCommand($"""
+            SELECT a.AccountId, a.Name
+            FROM crm.Accounts a
+            WHERE a.TenantId = @TenantId AND a.BusinessUnitId IN ({buSql});
+            """, conn))
+        {
+            cmd.Parameters.AddRange(Clone(parameters));
+            await using var r = await cmd.ExecuteReaderAsync(ct);
+            while (await r.ReadAsync(ct))
+            {
+                var id = r.GetGuid(0);
+                var name = r.IsDBNull(1) ? "Account" : r.GetString(1);
+                result.Add(new RelatedKey
+                {
+                    Type = "Account", Id = id, AccountId = id,
+                    AccountName = name, RelatedLabel = name,
+                });
+            }
+        }
+
+        await using (var cmd = new SqlCommand($"""
+            SELECT c.ContactId, a.AccountId, a.Name,
+                   COALESCE(NULLIF(LTRIM(RTRIM(CONCAT(c.FirstName, N' ', c.LastName))), N''), c.Email, N'Contact')
+            FROM crm.Contacts c
+            INNER JOIN crm.Accounts a ON a.AccountId = c.AccountId AND a.TenantId = c.TenantId
+            WHERE c.TenantId = @TenantId AND a.BusinessUnitId IN ({buSql});
+            """, conn))
+        {
+            cmd.Parameters.AddRange(Clone(parameters));
+            await using var r = await cmd.ExecuteReaderAsync(ct);
+            while (await r.ReadAsync(ct))
+            {
+                result.Add(new RelatedKey
+                {
+                    Type = "Contact",
+                    Id = r.GetGuid(0),
+                    AccountId = r.GetGuid(1),
+                    AccountName = r.IsDBNull(2) ? "" : r.GetString(2),
+                    RelatedLabel = r.IsDBNull(3) ? "Contact" : r.GetString(3),
+                });
+            }
+        }
+
+        await using (var cmd = new SqlCommand($"""
+            SELECT l.LeadId, l.AccountId, a.Name,
+                   COALESCE(
+                     NULLIF(LTRIM(RTRIM(CONCAT(l.FirstName, N' ', l.LastName))), N''),
+                     NULLIF(LTRIM(RTRIM(l.Company)), N''),
+                     NULLIF(LTRIM(RTRIM(l.Description)), N''),
+                     N'Lead')
+            FROM crm.Leads l
+            INNER JOIN crm.Accounts a ON a.AccountId = l.AccountId AND a.TenantId = l.TenantId
+            WHERE l.TenantId = @TenantId
+              AND l.AccountId IS NOT NULL
+              AND l.BusinessUnitId IN ({buSql});
+            """, conn))
+        {
+            cmd.Parameters.AddRange(Clone(parameters));
+            await using var r = await cmd.ExecuteReaderAsync(ct);
+            while (await r.ReadAsync(ct))
+            {
+                result.Add(new RelatedKey
+                {
+                    Type = "Lead",
+                    Id = r.GetGuid(0),
+                    AccountId = r.IsDBNull(1) ? null : r.GetGuid(1),
+                    AccountName = r.IsDBNull(2) ? "" : r.GetString(2),
+                    RelatedLabel = r.IsDBNull(3) ? "Lead" : r.GetString(3),
+                });
+            }
+        }
+
+        await using (var cmd = new SqlCommand($"""
+            SELECT o.OpportunityId, o.AccountId, a.Name,
+                   COALESCE(NULLIF(LTRIM(RTRIM(o.Title)), N''), N'Opportunity')
+            FROM crm.Opportunities o
+            INNER JOIN crm.Accounts a ON a.AccountId = o.AccountId AND a.TenantId = o.TenantId
+            WHERE o.TenantId = @TenantId
+              AND o.AccountId IS NOT NULL
+              AND o.BusinessUnitId IN ({buSql});
+            """, conn))
+        {
+            cmd.Parameters.AddRange(Clone(parameters));
+            await using var r = await cmd.ExecuteReaderAsync(ct);
+            while (await r.ReadAsync(ct))
+            {
+                result.Add(new RelatedKey
+                {
+                    Type = "Opportunity",
+                    Id = r.GetGuid(0),
+                    AccountId = r.IsDBNull(1) ? null : r.GetGuid(1),
+                    AccountName = r.IsDBNull(2) ? "" : r.GetString(2),
+                    RelatedLabel = r.IsDBNull(3) ? "Opportunity" : r.GetString(3),
+                });
+            }
+        }
+
+        return result;
     }
 
     private async Task<Dictionary<Guid, string>> LoadUserNamesAsync(
@@ -248,6 +507,15 @@ public sealed class CompositeAccountActivityHandler(
             map[r.GetGuid(0)] = r.IsDBNull(1) ? "Unknown user" : r.GetString(1);
 
         return map;
+    }
+
+    private sealed class RelKeyComparer : IEqualityComparer<(string Type, Guid Id)>
+    {
+        public bool Equals((string Type, Guid Id) x, (string Type, Guid Id) y) =>
+            string.Equals(x.Type, y.Type, StringComparison.OrdinalIgnoreCase) && x.Id == y.Id;
+
+        public int GetHashCode((string Type, Guid Id) obj) =>
+            HashCode.Combine(StringComparer.OrdinalIgnoreCase.GetHashCode(obj.Type), obj.Id);
     }
 
     private static async Task SetTenant(SqlConnection conn, Guid tenantId, CancellationToken ct)
