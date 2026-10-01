@@ -79,22 +79,12 @@ public sealed class CompositeTeamPerformanceHandler(
 
         var byUser = new Dictionary<Guid, UserRow>();
 
-        // ── 1. Users + roles (security) ───────────────────────────────────
         await LoadUsersAsync(byUser, tenantId, activeOnly, cancellationToken);
-
-        // ── 2. Territory reps (sales) ─────────────────────────────────────
         await LoadTerritoryRepsAsync(byUser, tenantId, effectiveBusinessUnitIds, cancellationToken);
-
-        // ── 3. CRM opportunities + lead qualifications ────────────────────
         await LoadCrmMetricsAsync(byUser, tenantId, effectiveBusinessUnitIds, from, toExclusive, cancellationToken);
-
-        // ── 4. Quotes (sales) ─────────────────────────────────────────────
         await LoadQuoteMetricsAsync(byUser, tenantId, effectiveBusinessUnitIds, from, toExclusive, cancellationToken);
-
-        // ── 5. Activities (activitylog) ───────────────────────────────────
         await LoadActivityMetricsAsync(byUser, tenantId, effectiveBusinessUnitIds, from, toExclusive, cancellationToken);
 
-        // Infer marketing focus from role names or campaign-lead / WhatsApp activity
         foreach (var u in byUser.Values)
         {
             if (u.Roles.Contains("Market", StringComparison.OrdinalIgnoreCase)
@@ -117,7 +107,6 @@ public sealed class CompositeTeamPerformanceHandler(
 
         IEnumerable<UserRow> query = byUser.Values;
 
-        // Keep people who have some signal OR are known sales/marketing
         query = query.Where(u =>
             u.IsSalesRep || u.IsMarketing
             || u.LeadsQualified > 0 || u.Opportunities > 0 || u.Quotes > 0 || u.ActivityTotal > 0);
@@ -191,6 +180,8 @@ public sealed class CompositeTeamPerformanceHandler(
         bool activeOnly,
         CancellationToken ct)
     {
+        // UserRoleAssignments.ApplicationRoleId -> ApplicationRoles.RoleId
+        // (not ura.RoleId — that column does not exist)
         var sql = """
             SELECT u.UserId, u.FullName, u.Email, u.IsActive,
                    COALESCE(roles.RoleNames, N'') AS RoleNames
@@ -199,7 +190,7 @@ public sealed class CompositeTeamPerformanceHandler(
                 SELECT ura.UserId,
                        STRING_AGG(ar.Name, N', ') WITHIN GROUP (ORDER BY ar.Name) AS RoleNames
                 FROM security.UserRoleAssignments ura
-                INNER JOIN security.ApplicationRoles ar ON ar.RoleId = ura.RoleId
+                INNER JOIN security.ApplicationRoles ar ON ar.RoleId = ura.ApplicationRoleId
                 WHERE ura.TenantId = @TenantId AND ura.RevokedAt IS NULL
                 GROUP BY ura.UserId
             ) roles ON roles.UserId = u.UserId
@@ -321,24 +312,15 @@ public sealed class CompositeTeamPerformanceHandler(
             GROUP BY o.AssignedToUserId;
             """;
 
-        var leadParams = parameters.Select(p => new SqlParameter(p.ParameterName, p.Value)).ToList();
-        var (leadBuSql, leadBuParams) = BuClause(tenantId, buIds, "l.BusinessUnitId");
-        // rebuild lead params cleanly
-        leadParams = new List<SqlParameter> { new("@TenantId", tenantId) };
-        for (var i = 0; i < buIds.Count; i++)
-            leadParams.Add(new SqlParameter($"@bu{i}", buIds[i]));
-
-        var leadWhere = new List<string>
-        {
-            "l.TenantId = @TenantId",
-            leadBuSql.Replace("o.BusinessUnitId", "l.BusinessUnitId"),
-            "l.QualifiedByUserId IS NOT NULL"
-        };
-        // Fix leadBuSql - BuClause used o. prefix; rebuild:
+        var leadParams = new List<SqlParameter> { new("@TenantId", tenantId) };
         var leadBuList = new List<string>();
         for (var i = 0; i < buIds.Count; i++)
+        {
             leadBuList.Add($"@bu{i}");
-        leadWhere = new List<string>
+            leadParams.Add(new SqlParameter($"@bu{i}", buIds[i]));
+        }
+
+        var leadWhere = new List<string>
         {
             "l.TenantId = @TenantId",
             $"l.BusinessUnitId IN ({string.Join(",", leadBuList)})",
@@ -421,7 +403,6 @@ public sealed class CompositeTeamPerformanceHandler(
             $"q.BusinessUnitId IN ({string.Join(",", buList)})",
             "q.SalesRepUserId IS NOT NULL"
         };
-        // Quotes table may not have CreatedAt on all versions — use ValidUntil as activity proxy when filtering
         if (from is not null)
         {
             where.Add("q.ValidUntil >= @From");
