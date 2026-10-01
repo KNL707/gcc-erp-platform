@@ -30,6 +30,9 @@ public sealed class CompositeMyTasksHandler(
         var pageSize = Math.Clamp(request.PageSize, 1, MaxPageSize);
         var page = Math.Max(request.Page, 1);
 
+        // ReportViewer may omit Filters or send null values for empty dropdowns
+        var filters = request.Filters ?? new Dictionary<string, string>();
+
         var where = new List<string>
         {
             "a.TenantId = @TenantId",
@@ -46,7 +49,8 @@ public sealed class CompositeMyTasksHandler(
         }
         where.Add($"a.BusinessUnitId IN ({string.Join(",", buParams)})");
 
-        if (request.Filters.TryGetValue("AssignedToUserId", out var assigneeRaw)
+        if (filters.TryGetValue("AssignedToUserId", out var assigneeRaw)
+            && !string.IsNullOrWhiteSpace(assigneeRaw)
             && Guid.TryParse(assigneeRaw, out var assigneeId)
             && assigneeId != Guid.Empty)
         {
@@ -54,7 +58,7 @@ public sealed class CompositeMyTasksHandler(
             parameters.Add(new SqlParameter("@Assignee", assigneeId));
         }
 
-        if (request.Filters.TryGetValue("Status", out var status) && !string.IsNullOrWhiteSpace(status))
+        if (filters.TryGetValue("Status", out var status) && !string.IsNullOrWhiteSpace(status))
         {
             if (!AllowedStatuses.Contains(status, StringComparer.OrdinalIgnoreCase))
                 throw new ArgumentException($"Invalid Status '{status}'.");
@@ -67,7 +71,8 @@ public sealed class CompositeMyTasksHandler(
             where.Add("a.Status = N'Open'");
         }
 
-        if (request.Filters.TryGetValue("OverdueOnly", out var overdue)
+        if (filters.TryGetValue("OverdueOnly", out var overdue)
+            && !string.IsNullOrWhiteSpace(overdue)
             && overdue.Equals("Yes", StringComparison.OrdinalIgnoreCase))
         {
             where.Add("a.DueAt IS NOT NULL AND a.DueAt < SYSUTCDATETIME()");
@@ -138,7 +143,7 @@ public sealed class CompositeMyTasksHandler(
                     ["RelatedEntityId"] = r.IsDBNull(3) ? null : r.GetGuid(3),
                     ["DueAt"] = r.IsDBNull(4) ? null : r.GetValue(4),
                     ["AssignedToUserId"] = r.IsDBNull(5) ? null : r.GetGuid(5),
-                    ["CreatedAt"] = r.GetValue(6),
+                    ["CreatedAt"] = r.IsDBNull(6) ? null : r.GetValue(6),
                     ["Overdue"] = r.IsDBNull(7) ? "No" : r.GetString(7),
                 });
             }
