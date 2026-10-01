@@ -23,7 +23,8 @@ public sealed class CompositeAccountActivityDefinition : IReportDefinition
 
     public IReadOnlyList<ReportFilter> Filters { get; } =
     [
-        new("AccountId", "Account id", ReportFilterType.Text),
+        // Key AccountId is special-cased in ReportViewer as a searchable account dropdown
+        new("AccountId", "Account", ReportFilterType.Text),
         new("Type", "Type", ReportFilterType.Select,
         [
             "Task", "Call", "Meeting", "Note", "Email", "WhatsAppMessage"
