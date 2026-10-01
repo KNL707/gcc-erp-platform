@@ -8,7 +8,7 @@ namespace IESEnterprise.Reporting.Composite;
 /// <summary>
 /// Activities linked to Accounts (RelatedEntityType = Account).
 /// Optional AccountId filter for single-account 360 timeline.
-/// Stays inside activitylog — plan rule: no cross-context joins.
+/// Display names resolved in-process (CRM + security).
 /// </summary>
 public sealed class CompositeAccountActivityHandler(
     ITenantContext tenant,
@@ -32,6 +32,7 @@ public sealed class CompositeAccountActivityHandler(
         var tenantId = tenant.CurrentTenantId.Value;
         var pageSize = Math.Clamp(request.PageSize, 1, MaxPageSize);
         var page = Math.Max(request.Page, 1);
+        var filters = request.Filters ?? new Dictionary<string, string>();
 
         var where = new List<string>
         {
@@ -49,7 +50,8 @@ public sealed class CompositeAccountActivityHandler(
         }
         where.Add($"a.BusinessUnitId IN ({string.Join(",", buParams)})");
 
-        if (request.Filters.TryGetValue("AccountId", out var accountRaw)
+        if (filters.TryGetValue("AccountId", out var accountRaw)
+            && !string.IsNullOrWhiteSpace(accountRaw)
             && Guid.TryParse(accountRaw, out var accountId)
             && accountId != Guid.Empty)
         {
@@ -57,7 +59,7 @@ public sealed class CompositeAccountActivityHandler(
             parameters.Add(new SqlParameter("@AccountId", accountId));
         }
 
-        if (request.Filters.TryGetValue("Type", out var type) && !string.IsNullOrWhiteSpace(type))
+        if (filters.TryGetValue("Type", out var type) && !string.IsNullOrWhiteSpace(type))
         {
             if (!AllowedTypes.Contains(type, StringComparer.OrdinalIgnoreCase))
                 throw new ArgumentException($"Invalid Type '{type}'.");
@@ -65,12 +67,12 @@ public sealed class CompositeAccountActivityHandler(
             parameters.Add(new SqlParameter("@Type", type));
         }
 
-        if (TryDate(request.Filters, "FromDate", out var from))
+        if (TryDate(filters, "FromDate", out var from))
         {
             where.Add("a.CreatedAt >= @From");
             parameters.Add(new SqlParameter("@From", from));
         }
-        if (TryDate(request.Filters, "ToDate", out var to))
+        if (TryDate(filters, "ToDate", out var to))
         {
             where.Add("a.CreatedAt < @To");
             parameters.Add(new SqlParameter("@To", to.AddDays(1)));
@@ -105,13 +107,7 @@ public sealed class CompositeAccountActivityHandler(
         var connString = connections.Resolve(tenant.CurrentTenantSlug, "activitylog");
         await using var conn = new SqlConnection(connString);
         await conn.OpenAsync(cancellationToken);
-
-        await using (var ctx = new SqlCommand(
-            "EXEC sp_set_session_context @key = N'TenantId', @value = @v, @read_only = 1;", conn))
-        {
-            ctx.Parameters.Add(new SqlParameter("@v", tenantId));
-            await ctx.ExecuteNonQueryAsync(cancellationToken);
-        }
+        await SetTenant(conn, tenantId, cancellationToken);
 
         int total, accounts, openTasks, completed;
         await using (var cmd = new SqlCommand(totalsSql, conn))
@@ -125,7 +121,7 @@ public sealed class CompositeAccountActivityHandler(
             completed = r.IsDBNull(3) ? 0 : Convert.ToInt32(r.GetValue(3));
         }
 
-        var rows = new List<IReadOnlyDictionary<string, object?>>();
+        var raw = new List<(string Type, string Status, string Subject, Guid? AccountId, Guid? AssigneeId, object? DueAt, object? OccurredAt, object? CreatedAt)>();
         await using (var cmd = new SqlCommand(pageSql, conn))
         {
             cmd.Parameters.AddRange(Clone(parameters));
@@ -134,19 +130,43 @@ public sealed class CompositeAccountActivityHandler(
             await using var r = await cmd.ExecuteReaderAsync(cancellationToken);
             while (await r.ReadAsync(cancellationToken))
             {
-                rows.Add(new Dictionary<string, object?>
-                {
-                    ["Type"] = r.IsDBNull(0) ? "" : r.GetString(0),
-                    ["Status"] = r.IsDBNull(1) ? "" : r.GetString(1),
-                    ["Subject"] = r.IsDBNull(2) ? "" : r.GetString(2),
-                    ["RelatedEntityId"] = r.IsDBNull(3) ? null : r.GetGuid(3),
-                    ["AssignedToUserId"] = r.IsDBNull(4) ? null : r.GetGuid(4),
-                    ["DueAt"] = r.IsDBNull(5) ? null : r.GetValue(5),
-                    ["OccurredAt"] = r.IsDBNull(6) ? null : r.GetValue(6),
-                    ["CreatedAt"] = r.GetValue(7),
-                });
+                raw.Add((
+                    r.IsDBNull(0) ? "" : r.GetString(0),
+                    r.IsDBNull(1) ? "" : r.GetString(1),
+                    r.IsDBNull(2) ? "" : r.GetString(2),
+                    r.IsDBNull(3) ? null : r.GetGuid(3),
+                    r.IsDBNull(4) ? null : r.GetGuid(4),
+                    r.IsDBNull(5) ? null : r.GetValue(5),
+                    r.IsDBNull(6) ? null : r.GetValue(6),
+                    r.IsDBNull(7) ? null : r.GetValue(7)));
             }
         }
+
+        var accountNames = await LoadAccountNamesAsync(
+            tenantId,
+            raw.Where(x => x.AccountId is not null).Select(x => x.AccountId!.Value).Distinct().ToList(),
+            cancellationToken);
+
+        var userNames = await LoadUserNamesAsync(
+            tenantId,
+            raw.Where(x => x.AssigneeId is not null).Select(x => x.AssigneeId!.Value).Distinct().ToList(),
+            cancellationToken);
+
+        var rows = raw.Select(x => (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?>
+        {
+            ["Type"] = x.Type,
+            ["Status"] = x.Status,
+            ["Subject"] = x.Subject,
+            ["AccountName"] = x.AccountId is null
+                ? ""
+                : accountNames.GetValueOrDefault(x.AccountId.Value, "Account"),
+            ["AssigneeName"] = x.AssigneeId is null
+                ? ""
+                : userNames.GetValueOrDefault(x.AssigneeId.Value, "Unknown user"),
+            ["DueAt"] = x.DueAt,
+            ["OccurredAt"] = x.OccurredAt,
+            ["CreatedAt"] = x.CreatedAt,
+        }).ToList();
 
         return new ReportResult(
             Rows: rows,
@@ -159,6 +179,83 @@ public sealed class CompositeAccountActivityHandler(
                 ["Completed"] = completed,
             },
             GeneratedAt: DateTimeOffset.UtcNow);
+    }
+
+    private async Task<Dictionary<Guid, string>> LoadAccountNamesAsync(
+        Guid tenantId, List<Guid> ids, CancellationToken ct)
+    {
+        var map = new Dictionary<Guid, string>();
+        if (ids.Count == 0) return map;
+
+        var parameters = new List<SqlParameter> { new("@TenantId", tenantId) };
+        var list = new List<string>();
+        for (var i = 0; i < ids.Count; i++)
+        {
+            list.Add($"@a{i}");
+            parameters.Add(new SqlParameter($"@a{i}", ids[i]));
+        }
+
+        var sql = $"""
+            SELECT a.AccountId, COALESCE(NULLIF(LTRIM(RTRIM(a.Name)), N''), N'Account')
+            FROM crm.Accounts a
+            WHERE a.TenantId = @TenantId AND a.AccountId IN ({string.Join(",", list)});
+            """;
+
+        var connString = connections.Resolve(tenant.CurrentTenantSlug, "crm");
+        await using var conn = new SqlConnection(connString);
+        await conn.OpenAsync(ct);
+        await SetTenant(conn, tenantId, ct);
+
+        await using var cmd = new SqlCommand(sql, conn);
+        cmd.Parameters.AddRange(Clone(parameters));
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        while (await r.ReadAsync(ct))
+            map[r.GetGuid(0)] = r.IsDBNull(1) ? "Account" : r.GetString(1);
+
+        return map;
+    }
+
+    private async Task<Dictionary<Guid, string>> LoadUserNamesAsync(
+        Guid tenantId, List<Guid> ids, CancellationToken ct)
+    {
+        var map = new Dictionary<Guid, string>();
+        if (ids.Count == 0) return map;
+
+        var parameters = new List<SqlParameter> { new("@TenantId", tenantId) };
+        var list = new List<string>();
+        for (var i = 0; i < ids.Count; i++)
+        {
+            list.Add($"@u{i}");
+            parameters.Add(new SqlParameter($"@u{i}", ids[i]));
+        }
+
+        var sql = $"""
+            SELECT u.UserId,
+                   COALESCE(NULLIF(LTRIM(RTRIM(u.FullName)), N''), u.Email, N'Unknown user')
+            FROM security.Users u
+            WHERE u.TenantId = @TenantId AND u.UserId IN ({string.Join(",", list)});
+            """;
+
+        var connString = connections.Resolve(tenant.CurrentTenantSlug, "security");
+        await using var conn = new SqlConnection(connString);
+        await conn.OpenAsync(ct);
+        await SetTenant(conn, tenantId, ct);
+
+        await using var cmd = new SqlCommand(sql, conn);
+        cmd.Parameters.AddRange(Clone(parameters));
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        while (await r.ReadAsync(ct))
+            map[r.GetGuid(0)] = r.IsDBNull(1) ? "Unknown user" : r.GetString(1);
+
+        return map;
+    }
+
+    private static async Task SetTenant(SqlConnection conn, Guid tenantId, CancellationToken ct)
+    {
+        await using var ctx = new SqlCommand(
+            "EXEC sp_set_session_context @key = N'TenantId', @value = @v, @read_only = 1;", conn);
+        ctx.Parameters.Add(new SqlParameter("@v", tenantId));
+        await ctx.ExecuteNonQueryAsync(ct);
     }
 
     private static bool TryDate(IReadOnlyDictionary<string, string> f, string key, out DateTime value)
