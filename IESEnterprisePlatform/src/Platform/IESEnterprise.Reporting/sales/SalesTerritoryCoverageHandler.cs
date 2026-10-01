@@ -28,6 +28,7 @@ public sealed class SalesTerritoryCoverageHandler(
         var tenantId = tenant.CurrentTenantId.Value;
         var pageSize = Math.Clamp(request.PageSize, 1, MaxPageSize);
         var page = Math.Max(request.Page, 1);
+        var filters = request.Filters ?? new Dictionary<string, string>();
 
         var where = new List<string> { "t.TenantId = @TenantId" };
         var parameters = new List<SqlParameter> { new("@TenantId", tenantId) };
@@ -40,14 +41,15 @@ public sealed class SalesTerritoryCoverageHandler(
         }
         where.Add($"t.BusinessUnitId IN ({string.Join(",", buParams)})");
 
-        if (request.Filters.TryGetValue("ActiveOnly", out var active)
+        if (filters.TryGetValue("ActiveOnly", out var active)
+            && !string.IsNullOrWhiteSpace(active)
             && active.Equals("Yes", StringComparison.OrdinalIgnoreCase))
         {
             where.Add("t.IsActive = 1");
             where.Add("(r.Id IS NULL OR r.IsActive = 1)");
         }
 
-        if (request.Filters.TryGetValue("TerritoryType", out var ttype)
+        if (filters.TryGetValue("TerritoryType", out var ttype)
             && !string.IsNullOrWhiteSpace(ttype))
         {
             if (!AllowedTypes.Contains(ttype, StringComparer.OrdinalIgnoreCase))
@@ -65,7 +67,6 @@ public sealed class SalesTerritoryCoverageHandler(
                    CASE WHEN t.IsActive = 1 THEN N'Yes' ELSE N'No' END AS TerritoryActive,
                    r.FullName AS RepName,
                    r.Email AS RepEmail,
-                   r.UserId AS RepUserId,
                    CASE WHEN r.Id IS NULL THEN N'—'
                         WHEN r.IsActive = 1 THEN N'Yes' ELSE N'No' END AS RepActive
             FROM sales.SalesTerritories t
@@ -78,7 +79,6 @@ public sealed class SalesTerritoryCoverageHandler(
         var totalsSql = $"""
             SELECT COUNT(DISTINCT t.Id),
                    COUNT(DISTINCT CASE WHEN r.IsActive = 1 THEN r.UserId END),
-                   SUM(CASE WHEN t.IsActive = 1 THEN 1 ELSE 0 END),
                    COUNT(*)
             FROM sales.SalesTerritories t
             LEFT JOIN sales.SalesRepresentatives r ON r.SalesTerritoryId = t.Id
@@ -96,7 +96,7 @@ public sealed class SalesTerritoryCoverageHandler(
             await ctx.ExecuteNonQueryAsync(cancellationToken);
         }
 
-        int territories, activeReps, activeTerritoryRows, rowsTotal;
+        int territories, activeReps, rowsTotal;
         await using (var cmd = new SqlCommand(totalsSql, conn))
         {
             cmd.Parameters.AddRange(Clone(parameters));
@@ -104,8 +104,7 @@ public sealed class SalesTerritoryCoverageHandler(
             await r.ReadAsync(cancellationToken);
             territories = r.IsDBNull(0) ? 0 : Convert.ToInt32(r.GetValue(0));
             activeReps = r.IsDBNull(1) ? 0 : Convert.ToInt32(r.GetValue(1));
-            activeTerritoryRows = r.IsDBNull(2) ? 0 : Convert.ToInt32(r.GetValue(2));
-            rowsTotal = r.GetInt32(3);
+            rowsTotal = r.GetInt32(2);
         }
 
         var rows = new List<IReadOnlyDictionary<string, object?>>();
@@ -125,8 +124,7 @@ public sealed class SalesTerritoryCoverageHandler(
                     ["TerritoryActive"] = r.IsDBNull(3) ? "No" : r.GetString(3),
                     ["RepName"] = r.IsDBNull(4) ? "" : r.GetString(4),
                     ["RepEmail"] = r.IsDBNull(5) ? "" : r.GetString(5),
-                    ["RepUserId"] = r.IsDBNull(6) ? null : r.GetGuid(6),
-                    ["RepActive"] = r.IsDBNull(7) ? "—" : r.GetString(7),
+                    ["RepActive"] = r.IsDBNull(6) ? "—" : r.GetString(6),
                 });
             }
         }
