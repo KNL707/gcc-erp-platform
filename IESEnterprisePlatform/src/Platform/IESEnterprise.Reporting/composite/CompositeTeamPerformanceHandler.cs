@@ -17,6 +17,9 @@ namespace IESEnterprise.Reporting.Composite;
 /// - Quotes use SalesRepUserId.
 /// - Campaign tables lack CreatedByUserId — marketing effort is approximated via
 ///   WhatsApp/Note activity + campaign-sourced lead qualifications.
+/// - Activity AssignedToUserId can reference inactive/system users; those are
+///   resolved from security.Users after metric load. Rows that still have no
+///   name/email are dropped (blank grid row).
 /// </summary>
 public sealed class CompositeTeamPerformanceHandler(
     ITenantContext tenant,
@@ -85,6 +88,10 @@ public sealed class CompositeTeamPerformanceHandler(
         await LoadQuoteMetricsAsync(byUser, tenantId, effectiveBusinessUnitIds, from, toExclusive, cancellationToken);
         await LoadActivityMetricsAsync(byUser, tenantId, effectiveBusinessUnitIds, from, toExclusive, cancellationToken);
 
+        // Activity/CRM metrics can introduce UserIds not loaded when ActiveUsersOnly=Yes
+        // (inactive users) or system accounts. Resolve identity for those orphans.
+        await ResolveMissingIdentitiesAsync(byUser, tenantId, cancellationToken);
+
         foreach (var u in byUser.Values)
         {
             if (u.Roles.Contains("Market", StringComparison.OrdinalIgnoreCase)
@@ -106,6 +113,16 @@ public sealed class CompositeTeamPerformanceHandler(
         }
 
         IEnumerable<UserRow> query = byUser.Values;
+
+        // Drop Guid.Empty and rows with no displayable identity (blank Name/Email in grid)
+        query = query.Where(u =>
+            u.UserId != Guid.Empty
+            && (!string.IsNullOrWhiteSpace(u.FullName) || !string.IsNullOrWhiteSpace(u.Email)));
+
+        // When ActiveUsersOnly is on, drop resolved-but-inactive orphans unless they
+        // already came from the active user load (IsActive true).
+        if (activeOnly)
+            query = query.Where(u => u.IsActive);
 
         query = query.Where(u =>
             u.IsSalesRep || u.IsMarketing
@@ -129,7 +146,7 @@ public sealed class CompositeTeamPerformanceHandler(
             .Select(u => (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?>
             {
                 ["UserId"] = u.UserId,
-                ["FullName"] = u.FullName,
+                ["FullName"] = string.IsNullOrWhiteSpace(u.FullName) ? u.Email : u.FullName,
                 ["Email"] = u.Email,
                 ["Focus"] = (u.IsSalesRep, u.IsMarketing) switch
                 {
@@ -180,8 +197,6 @@ public sealed class CompositeTeamPerformanceHandler(
         bool activeOnly,
         CancellationToken ct)
     {
-        // UserRoleAssignments.ApplicationRoleId -> ApplicationRoles.RoleId
-        // (not ura.RoleId — that column does not exist)
         var sql = """
             SELECT u.UserId, u.FullName, u.Email, u.IsActive,
                    COALESCE(roles.RoleNames, N'') AS RoleNames
@@ -216,6 +231,72 @@ public sealed class CompositeTeamPerformanceHandler(
                 IsActive = !r.IsDBNull(3) && r.GetBoolean(3),
                 Roles = r.IsDBNull(4) ? "" : r.GetString(4),
             };
+        }
+    }
+
+    /// <summary>
+    /// Fill name/email/roles for UserIds introduced only via activity/CRM/quotes
+    /// (e.g. inactive users skipped by ActiveUsersOnly, or missing from first load).
+    /// </summary>
+    private async Task ResolveMissingIdentitiesAsync(
+        Dictionary<Guid, UserRow> byUser,
+        Guid tenantId,
+        CancellationToken ct)
+    {
+        var missing = byUser.Values
+            .Where(u => u.UserId != Guid.Empty
+                        && string.IsNullOrWhiteSpace(u.FullName)
+                        && string.IsNullOrWhiteSpace(u.Email))
+            .Select(u => u.UserId)
+            .Distinct()
+            .ToList();
+
+        if (missing.Count == 0)
+            return;
+
+        var parameters = new List<SqlParameter> { new("@TenantId", tenantId) };
+        var idParams = new List<string>();
+        for (var i = 0; i < missing.Count; i++)
+        {
+            idParams.Add($"@u{i}");
+            parameters.Add(new SqlParameter($"@u{i}", missing[i]));
+        }
+
+        var sql = $"""
+            SELECT u.UserId, u.FullName, u.Email, u.IsActive,
+                   COALESCE(roles.RoleNames, N'') AS RoleNames
+            FROM security.Users u
+            LEFT JOIN (
+                SELECT ura.UserId,
+                       STRING_AGG(ar.Name, N', ') WITHIN GROUP (ORDER BY ar.Name) AS RoleNames
+                FROM security.UserRoleAssignments ura
+                INNER JOIN security.ApplicationRoles ar ON ar.RoleId = ura.ApplicationRoleId
+                WHERE ura.TenantId = @TenantId AND ura.RevokedAt IS NULL
+                GROUP BY ura.UserId
+            ) roles ON roles.UserId = u.UserId
+            WHERE u.TenantId = @TenantId
+              AND u.UserId IN ({string.Join(",", idParams)});
+            """;
+
+        var connString = connections.Resolve(tenant.CurrentTenantSlug, "security");
+        await using var conn = new SqlConnection(connString);
+        await conn.OpenAsync(ct);
+        await SetTenantContext(conn, tenantId, ct);
+
+        await using var cmd = new SqlCommand(sql, conn);
+        cmd.Parameters.AddRange(Clone(parameters));
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        while (await r.ReadAsync(ct))
+        {
+            var id = r.GetGuid(0);
+            if (!byUser.TryGetValue(id, out var row))
+                continue;
+
+            row.FullName = r.IsDBNull(1) ? row.FullName : r.GetString(1);
+            row.Email = r.IsDBNull(2) ? row.Email : r.GetString(2);
+            row.IsActive = !r.IsDBNull(3) && r.GetBoolean(3);
+            if (string.IsNullOrWhiteSpace(row.Roles))
+                row.Roles = r.IsDBNull(4) ? "" : r.GetString(4);
         }
     }
 
@@ -358,6 +439,7 @@ public sealed class CompositeTeamPerformanceHandler(
             while (await r.ReadAsync(ct))
             {
                 var id = r.GetGuid(0);
+                if (id == Guid.Empty) continue;
                 var name = r.IsDBNull(1) ? "" : r.GetString(1);
                 var row = Ensure(byUser, id, name);
                 row.Opportunities = Convert.ToInt32(r.GetValue(2));
@@ -374,6 +456,7 @@ public sealed class CompositeTeamPerformanceHandler(
             while (await r.ReadAsync(ct))
             {
                 var id = r.GetGuid(0);
+                if (id == Guid.Empty) continue;
                 var row = Ensure(byUser, id, "");
                 row.LeadsQualified = Convert.ToInt32(r.GetValue(1));
                 row.CampaignLeads = Convert.ToInt32(r.GetValue(2));
@@ -434,6 +517,7 @@ public sealed class CompositeTeamPerformanceHandler(
         while (await r.ReadAsync(ct))
         {
             var id = r.GetGuid(0);
+            if (id == Guid.Empty) continue;
             var row = Ensure(byUser, id, "");
             row.Quotes = Convert.ToInt32(r.GetValue(1));
             row.AcceptedQuotes = Convert.ToInt32(r.GetValue(2));
@@ -460,7 +544,8 @@ public sealed class CompositeTeamPerformanceHandler(
         {
             "a.TenantId = @TenantId",
             $"a.BusinessUnitId IN ({string.Join(",", buList)})",
-            "a.IsDeleted = 0"
+            "a.IsDeleted = 0",
+            "a.AssignedToUserId <> '00000000-0000-0000-0000-000000000000'"
         };
         if (from is not null)
         {
@@ -498,6 +583,7 @@ public sealed class CompositeTeamPerformanceHandler(
         while (await r.ReadAsync(ct))
         {
             var id = r.GetGuid(0);
+            if (id == Guid.Empty) continue;
             var row = Ensure(byUser, id, "");
             row.ActivityTotal = Convert.ToInt32(r.GetValue(1));
             row.OpenTasks = Convert.ToInt32(r.GetValue(2));
