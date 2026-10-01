@@ -22,12 +22,18 @@ var builder = WebApplication.CreateBuilder(args);
 builder.AddServiceDefaults();
 
 // ── Docker/proxy: Data Protection + forwarded headers ─────────────────────────
-// DataProtection:KeysPath is set only in containers (e.g. /keys, shared volume
-// between api and web). Unset in local dev → default per-user key ring.
-var dpKeysPath = builder.Configuration["DataProtection:KeysPath"];
-var dp = builder.Services.AddDataProtection().SetApplicationName("ies-platform");
+// In containers set DataProtection__KeysPath to the shared volume (same path as API).
+// Unset in local dev → default per-user key ring.
+// ApplicationName MUST match API (IESEnterprisePlatform) when sharing the key ring.
+var dpKeysPath = builder.Configuration["DataProtection:KeysPath"]
+    ?? builder.Configuration["DP_KEYS_PATH"];
+var dp = builder.Services.AddDataProtection()
+    .SetApplicationName("IESEnterprisePlatform");
 if (!string.IsNullOrWhiteSpace(dpKeysPath))
+{
+    Directory.CreateDirectory(dpKeysPath);
     dp.PersistKeysToFileSystem(new DirectoryInfo(dpKeysPath));
+}
 
 builder.Services.Configure<ForwardedHeadersOptions>(o =>
 {
