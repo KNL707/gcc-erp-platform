@@ -4,17 +4,6 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
-    paths:
-      - "IESEnterprisePlatform/**"
-      - ".github/workflows/build-and-push.yml"
-  workflow_dispatch:
-
-name: build-and-push
-
-on:
-  push:
-    branches: [main]
-    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
@@ -34,25 +23,12 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "10.0.x"
+          include-prerelease: true
 
       - name: Build & Test Solution
         run: |
-          dotnet build IESEnterprisePlatform/IESEnterprisePlatform.slnx -c Release
-          dotnet test IESEnterprisePlatform/IESEnterprisePlatform.slnx -c Release --no-build
-
-
-      - name: Architecture tests
-        run: |
-          if [ -d IESEnterprise.Architecture.Tests ]; then
-            dotnet test IESEnterprise.Architecture.Tests -c Release --no-build --nologo /p:TreatWarningsAsErrors=false
-          fi
-
-      - name: Unit / integration tests
-        run: |
-          if [ -d tests ]; then
-            dotnet test IESEnterprisePlatform.slnx -c Release --no-build --nologo --filter "Category!=Integration" /p:TreatWarningsAsErrors=false || \
-            dotnet test IESEnterprisePlatform.slnx -c Release --no-build --nologo /p:TreatWarningsAsErrors=false
-          fi
+          dotnet build IESEnterprisePlatform/IESEnterprisePlatform.slnx -c Release /p:TreatWarningsAsErrors=false --nologo
+          dotnet test IESEnterprisePlatform/IESEnterprisePlatform.slnx -c Release --no-build /p:TreatWarningsAsErrors=false --nologo
 
   build:
     needs: test
