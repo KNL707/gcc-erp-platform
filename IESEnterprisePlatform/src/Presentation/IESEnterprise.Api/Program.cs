@@ -32,6 +32,7 @@ using IESEnterprise.Platform.Provisioning.Infrastructure.Persistence.Outbox;
 using IESEnterprise.Reporting;
 using IESEnterprise.Reporting.Abstractions;
 using IESEnterprise.Reporting.Campaign;
+using IESEnterprise.Reporting.Composite;
 using IESEnterprise.Reporting.Crm;
 using IESEnterprise.Reporting.Enterprise;
 using IESEnterprise.Reporting.Infrastructure;
@@ -84,6 +85,14 @@ builder.Services.AddReport<EnterpriseBuDirectoryDefinition, EnterpriseBuDirector
 builder.Services.AddReport<CrmStalledLeadsDefinition, CrmStalledLeadsHandler>();
 builder.Services.AddReport<CrmOpportunityWonLostDefinition, CrmOpportunityWonLostHandler>();
 builder.Services.AddReport<SecurityRolePermissionsDefinition, SecurityRolePermissionsHandler>();
+builder.Services.AddReport<CampaignSendAttemptLogDefinition, CampaignSendAttemptLogHandler>();
+builder.Services.AddReport<CampaignResponseToLeadDefinition, CampaignResponseToLeadHandler>();
+builder.Services.AddReport<CompositeMyTasksDefinition, CompositeMyTasksHandler>();
+builder.Services.AddReport<CompositeRepActivityDefinition, CompositeRepActivityHandler>();
+builder.Services.AddReport<CompositeAccountActivityDefinition, CompositeAccountActivityHandler>();
+builder.Services.AddReport<SalesPriceBookEntriesDefinition, SalesPriceBookEntriesHandler>();
+builder.Services.AddReport<SalesTerritoryCoverageDefinition, SalesTerritoryCoverageHandler>();
+builder.Services.AddReport<CompositeTeamPerformanceDefinition, CompositeTeamPerformanceHandler>();
 // ── MediatR ───────────────────────────────────────────────────────────────────
 builder.Services.AddMediatR(cfg =>
 {
