@@ -6,8 +6,7 @@ using Microsoft.Data.SqlClient;
 namespace IESEnterprise.Reporting.Campaign;
 
 /// <summary>
-/// Row-level send attempt log joined to SingleSendCampaign for name/channel.
-/// BU-scoped via attempt.BusinessUnitId (rule 5.51).
+/// Send attempt log with campaign name and contact display label (CRM).
 /// </summary>
 public sealed class CampaignSendAttemptLogHandler(
     ITenantContext tenant,
@@ -31,6 +30,7 @@ public sealed class CampaignSendAttemptLogHandler(
         var tenantId = tenant.CurrentTenantId.Value;
         var pageSize = Math.Clamp(request.PageSize, 1, MaxPageSize);
         var page = Math.Max(request.Page, 1);
+        var filters = request.Filters ?? new Dictionary<string, string>();
 
         var where = new List<string> { "a.TenantId = @TenantId" };
         var parameters = new List<SqlParameter> { new("@TenantId", tenantId) };
@@ -43,7 +43,7 @@ public sealed class CampaignSendAttemptLogHandler(
         }
         where.Add($"a.BusinessUnitId IN ({string.Join(",", buParams)})");
 
-        if (request.Filters.TryGetValue("Status", out var status) && !string.IsNullOrWhiteSpace(status))
+        if (filters.TryGetValue("Status", out var status) && !string.IsNullOrWhiteSpace(status))
         {
             if (!AllowedStatuses.Contains(status, StringComparer.OrdinalIgnoreCase))
                 throw new ArgumentException($"Invalid Status '{status}'.");
@@ -51,7 +51,7 @@ public sealed class CampaignSendAttemptLogHandler(
             parameters.Add(new SqlParameter("@Status", status));
         }
 
-        if (request.Filters.TryGetValue("Channel", out var channel) && !string.IsNullOrWhiteSpace(channel))
+        if (filters.TryGetValue("Channel", out var channel) && !string.IsNullOrWhiteSpace(channel))
         {
             if (!AllowedChannels.Contains(channel, StringComparer.OrdinalIgnoreCase))
                 throw new ArgumentException($"Invalid Channel '{channel}'.");
@@ -59,12 +59,12 @@ public sealed class CampaignSendAttemptLogHandler(
             parameters.Add(new SqlParameter("@Channel", channel));
         }
 
-        if (TryDate(request.Filters, "FromDate", out var from))
+        if (TryDate(filters, "FromDate", out var from))
         {
             where.Add("a.CreatedAt >= @From");
             parameters.Add(new SqlParameter("@From", from));
         }
-        if (TryDate(request.Filters, "ToDate", out var to))
+        if (TryDate(filters, "ToDate", out var to))
         {
             where.Add("a.CreatedAt < @To");
             parameters.Add(new SqlParameter("@To", to.AddDays(1)));
@@ -128,7 +128,7 @@ public sealed class CampaignSendAttemptLogHandler(
             bounced = r.IsDBNull(5) ? 0 : Convert.ToInt32(r.GetValue(5));
         }
 
-        var rows = new List<IReadOnlyDictionary<string, object?>>();
+        var raw = new List<(string Campaign, string Channel, string Status, string Variant, Guid? ContactId, object? Sent, object? Del, object? Opened, object? Clicked, object? Bounced, string Error)>();
         await using (var cmd = new SqlCommand(pageSql, conn))
         {
             cmd.Parameters.AddRange(Clone(parameters));
@@ -137,22 +137,42 @@ public sealed class CampaignSendAttemptLogHandler(
             await using var r = await cmd.ExecuteReaderAsync(cancellationToken);
             while (await r.ReadAsync(cancellationToken))
             {
-                rows.Add(new Dictionary<string, object?>
-                {
-                    ["CampaignName"] = r.IsDBNull(0) ? "" : r.GetString(0),
-                    ["Channel"] = r.IsDBNull(1) ? "" : r.GetString(1),
-                    ["Status"] = r.IsDBNull(2) ? "" : r.GetString(2),
-                    ["VariantLabel"] = r.IsDBNull(3) ? "" : r.GetString(3),
-                    ["ContactId"] = r.IsDBNull(4) ? null : r.GetGuid(4),
-                    ["SentAt"] = r.IsDBNull(5) ? null : r.GetValue(5),
-                    ["DeliveredAt"] = r.IsDBNull(6) ? null : r.GetValue(6),
-                    ["OpenedAt"] = r.IsDBNull(7) ? null : r.GetValue(7),
-                    ["ClickedAt"] = r.IsDBNull(8) ? null : r.GetValue(8),
-                    ["BouncedAt"] = r.IsDBNull(9) ? null : r.GetValue(9),
-                    ["ErrorMessage"] = r.IsDBNull(10) ? "" : r.GetString(10),
-                });
+                raw.Add((
+                    r.IsDBNull(0) ? "" : r.GetString(0),
+                    r.IsDBNull(1) ? "" : r.GetString(1),
+                    r.IsDBNull(2) ? "" : r.GetString(2),
+                    r.IsDBNull(3) ? "" : r.GetString(3),
+                    r.IsDBNull(4) ? null : r.GetGuid(4),
+                    r.IsDBNull(5) ? null : r.GetValue(5),
+                    r.IsDBNull(6) ? null : r.GetValue(6),
+                    r.IsDBNull(7) ? null : r.GetValue(7),
+                    r.IsDBNull(8) ? null : r.GetValue(8),
+                    r.IsDBNull(9) ? null : r.GetValue(9),
+                    r.IsDBNull(10) ? "" : r.GetString(10)));
             }
         }
+
+        var contactLabels = await LoadContactLabelsAsync(
+            tenantId,
+            raw.Where(x => x.ContactId is not null).Select(x => x.ContactId!.Value).Distinct().ToList(),
+            cancellationToken);
+
+        var rows = raw.Select(x => (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?>
+        {
+            ["CampaignName"] = x.Campaign,
+            ["Channel"] = x.Channel,
+            ["Status"] = x.Status,
+            ["VariantLabel"] = x.Variant,
+            ["ContactLabel"] = x.ContactId is null
+                ? ""
+                : contactLabels.GetValueOrDefault(x.ContactId.Value, "Contact"),
+            ["SentAt"] = x.Sent,
+            ["DeliveredAt"] = x.Del,
+            ["OpenedAt"] = x.Opened,
+            ["ClickedAt"] = x.Clicked,
+            ["BouncedAt"] = x.Bounced,
+            ["ErrorMessage"] = x.Error,
+        }).ToList();
 
         return new ReportResult(
             Rows: rows,
@@ -167,6 +187,49 @@ public sealed class CampaignSendAttemptLogHandler(
                 ["Bounced"] = bounced,
             },
             GeneratedAt: DateTimeOffset.UtcNow);
+    }
+
+    private async Task<Dictionary<Guid, string>> LoadContactLabelsAsync(
+        Guid tenantId, List<Guid> contactIds, CancellationToken ct)
+    {
+        var map = new Dictionary<Guid, string>();
+        if (contactIds.Count == 0) return map;
+
+        var parameters = new List<SqlParameter> { new("@TenantId", tenantId) };
+        var ids = new List<string>();
+        for (var i = 0; i < contactIds.Count; i++)
+        {
+            ids.Add($"@c{i}");
+            parameters.Add(new SqlParameter($"@c{i}", contactIds[i]));
+        }
+
+        var sql = $"""
+            SELECT c.ContactId,
+                   COALESCE(
+                     NULLIF(LTRIM(RTRIM(CONCAT(c.FirstName, N' ', c.LastName))), N''),
+                     NULLIF(LTRIM(RTRIM(c.Email)), N''),
+                     N'Contact') AS Label
+            FROM crm.Contacts c
+            WHERE c.TenantId = @TenantId AND c.ContactId IN ({string.Join(",", ids)});
+            """;
+
+        var connString = connections.Resolve(tenant.CurrentTenantSlug, "crm");
+        await using var conn = new SqlConnection(connString);
+        await conn.OpenAsync(ct);
+        await using (var ctx = new SqlCommand(
+            "EXEC sp_set_session_context @key = N'TenantId', @value = @v, @read_only = 1;", conn))
+        {
+            ctx.Parameters.Add(new SqlParameter("@v", tenantId));
+            await ctx.ExecuteNonQueryAsync(ct);
+        }
+
+        await using var cmd = new SqlCommand(sql, conn);
+        cmd.Parameters.AddRange(Clone(parameters));
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        while (await r.ReadAsync(ct))
+            map[r.GetGuid(0)] = r.IsDBNull(1) ? "Contact" : r.GetString(1);
+
+        return map;
     }
 
     private static bool TryDate(IReadOnlyDictionary<string, string> f, string key, out DateTime value)

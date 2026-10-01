@@ -5,8 +5,7 @@ using Microsoft.Data.SqlClient;
 namespace IESEnterprise.Reporting.Sales;
 
 /// <summary>
-/// Price book catalog lines. Includes tenant-wide books (BusinessUnitId IS NULL)
-/// and books in the caller's effective BU set.
+/// Price book catalog lines with product display names.
 /// </summary>
 public sealed class SalesPriceBookEntriesHandler(
     ITenantContext tenant,
@@ -27,6 +26,7 @@ public sealed class SalesPriceBookEntriesHandler(
         var tenantId = tenant.CurrentTenantId.Value;
         var pageSize = Math.Clamp(request.PageSize, 1, MaxPageSize);
         var page = Math.Max(request.Page, 1);
+        var filters = request.Filters ?? new Dictionary<string, string>();
 
         var where = new List<string> { "pb.TenantId = @TenantId" };
         var parameters = new List<SqlParameter> { new("@TenantId", tenantId) };
@@ -37,16 +37,16 @@ public sealed class SalesPriceBookEntriesHandler(
             buParams.Add($"@bu{i}");
             parameters.Add(new SqlParameter($"@bu{i}", effectiveBusinessUnitIds[i]));
         }
-        // Tenant-wide (null BU) + BU-scoped books the caller can see
         where.Add($"(pb.BusinessUnitId IS NULL OR pb.BusinessUnitId IN ({string.Join(",", buParams)}))");
 
-        if (request.Filters.TryGetValue("ActiveOnly", out var active)
+        if (filters.TryGetValue("ActiveOnly", out var active)
+            && !string.IsNullOrWhiteSpace(active)
             && active.Equals("Yes", StringComparison.OrdinalIgnoreCase))
         {
             where.Add("pb.IsActive = 1");
         }
 
-        if (request.Filters.TryGetValue("PriceBookName", out var name)
+        if (filters.TryGetValue("PriceBookName", out var name)
             && !string.IsNullOrWhiteSpace(name))
         {
             where.Add("pb.Name LIKE @Name");
@@ -61,14 +61,15 @@ public sealed class SalesPriceBookEntriesHandler(
                    CASE WHEN pb.IsActive = 1 THEN N'Yes' ELSE N'No' END AS BookActive,
                    pb.EffectiveFrom,
                    pb.EffectiveTo,
-                   e.ProductId,
+                   COALESCE(NULLIF(LTRIM(RTRIM(p.Name)), N''), p.ProductCode, N'(product)') AS ProductName,
                    e.UnitPrice,
                    e.CurrencyCode,
                    CASE WHEN pb.BusinessUnitId IS NULL THEN N'Tenant-wide' ELSE N'BU-scoped' END AS Scope
             FROM sales.PriceBooks pb
             INNER JOIN sales.PriceBookEntries e ON e.PriceBookId = pb.Id
+            LEFT JOIN sales.Products p ON p.Id = e.ProductId
             WHERE {whereSql}
-            ORDER BY pb.Name, e.ProductId
+            ORDER BY pb.Name, ProductName
             OFFSET @Skip ROWS FETCH NEXT @Take ROWS ONLY;
             """;
 
@@ -122,7 +123,7 @@ public sealed class SalesPriceBookEntriesHandler(
                     ["BookActive"] = r.IsDBNull(2) ? "No" : r.GetString(2),
                     ["EffectiveFrom"] = r.IsDBNull(3) ? null : r.GetValue(3),
                     ["EffectiveTo"] = r.IsDBNull(4) ? null : r.GetValue(4),
-                    ["ProductId"] = r.IsDBNull(5) ? null : r.GetGuid(5),
+                    ["ProductName"] = r.IsDBNull(5) ? "" : r.GetString(5),
                     ["UnitPrice"] = r.IsDBNull(6) ? null : Convert.ToDecimal(r.GetValue(6)),
                     ["CurrencyCode"] = r.IsDBNull(7) ? "" : r.GetString(7),
                     ["Scope"] = r.IsDBNull(8) ? "" : r.GetString(8),
