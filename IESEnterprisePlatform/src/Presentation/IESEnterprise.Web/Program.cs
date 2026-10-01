@@ -1,4 +1,4 @@
-using IESEnterprise.Platform.AiFramework.Services.Ai;   
+using IESEnterprise.Platform.AiFramework.Services.Ai;
 using IESEnterprise.Web.Auth;
 using IESEnterprise.Web.Components;
 using IESEnterprise.Web.Components.Shared;
@@ -7,6 +7,8 @@ using IESEnterprise.Web.Services.Ai;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.Extensions.Http.Resilience;
 using Microsoft.Extensions.Options;
 using OpenIddict.Client;
@@ -18,6 +20,24 @@ using System.Security.Claims;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.AddServiceDefaults();
+
+// ── Docker/proxy: Data Protection + forwarded headers ─────────────────────────
+// DataProtection:KeysPath is set only in containers (e.g. /keys, shared volume
+// between api and web). Unset in local dev → default per-user key ring.
+var dpKeysPath = builder.Configuration["DataProtection:KeysPath"];
+var dp = builder.Services.AddDataProtection().SetApplicationName("ies-platform");
+if (!string.IsNullOrWhiteSpace(dpKeysPath))
+    dp.PersistKeysToFileSystem(new DirectoryInfo(dpKeysPath));
+
+builder.Services.Configure<ForwardedHeadersOptions>(o =>
+{
+    o.ForwardedHeaders = ForwardedHeaders.XForwardedFor
+                       | ForwardedHeaders.XForwardedProto
+                       | ForwardedHeaders.XForwardedHost;
+    // Proxy (Caddy) lives on the docker network, not a fixed known IP.
+    o.KnownNetworks.Clear();
+    o.KnownProxies.Clear();
+});
 
 // ── Razor + Radzen ────────────────────────────────────────────────────────────
 builder.Services.AddRazorComponents()
@@ -60,9 +80,14 @@ builder.Services.AddScoped<IAiWriteConfirmationService, RadzenDialogWriteConfirm
 builder.Services.AddScoped<GlobalAssistantBridge>();
 builder.Services.AddScoped<AiProviderFallbackChain>();
 builder.Services.AddScoped<IAiCallAuditSink, AiCallAuditSink>();
+
+// Ollama endpoint now configurable (Ai:OllamaBaseUrl). In a container, localhost
+// is the container itself — point this at the real Ollama host via env var
+// Ai__OllamaBaseUrl.
+var ollamaBaseUrl = builder.Configuration["Ai:OllamaBaseUrl"] ?? "http://localhost:11434";
 builder.Services.AddHttpClient("ollama", c =>
 {
-    c.BaseAddress = new Uri("http://localhost:11434");
+    c.BaseAddress = new Uri(ollamaBaseUrl);
     c.Timeout = TimeSpan.FromMinutes(10);
 })
 #pragma warning disable EXTEXP0001 
@@ -75,10 +100,17 @@ builder.Services.AddHttpClient("ollama", c =>
 
 
 // ── API HttpClient ────────────────────────────────────────────────────────────
+// Container: set services__api__http__0=http://api:8080 (internal docker URL).
 var apiBaseUrl =
     builder.Configuration["services__api__https__0"]
     ?? builder.Configuration["services__api__http__0"]
     ?? "https://localhost:7262";
+
+// PUBLIC issuer — the URL browsers/OIDC discovery use (e.g. https://client1.example.com).
+// Must match OpenIddict:Issuer on the Api. Falls back to apiBaseUrl for local dev/Aspire.
+var publicIssuer =
+    builder.Configuration["OpenIddict:Issuer"]
+    ?? apiBaseUrl;
 
 builder.Services.AddHttpClient("api", (sp, client) =>
 {
@@ -89,11 +121,14 @@ builder.Services.AddHttpClient("api", (sp, client) =>
     client.BaseAddress = new Uri(apiBaseUrl);
     client.Timeout = TimeSpan.FromMinutes(8.5);
 })
-.ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+.ConfigurePrimaryHttpMessageHandler(() =>
 {
-    ServerCertificateCustomValidationCallback =
-        HttpClientHandler.DangerousAcceptAnyServerCertificateValidator,
-    AllowAutoRedirect = false
+    var handler = new HttpClientHandler { AllowAutoRedirect = false };
+    // Dev only: accept the self-signed dev cert. Never in production.
+    if (builder.Environment.IsDevelopment())
+        handler.ServerCertificateCustomValidationCallback =
+            HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
+    return handler;
 })
 #pragma warning disable EXTEXP0001
     .RemoveAllResilienceHandlers()
@@ -107,7 +142,6 @@ builder.Services.AddHttpClient("api", (sp, client) =>
     options.Retry.Delay = TimeSpan.FromSeconds(5);
 });
 
-// RPT-D — report client reuses the named "api" HttpClient
 // RPT-D — report client reuses the named "api" HttpClient
 builder.Services.AddScoped(sp => new ReportApiClient(
     sp.GetRequiredService<IHttpClientFactory>().CreateClient("api"),
@@ -130,6 +164,8 @@ builder.Services.AddAuthentication(options =>
     options.ExpireTimeSpan = TimeSpan.FromHours(8);
     options.SlidingExpiration = false;
 
+    // NOTE: rejects cookies issued before this process started → every
+    // deploy/restart signs all users out. Intentional (stale-cookie rule).
     options.Events.OnValidatePrincipal = ctx =>
     {
         var issued = ctx.Properties.IssuedUtc;
@@ -151,13 +187,36 @@ builder.Services.AddAuthentication(options =>
     };
 });
 
+// Client secret: dev fallback only. Production must supply
+// OpenIddict__Client__ClientSecret (must match the secret seeded for "ies-web" on the Api).
+var clientSecret = builder.Configuration["OpenIddict:Client:ClientSecret"];
+if (string.IsNullOrWhiteSpace(clientSecret))
+{
+    if (!builder.Environment.IsDevelopment())
+        throw new InvalidOperationException(
+            "OpenIddict:Client:ClientSecret must be configured outside Development.");
+    clientSecret = "WebAppSecret-Change-In-Production";
+}
+
 builder.Services.AddOpenIddict()
     .AddClient(options =>
     {
         options.AllowAuthorizationCodeFlow();
 
-        options.AddDevelopmentEncryptionCertificate()
-               .AddDevelopmentSigningCertificate();
+        if (builder.Environment.IsDevelopment())
+        {
+            options.AddDevelopmentEncryptionCertificate()
+                   .AddDevelopmentSigningCertificate();
+        }
+        else
+        {
+            // Containers: no user cert store. Ephemeral keys are fine for the
+            // client (they only protect in-flight state/nonce tokens); an
+            // in-flight login during a restart will just need retrying.
+            // If you scale web to >1 replica, replace with a shared PFX.
+            options.AddEphemeralEncryptionKey()
+                   .AddEphemeralSigningKey();
+        }
 
         options.UseAspNetCore()
                .EnableRedirectionEndpointPassthrough()
@@ -169,10 +228,9 @@ builder.Services.AddOpenIddict()
         options.DisableTokenStorage();
         options.AddRegistration(new OpenIddictClientRegistration
         {
-            Issuer = new Uri(apiBaseUrl.TrimEnd('/') + "/"),
+            Issuer = new Uri(publicIssuer.TrimEnd('/') + "/"),
             ClientId = "ies-web",
-            ClientSecret = builder.Configuration["OpenIddict:Client:ClientSecret"]
-                         ?? "WebAppSecret-Change-In-Production",
+            ClientSecret = clientSecret,
             Scopes = { "profile", "email", "roles", "offline_access" },
             RedirectUri = new Uri("/signin-oidc", UriKind.Relative),
             PostLogoutRedirectUri = new Uri("/signout-callback-oidc", UriKind.Relative),
@@ -184,13 +242,18 @@ builder.Services.AddHttpContextAccessor();
 
 var app = builder.Build();
 
+// MUST be first: makes Request.Scheme/Host reflect the public https URL behind Caddy.
+app.UseForwardedHeaders();
+
 if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/Error", createScopeForErrors: true);
     app.UseHsts();
 }
 
-app.UseHttpsRedirection();
+// TLS terminates at the reverse proxy in containers (app listens on http :8080).
+if (app.Environment.IsDevelopment())
+    app.UseHttpsRedirection();
 app.UseStaticFiles();
 app.UseRouting();
 app.UseAuthentication();
