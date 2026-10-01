@@ -50,6 +50,7 @@ using MassTransit;
 using MediatR;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -62,6 +63,16 @@ using System.Threading.RateLimiting;
 
 
 var builder = WebApplication.CreateBuilder(args);
+// ── Data Protection ─────────────────────────────────────────────────────────
+// Persist keys to the dpkeys volume so cookies survive container restarts.
+// Defaults to /home/app/.aspnet/DataProtection-Keys (standard for non-root 'app' user).
+// Override via DP_KEYS_PATH env var in compose if your Dockerfile uses a different path.
+var dpKeysPath = builder.Configuration["DP_KEYS_PATH"] ?? "/home/app/.aspnet/DataProtection-Keys";
+Directory.CreateDirectory(dpKeysPath); // Ensure directory exists
+
+builder.Services.AddDataProtection()
+    .PersistKeysToFileSystem(new DirectoryInfo(dpKeysPath))
+    .SetApplicationName("IESEnterprisePlatform"); // Shared across all instances
 builder.AddServiceDefaults();
 builder.Services.AddMultitenancy();
 builder.Services.AddHttpContextAccessor();
@@ -93,6 +104,7 @@ builder.Services.AddReport<CompositeAccountActivityDefinition, CompositeAccountA
 builder.Services.AddReport<SalesPriceBookEntriesDefinition, SalesPriceBookEntriesHandler>();
 builder.Services.AddReport<SalesTerritoryCoverageDefinition, SalesTerritoryCoverageHandler>();
 builder.Services.AddReport<CompositeTeamPerformanceDefinition, CompositeTeamPerformanceHandler>();
+builder.Services.AddHealthChecks();
 // ── MediatR ───────────────────────────────────────────────────────────────────
 builder.Services.AddMediatR(cfg =>
 {
@@ -573,6 +585,7 @@ app.MapAccessRequestEndpoints();
 app.MapAiWorkflowEndpoints();
 app.MapWhatsAppUnmatchedEndpoints();
 app.MapReportEndpoints();
+
 // ── GET /connect/authorize ────────────────────────────────────────────────────
 app.MapGet("/connect/authorize", async (HttpContext ctx) =>
 {
@@ -583,6 +596,9 @@ app.MapGet("/connect/authorize", async (HttpContext ctx) =>
     var returnUrl = "/connect/authorize" + ctx.Request.QueryString.ToString();
     return Results.Redirect("/account/login?returnUrl=" + Uri.EscapeDataString(returnUrl));
 });
+
+// Standard health endpoint for Docker Compose / K8s probes
+app.MapHealthChecks("/health");
 
 // ══════════════════════════════════════════════════════════════════════════
 // COMBINED LOGIN FLOW — rebuilt this session
@@ -2328,12 +2344,19 @@ public sealed class TenantQuotaContext
 }
 
 // ── OpenIddict application seeder ─────────────────────────────────────────────
-public sealed class OpenIddictSeeder(IServiceProvider serviceProvider) : IHostedService
+public sealed class OpenIddictSeeder(IServiceProvider serviceProvider, IConfiguration configuration) : IHostedService
 {
     public async Task StartAsync(CancellationToken cancellationToken)
     {
         await using var scope = serviceProvider.CreateAsyncScope();
         var manager = scope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>();
+
+        // Read from Env/Config (Compose sets these, falls back to localhost for local dev)
+        var webRedirectUri = configuration["OpenIddict:Clients:Web:RedirectUri"] ?? "https://localhost:7111/signin-oidc";
+        var webPostLogoutUri = configuration["OpenIddict:Clients:Web:PostLogoutRedirectUri"] ?? "https://localhost:7111/signout-callback-oidc";
+
+        var opsRedirectUri = configuration["OpenIddict:Clients:OpsPortal:RedirectUri"] ?? "https://localhost:7016/signin-oidc";
+        var opsPostLogoutUri = configuration["OpenIddict:Clients:OpsPortal:PostLogoutRedirectUri"] ?? "https://localhost:7016/signout-callback-oidc";
 
         if (await manager.FindByClientIdAsync("ies-web", cancellationToken) is null)
         {
@@ -2344,16 +2367,8 @@ public sealed class OpenIddictSeeder(IServiceProvider serviceProvider) : IHosted
                 DisplayName = "IES Enterprise Web",
                 ClientType = OpenIddictConstants.ClientTypes.Confidential,
                 ConsentType = OpenIddictConstants.ConsentTypes.Implicit,
-                RedirectUris =
-                {
-                    new Uri("https://localhost:7111/signin-oidc"),
-                    new Uri("http://localhost:5089/signin-oidc"),
-                },
-                PostLogoutRedirectUris =
-                {
-                    new Uri("https://localhost:7111/signout-callback-oidc"),
-                    new Uri("http://localhost:5089/signout-callback-oidc"),
-                },
+                RedirectUris = { new Uri(webRedirectUri) },
+                PostLogoutRedirectUris = { new Uri(webPostLogoutUri) },
                 Permissions =
                 {
                     OpenIddictConstants.Permissions.Endpoints.Authorization,
@@ -2380,16 +2395,8 @@ public sealed class OpenIddictSeeder(IServiceProvider serviceProvider) : IHosted
                 DisplayName = "IES Enterprise Ops Portal",
                 ClientType = OpenIddictConstants.ClientTypes.Confidential,
                 ConsentType = OpenIddictConstants.ConsentTypes.Implicit,
-                RedirectUris =
-                {
-                    new Uri("https://localhost:7016/signin-oidc"),
-                    new Uri("http://localhost:5298/signin-oidc"),
-                },
-                PostLogoutRedirectUris =
-                {
-                    new Uri("https://localhost:7016/signout-callback-oidc"),
-                    new Uri("http://localhost:5298/signout-callback-oidc"),
-                },
+                RedirectUris = { new Uri(opsRedirectUri) },
+                PostLogoutRedirectUris = { new Uri(opsPostLogoutUri) },
                 Permissions =
                 {
                     OpenIddictConstants.Permissions.Endpoints.Authorization,
