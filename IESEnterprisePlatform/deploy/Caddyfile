@@ -1,0 +1,23 @@
+# TLS + reverse proxy for multi-tenant subdomain model
+# Requires DNS: PUBLIC_HOST and *.PUBLIC_HOST → this host
+
+{
+	email admin@{$PUBLIC_HOST}
+}
+
+# Apex / primary host → Blazor Web
+{$PUBLIC_HOST} {
+	encode gzip
+	reverse_proxy web:8080
+}
+
+# Tenant subdomains → same Web (tenant resolved from Host header)
+*.{$PUBLIC_HOST} {
+	encode gzip
+	reverse_proxy web:8080
+}
+
+# Optional dedicated API host (if you split DNS)
+# api.{$PUBLIC_HOST} {
+# 	reverse_proxy api:8080
+# }

@@ -1,0 +1,159 @@
+# Client-site deployment for GCC ERP Platform
+# Usage:
+#   1. Copy .env.example → .env and fill secrets + PUBLIC_HOST + IES_VERSION
+#   2. docker compose pull
+#   3. docker compose up -d
+#
+# Update (pinned version):
+#   IES_VERSION=v1.4.2 ./update.sh
+#
+# Images are published to ghcr.io/knl707/...
+
+name: ies-enterprise
+
+services:
+  sql:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: "${SA_PASSWORD}"
+    volumes:
+      - sqldata:/var/opt/mssql
+    healthcheck:
+      test: /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$$MSSQL_SA_PASSWORD" -C -Q "SELECT 1" || exit 1
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    restart: unless-stopped
+
+  rabbitmq:
+    image: rabbitmq:4-management
+    environment:
+      RABBITMQ_DEFAULT_USER: "${RABBITMQ_USER:-admin}"
+      RABBITMQ_DEFAULT_PASS: "${RABBITMQ_PASSWORD}"
+    volumes:
+      - rabbitmqdata:/var/lib/rabbitmq
+    healthcheck:
+      test: rabbitmq-diagnostics -q ping
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  # Long-running MassTransit worker (tenant provisioning migrations).
+  # NOT a one-shot job — must stay up with the API.
+  migrator:
+    image: ghcr.io/knl707/ies-migrator:${IES_VERSION:-latest}
+    depends_on:
+      sql:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      ConnectionStrings__Platform: "${PLATFORM_CONN}"
+      ConnectionStrings__Pool: "${POOL_CONN}"
+      ConnectionStrings__rabbitmq: "${RABBITMQ_CONN}"
+      DOTNET_ENVIRONMENT: Production
+    restart: unless-stopped
+
+  api:
+    image: ghcr.io/knl707/ies-api:${IES_VERSION:-latest}
+    depends_on:
+      sql:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrator:
+        condition: service_started
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__Platform: "${PLATFORM_CONN}"
+      ConnectionStrings__Pool: "${POOL_CONN}"
+      ConnectionStrings__rabbitmq: "${RABBITMQ_CONN}"
+      ConnectionStrings__redis: "${REDIS_CONN:-redis:6379}"
+      # REQUIRED — must not stay on localhost in production
+      OpenIddict__Issuer: "https://${PUBLIC_HOST}"
+      Tenancy__PublicBaseUrl: "https://${PUBLIC_HOST}"
+      # Optional SMTP / WhatsApp / etc. from .env
+      Smtp__Host: "${SMTP_HOST:-}"
+      Smtp__Port: "${SMTP_PORT:-587}"
+      Smtp__Username: "${SMTP_USERNAME:-}"
+      Smtp__Password: "${SMTP_PASSWORD:-}"
+      Smtp__FromAddress: "${SMTP_FROM:-}"
+      WhatsAppGateway__WebhookVerifyToken: "${WA_VERIFY_TOKEN:-}"
+      WhatsAppGateway__AppSecret: "${WA_APP_SECRET:-}"
+    volumes:
+      - dpkeys:/home/app/.aspnet/DataProtection-Keys
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+    restart: unless-stopped
+
+  web:
+    image: ghcr.io/knl707/ies-web:${IES_VERSION:-latest}
+    depends_on:
+      api:
+        condition: service_started
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_URLS: http://+:8080
+      # Aspire-style service discovery (no AppHost in client compose)
+      services__api__https__0: "http://api:8080"
+      services__api__http__0: "http://api:8080"
+      OpenIddict__Client__Issuer: "https://${PUBLIC_HOST}"
+      OpenIddict__Client__ClientId: "ies-web"
+      OpenIddict__Client__ClientSecret: "${WEB_CLIENT_SECRET}"
+      OpenIddict__Client__RedirectUri: "https://${PUBLIC_HOST}/callback/login/oidc"
+      OpenIddict__Client__PostLogoutRedirectUri: "https://${PUBLIC_HOST}/callback/logout/oidc"
+    volumes:
+      - dpkeys:/home/app/.aspnet/DataProtection-Keys
+    restart: unless-stopped
+
+  # Optional MCP — uncomment if the client needs it
+  # mcp:
+  #   image: ghcr.io/knl707/ies-mcp:${IES_VERSION:-latest}
+  #   depends_on: [api]
+  #   environment:
+  #     ASPNETCORE_URLS: http://+:8080
+  #   restart: unless-stopped
+
+  proxy:
+    image: caddy:2
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+      - caddyconfig:/config
+    depends_on:
+      - web
+      - api
+    restart: unless-stopped
+
+volumes:
+  sqldata:
+  rabbitmqdata:
+  redisdata:
+  dpkeys:
+  caddydata:
+  caddyconfig:
