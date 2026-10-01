@@ -41,7 +41,7 @@ builder.Services.Configure<ForwardedHeadersOptions>(o =>
                        | ForwardedHeaders.XForwardedProto
                        | ForwardedHeaders.XForwardedHost;
     // Proxy (Caddy) lives on the docker network, not a fixed known IP.
-    o.KnownNetworks.Clear();
+    o.KnownIPNetworks.Clear();
     o.KnownProxies.Clear();
 });
 
