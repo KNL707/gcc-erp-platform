@@ -11,7 +11,8 @@ public sealed class CompositeRepActivityDefinition : IReportDefinition
 
     public IReadOnlyList<ReportColumn> Columns { get; } =
     [
-        new("AssignedToUserId", "Rep User Id", ReportColumnType.Guid),
+        new("RepName", "Rep", ReportColumnType.String),
+        new("Email", "Email", ReportColumnType.String),
         new("Tasks", "Tasks", ReportColumnType.Integer),
         new("Calls", "Calls", ReportColumnType.Integer),
         new("Meetings", "Meetings", ReportColumnType.Integer),

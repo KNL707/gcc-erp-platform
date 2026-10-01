@@ -15,7 +15,7 @@ public sealed class CampaignSendAttemptLogDefinition : IReportDefinition
         new("Channel", "Channel", ReportColumnType.String),
         new("Status", "Status", ReportColumnType.String),
         new("VariantLabel", "Variant", ReportColumnType.String),
-        new("ContactId", "Contact", ReportColumnType.Guid),
+        new("ContactLabel", "Contact", ReportColumnType.String),
         new("SentAt", "Sent", ReportColumnType.DateTime, "yyyy-MM-dd HH:mm"),
         new("DeliveredAt", "Delivered", ReportColumnType.DateTime, "yyyy-MM-dd HH:mm"),
         new("OpenedAt", "Opened", ReportColumnType.DateTime, "yyyy-MM-dd HH:mm"),

@@ -16,7 +16,7 @@ public sealed class SalesPriceBookEntriesDefinition : IReportDefinition
         new("BookActive", "Book Active", ReportColumnType.String),
         new("EffectiveFrom", "Effective From", ReportColumnType.Date, "yyyy-MM-dd"),
         new("EffectiveTo", "Effective To", ReportColumnType.Date, "yyyy-MM-dd"),
-        new("ProductId", "Product", ReportColumnType.Guid),
+        new("ProductName", "Product", ReportColumnType.String),
         new("UnitPrice", "Unit Price", ReportColumnType.Currency, "C2"),
         new("CurrencyCode", "Currency", ReportColumnType.String),
         new("Scope", "Scope", ReportColumnType.String),

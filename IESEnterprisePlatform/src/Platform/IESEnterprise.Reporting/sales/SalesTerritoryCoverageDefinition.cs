@@ -17,7 +17,6 @@ public sealed class SalesTerritoryCoverageDefinition : IReportDefinition
         new("TerritoryActive", "Territory Active", ReportColumnType.String),
         new("RepName", "Rep", ReportColumnType.String),
         new("RepEmail", "Email", ReportColumnType.String),
-        new("RepUserId", "User Id", ReportColumnType.Guid),
         new("RepActive", "Rep Active", ReportColumnType.String),
     ];
 

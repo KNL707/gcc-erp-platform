@@ -14,9 +14,9 @@ public sealed class CompositeMyTasksDefinition : IReportDefinition
         new("Subject", "Subject", ReportColumnType.String),
         new("Status", "Status", ReportColumnType.String),
         new("RelatedEntityType", "Related To", ReportColumnType.String),
-        new("RelatedEntityId", "Related Id", ReportColumnType.Guid),
+        new("RelatedLabel", "Related", ReportColumnType.String),
         new("DueAt", "Due", ReportColumnType.DateTime, "yyyy-MM-dd HH:mm"),
-        new("AssignedToUserId", "Assignee", ReportColumnType.Guid),
+        new("AssigneeName", "Assignee", ReportColumnType.String),
         new("CreatedAt", "Created", ReportColumnType.DateTime, "yyyy-MM-dd"),
         new("Overdue", "Overdue", ReportColumnType.String),
     ];

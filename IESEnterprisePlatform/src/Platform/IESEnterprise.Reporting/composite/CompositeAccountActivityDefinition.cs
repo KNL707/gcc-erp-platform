@@ -2,10 +2,6 @@ using IESEnterprise.Reporting.Abstractions;
 
 namespace IESEnterprise.Reporting.Composite;
 
-/// <summary>
-/// Account 360 activity timeline (ActivityLog only — no cross-context joins).
-/// Filter by RelatedEntityId for a single account.
-/// </summary>
 public sealed class CompositeAccountActivityDefinition : IReportDefinition
 {
     public string Key => "composite.account-activity";
@@ -18,8 +14,8 @@ public sealed class CompositeAccountActivityDefinition : IReportDefinition
         new("Type", "Type", ReportColumnType.String),
         new("Status", "Status", ReportColumnType.String),
         new("Subject", "Subject", ReportColumnType.String),
-        new("RelatedEntityId", "Account Id", ReportColumnType.Guid),
-        new("AssignedToUserId", "Assignee", ReportColumnType.Guid),
+        new("AccountName", "Account", ReportColumnType.String),
+        new("AssigneeName", "Assignee", ReportColumnType.String),
         new("DueAt", "Due", ReportColumnType.DateTime, "yyyy-MM-dd HH:mm"),
         new("OccurredAt", "Occurred", ReportColumnType.DateTime, "yyyy-MM-dd HH:mm"),
         new("CreatedAt", "Created", ReportColumnType.DateTime, "yyyy-MM-dd HH:mm"),

@@ -2,10 +2,6 @@ using IESEnterprise.Reporting.Abstractions;
 
 namespace IESEnterprise.Reporting.Campaign;
 
-/// <summary>
-/// Campaign responses that feed the CRM response→lead pipeline
-/// (Interested / RequestedDemo are primary conversion signals).
-/// </summary>
 public sealed class CampaignResponseToLeadDefinition : IReportDefinition
 {
     public string Key => "campaign.response-to-lead";
@@ -17,7 +13,7 @@ public sealed class CampaignResponseToLeadDefinition : IReportDefinition
     [
         new("CampaignName", "Campaign", ReportColumnType.String),
         new("ResponseType", "Response", ReportColumnType.String),
-        new("ContactId", "Contact", ReportColumnType.Guid),
+        new("ContactLabel", "Contact", ReportColumnType.String),
         new("Notes", "Notes", ReportColumnType.String),
         new("RecordedAt", "Recorded", ReportColumnType.DateTime, "yyyy-MM-dd HH:mm"),
         new("ConversionSignal", "Lead Signal", ReportColumnType.String),
