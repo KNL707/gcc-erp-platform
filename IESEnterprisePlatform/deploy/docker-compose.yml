@@ -90,6 +90,8 @@ services:
       # REQUIRED — must not stay on localhost in production
       OpenIddict__Issuer: "https://${PUBLIC_HOST}"
       Tenancy__PublicBaseUrl: "https://${PUBLIC_HOST}"
+      # Shared Data Protection key ring (must match web path + ApplicationName)
+      DataProtection__KeysPath: /home/app/.aspnet/DataProtection-Keys
       # Optional SMTP / WhatsApp / etc. from .env
       Smtp__Host: "${SMTP_HOST:-}"
       Smtp__Port: "${SMTP_PORT:-587}"
@@ -119,11 +121,12 @@ services:
       # Aspire-style service discovery (no AppHost in client compose)
       services__api__https__0: "http://api:8080"
       services__api__http__0: "http://api:8080"
-      OpenIddict__Client__Issuer: "https://${PUBLIC_HOST}"
+      # PUBLIC issuer for OIDC discovery (must match API OpenIddict__Issuer)
+      OpenIddict__Issuer: "https://${PUBLIC_HOST}"
       OpenIddict__Client__ClientId: "ies-web"
       OpenIddict__Client__ClientSecret: "${WEB_CLIENT_SECRET}"
-      OpenIddict__Client__RedirectUri: "https://${PUBLIC_HOST}/callback/login/oidc"
-      OpenIddict__Client__PostLogoutRedirectUri: "https://${PUBLIC_HOST}/callback/logout/oidc"
+      # Shared Data Protection key ring (same path + ApplicationName as API)
+      DataProtection__KeysPath: /home/app/.aspnet/DataProtection-Keys
     volumes:
       - dpkeys:/home/app/.aspnet/DataProtection-Keys
     restart: unless-stopped
@@ -141,6 +144,8 @@ services:
     ports:
       - "80:80"
       - "443:443"
+    environment:
+      PUBLIC_HOST: "${PUBLIC_HOST}"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddydata:/data
