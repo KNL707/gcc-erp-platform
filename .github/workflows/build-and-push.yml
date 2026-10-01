@@ -9,6 +9,14 @@ on:
       - ".github/workflows/build-and-push.yml"
   workflow_dispatch:
 
+name: build-and-push
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
 permissions:
   contents: read
   packages: write
@@ -20,9 +28,6 @@ env:
 jobs:
   test:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: IESEnterprisePlatform
     steps:
       - uses: actions/checkout@v4
 
@@ -30,8 +35,11 @@ jobs:
         with:
           dotnet-version: "10.0.x"
 
-      - name: Restore & build solution
-        run: dotnet build IESEnterprisePlatform.slnx -c Release --nologo /p:TreatWarningsAsErrors=false
+      - name: Build & Test Solution
+        run: |
+          dotnet build IESEnterprisePlatform/IESEnterprisePlatform.slnx -c Release
+          dotnet test IESEnterprisePlatform/IESEnterprisePlatform.slnx -c Release --no-build
+
 
       - name: Architecture tests
         run: |
