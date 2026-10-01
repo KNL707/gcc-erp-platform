@@ -5,6 +5,7 @@
 @using Microsoft.JSInterop
 @inherits TenantAwareComponentBase
 @inject ReportApiClient Reports
+@inject ApiClient Api
 @inject IJSRuntime Js
 @inject NavigationManager Nav
 
@@ -81,7 +82,19 @@
                 {
                     <RadzenColumn Size="12" SizeMD="3">
                         <RadzenLabel Text="@f.Label" />
-                        @if (f.Type is "Select" && f.Options is not null)
+                        @if (IsAccountLookup(f))
+                        {
+                            <RadzenDropDown Data="@_accounts"
+                                            @bind-Value="_selectedAccountId"
+                                            TextProperty="Name"
+                                            ValueProperty="AccountId"
+                                            AllowFiltering="true"
+                                            FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive"
+                                            AllowClear="true"
+                                            Placeholder="Search account…"
+                                            Style="width:100%" />
+                        }
+                        else if (f.Type is "Select" && f.Options is not null)
                         {
                             <RadzenDropDown Data="@f.Options" @bind-Value="_filterValues[f.Key]"
                                             Placeholder="@($"Select {f.Label}")" Style="width:100%" AllowClear="true" />
@@ -163,7 +176,7 @@
         else if (!_busy)
         {
             <RadzenAlert AlertStyle="AlertStyle.Info" Variant="Variant.Flat"
-                         Text="Set filters and click Run to load this report." />
+                         Text="Set filters and click Run to load this report. Account is optional — leave blank to see all account activity." />
         }
     }
 </RadzenStack>
@@ -182,6 +195,9 @@
     private readonly Dictionary<string, string> _filterValues = new();
     private readonly Dictionary<string, DateTime?> _dateValues = new();
 
+    private List<AccountResponse> _accounts = [];
+    private Guid? _selectedAccountId;
+
     private sealed record StatusPoint(string Status, double Count);
     private sealed record KpiTile(string Label, string Value, string Icon, string Bg, string Fg);
 
@@ -189,6 +205,11 @@
     {
         await LoadDefinitionAsync();
     }
+
+    private static bool IsAccountLookup(ReportFilterDto f) =>
+        string.Equals(f.Key, "AccountId", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(f.Label, "Account id", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(f.Label, "Account", StringComparison.OrdinalIgnoreCase);
 
     private async Task LoadDefinitionAsync()
     {
@@ -211,10 +232,29 @@
                 if (f.Type is "Date")
                     _dateValues.TryAdd(f.Key, null);
             }
+
+            if (_definition.Filters.Any(IsAccountLookup))
+                await LoadAccountsAsync();
         }
         catch (Exception ex)
         {
             _error = ex.Message;
+        }
+    }
+
+    private async Task LoadAccountsAsync()
+    {
+        try
+        {
+            var list = await Api.ListAccountsAsync(TenantId, BusinessUnitId);
+            _accounts = list?
+                .Where(a => a.IsActive)
+                .OrderBy(a => a.Name)
+                .ToList() ?? [];
+        }
+        catch
+        {
+            _accounts = [];
         }
     }
 
@@ -226,6 +266,12 @@
             if (v.HasValue)
                 filters[k] = v.Value.ToString("yyyy-MM-dd");
         }
+
+        // Prefer the searchable account dropdown over any raw text value
+        if (_selectedAccountId is { } aid && aid != Guid.Empty)
+            filters["AccountId"] = aid.ToString();
+        else
+            filters.Remove("AccountId");
 
         return new ReportRunRequestDto(
             TenantId: TenantId,
@@ -253,7 +299,6 @@
             }
 
             _result = result;
-            // Unwrap JsonElement so Convert / chart code never sees System.Text.Json types
             _rows = result.Rows
                 .Select(r => r.ToDictionary(
                     kv => kv.Key,
