@@ -87,12 +87,11 @@ services:
       ConnectionStrings__Pool: "${POOL_CONN}"
       ConnectionStrings__rabbitmq: "${RABBITMQ_CONN}"
       ConnectionStrings__redis: "${REDIS_CONN:-redis:6379}"
-      # REQUIRED — must not stay on localhost in production
       OpenIddict__Issuer: "https://${PUBLIC_HOST}"
       Tenancy__PublicBaseUrl: "https://${PUBLIC_HOST}"
-      # Shared Data Protection key ring (must match web path + ApplicationName)
+      # Shared DP key ring — set BOTH keys for API (DP_KEYS_PATH) and Web (DataProtection__KeysPath)
       DataProtection__KeysPath: /home/app/.aspnet/DataProtection-Keys
-      # Optional SMTP / WhatsApp / etc. from .env
+      DP_KEYS_PATH: /home/app/.aspnet/DataProtection-Keys
       Smtp__Host: "${SMTP_HOST:-}"
       Smtp__Port: "${SMTP_PORT:-587}"
       Smtp__Username: "${SMTP_USERNAME:-}"
@@ -118,26 +117,16 @@ services:
     environment:
       ASPNETCORE_ENVIRONMENT: Production
       ASPNETCORE_URLS: http://+:8080
-      # Aspire-style service discovery (no AppHost in client compose)
       services__api__https__0: "http://api:8080"
       services__api__http__0: "http://api:8080"
-      # PUBLIC issuer for OIDC discovery (must match API OpenIddict__Issuer)
       OpenIddict__Issuer: "https://${PUBLIC_HOST}"
       OpenIddict__Client__ClientId: "ies-web"
       OpenIddict__Client__ClientSecret: "${WEB_CLIENT_SECRET}"
-      # Shared Data Protection key ring (same path + ApplicationName as API)
       DataProtection__KeysPath: /home/app/.aspnet/DataProtection-Keys
+      DP_KEYS_PATH: /home/app/.aspnet/DataProtection-Keys
     volumes:
       - dpkeys:/home/app/.aspnet/DataProtection-Keys
     restart: unless-stopped
-
-  # Optional MCP — uncomment if the client needs it
-  # mcp:
-  #   image: ghcr.io/knl707/ies-mcp:${IES_VERSION:-latest}
-  #   depends_on: [api]
-  #   environment:
-  #     ASPNETCORE_URLS: http://+:8080
-  #   restart: unless-stopped
 
   proxy:
     image: caddy:2
