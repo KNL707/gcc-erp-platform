@@ -13,7 +13,6 @@ RUN dotnet publish src/Platform/IESEnterprise.Platform.MigrationRunner/IESEnterp
 FROM mcr.microsoft.com/dotnet/runtime:10.0 AS final
 WORKDIR /app
 
-RUN groupadd -r app && useradd -r -g app app
 USER app
 
 COPY --from=build /app .

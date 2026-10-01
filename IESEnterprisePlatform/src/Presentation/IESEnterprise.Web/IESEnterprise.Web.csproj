@@ -63,5 +63,10 @@
 	<ItemGroup>
 	  <Folder Include="Components\Pages\Setup\" />
 	</ItemGroup>
-
+	<Target Name="DropForeignAppSettings" BeforeTargets="ComputeResolvedFilesToPublishList">
+		<ItemGroup>
+			<ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+			  Condition="'%(ResolvedFileToPublish.RelativePath)' == 'appsettings.json' And ($([System.String]::Copy('%(ResolvedFileToPublish.FullPath)').Contains('IESEnterprise.Api')) Or $([System.String]::Copy('%(ResolvedFileToPublish.FullPath)').Contains('McpServer')))" />
+		</ItemGroup>
+	</Target>
 </Project>

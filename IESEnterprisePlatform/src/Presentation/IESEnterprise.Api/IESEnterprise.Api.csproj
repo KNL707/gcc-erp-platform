@@ -57,4 +57,11 @@
 		<ProjectReference Include="..\..\AuditLog\IESEnterprise.AuditLog\IESEnterprise.AuditLog.csproj" />	
 	</ItemGroup>
 
+	<Target Name="DropMcpAppSettings" BeforeTargets="ComputeResolvedFilesToPublishList">
+		<ItemGroup>
+			<ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+			  Condition="'%(ResolvedFileToPublish.RelativePath)' == 'appsettings.json' And $([System.String]::Copy('%(ResolvedFileToPublish.FullPath)').Contains('McpServer'))" />
+		</ItemGroup>
+	</Target>
+	
 </Project>

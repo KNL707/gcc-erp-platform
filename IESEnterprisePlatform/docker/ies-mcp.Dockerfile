@@ -12,7 +12,6 @@ RUN dotnet publish src/Presentation/IESEnterprise.McpServer/IESEnterprise.McpSer
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
 WORKDIR /app
 
-RUN groupadd -r app && useradd -r -g app app
 USER app
 
 COPY --from=build /app .

@@ -12,7 +12,6 @@ FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
 WORKDIR /app
 
 # Non-root for better security defaults
-RUN groupadd -r app && useradd -r -g app app
 USER app
 
 COPY --from=build /app .
