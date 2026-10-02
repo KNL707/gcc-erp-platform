@@ -63,7 +63,8 @@ public sealed class TenantAwareClientService(IServiceProvider serviceProvider)
 
         var apiBaseUrl = scope.ServiceProvider
             .GetRequiredService<IConfiguration>()["OpenIddict:Issuer"]
-            ?? "https://localhost:7262";
+            ?? throw new InvalidOperationException(
+                "OpenIddict:Issuer is not configured; cannot build the external IdP callback URL.");
 
         return new OpenIddictClientRegistration
         {
