@@ -10,7 +10,7 @@ RUN dotnet restore src/Platform/IESEnterprise.Platform.MigrationRunner/IESEnterp
 RUN dotnet publish src/Platform/IESEnterprise.Platform.MigrationRunner/IESEnterprise.Platform.MigrationRunner.csproj \
     -c Release -o /app /p:UseAppHost=false --no-restore
 
-FROM mcr.microsoft.com/dotnet/runtime:10.0 AS final
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
 WORKDIR /app
 
 USER app

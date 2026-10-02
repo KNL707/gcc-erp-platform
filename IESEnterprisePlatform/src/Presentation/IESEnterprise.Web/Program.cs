@@ -108,9 +108,14 @@ builder.Services.AddHttpClient("ollama", c =>
 // ── API HttpClient ────────────────────────────────────────────────────────────
 // Container: set services__api__http__0=http://api:8080 (internal docker URL).
 var apiBaseUrl =
-    builder.Configuration["services__api__https__0"]
+    builder.Configuration["services:api:https:0"]
+    ?? builder.Configuration["services:api:http:0"]
+    ?? builder.Configuration["services__api__https__0"]
     ?? builder.Configuration["services__api__http__0"]
-    ?? "https://localhost:7262";
+    ?? (builder.Environment.IsDevelopment()
+        ? "https://localhost:7262"
+        : throw new InvalidOperationException(
+            "Api base URL not configured. Set services__api__http__0 (e.g. http://api:8080)."));
 
 // PUBLIC issuer — the URL browsers/OIDC discovery use (e.g. https://client1.example.com).
 // Must match OpenIddict:Issuer on the Api. Falls back to apiBaseUrl for local dev/Aspire.

@@ -22,9 +22,12 @@ namespace IESEnterprise.Api.Auth;
 /// AuthenticationProperties passed to Results.Challenge(...) at the
 /// /account/login/identify step (see Program.cs).
 /// </summary>
-public sealed class TenantAwareClientService(IServiceProvider serviceProvider)
-    : OpenIddictClientService(serviceProvider)
+public sealed class TenantAwareClientService : OpenIddictClientService
 {
+    private readonly IServiceProvider _serviceProvider;
+
+    public TenantAwareClientService(IServiceProvider serviceProvider) : base(serviceProvider)
+        => _serviceProvider = serviceProvider;
     // The redirect URI the EXTERNAL IdP calls back to, once it has
     // authenticated the user. Distinct from Web's /signin-oidc, which is
     // where the API sends the user back to AFTER completing its own
@@ -40,7 +43,7 @@ public sealed class TenantAwareClientService(IServiceProvider serviceProvider)
                 $"Registration identifier '{identifier}' is not a valid Tenant id.");
         }
 
-        await using var scope = serviceProvider.CreateAsyncScope();
+        await using var scope = _serviceProvider.CreateAsyncScope();
         var mediator = scope.ServiceProvider.GetRequiredService<IMediator>();
 
         var idp = await mediator.Send(
