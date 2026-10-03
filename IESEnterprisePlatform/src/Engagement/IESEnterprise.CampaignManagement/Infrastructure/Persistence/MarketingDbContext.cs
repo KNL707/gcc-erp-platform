@@ -35,7 +35,10 @@ public sealed class MarketingDbContext : DbContext
     public DbSet<CampaignSendAttempt> CampaignSendAttempts => Set<CampaignSendAttempt>();
     public DbSet<CampaignSendEvent> CampaignSendEvents => Set<CampaignSendEvent>();
     public DbSet<SdrNotification> SdrNotifications => Set<SdrNotification>();
-    public DbSet<SdrNotificationRead> SdrNotificationReads => Set<SdrNotificationRead>();   
+    public DbSet<SdrNotificationRead> SdrNotificationReads => Set<SdrNotificationRead>();
+    // CAM-BUDGET-1
+    public DbSet<CampaignSpendItem> CampaignSpendItems { get; set; } = null!;
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         var schema = _schemaResolver.Resolve("marketing");
@@ -50,21 +53,12 @@ public sealed class MarketingDbContext : DbContext
         modelBuilder.ApplyConfiguration(new CampaignResponseConfiguration());
         modelBuilder.ApplyConfiguration(new CampaignOutboxMessageConfiguration());
         modelBuilder.ApplyConfiguration(new SdrNotificationConfiguration());
-        modelBuilder.ApplyConfiguration(new SdrNotificationReadConfiguration());      
+        modelBuilder.ApplyConfiguration(new SdrNotificationReadConfiguration());
         modelBuilder.ApplyConfiguration(new EmailTemplateConfiguration());
         modelBuilder.ApplyConfiguration(new CampaignSendAttemptConfiguration());
         modelBuilder.ApplyConfiguration(new CampaignSendEventConfiguration());
-
-        // NOTE: MassTransit's AddOutboxMessageEntity()/AddOutboxStateEntity()/
-        // AddInboxStateEntity() were REMOVED here. They are confirmed non-functional
-        // for MarketingDbContext — see CampaignOutboxDispatcher.cs doc comment:
-        // this DbContext resolves its connection string per-tenant per-request,
-        // so MassTransit cannot register a delivery hosted service for it at
-        // startup, and messages written to marketing.OutboxState were never
-        // polled or delivered. Replaced entirely by the CampaignOutboxMessages
-        // table (CampaignOutboxMessageConfiguration above) + CampaignOutboxPublisher
-        // background worker, which resolves tenant connections at call-time
-        // instead of at host startup.
+        // CAM-BUDGET-1
+        modelBuilder.ApplyConfiguration(new CampaignSpendItemConfiguration());
 
         // Global query filters — TenantId defence-in-depth (ADR-001)
         modelBuilder.Entity<CampaignSegment>()
@@ -78,6 +72,8 @@ public sealed class MarketingDbContext : DbContext
         modelBuilder.Entity<CampaignResponse>()
             .HasQueryFilter(x => x.TenantId == _tenantContext.CurrentTenantId);
         modelBuilder.Entity<EmailTemplate>()
+            .HasQueryFilter(x => x.TenantId == _tenantContext.CurrentTenantId);
+        modelBuilder.Entity<CampaignSpendItem>()
             .HasQueryFilter(x => x.TenantId == _tenantContext.CurrentTenantId);
     }
 
@@ -109,13 +105,11 @@ public sealed class MarketingDbContext : DbContext
                 new DesignTimeTenantContext());
         }
 
-        // ITenantSchemaResolver namespace: IESEnterprise.Platform.Multitenancy (no .Abstractions)
         private sealed class FixedSchemaResolver(string schema) : ITenantSchemaResolver
         {
             public string Resolve(string contextShortName) => schema;
         }
 
-        // ITenantContext: CurrentTenantId → TenantId, CurrentTenantSlug → string, IsResolved → bool
         private sealed class DesignTimeTenantContext : ITenantContext
         {
             public TenantId CurrentTenantId => new(Guid.Empty);
