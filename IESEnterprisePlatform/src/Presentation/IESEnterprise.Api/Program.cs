@@ -571,6 +571,7 @@ app.MapTenantAdminSetupEndpoints();
 app.MapEnterpriseEndpoints();
 app.MapProvisioningEndpoints();
 app.MapCampaignEndpoints();
+app.MapCampaignBudgetEndpoints();
 app.MapEmailTrackingEndpoints(); 
 app.MapCrmEndpoints();
 app.MapActivityEndpoints();
