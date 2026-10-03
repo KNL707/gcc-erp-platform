@@ -1,0 +1,309 @@
+@using IESEnterprise.Web.Services
+@inject ApiClient Api
+@inject IESEnterprise.Web.Auth.ICurrentUserContext UserContext
+@inject NotificationService Notifications
+
+<RadzenCard>
+    <RadzenStack Gap="1rem">
+        <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center">
+            <RadzenText TextStyle="TextStyle.Subtitle2" style="color:var(--rz-text-secondary-color);">
+                Budget & Spend
+            </RadzenText>
+            <RadzenButton Icon="refresh" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                          Click="@LoadAsync" IsBusy="@_loading" />
+        </RadzenStack>
+
+        @if (_error is not null)
+        {
+            <RadzenAlert AlertStyle="AlertStyle.Danger" ShowIcon="true" Variant="Variant.Flat">@_error</RadzenAlert>
+        }
+
+        @* ── Summary ─────────────────────────────────────────────────────── *@
+        @if (_summary is not null)
+        {
+            <RadzenStack Gap="0.5rem">
+                <RadzenStack Orientation="Orientation.Horizontal" Gap="1.5rem" Wrap="FlexWrap.Wrap">
+                    <div>
+                        <RadzenText TextStyle="TextStyle.Caption">Planned</RadzenText>
+                        <RadzenText TextStyle="TextStyle.H6">
+                            @(_summary.HasPlannedBudget
+                                ? $"{_summary.PlannedAmount:N2} {_summary.Currency}"
+                                : "—")
+                        </RadzenText>
+                    </div>
+                    <div>
+                        <RadzenText TextStyle="TextStyle.Caption">Committed</RadzenText>
+                        <RadzenText TextStyle="TextStyle.H6">@_summary.CommittedAmount.ToString("N2")</RadzenText>
+                    </div>
+                    <div>
+                        <RadzenText TextStyle="TextStyle.Caption">Actual</RadzenText>
+                        <RadzenText TextStyle="TextStyle.H6">@_summary.ActualAmount.ToString("N2")</RadzenText>
+                    </div>
+                    <div>
+                        <RadzenText TextStyle="TextStyle.Caption">Remaining</RadzenText>
+                        <RadzenText TextStyle="TextStyle.H6">@_summary.RemainingAmount.ToString("N2")</RadzenText>
+                    </div>
+                    <div>
+                        <RadzenText TextStyle="TextStyle.Caption">Utilization</RadzenText>
+                        <RadzenText TextStyle="TextStyle.H6">@_summary.UtilizationPct.ToString("0.0")%</RadzenText>
+                    </div>
+                </RadzenStack>
+
+                @if (_summary.HasPlannedBudget)
+                {
+                    <RadzenProgressBar Value="@((double)Math.Min(_summary.UtilizationPct, 100m))" Max="100"
+                                       ProgressBarStyle="@(_summary.HardLimitExceeded ? ProgressBarStyle.Danger
+                                           : _summary.SoftLimitExceeded ? ProgressBarStyle.Warning
+                                           : ProgressBarStyle.Primary)"
+                                       ShowValue="false" />
+                    @if (_summary.SoftLimitExceeded && !_summary.HardLimitExceeded)
+                    {
+                        <RadzenAlert AlertStyle="AlertStyle.Warning" ShowIcon="true" Variant="Variant.Flat" Style="margin:0;">
+                            Soft limit (80%) exceeded — review remaining spend.
+                        </RadzenAlert>
+                    }
+                    @if (_summary.HardLimitExceeded)
+                    {
+                        <RadzenAlert AlertStyle="AlertStyle.Danger" ShowIcon="true" Variant="Variant.Flat" Style="margin:0;">
+                            Budget fully utilized or over plan.
+                        </RadzenAlert>
+                    }
+                }
+            </RadzenStack>
+        }
+
+        @* ── Set / clear planned budget ──────────────────────────────────── *@
+        @if (CanEditBudget)
+        {
+            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" AlignItems="AlignItems.End" Wrap="FlexWrap.Wrap">
+                <RadzenFormField Text="Planned amount" Variant="Variant.Outlined" Style="min-width:8rem;">
+                    <RadzenNumeric @bind-Value="_editAmount" TValue="decimal?" Style="width:100%;" />
+                </RadzenFormField>
+                <RadzenFormField Text="Currency" Variant="Variant.Outlined" Style="min-width:6rem;">
+                    <RadzenTextBox @bind-Value="_editCurrency" Style="width:100%;" />
+                </RadzenFormField>
+                <RadzenButton Text="Save budget" Icon="save" ButtonStyle="ButtonStyle.Primary" Size="ButtonSize.Small"
+                              IsBusy="@_savingBudget" Click="@SaveBudgetAsync" />
+                @if (_summary?.HasPlannedBudget == true)
+                {
+                    <RadzenButton Text="Clear" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                                  IsBusy="@_savingBudget" Click="@ClearBudgetAsync" />
+                }
+            </RadzenStack>
+        }
+
+        @* ── Spend grid ──────────────────────────────────────────────────── *@
+        <RadzenDataGrid Data="@_spend" TItem="CampaignSpendItemDto" AllowSorting="true"
+                        Density="Density.Compact" Style="width:100%;">
+            <Columns>
+                <RadzenDataGridColumn TItem="CampaignSpendItemDto" Property="Category" Title="Category" Width="100px" />
+                <RadzenDataGridColumn TItem="CampaignSpendItemDto" Property="Type" Title="Type" Width="100px" />
+                <RadzenDataGridColumn TItem="CampaignSpendItemDto" Property="Amount" Title="Amount" Width="100px">
+                    <Template Context="row">@row.Amount.ToString("N2") @row.Currency</Template>
+                </RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="CampaignSpendItemDto" Property="Description" Title="Description" />
+                <RadzenDataGridColumn TItem="CampaignSpendItemDto" Property="ExternalReference" Title="Ref" Width="100px" />
+                <RadzenDataGridColumn TItem="CampaignSpendItemDto" Title="" Width="160px" Sortable="false">
+                    <Template Context="row">
+                        <RadzenStack Orientation="Orientation.Horizontal" Gap="0.25rem">
+                            @if (row.Type == "Committed" && CanEditSpend)
+                            {
+                                <RadzenButton Text="Actual" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Success"
+                                              Click="@(() => MarkActualAsync(row.Id))" />
+                            }
+                            @if (CanEditSpend)
+                            {
+                                <RadzenButton Icon="delete" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Danger"
+                                              Click="@(() => DeleteSpendAsync(row.Id))" />
+                            }
+                        </RadzenStack>
+                    </Template>
+                </RadzenDataGridColumn>
+            </Columns>
+        </RadzenDataGrid>
+
+        @* ── Add spend ───────────────────────────────────────────────────── *@
+        @if (CanEditSpend)
+        {
+            <RadzenText TextStyle="TextStyle.Subtitle2">Add spend</RadzenText>
+            <RadzenStack Gap="0.5rem">
+                <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" Wrap="FlexWrap.Wrap">
+                    <RadzenDropDown @bind-Value="_newCategory" Data="@_categories" Style="min-width:8rem;"
+                                    Placeholder="Category" />
+                    <RadzenDropDown @bind-Value="_newType" Data="@_types" Style="min-width:8rem;"
+                                    Placeholder="Type" />
+                    <RadzenNumeric @bind-Value="_newAmount" TValue="decimal" Style="min-width:7rem;" Placeholder="Amount" />
+                    <RadzenTextBox @bind-Value="_newCurrency" Style="min-width:5rem;" Placeholder="Currency" />
+                </RadzenStack>
+                <RadzenTextBox @bind-Value="_newDescription" Style="width:100%;" Placeholder="Description" />
+                <RadzenTextBox @bind-Value="_newExternalRef" Style="width:100%;" Placeholder="External reference (optional)" />
+                <RadzenButton Text="Add spend line" Icon="add" ButtonStyle="ButtonStyle.Secondary" Size="ButtonSize.Small"
+                              IsBusy="@_savingSpend" Click="@AddSpendAsync" Style="align-self:flex-start;" />
+            </RadzenStack>
+        }
+    </RadzenStack>
+</RadzenCard>
+
+@code {
+    /// <summary>"SingleSend" or "Workflow".</summary>
+    [Parameter, EditorRequired] public string CampaignKind { get; set; } = "SingleSend";
+    [Parameter, EditorRequired] public Guid CampaignId { get; set; }
+    [Parameter] public Guid BusinessUnitId { get; set; }
+    [Parameter] public bool CanEditBudget { get; set; } = true;
+    [Parameter] public bool CanEditSpend { get; set; } = true;
+
+    private static readonly string[] _categories = ["Media", "Creative", "Agency", "Tools", "Events", "Other"];
+    private static readonly string[] _types = ["Planned", "Committed", "Actual"];
+
+    private CampaignBudgetSummaryDto? _summary;
+    private List<CampaignSpendItemDto> _spend = [];
+    private bool _loading;
+    private bool _savingBudget;
+    private bool _savingSpend;
+    private string? _error;
+
+    private decimal? _editAmount;
+    private string _editCurrency = "AED";
+
+    private string _newCategory = "Media";
+    private string _newType = "Committed";
+    private decimal _newAmount;
+    private string _newCurrency = "AED";
+    private string _newDescription = string.Empty;
+    private string? _newExternalRef;
+
+    private Guid _loadedFor;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (CampaignId == Guid.Empty || BusinessUnitId == Guid.Empty) return;
+        if (!RendererInfo.IsInteractive) return;
+        if (_loadedFor == CampaignId) return;
+        _loadedFor = CampaignId;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _error = null;
+        try
+        {
+            var tenantId = UserContext.TenantId.Value;
+            _summary = await Api.GetCampaignBudgetSummaryAsync(tenantId, BusinessUnitId, CampaignId, CampaignKind);
+            var list = await Api.ListCampaignSpendItemsAsync(tenantId, BusinessUnitId, CampaignId, CampaignKind);
+            _spend = list?.ToList() ?? [];
+
+            if (_summary?.HasPlannedBudget == true)
+            {
+                _editAmount = _summary.PlannedAmount;
+                _editCurrency = _summary.Currency ?? "AED";
+                _newCurrency = _editCurrency;
+            }
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally { _loading = false; }
+    }
+
+    private async Task SaveBudgetAsync()
+    {
+        if (_editAmount is null or <= 0 || string.IsNullOrWhiteSpace(_editCurrency))
+        {
+            Notifications.Notify(NotificationSeverity.Warning, "Validation", "Enter a positive amount and currency.");
+            return;
+        }
+
+        _savingBudget = true;
+        try
+        {
+            await Api.SetCampaignBudgetAsync(
+                UserContext.TenantId.Value, BusinessUnitId, CampaignId, CampaignKind,
+                _editAmount.Value, _editCurrency.Trim().ToUpperInvariant());
+            Notifications.Notify(NotificationSeverity.Success, "Budget", "Planned budget saved.");
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Budget", ex.Message);
+        }
+        finally { _savingBudget = false; }
+    }
+
+    private async Task ClearBudgetAsync()
+    {
+        _savingBudget = true;
+        try
+        {
+            await Api.ClearCampaignBudgetAsync(
+                UserContext.TenantId.Value, BusinessUnitId, CampaignId, CampaignKind);
+            Notifications.Notify(NotificationSeverity.Success, "Budget", "Planned budget cleared.");
+            _editAmount = null;
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Budget", ex.Message);
+        }
+        finally { _savingBudget = false; }
+    }
+
+    private async Task AddSpendAsync()
+    {
+        if (_newAmount <= 0 || string.IsNullOrWhiteSpace(_newDescription))
+        {
+            Notifications.Notify(NotificationSeverity.Warning, "Spend", "Amount and description are required.");
+            return;
+        }
+
+        _savingSpend = true;
+        try
+        {
+            await Api.AddCampaignSpendItemAsync(
+                UserContext.TenantId.Value, BusinessUnitId, CampaignId, CampaignKind,
+                _newCategory, _newType, _newAmount, _newCurrency.Trim().ToUpperInvariant(),
+                _newDescription.Trim(), _newExternalRef,
+                createdByUserId: UserContext.UserId);
+            _newAmount = 0;
+            _newDescription = string.Empty;
+            _newExternalRef = null;
+            Notifications.Notify(NotificationSeverity.Success, "Spend", "Spend line added.");
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Spend", ex.Message);
+        }
+        finally { _savingSpend = false; }
+    }
+
+    private async Task DeleteSpendAsync(Guid spendId)
+    {
+        try
+        {
+            await Api.DeleteCampaignSpendItemAsync(UserContext.TenantId.Value, BusinessUnitId, spendId);
+            Notifications.Notify(NotificationSeverity.Success, "Spend", "Spend line removed.");
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Spend", ex.Message);
+        }
+    }
+
+    private async Task MarkActualAsync(Guid spendId)
+    {
+        try
+        {
+            await Api.MarkCampaignSpendActualAsync(UserContext.TenantId.Value, BusinessUnitId, spendId, DateTimeOffset.UtcNow);
+            Notifications.Notify(NotificationSeverity.Success, "Spend", "Marked as actual.");
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Spend", ex.Message);
+        }
+    }
+}
