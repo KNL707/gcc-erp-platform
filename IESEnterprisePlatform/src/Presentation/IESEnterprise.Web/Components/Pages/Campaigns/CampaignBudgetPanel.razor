@@ -209,7 +209,7 @@
     /// Prefer grid View (respects column filters) when available; otherwise full list.
     /// </summary>
     private IEnumerable<CampaignSpendItemDto> SpendView =>
-        _spendGrid?.View?.Cast<CampaignSpendItemDto>() ?? _spend;
+        _spendGrid?.View?.Cast<CampaignSpendItemDto>().ToList() ?? _spend;
 
     private decimal SumByType(string type) =>
         SpendView.Where(s => s.Type == type).Sum(s => s.Amount);
