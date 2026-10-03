@@ -18,13 +18,12 @@
             <RadzenAlert AlertStyle="AlertStyle.Danger" ShowIcon="true" Variant="Variant.Flat">@_error</RadzenAlert>
         }
 
-        @* ── Summary ─────────────────────────────────────────────────────── *@
         @if (_summary is not null)
         {
             <RadzenStack Gap="0.5rem">
                 <RadzenStack Orientation="Orientation.Horizontal" Gap="1.5rem" Wrap="FlexWrap.Wrap">
                     <div>
-                        <RadzenText TextStyle="TextStyle.Caption">Planned</RadzenText>
+                        <RadzenText TextStyle="TextStyle.Caption">Planned budget</RadzenText>
                         <RadzenText TextStyle="TextStyle.H6">
                             @(_summary.HasPlannedBudget
                                 ? $"{_summary.PlannedAmount:N2} {_summary.Currency}"
@@ -49,6 +48,10 @@
                     </div>
                 </RadzenStack>
 
+                <RadzenText TextStyle="TextStyle.Caption" style="color:var(--rz-text-secondary-color);">
+                    Utilization uses Committed + Actual only. Spend lines typed Planned are forecasts and do not count toward the bar.
+                </RadzenText>
+
                 @if (_summary.HasPlannedBudget)
                 {
                     <RadzenProgressBar Value="@((double)Math.Min(_summary.UtilizationPct, 100m))" Max="100"
@@ -72,7 +75,6 @@
             </RadzenStack>
         }
 
-        @* ── Set / clear planned budget ──────────────────────────────────── *@
         @if (CanEditBudget)
         {
             <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" AlignItems="AlignItems.End" Wrap="FlexWrap.Wrap">
@@ -92,13 +94,24 @@
             </RadzenStack>
         }
 
-        @* ── Spend grid ──────────────────────────────────────────────────── *@
-        <RadzenDataGrid Data="@_spend" TItem="CampaignSpendItemDto" AllowSorting="true"
-                        Density="Density.Compact" Style="width:100%;">
+        <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center">
+            <RadzenText TextStyle="TextStyle.Subtitle2">Spend lines</RadzenText>
+            <RadzenSelectBar @bind-Value="_typeFilter" TValue="string" Size="ButtonSize.Small">
+                <Items>
+                    <RadzenSelectBarItem Text="All" Value="All" />
+                    <RadzenSelectBarItem Text="Planned" Value="Planned" />
+                    <RadzenSelectBarItem Text="Committed" Value="Committed" />
+                    <RadzenSelectBarItem Text="Actual" Value="Actual" />
+                </Items>
+            </RadzenSelectBar>
+        </RadzenStack>
+
+        <RadzenDataGrid Data="@FilteredSpend" TItem="CampaignSpendItemDto" AllowSorting="true"
+                        Density="Density.Compact" Style="width:100%;" EmptyText="No spend lines in this filter.">
             <Columns>
                 <RadzenDataGridColumn TItem="CampaignSpendItemDto" Property="Category" Title="Category" Width="100px" />
                 <RadzenDataGridColumn TItem="CampaignSpendItemDto" Property="Type" Title="Type" Width="100px" />
-                <RadzenDataGridColumn TItem="CampaignSpendItemDto" Property="Amount" Title="Amount" Width="100px">
+                <RadzenDataGridColumn TItem="CampaignSpendItemDto" Property="Amount" Title="Amount" Width="110px">
                     <Template Context="row">@row.Amount.ToString("N2") @row.Currency</Template>
                 </RadzenDataGridColumn>
                 <RadzenDataGridColumn TItem="CampaignSpendItemDto" Property="Description" Title="Description" />
@@ -122,7 +135,6 @@
             </Columns>
         </RadzenDataGrid>
 
-        @* ── Add spend ───────────────────────────────────────────────────── *@
         @if (CanEditSpend)
         {
             <RadzenText TextStyle="TextStyle.Subtitle2">Add spend</RadzenText>
@@ -137,6 +149,12 @@
                 </RadzenStack>
                 <RadzenTextBox @bind-Value="_newDescription" Style="width:100%;" Placeholder="Description" />
                 <RadzenTextBox @bind-Value="_newExternalRef" Style="width:100%;" Placeholder="External reference (optional)" />
+                @if (_addSoftWarn)
+                {
+                    <RadzenAlert AlertStyle="AlertStyle.Warning" ShowIcon="true" Variant="Variant.Flat" Style="margin:0;">
+                        This line would push Committed + Actual past 80% of planned budget. You can still add it.
+                    </RadzenAlert>
+                }
                 <RadzenButton Text="Add spend line" Icon="add" ButtonStyle="ButtonStyle.Secondary" Size="ButtonSize.Small"
                               IsBusy="@_savingSpend" Click="@AddSpendAsync" Style="align-self:flex-start;" />
             </RadzenStack>
@@ -145,7 +163,6 @@
 </RadzenCard>
 
 @code {
-    /// <summary>"SingleSend" or "Workflow".</summary>
     [Parameter, EditorRequired] public string CampaignKind { get; set; } = "SingleSend";
     [Parameter, EditorRequired] public Guid CampaignId { get; set; }
     [Parameter] public Guid BusinessUnitId { get; set; }
@@ -157,6 +174,7 @@
 
     private CampaignBudgetSummaryDto? _summary;
     private List<CampaignSpendItemDto> _spend = [];
+    private string _typeFilter = "All";
     private bool _loading;
     private bool _savingBudget;
     private bool _savingSpend;
@@ -173,6 +191,24 @@
     private string? _newExternalRef;
 
     private Guid _loadedFor;
+
+    private IEnumerable<CampaignSpendItemDto> FilteredSpend =>
+        _typeFilter == "All"
+            ? _spend
+            : _spend.Where(s => s.Type == _typeFilter);
+
+    private bool _addSoftWarn
+    {
+        get
+        {
+            if (_summary is null || !_summary.HasPlannedBudget || _summary.PlannedAmount is null or 0)
+                return false;
+            if (_newType is not ("Committed" or "Actual") || _newAmount <= 0)
+                return false;
+            var next = _summary.CommittedAmount + _summary.ActualAmount + _newAmount;
+            return next >= 0.8m * _summary.PlannedAmount.Value;
+        }
+    }
 
     protected override async Task OnParametersSetAsync()
     {
