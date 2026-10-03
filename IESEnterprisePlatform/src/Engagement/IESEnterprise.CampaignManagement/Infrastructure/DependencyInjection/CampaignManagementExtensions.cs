@@ -60,7 +60,6 @@ public static class CampaignManagementExtensions
         services.AddScoped<IEmailTemplateRenderer, EmailTemplateRenderer>();
         services.AddScoped<IContactTagService, StubContactTagService>();
 
-        // TPL-2 — Redis cache-aside for WhatsApp templates/analytics (ADR-012)
         services.AddScoped<WhatsAppTemplateCacheService>();
 
         services.AddScoped<ICampaignSegmentRepository, SqlServerCampaignSegmentRepository>();
@@ -70,6 +69,8 @@ public static class CampaignManagementExtensions
         services.AddScoped<ICampaignResponseRepository, SqlServerCampaignResponseRepository>();
         services.AddScoped<IEmailTemplateRepository, SqlServerEmailTemplateRepository>();
         services.AddScoped<ICampaignSendAttemptRepository, SqlServerCampaignSendAttemptRepository>();
+        // CAM-BUDGET-1
+        services.AddScoped<ICampaignSpendItemRepository, SqlServerCampaignSpendItemRepository>();
 
         services.Configure<ResendOptions>(configuration.GetSection(ResendOptions.SectionName));
         services.Configure<TrackingSyncOptions>(configuration.GetSection(TrackingSyncOptions.SectionName));
