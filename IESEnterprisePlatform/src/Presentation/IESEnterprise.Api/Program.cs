@@ -120,6 +120,13 @@ builder.Services.AddMediatR(cfg =>
         typeof(IESEnterprise.CampaignManagement.Application.Commands.CreateCampaignSegmentCommand).Assembly,
         typeof(IESEnterprise.ActivityLog.Application.Queries.GetMyOpenTasksQuery).Assembly
     );
+    if (builder.Configuration.GetValue("Security:EnforcePipelineBehaviours", true))
+    {
+        cfg.AddOpenBehavior(typeof(IESEnterprise.SecurityAndAccess.Application.Behaviours.LoggingBehaviour<,>));
+        cfg.AddOpenBehavior(typeof(IESEnterprise.SecurityAndAccess.Application.Behaviours.AuthorisationBehaviour<,>));
+        cfg.AddOpenBehavior(typeof(IESEnterprise.SecurityAndAccess.Application.Behaviours.ValidationBehaviour<,>));
+        cfg.AddOpenBehavior(typeof(IESEnterprise.SecurityAndAccess.Application.Behaviours.PerformanceBehaviour<,>));
+    }
 });
 
 // ── FluentValidation ──────────────────────────────────────────────────────────
@@ -192,7 +199,7 @@ builder.Services.AddMassTransit(x =>
         if (!string.IsNullOrEmpty(connectionString))
             cfg.Host(new Uri(connectionString));
         else
-            cfg.Host("localhost", "/", h => { h.Username("admin"); h.Password("Rbmq@1234"); });
+            cfg.Host("localhost", "/", h => { h.Username(builder.Configuration["rabbitmq:username"] ?? "guest"); h.Password(builder.Configuration["rabbitmq:password"] ?? "guest"); });
 
         cfg.UseConsumeFilter(typeof(TenantContextConsumeFilter<>), ctx);
         // Session 7 — real 30-day delayed redelivery, not polling. Requires the
@@ -398,6 +405,12 @@ builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
 
+    options.AddPolicy("AuthAttempts", httpContext =>
+    RateLimitPartition.GetSlidingWindowLimiter(
+        httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new SlidingWindowRateLimiterOptions
+        { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), SegmentsPerWindow = 4, QueueLimit = 0 }));
+
     options.OnRejected = async (context, ct) =>
     {
         context.HttpContext.Response.ContentType = "application/json";
@@ -428,6 +441,23 @@ builder.Services.AddRateLimiter(options =>
         // from tenant resolution) never gets tenant-scoped rate limiting here.
         if (tenantContext is not { IsResolved: true })
             return RateLimitPartition.GetNoLimiter("no-tenant");
+
+        // SEC-0: a tenant taken only from the host/X-Tenant-Slug header (no validated token) is
+        // untrusted — never charge it to that tenant's quota (prevents quota-exhaustion DoS).
+        if (httpContext.Items[TenantResolutionMiddleware.TenantVerifiedItemKey] is not true)
+        {
+            var ipLimit = httpContext.RequestServices.GetRequiredService<IConfiguration>()
+                .GetValue("Tenancy:UnverifiedRequestsPerMinutePerIp", 120);
+            return RateLimitPartition.GetSlidingWindowLimiter(
+                $"ip:{httpContext.Connection.RemoteIpAddress}",
+                _ => new SlidingWindowRateLimiterOptions
+                {
+                    PermitLimit = ipLimit,
+                    Window = TimeSpan.FromMinutes(1),
+                    SegmentsPerWindow = 4,
+                    QueueLimit = 0
+                });
+        }
 
         var partitionKey = $"tenant:{tenantContext.CurrentTenantSlug}";
         var quotaCtx = httpContext.RequestServices.GetRequiredService<TenantQuotaContext>();
@@ -519,15 +549,11 @@ app.MapGet("/", () => Results.Ok(new { status = "healthy", service = "IESEnterpr
 
 app.MapRazorPages();
 app.MapOpenIddictEndpoints();
-app.UseHttpsRedirection();
 app.UseAuthentication();
 
-app.UseWhen(
-    ctx => !ctx.Request.Path.StartsWithSegments("/connect")
-        && !ctx.Request.Path.StartsWithSegments("/.well-known")
-        && !ctx.Request.Path.StartsWithSegments("/account")
-        && !ctx.Request.Path.StartsWithSegments("/api/whatsapp/webhook"),
-    branch => branch.UseTenantResolution());
+// SEC-0: exclusions (/connect, /.well-known, /account, whatsapp webhook, ...) now live
+// inside the middleware itself (segment-safe) — no duplicate UseWhen list to drift.
+app.UseTenantResolution();
 
 // Session 6 — loads (and short-lived-caches) the resolved tenant's
 // ApiRateLimitPerMinute BEFORE UseRateLimiter() runs, since the rate
@@ -573,7 +599,7 @@ app.MapEnterpriseEndpoints();
 app.MapProvisioningEndpoints();
 app.MapCampaignEndpoints();
 app.MapCampaignBudgetEndpoints();
-app.MapEmailTrackingEndpoints(); 
+app.MapEmailTrackingEndpoints();
 app.MapCrmEndpoints();
 app.MapActivityEndpoints();
 app.MapWhatsAppWebhookEndpoints();
@@ -838,6 +864,7 @@ app.MapPost("/account/login/password", async (HttpContext ctx) =>
 
     return Results.Redirect(returnUrl);
 })
+.RequireRateLimiting("AuthAttempts")
 .DisableAntiforgery();
 
 // ── GET /account/login/change-password : renders the forced-change form ──
@@ -952,6 +979,7 @@ app.MapPost("/account/login/change-password", async (HttpContext ctx) =>
 
     return Results.Redirect(returnUrl);
 })
+.RequireRateLimiting("AuthAttempts")
 .DisableAntiforgery();
 
 app.MapPost("/account/request-access", async (HttpContext ctx, IMediator mediator) =>
@@ -1238,6 +1266,7 @@ app.MapPost("/account/reset-password", async (HttpContext ctx, IMediator mediato
     return Results.Redirect("/account/login?message=" +
         Uri.EscapeDataString("Your password has been reset. Please sign in."));
 })
+.RequireRateLimiting("AuthAttempts")
 .DisableAntiforgery();
 
 
