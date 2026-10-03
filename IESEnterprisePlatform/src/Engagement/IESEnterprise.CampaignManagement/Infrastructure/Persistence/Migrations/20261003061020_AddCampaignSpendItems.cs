@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
@@ -45,16 +45,16 @@ namespace IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations
                 column: "TenantId");
 
             migrationBuilder.CreateIndex(
-                name: "IX_CampaignSpendItems_TenantId_CampaignId",
-                schema: "marketing",
-                table: "CampaignSpendItems",
-                columns: new[] { "TenantId", "CampaignId" });
-
-            migrationBuilder.CreateIndex(
                 name: "IX_CampaignSpendItems_TenantId_BusinessUnitId_Type",
                 schema: "marketing",
                 table: "CampaignSpendItems",
                 columns: new[] { "TenantId", "BusinessUnitId", "Type" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_CampaignSpendItems_TenantId_CampaignId",
+                schema: "marketing",
+                table: "CampaignSpendItems",
+                columns: new[] { "TenantId", "CampaignId" });
         }
 
         /// <inheritdoc />
