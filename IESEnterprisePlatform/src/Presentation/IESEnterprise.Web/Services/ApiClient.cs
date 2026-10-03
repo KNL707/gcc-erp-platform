@@ -20,7 +20,7 @@ namespace IESEnterprise.Web.Services;
 /// InitialiseAsync() must be called on ICurrentUserContext before any method
 /// in this class is invoked from a Blazor screen (rule 5.20).
 /// </summary>
-public sealed class ApiClient
+public sealed partial class ApiClient
 {
     private readonly HttpClient _http;
     private readonly TenantSlugAccessor _slugAccessor;

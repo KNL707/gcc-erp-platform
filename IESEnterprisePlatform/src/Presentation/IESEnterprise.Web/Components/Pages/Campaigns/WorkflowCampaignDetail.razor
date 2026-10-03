@@ -113,6 +113,13 @@ else
             </RadzenColumn>
         </RadzenRow>
 
+        @* CAM-BUDGET-5 *@
+        <CampaignBudgetPanel CampaignKind="Workflow"
+                             CampaignId="CampaignId"
+                             BusinessUnitId="ActiveBusinessUnitId"
+                             CanEditBudget="true"
+                             CanEditSpend="true" />
+
         @* ── Workflow visualizer ─────────────────────────────────────────────── *@
         @if (_campaign.Steps.Count == 0)
         {

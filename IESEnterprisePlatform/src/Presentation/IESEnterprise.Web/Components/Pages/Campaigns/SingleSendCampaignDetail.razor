@@ -145,6 +145,13 @@ else
             </RadzenStack>
         </RadzenCard>
 
+        @* CAM-BUDGET-5 *@
+        <CampaignBudgetPanel CampaignKind="SingleSend"
+                             CampaignId="CampaignId"
+                             BusinessUnitId="ActiveBusinessUnitId"
+                             CanEditBudget="@CanEditBudget"
+                             CanEditSpend="true" />
+
         @* ── Send progress card (Session 2 — Send Engine) ────────────────────── *@
         @if (_campaign.Status is "Scheduled" or "Sent" or "Completed")
         {
@@ -274,6 +281,10 @@ else
     // Schedule picker state
     private bool      _showSchedulePicker;
     private DateTime? _scheduleDate;
+
+    private bool CanEditBudget =>
+    _campaign is not null &&
+    (_campaign.Status is "Draft" or "Scheduled");
 
     protected override async Task OnInitializedAsync()
     {
