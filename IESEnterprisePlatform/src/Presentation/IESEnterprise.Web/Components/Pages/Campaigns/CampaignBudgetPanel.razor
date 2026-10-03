@@ -98,10 +98,10 @@
             <RadzenText TextStyle="TextStyle.Subtitle2">Spend lines</RadzenText>
             <RadzenSelectBar @bind-Value="_typeFilter" TValue="string" Size="ButtonSize.Small">
                 <Items>
-                    <RadzenSelectBarItem Text="All" Value="All" />
-                    <RadzenSelectBarItem Text="Planned" Value="Planned" />
-                    <RadzenSelectBarItem Text="Committed" Value="Committed" />
-                    <RadzenSelectBarItem Text="Actual" Value="Actual" />
+                    <RadzenSelectBarItem Text="All" Value="@AllFilter" />
+                    <RadzenSelectBarItem Text="Planned" Value="@PlannedFilter" />
+                    <RadzenSelectBarItem Text="Committed" Value="@CommittedFilter" />
+                    <RadzenSelectBarItem Text="Actual" Value="@ActualFilter" />
                 </Items>
             </RadzenSelectBar>
         </RadzenStack>
@@ -172,9 +172,15 @@
     private static readonly string[] _categories = ["Media", "Creative", "Agency", "Tools", "Events", "Other"];
     private static readonly string[] _types = ["Planned", "Committed", "Actual"];
 
+    // Filter values as fields so Razor does not treat bare identifiers as C# names.
+    private const string AllFilter = "All";
+    private const string PlannedFilter = "Planned";
+    private const string CommittedFilter = "Committed";
+    private const string ActualFilter = "Actual";
+
     private CampaignBudgetSummaryDto? _summary;
     private List<CampaignSpendItemDto> _spend = [];
-    private string _typeFilter = "All";
+    private string _typeFilter = AllFilter;
     private bool _loading;
     private bool _savingBudget;
     private bool _savingSpend;
@@ -193,7 +199,7 @@
     private Guid _loadedFor;
 
     private IEnumerable<CampaignSpendItemDto> FilteredSpend =>
-        _typeFilter == "All"
+        _typeFilter == AllFilter
             ? _spend
             : _spend.Where(s => s.Type == _typeFilter);
 
