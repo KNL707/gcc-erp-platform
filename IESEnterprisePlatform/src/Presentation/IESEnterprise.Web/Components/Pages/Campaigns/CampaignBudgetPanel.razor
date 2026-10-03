@@ -94,29 +94,41 @@
             </RadzenStack>
         }
 
-        <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center">
-            <RadzenText TextStyle="TextStyle.Subtitle2">Spend lines</RadzenText>
-            <RadzenSelectBar @bind-Value="_typeFilter" TValue="string" Size="ButtonSize.Small">
-                <Items>
-                    <RadzenSelectBarItem Text="All" Value="@AllFilter" />
-                    <RadzenSelectBarItem Text="Planned" Value="@PlannedFilter" />
-                    <RadzenSelectBarItem Text="Committed" Value="@CommittedFilter" />
-                    <RadzenSelectBarItem Text="Actual" Value="@ActualFilter" />
-                </Items>
-            </RadzenSelectBar>
-        </RadzenStack>
+        <RadzenText TextStyle="TextStyle.Subtitle2">Spend lines</RadzenText>
 
-        <RadzenDataGrid Data="@FilteredSpend" TItem="CampaignSpendItemDto" AllowSorting="true"
-                        Density="Density.Compact" Style="width:100%;" EmptyText="No spend lines in this filter.">
+        <RadzenDataGrid @ref="_spendGrid"
+                        Data="@_spend"
+                        TItem="CampaignSpendItemDto"
+                        AllowSorting="true"
+                        AllowFiltering="true"
+                        FilterMode="FilterMode.Simple"
+                        Density="Density.Compact"
+                        Style="width:100%;"
+                        EmptyText="No spend lines yet.">
             <Columns>
-                <RadzenDataGridColumn TItem="CampaignSpendItemDto" Property="Category" Title="Category" Width="100px" />
-                <RadzenDataGridColumn TItem="CampaignSpendItemDto" Property="Type" Title="Type" Width="100px" />
-                <RadzenDataGridColumn TItem="CampaignSpendItemDto" Property="Amount" Title="Amount" Width="110px">
-                    <Template Context="row">@row.Amount.ToString("N2") @row.Currency</Template>
+                <RadzenDataGridColumn TItem="CampaignSpendItemDto" Property="Category" Title="Category" Width="110px">
+                    <FooterTemplate>
+                        <b>@_spend.Count</b> line@(_spend.Count == 1 ? "" : "s")
+                    </FooterTemplate>
                 </RadzenDataGridColumn>
-                <RadzenDataGridColumn TItem="CampaignSpendItemDto" Property="Description" Title="Description" />
+                <RadzenDataGridColumn TItem="CampaignSpendItemDto" Property="Type" Title="Type" Width="110px" />
+                <RadzenDataGridColumn TItem="CampaignSpendItemDto" Property="Amount" Title="Amount" Width="120px">
+                    <Template Context="row">@row.Amount.ToString("N2") @row.Currency</Template>
+                    <FooterTemplate>
+                        <div style="font-size:0.75rem; line-height:1.35;">
+                            <div>Planned: <b>@SumByType("Planned").ToString("N2")</b></div>
+                            <div>Committed: <b>@SumByType("Committed").ToString("N2")</b></div>
+                            <div>Actual: <b>@SumByType("Actual").ToString("N2")</b></div>
+                        </div>
+                    </FooterTemplate>
+                </RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="CampaignSpendItemDto" Property="Description" Title="Description">
+                    <FooterTemplate>
+                        Counted toward utilization: <b>@(SumByType("Committed") + SumByType("Actual")).ToString("N2")</b>
+                    </FooterTemplate>
+                </RadzenDataGridColumn>
                 <RadzenDataGridColumn TItem="CampaignSpendItemDto" Property="ExternalReference" Title="Ref" Width="100px" />
-                <RadzenDataGridColumn TItem="CampaignSpendItemDto" Title="" Width="160px" Sortable="false">
+                <RadzenDataGridColumn TItem="CampaignSpendItemDto" Title="" Width="160px" Sortable="false" Filterable="false">
                     <Template Context="row">
                         <RadzenStack Orientation="Orientation.Horizontal" Gap="0.25rem">
                             @if (row.Type == "Committed" && CanEditSpend)
@@ -172,15 +184,10 @@
     private static readonly string[] _categories = ["Media", "Creative", "Agency", "Tools", "Events", "Other"];
     private static readonly string[] _types = ["Planned", "Committed", "Actual"];
 
-    // Filter values as fields so Razor does not treat bare identifiers as C# names.
-    private const string AllFilter = "All";
-    private const string PlannedFilter = "Planned";
-    private const string CommittedFilter = "Committed";
-    private const string ActualFilter = "Actual";
+    private RadzenDataGrid<CampaignSpendItemDto>? _spendGrid;
 
     private CampaignBudgetSummaryDto? _summary;
     private List<CampaignSpendItemDto> _spend = [];
-    private string _typeFilter = AllFilter;
     private bool _loading;
     private bool _savingBudget;
     private bool _savingSpend;
@@ -198,10 +205,14 @@
 
     private Guid _loadedFor;
 
-    private IEnumerable<CampaignSpendItemDto> FilteredSpend =>
-        _typeFilter == AllFilter
-            ? _spend
-            : _spend.Where(s => s.Type == _typeFilter);
+    /// <summary>
+    /// Prefer grid View (respects column filters) when available; otherwise full list.
+    /// </summary>
+    private IEnumerable<CampaignSpendItemDto> SpendView =>
+        _spendGrid?.View?.Cast<CampaignSpendItemDto>() ?? _spend;
+
+    private decimal SumByType(string type) =>
+        SpendView.Where(s => s.Type == type).Sum(s => s.Amount);
 
     private bool _addSoftWarn
     {
