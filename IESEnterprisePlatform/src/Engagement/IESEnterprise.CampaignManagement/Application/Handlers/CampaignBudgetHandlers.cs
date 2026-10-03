@@ -1,4 +1,5 @@
 using IESEnterprise.CampaignManagement.Application.Commands;
+using IESEnterprise.CampaignManagement.Application.Services;
 using IESEnterprise.CampaignManagement.Domain.Exceptions;
 using IESEnterprise.CampaignManagement.Domain.Entities;
 using IESEnterprise.CampaignManagement.Domain.Ports.Repositories;
@@ -8,7 +9,7 @@ using MediatR;
 
 namespace IESEnterprise.CampaignManagement.Application.Handlers;
 
-// ── CAM-BUDGET-2 handlers ─────────────────────────────────────────────────────
+// ── CAM-BUDGET-2 / CAM-BUDGET-6 handlers ──────────────────────────────────────
 
 internal static class CampaignBudgetKind
 {
@@ -121,7 +122,8 @@ internal sealed class ClearCampaignBudgetHandler(
 internal sealed class AddCampaignSpendItemHandler(
     ICampaignSpendItemRepository spendRepo,
     ISingleSendCampaignRepository singleSendRepo,
-    IWorkflowCampaignRepository workflowRepo)
+    IWorkflowCampaignRepository workflowRepo,
+    ICampaignBudgetLimitService limits)
     : IRequestHandler<AddCampaignSpendItemCommand, Guid>
 {
     public async Task<Guid> Handle(AddCampaignSpendItemCommand cmd, CancellationToken ct)
@@ -131,7 +133,7 @@ internal sealed class AddCampaignSpendItemHandler(
         var category = CampaignBudgetKind.ParseCategory(cmd.Category);
         var type = CampaignBudgetKind.ParseType(cmd.Type);
 
-        // Ensure campaign exists and belongs to BU; align currency with planned budget when set.
+        decimal? plannedAmount = null;
         string? plannedCurrency = null;
         if (kind == CampaignBudgetKind.SingleSend)
         {
@@ -141,6 +143,7 @@ internal sealed class AddCampaignSpendItemHandler(
             if (campaign.BusinessUnitId != cmd.BusinessUnitId)
                 throw new CampaignDomainException("Campaign is not in the requested business unit.");
             plannedCurrency = campaign.Budget?.Currency;
+            plannedAmount = campaign.Budget?.Amount;
         }
         else
         {
@@ -150,6 +153,7 @@ internal sealed class AddCampaignSpendItemHandler(
             if (campaign.BusinessUnitId != cmd.BusinessUnitId)
                 throw new CampaignDomainException("Campaign is not in the requested business unit.");
             plannedCurrency = campaign.Budget?.Currency;
+            plannedAmount = campaign.Budget?.Amount;
         }
 
         var currency = cmd.Currency.Trim().ToUpperInvariant();
@@ -157,6 +161,13 @@ internal sealed class AddCampaignSpendItemHandler(
             !string.Equals(plannedCurrency, currency, StringComparison.OrdinalIgnoreCase))
             throw new CampaignDomainException(
                 $"Spend currency '{currency}' must match campaign budget currency '{plannedCurrency}'.");
+
+        // CAM-BUDGET-6 — Planned lines are forecasts; only Committed/Actual count.
+        if (type is SpendType.Committed or SpendType.Actual)
+        {
+            await limits.EnsureWithinHardLimitAsync(
+                cmd.CampaignId, tenantId, plannedAmount, cmd.Amount, ct);
+        }
 
         var item = CampaignSpendItem.Create(
             tenantId,
@@ -177,7 +188,11 @@ internal sealed class AddCampaignSpendItemHandler(
     }
 }
 
-internal sealed class UpdateCampaignSpendItemHandler(ICampaignSpendItemRepository spendRepo)
+internal sealed class UpdateCampaignSpendItemHandler(
+    ICampaignSpendItemRepository spendRepo,
+    ISingleSendCampaignRepository singleSendRepo,
+    IWorkflowCampaignRepository workflowRepo,
+    ICampaignBudgetLimitService limits)
     : IRequestHandler<UpdateCampaignSpendItemCommand, Unit>
 {
     public async Task<Unit> Handle(UpdateCampaignSpendItemCommand cmd, CancellationToken ct)
@@ -189,9 +204,35 @@ internal sealed class UpdateCampaignSpendItemHandler(ICampaignSpendItemRepositor
         if (item.BusinessUnitId != cmd.BusinessUnitId)
             throw new CampaignDomainException("Spend item is not in the requested business unit.");
 
+        var newType = CampaignBudgetKind.ParseType(cmd.Type);
+
+        // Re-check hard limit using delta vs previous counted amount.
+        if (newType is SpendType.Committed or SpendType.Actual)
+        {
+            decimal? planned = null;
+            if (string.Equals(item.CampaignKind, CampaignBudgetKind.SingleSend, StringComparison.OrdinalIgnoreCase))
+            {
+                var c = await singleSendRepo.FindByIdAsync(new SingleSendCampaignId(item.CampaignId), tenantId, ct);
+                planned = c?.Budget?.Amount;
+            }
+            else
+            {
+                var c = await workflowRepo.FindByIdAsync(new WorkflowCampaignId(item.CampaignId), tenantId, ct);
+                planned = c?.Budget?.Amount;
+            }
+
+            var previouslyCounted = item.Type is SpendType.Committed or SpendType.Actual ? item.Amount : 0m;
+            var delta = cmd.Amount - previouslyCounted;
+            if (delta > 0)
+            {
+                await limits.EnsureWithinHardLimitAsync(
+                    item.CampaignId, tenantId, planned, delta, ct);
+            }
+        }
+
         item.Update(
             CampaignBudgetKind.ParseCategory(cmd.Category),
-            CampaignBudgetKind.ParseType(cmd.Type),
+            newType,
             cmd.Amount,
             cmd.Currency,
             cmd.Description,
@@ -221,7 +262,8 @@ internal sealed class DeleteCampaignSpendItemHandler(ICampaignSpendItemRepositor
     }
 }
 
-internal sealed class ConvertCommittedSpendToActualHandler(ICampaignSpendItemRepository spendRepo)
+internal sealed class ConvertCommittedSpendToActualHandler(
+    ICampaignSpendItemRepository spendRepo)
     : IRequestHandler<ConvertCommittedSpendToActualCommand, Unit>
 {
     public async Task<Unit> Handle(ConvertCommittedSpendToActualCommand cmd, CancellationToken ct)
@@ -233,6 +275,7 @@ internal sealed class ConvertCommittedSpendToActualHandler(ICampaignSpendItemRep
         if (item.BusinessUnitId != cmd.BusinessUnitId)
             throw new CampaignDomainException("Spend item is not in the requested business unit.");
 
+        // Committed → Actual does not change Actual+Committed total; no hard-limit delta.
         item.MarkAsActual(cmd.IncurredAt);
         await spendRepo.UpdateAsync(item, ct);
         return Unit.Value;
