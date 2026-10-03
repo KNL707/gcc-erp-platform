@@ -56,6 +56,7 @@ public sealed class MetaWhatsAppBusinessProvider(
             throw new WhatsAppGatewayException(
                 $"Meta WhatsApp Cloud API rejected the send for tenant '{tenantSlug}' " +
                 $"(business unit '{businessUnitId}'): {ExtractMetaErrorMessage(errorBody)}");
+
         }
 
         return await ParseMessageIdResponseAsync(response, tenantSlug, ct);
