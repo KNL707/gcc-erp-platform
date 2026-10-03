@@ -24,7 +24,10 @@ public sealed class CampaignPerformanceDefinition : IReportDefinition
         new("OpenRate", "Open %", ReportColumnType.Percentage, "N1"),
         new("ClickRate", "Click %", ReportColumnType.Percentage, "N1"),
         new("BounceRate", "Bounce %", ReportColumnType.Percentage, "N1"),
-        new("BudgetAmount", "Budget", ReportColumnType.Currency, "C2"),
+        new("BudgetAmount", "Planned budget", ReportColumnType.Currency, "C2"),
+        new("CommittedAmount", "Committed", ReportColumnType.Currency, "C2"),
+        new("ActualAmount", "Actual", ReportColumnType.Currency, "C2"),
+        new("UtilizationPct", "Budget util %", ReportColumnType.Percentage, "N1"),
         new("CreatedAt", "Created", ReportColumnType.DateTime, "yyyy-MM-dd"),
     ];
 
