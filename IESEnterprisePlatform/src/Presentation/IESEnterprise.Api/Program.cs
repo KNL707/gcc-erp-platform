@@ -104,6 +104,7 @@ builder.Services.AddReport<CompositeAccountActivityDefinition, CompositeAccountA
 builder.Services.AddReport<SalesPriceBookEntriesDefinition, SalesPriceBookEntriesHandler>();
 builder.Services.AddReport<SalesTerritoryCoverageDefinition, SalesTerritoryCoverageHandler>();
 builder.Services.AddReport<CompositeTeamPerformanceDefinition, CompositeTeamPerformanceHandler>();
+builder.Services.AddReport<CampaignBudgetUtilizationDefinition, CampaignBudgetUtilizationHandler>();
 builder.Services.AddHealthChecks();
 // ── MediatR ───────────────────────────────────────────────────────────────────
 builder.Services.AddMediatR(cfg =>
