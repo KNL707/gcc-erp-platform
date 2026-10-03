@@ -208,7 +208,7 @@ public sealed class WhatsAppTemplateVariant : ValueObject
 }
 
 
-public sealed class SingleSendCampaign : AggregateRoot<SingleSendCampaignId>
+public sealed partial class SingleSendCampaign : AggregateRoot<SingleSendCampaignId>
 {
     private SingleSendCampaign() : base(new SingleSendCampaignId(Guid.NewGuid())) { }
 
@@ -434,7 +434,7 @@ public sealed class SingleSendCampaign : AggregateRoot<SingleSendCampaignId>
 // Per-contact execution state lives in CampaignEnrollment.
 // ─────────────────────────────────────────────────────────────────────────────
 
-public sealed class WorkflowCampaign : AggregateRoot<WorkflowCampaignId>
+public sealed partial class WorkflowCampaign : AggregateRoot<WorkflowCampaignId>
 {
     private WorkflowCampaign() : base(new WorkflowCampaignId(Guid.NewGuid())) { }
 
