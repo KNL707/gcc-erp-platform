@@ -10,6 +10,7 @@ namespace IESEnterprise.Reporting.Campaign;
 /// Scoped strictly to effectiveBusinessUnitIds (rule 5.51).
 /// Metrics mirror GetCampaignPerformanceHandler conventions:
 /// engagement base = sent - bounced.
+/// CAM-BUDGET-4 — also surfaces Committed/Actual spend and utilization %.
 /// </summary>
 public sealed class CampaignPerformanceHandler(
     ITenantContext tenant,
@@ -31,6 +32,7 @@ public sealed class CampaignPerformanceHandler(
         ["Sent"] = "Sent",
         ["OpenRate"] = "OpenRate",
         ["ClickRate"] = "ClickRate",
+        ["UtilizationPct"] = "UtilizationPct",
     };
 
     public async Task<ReportResult> RunAsync(
@@ -89,7 +91,17 @@ public sealed class CampaignPerformanceHandler(
             ? $"{col} {(request.Desc ? "DESC" : "ASC")}, c.Id"
             : "c.CreatedAt DESC, c.Id";
 
-        // Aggregate send metrics per campaign. Status/Channel stored as strings.
+        var spendJoin = """
+            LEFT JOIN (
+                SELECT CampaignId,
+                       SUM(CASE WHEN Type = N'Committed' AND IsDeleted = 0 THEN Amount ELSE 0 END) AS CommittedAmount,
+                       SUM(CASE WHEN Type = N'Actual' AND IsDeleted = 0 THEN Amount ELSE 0 END) AS ActualAmount
+                FROM marketing.CampaignSpendItems
+                WHERE TenantId = @TenantId
+                GROUP BY CampaignId
+            ) sp ON sp.CampaignId = c.Id
+            """;
+
         var pageSql = $"""
             SELECT c.Id,
                    c.Name,
@@ -117,6 +129,13 @@ public sealed class CampaignPerformanceHandler(
                        ELSE ROUND(100.0 * COALESCE(m.Bounced, 0) / COALESCE(m.Sent, 0), 1)
                    END AS BounceRate,
                    c.BudgetAmount,
+                   COALESCE(sp.CommittedAmount, 0) AS CommittedAmount,
+                   COALESCE(sp.ActualAmount, 0) AS ActualAmount,
+                   CASE
+                       WHEN c.BudgetAmount IS NULL OR c.BudgetAmount = 0 THEN 0
+                       ELSE ROUND(100.0 * (COALESCE(sp.CommittedAmount, 0) + COALESCE(sp.ActualAmount, 0))
+                            / c.BudgetAmount, 1)
+                   END AS UtilizationPct,
                    c.CreatedAt
             FROM marketing.SingleSendCampaigns c
             LEFT JOIN (
@@ -131,6 +150,7 @@ public sealed class CampaignPerformanceHandler(
                 WHERE a.TenantId = @TenantId
                 GROUP BY a.CampaignId
             ) m ON m.CampaignId = c.Id
+            {spendJoin}
             WHERE {whereSql}
             ORDER BY {orderBy}
             OFFSET @Skip ROWS FETCH NEXT @Take ROWS ONLY;
@@ -143,7 +163,9 @@ public sealed class CampaignPerformanceHandler(
                    COALESCE(SUM(m.Clicked), 0),
                    COALESCE(SUM(m.Bounced), 0),
                    COALESCE(SUM(m.Failed), 0),
-                   COALESCE(SUM(c.BudgetAmount), 0)
+                   COALESCE(SUM(c.BudgetAmount), 0),
+                   COALESCE(SUM(sp.CommittedAmount), 0),
+                   COALESCE(SUM(sp.ActualAmount), 0)
             FROM marketing.SingleSendCampaigns c
             LEFT JOIN (
                 SELECT a.CampaignId,
@@ -156,6 +178,7 @@ public sealed class CampaignPerformanceHandler(
                 WHERE a.TenantId = @TenantId
                 GROUP BY a.CampaignId
             ) m ON m.CampaignId = c.Id
+            {spendJoin}
             WHERE {whereSql};
             """;
 
@@ -171,7 +194,7 @@ public sealed class CampaignPerformanceHandler(
         }
 
         int campaignCount, sentTotal, openedTotal, clickedTotal, bouncedTotal, failedTotal;
-        decimal budgetTotal;
+        decimal budgetTotal, committedTotal, actualTotal;
         await using (var cmd = new SqlCommand(totalsSql, conn))
         {
             cmd.Parameters.AddRange(Clone(parameters));
@@ -184,10 +207,15 @@ public sealed class CampaignPerformanceHandler(
             bouncedTotal = r.IsDBNull(4) ? 0 : Convert.ToInt32(r.GetValue(4));
             failedTotal = r.IsDBNull(5) ? 0 : Convert.ToInt32(r.GetValue(5));
             budgetTotal = r.IsDBNull(6) ? 0m : r.GetDecimal(6);
+            committedTotal = r.IsDBNull(7) ? 0m : r.GetDecimal(7);
+            actualTotal = r.IsDBNull(8) ? 0m : r.GetDecimal(8);
         }
 
         var engagementBase = Math.Max(sentTotal - bouncedTotal, 0);
         static decimal Rate(int n, int d) => d == 0 ? 0m : Math.Round(100m * n / d, 1);
+        var utilTotal = budgetTotal <= 0
+            ? 0m
+            : Math.Round(100m * (committedTotal + actualTotal) / budgetTotal, 1);
 
         var rows = new List<IReadOnlyDictionary<string, object?>>();
         await using (var cmd = new SqlCommand(pageSql, conn))
@@ -215,7 +243,10 @@ public sealed class CampaignPerformanceHandler(
                     ["ClickRate"] = r.IsDBNull(12) ? 0m : Convert.ToDecimal(r.GetValue(12)),
                     ["BounceRate"] = r.IsDBNull(13) ? 0m : Convert.ToDecimal(r.GetValue(13)),
                     ["BudgetAmount"] = r.IsDBNull(14) ? null : r.GetDecimal(14),
-                    ["CreatedAt"] = r.GetValue(15),
+                    ["CommittedAmount"] = r.IsDBNull(15) ? 0m : r.GetDecimal(15),
+                    ["ActualAmount"] = r.IsDBNull(16) ? 0m : r.GetDecimal(16),
+                    ["UtilizationPct"] = r.IsDBNull(17) ? 0m : Convert.ToDecimal(r.GetValue(17)),
+                    ["CreatedAt"] = r.GetValue(18),
                 });
             }
         }
@@ -233,6 +264,9 @@ public sealed class CampaignPerformanceHandler(
                 ["OpenRate"] = Rate(openedTotal, engagementBase),
                 ["ClickRate"] = Rate(clickedTotal, engagementBase),
                 ["BudgetAmount"] = budgetTotal,
+                ["CommittedAmount"] = committedTotal,
+                ["ActualAmount"] = actualTotal,
+                ["UtilizationPct"] = utilTotal,
             },
             GeneratedAt: DateTimeOffset.UtcNow);
     }
@@ -259,5 +293,8 @@ public sealed class CampaignPerformanceHandler(
             ["OpenRate"] = 0m,
             ["ClickRate"] = 0m,
             ["BudgetAmount"] = 0m,
+            ["CommittedAmount"] = 0m,
+            ["ActualAmount"] = 0m,
+            ["UtilizationPct"] = 0m,
         }, DateTimeOffset.UtcNow);
 }
