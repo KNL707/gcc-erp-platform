@@ -63,3 +63,32 @@ public enum EnrollmentStatus
     Completed = 3,
     Exited = 4
 }
+
+// ── CAM-BUDGET-0 foundations (2026-10-03) ─────────────────────────────────────
+// Used by CampaignSpendItem (Phase 1). Values are additive; no existing
+// campaign rows are affected. Soft/hard limit behaviour is feature-flagged
+// later — these enums only classify spend lines.
+
+/// <summary>
+/// High-level cost category for a campaign spend line.
+/// </summary>
+public enum SpendCategory
+{
+    Media = 1,
+    Creative = 2,
+    Agency = 3,
+    Tools = 4,
+    Events = 5,
+    Other = 6
+}
+
+/// <summary>
+/// Lifecycle type of a spend line relative to the campaign's planned budget.
+/// Planned = forecast line; Committed = PO / reservation; Actual = invoiced / paid.
+/// </summary>
+public enum SpendType
+{
+    Planned = 1,
+    Committed = 2,
+    Actual = 3
+}
