@@ -1,4 +1,5 @@
 using FluentValidation;
+using IESEnterprise.CampaignManagement.Application.Behaviors;
 using IESEnterprise.CampaignManagement.Application.Handlers;
 using IESEnterprise.CampaignManagement.Application.Services;
 using IESEnterprise.CampaignManagement.Application.Validators;
@@ -10,6 +11,7 @@ using IESEnterprise.CampaignManagement.Infrastructure.Persistence.Repositories;
 using IESEnterprise.CampaignManagement.Infrastructure.Services;
 using IESEnterprise.Platform.Multitenancy;
 using MassTransit;
+using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -49,6 +51,11 @@ public static class CampaignManagementExtensions
         });
 
         services.Configure<SmtpSettings>(configuration.GetSection(SmtpSettings.SectionName));
+
+        // CAM-BUDGET-6
+        services.Configure<CampaignBudgetOptions>(configuration.GetSection(CampaignBudgetOptions.SectionName));
+        services.AddScoped<ICampaignBudgetLimitService, CampaignBudgetLimitService>();
+        services.AddTransient(typeof(IPipelineBehavior<,>), typeof(CampaignBudgetHardLimitBehavior<,>));
 
         services.AddScoped<CampaignOutboxDispatcher>();
         services.AddScoped<CampaignResponseRecordedPublisher>();
