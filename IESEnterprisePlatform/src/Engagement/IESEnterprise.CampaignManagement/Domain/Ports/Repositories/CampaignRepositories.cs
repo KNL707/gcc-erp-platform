@@ -1,4 +1,5 @@
 using IESEnterprise.CampaignManagement.Domain.Aggregates;
+using IESEnterprise.CampaignManagement.Domain.Entities;
 using IESEnterprise.CampaignManagement.Domain.ValueObjects;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 
@@ -47,8 +48,6 @@ public interface ICampaignResponseRepository
     Task AddAsync(CampaignResponse response, CancellationToken ct);
 }
 
-// ── NEW — Session 0 ─────────────────────────────────────────────────────────
-
 public interface IEmailTemplateRepository
 {
     Task<EmailTemplate?> FindByIdAsync(EmailTemplateId id, TenantId tenantId, CancellationToken ct);
@@ -57,18 +56,11 @@ public interface IEmailTemplateRepository
     Task UpdateAsync(EmailTemplate template, CancellationToken ct);
 }
 
-// ── NEW — Session 2 (Send Engine) ────────────────────────────────────────────
-
 public interface ICampaignSendAttemptRepository
 {
-    /// <summary>All attempts recorded so far for a campaign — used both for
-    /// idempotency (skip contacts already attempted) and for the send-status
-    /// endpoint (count by status).</summary>
     Task<IReadOnlyList<CampaignSendAttempt>> GetByCampaignIdAsync(
         Guid campaignId, TenantId tenantId, CancellationToken ct);
 
-    /// <summary>NEW — open tracking. Looked up by the tracking-pixel endpoint
-    /// using the attempt id embedded in the pixel URL.</summary>
     Task<CampaignSendAttempt?> GetByIdAsync(
         CampaignSendAttemptId id, TenantId tenantId, CancellationToken ct);
 
@@ -77,3 +69,19 @@ public interface ICampaignSendAttemptRepository
     Task UpdateAsync(CampaignSendAttempt attempt, CancellationToken ct);
 }
 
+// ── CAM-BUDGET-1 ──────────────────────────────────────────────────────────────
+
+public interface ICampaignSpendItemRepository
+{
+    Task<CampaignSpendItem?> FindByIdAsync(CampaignSpendItemId id, TenantId tenantId, CancellationToken ct);
+
+    Task<IReadOnlyList<CampaignSpendItem>> ListByCampaignAsync(
+        Guid campaignId, TenantId tenantId, CancellationToken ct);
+
+    /// <summary>Sums non-deleted Actual and Committed amounts for utilization checks.</summary>
+    Task<(decimal Actual, decimal Committed)> SumByCampaignAsync(
+        Guid campaignId, TenantId tenantId, CancellationToken ct);
+
+    Task AddAsync(CampaignSpendItem item, CancellationToken ct);
+    Task UpdateAsync(CampaignSpendItem item, CancellationToken ct);
+}
