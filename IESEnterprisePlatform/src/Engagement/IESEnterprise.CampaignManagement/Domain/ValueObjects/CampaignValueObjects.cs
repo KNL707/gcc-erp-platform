@@ -98,7 +98,11 @@ public sealed class EmailVariant : ValueObject
 }
 
 /// <summary>
-/// Informational budget VO — no behavioral enforcement in Phase 1.
+/// Planned campaign budget (Amount + ISO 4217 currency).
+/// CAM-BUDGET-0: this remains the planned amount on the campaign aggregate.
+/// Behavioural enforcement (soft/hard limits) and spend capture live on
+/// CampaignSpendItem + aggregate methods introduced in Phase 1 — see
+/// docs/CAM-BUDGET-0-Foundations.md. Until then this VO is still informational.
 /// </summary>
 public sealed class CampaignBudget : ValueObject
 {
