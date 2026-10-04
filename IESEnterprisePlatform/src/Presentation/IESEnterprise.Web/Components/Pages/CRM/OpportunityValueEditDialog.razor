@@ -1,0 +1,104 @@
+@* FC-1 — minimal value/currency/close-date editor for OpportunityDetail Overview.
+   Parent opens via _showValueEdit and passes current values; on save parent reloads. *@
+@using IESEnterprise.Web.Services
+@inject ApiClient Api
+@inject NotificationService Notifications
+
+@if (Visible)
+{
+    <div class="od-dialog-backdrop" @onclick="Cancel">
+        <div class="od-dialog" @onclick:stopPropagation="true">
+            <h3 class="od-dialog-title">Edit opportunity value</h3>
+
+            @if (!string.IsNullOrEmpty(_error))
+            {
+                <RadzenAlert AlertStyle="AlertStyle.Danger" ShowIcon="true">@_error</RadzenAlert>
+            }
+
+            <div class="od-form">
+                <label class="od-label">Estimated value</label>
+                <RadzenNumeric @bind-Value="_estimatedValue" TValue="decimal?" Style="width:100%" />
+
+                <label class="od-label">Currency</label>
+                <RadzenDropDown @bind-Value="_currency" Data="@_currencies" Style="width:100%"
+                                AllowClear="true" Placeholder="Select currency" />
+
+                <label class="od-label">Expected close date</label>
+                <RadzenDatePicker @bind-Value="_expectedClose" Style="width:100%" DateFormat="dd MMM yyyy" />
+            </div>
+
+            <div class="od-dialog-actions">
+                <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Click="@Cancel" Disabled="@_saving" />
+                <RadzenButton Text="Save" ButtonStyle="ButtonStyle.Primary" Click="@SaveAsync" Disabled="@_saving"
+                              IsBusy="@_saving" />
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public bool Visible { get; set; }
+    [Parameter] public EventCallback<bool> VisibleChanged { get; set; }
+    [Parameter] public Guid TenantId { get; set; }
+    [Parameter] public Guid BusinessUnitId { get; set; }
+    [Parameter] public Guid OpportunityId { get; set; }
+    [Parameter] public decimal? EstimatedValue { get; set; }
+    [Parameter] public string? Currency { get; set; }
+    [Parameter] public DateTimeOffset? ExpectedCloseDate { get; set; }
+    [Parameter] public EventCallback OnSaved { get; set; }
+
+    private static readonly string[] _currencies = ["AED", "SAR", "BHD", "USD"];
+
+    private decimal? _estimatedValue;
+    private string? _currency;
+    private DateTime? _expectedClose;
+    private bool _saving;
+    private string _error = string.Empty;
+
+    protected override void OnParametersSet()
+    {
+        if (!Visible) return;
+        _estimatedValue = EstimatedValue;
+        _currency = Currency;
+        _expectedClose = ExpectedCloseDate?.LocalDateTime;
+        _error = string.Empty;
+    }
+
+    private async Task Cancel()
+    {
+        await VisibleChanged.InvokeAsync(false);
+    }
+
+    private async Task SaveAsync()
+    {
+        _saving = true;
+        _error = string.Empty;
+        try
+        {
+            DateTimeOffset? close = _expectedClose.HasValue
+                ? new DateTimeOffset(DateTime.SpecifyKind(_expectedClose.Value, DateTimeKind.Utc))
+                : null;
+
+            await Api.UpdateOpportunityValueAsync(
+                OpportunityId,
+                new UpdateOpportunityValueRequest(
+                    TenantId,
+                    BusinessUnitId,
+                    _estimatedValue,
+                    _currency,
+                    close));
+
+            Notifications.Notify(NotificationSeverity.Success, "Saved", "Opportunity value updated.");
+            await VisibleChanged.InvokeAsync(false);
+            await OnSaved.InvokeAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+}
