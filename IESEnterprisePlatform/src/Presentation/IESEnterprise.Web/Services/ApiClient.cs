@@ -943,6 +943,24 @@ public sealed class ApiClient
         return GetAsync<IReadOnlyList<ForecastDto>>($"/api/sales/forecast{qs}", ct);
     }
 
+    public Task<IReadOnlyList<StageProbabilityDto>?> ListStageProbabilitiesAsync(
+        Guid tenantId, Guid? businessUnitId = null, CancellationToken ct = default)
+    {
+        var qs = BuildQueryString(
+            ("tenantId", tenantId.ToString()),
+            ("businessUnitId", businessUnitId?.ToString()));
+        return GetAsync<IReadOnlyList<StageProbabilityDto>>(
+            $"/api/sales/stage-probabilities{qs}", ct);
+    }
+
+    public Task SetStageProbabilityAsync(
+        SetStageProbabilityRequest request, CancellationToken ct = default) =>
+        PutAsync("/api/sales/stage-probabilities", request, ct);
+
+    public Task<RecomputeStageProbabilitiesResult?> RecomputeStageProbabilitiesAsync(
+        RecomputeStageProbabilitiesRequest request, CancellationToken ct = default) =>
+        PostClassAsync<RecomputeStageProbabilitiesRequest, RecomputeStageProbabilitiesResult>(
+            "/api/sales/stage-probabilities/recompute", request, ct);
 
     // =========================================================================
     // SALES — Quotes
@@ -2331,6 +2349,26 @@ public sealed record UpdateOpportunityValueRequest(
 // ── Sales ─────────────────────────────────────────────────────────────────────
 public sealed record PipelineEntryDto(Guid Id, Guid OpportunityId, string Stage, decimal? EstimatedValue, decimal? WeightedValue, bool IsOpen, bool IsWon, bool IsLost, int? ReadinessScore, string? PurchaseLikelihood);
 public sealed record ForecastDto(string Stage, int OpportunityCount, decimal TotalWeightedValue);
+public sealed record StageProbabilityDto(
+    string Stage,
+    decimal ProbabilityPercent,
+    bool IsApproved,
+    string Source, // "BU" | "Tenant" | "Seed"
+    Guid? BusinessUnitId);
+
+public sealed record SetStageProbabilityRequest(
+    Guid TenantId,
+    string Stage,
+    decimal ProbabilityPercent,
+    bool IsApproved,
+    Guid? BusinessUnitId = null,
+    Guid? UpdatedByUserId = null);
+
+public sealed record RecomputeStageProbabilitiesRequest(
+    Guid TenantId,
+    Guid? BusinessUnitId = null);
+
+public sealed record RecomputeStageProbabilitiesResult(int UpdatedCount);
 public sealed record QuoteSummaryDto(Guid Id, string QuoteNumber, string Status, decimal TotalAmount, DateTimeOffset CreatedAt, Guid? OpportunityId = null);
 public sealed record CreateQuoteRequest(Guid TenantId, Guid BusinessUnitId, Guid? OpportunityId,
     DateOnly ValidUntil, string? Notes = null, Guid? AccountId = null, Guid? ContactId = null,
