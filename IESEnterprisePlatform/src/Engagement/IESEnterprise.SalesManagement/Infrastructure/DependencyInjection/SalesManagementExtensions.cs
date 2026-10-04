@@ -83,6 +83,11 @@ public static class SalesManagementExtensions
         services.AddScoped<IStageProbabilityConfigRepository, SqlServerStageProbabilityConfigRepository>();
         services.AddScoped<IStageProbabilityResolver, StageProbabilityResolver>();
 
+        // FC-4 — currency & exchange rates
+        services.AddScoped<IExchangeRateRepository, SqlServerExchangeRateRepository>();
+        services.AddScoped<ITenantReportingCurrencyRepository, SqlServerTenantReportingCurrencyRepository>();
+        services.AddSingleton<ICurrencyConverter, CurrencyConverter>();
+
         return services;
     }
 
