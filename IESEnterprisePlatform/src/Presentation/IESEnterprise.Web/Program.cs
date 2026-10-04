@@ -119,9 +119,10 @@ var apiBaseUrl =
 
 // PUBLIC issuer — the URL browsers/OIDC discovery use (e.g. https://client1.example.com).
 // Must match OpenIddict:Issuer on the Api. Falls back to apiBaseUrl for local dev/Aspire.
-var publicIssuer =
-    builder.Configuration["OpenIddict:Issuer"]
-    ?? apiBaseUrl;
+var publicIssuer = builder.Configuration["OpenIddict:Issuer"]
+    ?? (builder.Environment.IsDevelopment()
+        ? apiBaseUrl
+        : throw new InvalidOperationException("OpenIddict:Issuer is required outside Development."));
 
 builder.Services.AddHttpClient("api", (sp, client) =>
 {

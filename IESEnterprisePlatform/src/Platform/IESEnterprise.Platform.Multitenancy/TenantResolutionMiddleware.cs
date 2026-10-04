@@ -1,229 +1,230 @@
+using System.Net;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 
 namespace IESEnterprise.Platform.Multitenancy;
 
 /// <summary>
-/// ASP.NET Core middleware that resolves the current Tenant from the
-/// incoming HTTP request and populates ITenantContext for the request scope.
+/// Resolves the current tenant for the request and populates <see cref="TenantContext"/>.
 ///
-/// Resolution order:
-///   1. Subdomain slug: acme.ies-enterprise.com → "acme"
-///   2. X-Tenant-Slug header (for API clients and integration tests)
-///   3. JWT claim "tenant_slug" (resolved downstream by auth middleware)
-///
-/// If resolution fails the middleware returns HTTP 400 for tenant-bearing
-/// endpoints. Platform and Blazor infrastructure paths are excluded.
-///
-/// Registration order in Program.cs:
-///   app.UseAuthentication();
-///   app.UseTenantResolution();   ← immediately after authentication
-///   app.UseAuthorization();
-///
-/// PATH EXCLUSION POLICY — only add paths that are genuinely platform-level
-/// (no tenant context exists or is needed):
-///   EXCLUDED:  /connect/*, /account/*, /api/tenants, /ops, health probes,
-///              Blazor infrastructure, OIDC redirects, static assets.
-///   NOT EXCLUDED: /api/enterprise, /api/campaigns, /api/crm, /api/sales,
-///              /api/ledger — all tenant-scoped; EF query filters require
-///              ITenantContext.CurrentTenantId to be resolved.
+/// SEC-0 changes (vs previous version):
+///  1. A validated bearer token is authenticated HERE (the default auth scheme is Cookie, so
+///     bearer callers were anonymous at this point). Its tenant_slug claim is authoritative:
+///     if the subdomain/X-Tenant-Slug header names a DIFFERENT tenant, the request is rejected (403).
+///  2. Requests whose tenant came only from an untrusted source (header/subdomain, no authenticated
+///     principal) are flagged HttpContext.Items[TenantVerifiedItemKey] = false so the rate limiter
+///     cannot be used to exhaust another tenant's quota.
+///  3. Path exclusions are segment-safe ("/ops" no longer excludes "/opsXYZ").
+///  4. Subdomain parsing uses configured base domains (Tenancy:BaseDomains) and ignores IP addresses.
+///     If BaseDomains is not configured it falls back to the legacy "3+ labels" rule (minus IPs).
+///  5. /api/* requests that cannot be resolved get a JSON-friendly 400, never an HTML redirect.
 /// </summary>
 public sealed class TenantResolutionMiddleware
 {
-    private readonly RequestDelegate _next;
-    private readonly ILogger<TenantResolutionMiddleware> _logger;
+    /// <summary>
+    /// <c>HttpContext.Items</c> key holding a bool: true when the tenant was established or
+    /// confirmed by a validated token, false when it came only from the host/header.
+    /// </summary>
+    public const string TenantVerifiedItemKey = "ies.tenant.verified";
 
-    // Paths that bypass tenant resolution entirely.
-    // Checked as prefixes (case-insensitive) — any path that STARTS WITH one
-    // of these values is passed through without attempting slug resolution.
-    //
-    // Rules for adding entries:
-    //   - OpenIddict auth flow paths must be here (/connect/*)
-    //   - All Blazor infrastructure paths must be here (_blazor, _framework, _content)
-    //   - Aspire health endpoints must be here (/health, /alive)
-    //   - The root path "/" must be here — Aspire pings and health probes use it
-    //   - OpenAPI / Swagger UI paths must be here
-    //   - /api/tenants is platform-level (provisioning) — no tenant context needed
-    //
-    // DO NOT add tenant-scoped API paths here (/api/enterprise, /api/campaigns,
-    // /api/crm, /api/sales, /api/ledger). Those contexts use EF global query
-    // filters that read ITenantContext.CurrentTenantId — if resolution is skipped
-    // the filter throws InvalidOperationException on first DB access.
-    private static readonly HashSet<string> ExcludedPathPrefixes =
+    // Scheme name of OpenIddict.Validation.AspNetCore (string literal avoids a package reference here).
+    private const string BearerValidationScheme = "OpenIddict.Validation.AspNetCore";
+
+    // Exact-match paths.
+    private static readonly string[] ExcludedExact = ["/", "/favicon.ico"];
+
+    // Segment-prefix paths: "/x" matches "/x" and "/x/..." but NOT "/xyz".
+    private static readonly string[] ExcludedSegments =
     [
-        "/",                      // Root path — Aspire health probes, dev pings
-        "/health",                // ASP.NET health endpoint
-        "/alive",                 // Aspire liveness probe
-        "/connect",               // OpenIddict OIDC endpoints (/connect/authorize etc.)
-        "/ops",                   // OpsPortal API — not tenant-scoped
-        "/api/tenants",           // Provisioning endpoints — platform-level, not tenant-scoped
-         "/api/access-requests",  // no TenantId, no EF query filter dependency.
-        "/_aspire",               // Aspire dashboard
-        "/_blazor",               // Blazor Server SignalR hub
-        "/_framework",            // Blazor framework JS bootstrap
-        "/_content",              // Blazor component library static assets (Radzen etc.)
-        "/signin-oidc",           // OIDC authorization code redirect
-        "/signout-callback-oidc", // OIDC logout redirect
-        "/login",                 // Login page — accessible before tenant is known
-        "/logout",                // Logout — clears session, no tenant needed
-        "/account",               // Login/logout pages
-        "/workspace",             // Tenant picker page — this middleware redirects here when
-                                   // no subdomain/header is present; MUST be excluded or the
-                                   // picker page itself triggers another redirect (infinite loop)
-        "/favicon.ico",           // Browser auto-request
-        "/openapi",               // OpenAPI JSON document (MapOpenApi default)
-        "/swagger",               // Swagger UI (if added later)
+        "/health", "/alive", "/connect", "/.well-known", "/ops",
+        "/api/tenants", "/api/access-requests", "/api/whatsapp/webhook",
+        "/_aspire", "/_blazor", "/_framework", "/_content",
+        "/signin-oidc", "/signout-callback-oidc",
+        "/login", "/logout", "/account", "/workspace",
+        "/openapi", "/swagger",
+        // TODO(verify route): add "/track" if the email-open pixel lives there (anonymous, no slug header).
     ];
 
+    private static readonly HashSet<string> ReservedLabels = new(StringComparer.OrdinalIgnoreCase) { "www" };
+
+    private readonly RequestDelegate _next;
+    private readonly ILogger<TenantResolutionMiddleware> _logger;
+    private readonly string[] _baseDomains;
+
     /// <summary>
-    /// Initialises the middleware with the next delegate and a logger.
+    /// Initialises the middleware with the next delegate, a logger and configuration
+    /// (reads <c>Tenancy:BaseDomains</c>).
     /// </summary>
     public TenantResolutionMiddleware(
         RequestDelegate next,
-        ILogger<TenantResolutionMiddleware> logger)
+        ILogger<TenantResolutionMiddleware> logger,
+        IConfiguration configuration)
     {
         _next = next;
         _logger = logger;
+        _baseDomains = (configuration.GetSection("Tenancy:BaseDomains").Get<string[]>() ?? [])
+            .Select(d => d.Trim().TrimStart('.').ToLowerInvariant())
+            .Where(d => d.Length > 0)
+            .ToArray();
+
+        if (_baseDomains.Length == 0)
+            _logger.LogWarning(
+                "Tenancy:BaseDomains is not configured; using legacy '3+ host labels' subdomain rule. " +
+                "Configure it (e.g. [\"iesstrategy.com\"]) before production.");
     }
 
     /// <summary>
-    /// Resolves the current tenant from the HTTP request and populates
-    /// <see cref="TenantContext"/> before passing control to the next middleware.
-    /// Returns HTTP 400 when the tenant slug cannot be resolved for a
-    /// tenant-bearing endpoint.
-    /// Returns HTTP 404 when the slug is resolved but the tenant does not exist.
+    /// Resolves the tenant (token first, then host/header), rejects token/request tenant
+    /// mismatches, applies status gates, and populates <see cref="TenantContext"/>.
     /// </summary>
-    public async Task InvokeAsync(
-        HttpContext context,
-        TenantContext tenantContext,
-        ITenantStore tenantStore)
+    public async Task InvokeAsync(HttpContext context, TenantContext tenantContext, ITenantStore tenantStore)
     {
         var path = context.Request.Path.Value ?? string.Empty;
 
-        // ── Fast path: excluded infrastructure routes ─────────────────────────
         if (string.IsNullOrEmpty(path) || IsExcluded(path))
         {
             await _next(context);
             return;
         }
 
-        // ── Attempt slug resolution ───────────────────────────────────────────
-        var slug = ResolveSlug(context);
+        // ── 1. Establish the authenticated principal (cookie already done; add bearer) ──────────
+        var authHeader = context.Request.Headers.Authorization.ToString();
+        if (authHeader.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
+            && context.User.Identity?.IsAuthenticated != true)
+        {
+            var result = await context.AuthenticateAsync(BearerValidationScheme);
+            if (result.Succeeded && result.Principal is not null)
+                context.User = result.Principal;
+        }
+
+        var isAuthenticated = context.User.Identity?.IsAuthenticated == true;
+        var tokenSlug = isAuthenticated ? Normalize(context.User.FindFirst("tenant_slug")?.Value) : null;
+
+        // ── 2. Requested slug (subdomain, then header) ─────────────────────────────────────────
+        var hostSlug = SlugFromHost(context.Request.Host.Host);
+        var headerSlug = context.Request.Headers.TryGetValue("X-Tenant-Slug", out var h)
+            ? Normalize(h.ToString())
+            : null;
+        var requestedSlug = hostSlug ?? headerSlug;
+
+        // ── 3. Token vs request must agree ─────────────────────────────────────────────────────
+        if (tokenSlug is not null && requestedSlug is not null
+            && !string.Equals(tokenSlug, requestedSlug, StringComparison.OrdinalIgnoreCase))
+        {
+            _logger.LogWarning(
+                "Tenant mismatch: token tenant '{TokenSlug}' vs requested '{RequestedSlug}'. Path: {Path}",
+                tokenSlug, requestedSlug, path);
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            await context.Response.WriteAsync("Token tenant does not match the requested tenant.");
+            return;
+        }
+
+        var slug = tokenSlug ?? requestedSlug;
+        var verified = tokenSlug is not null;   // slug came from (or was confirmed by) a validated token
+        context.Items[TenantVerifiedItemKey] = verified;
 
         if (string.IsNullOrWhiteSpace(slug))
         {
-            // Distinguish "no subdomain at all" (redirect to the picker R4 built) from
-            // "a header/claim attempt was made and still failed" (keep the existing
-            // diagnostic 400 — that case is a client/API-integration bug, not an end
-            // user who just typed the bare domain, and deserves a real error, not a
-            // silent redirect that would hide it).
-            var host = context.Request.Host.Host;
-            var hasSubdomainAttempt = host.Split('.').Length >= 3;
-            var hasHeaderAttempt = context.Request.Headers.ContainsKey("X-Tenant-Slug");
-
-            if (!hasSubdomainAttempt && !hasHeaderAttempt)
+            var isApi = path.StartsWith("/api", StringComparison.OrdinalIgnoreCase);
+            if (!isApi && !context.Request.Headers.ContainsKey("X-Tenant-Slug"))
             {
-                _logger.LogDebug("No subdomain present — redirecting to workspace picker. Host: {Host}", host);
+                _logger.LogDebug("No tenant in host/token — redirecting to workspace picker. Host: {Host}",
+                    context.Request.Host.Host);
                 context.Response.Redirect("/workspace");
                 return;
             }
 
-            _logger.LogWarning(
-                "Tenant resolution failed — slug found in host/header but did not resolve. Path: {Path}", path);
-
+            _logger.LogWarning("Tenant resolution failed. Path: {Path}", path);
             context.Response.StatusCode = StatusCodes.Status400BadRequest;
             await context.Response.WriteAsync(
-                "Tenant could not be resolved. " +
-                "Ensure you are accessing a valid tenant subdomain or pass the X-Tenant-Slug header.");
+                "Tenant could not be resolved. Use a tenant subdomain, a tenant-bound token, or X-Tenant-Slug.");
             return;
         }
 
-        // ── Tenant lookup ─────────────────────────────────────────────────────
+        // ── 4. Lookup + status gates (unchanged semantics) ─────────────────────────────────────
         var tenant = await tenantStore.FindBySlugAsync(slug, context.RequestAborted);
-
         if (tenant is null)
         {
-            _logger.LogWarning(
-                "Tenant resolution failed — slug '{Slug}' not found in store.", slug);
-
+            _logger.LogWarning("Tenant resolution failed — slug '{Slug}' not found.", slug);
             context.Response.StatusCode = StatusCodes.Status404NotFound;
-            await context.Response.WriteAsync(
-                $"Tenant '{slug}' does not exist or is not active.");
+            await context.Response.WriteAsync($"Tenant '{slug}' does not exist or is not active.");
             return;
         }
 
-        // Session 7 — Suspended tenants ARE resolvable now (FindBySlugAsync was
-        // widened to include them, see SqlServerTenantRepository.cs), specifically
-        // so we can tell "doesn't exist" (404, above) apart from "exists but
-        // suspended" (403, here). Readonly tenants fall through — they remain
-        // fully accessible for reads; only writes are blocked, by
-        // TenantReadOnlySaveChangesInterceptor at the DbContext level, not here.
         if (tenant.Status == TenantSummaryStatus.Suspended)
         {
-            _logger.LogWarning(
-                "Tenant resolution blocked — slug '{Slug}' is suspended.", slug);
-
+            _logger.LogWarning("Tenant '{Slug}' is suspended.", slug);
             context.Response.StatusCode = StatusCodes.Status403Forbidden;
-            await context.Response.WriteAsync(
-                $"Tenant '{slug}' is suspended.");
+            await context.Response.WriteAsync($"Tenant '{slug}' is suspended.");
             return;
         }
 
         if (tenant.Status == TenantSummaryStatus.Provisioning)
         {
-            _logger.LogInformation(
-                "Tenant resolution blocked — slug '{Slug}' is still provisioning.", slug);
-
+            _logger.LogInformation("Tenant '{Slug}' is still provisioning.", slug);
             context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
-            await context.Response.WriteAsync(
-                $"Tenant '{slug}' is being provisioned. Please try again shortly.");
+            await context.Response.WriteAsync($"Tenant '{slug}' is being provisioned. Please try again shortly.");
             return;
         }
 
-        // ── Populate scoped context ───────────────────────────────────────────
-        tenantContext.Resolve(tenant.TenantId, tenant.Slug);
+        // Token tenant_id (if present) must match the resolved tenant as well as the slug.
+        var tokenTenantId = isAuthenticated ? context.User.FindFirst("tenant_id")?.Value : null;
+        if (tokenTenantId is not null
+            && Guid.TryParse(tokenTenantId, out var tid)
+            && tid != tenant.TenantId.Value)
+        {
+            _logger.LogWarning("Token tenant_id {TokenTid} does not match resolved tenant {Resolved}.",
+                tid, tenant.TenantId);
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            await context.Response.WriteAsync("Token tenant does not match the requested tenant.");
+            return;
+        }
 
-        _logger.LogDebug(
-            "Tenant resolved: {Slug} ({TenantId})", tenant.Slug, tenant.TenantId);
+        tenantContext.Resolve(tenant.TenantId, tenant.Slug);
+        _logger.LogDebug("Tenant resolved: {Slug} ({TenantId}) verified={Verified}",
+            tenant.Slug, tenant.TenantId, verified);
 
         await _next(context);
     }
 
-    private static string? ResolveSlug(HttpContext context)
+    private string? SlugFromHost(string host)
     {
-        // Priority 1: Subdomain (production routing)
-        var host = context.Request.Host.Host;
+        if (string.IsNullOrWhiteSpace(host) || IPAddress.TryParse(host, out _))
+            return null;
+
+        host = host.ToLowerInvariant();
+
+        if (_baseDomains.Length > 0)
+        {
+            foreach (var bd in _baseDomains)
+            {
+                var suffix = "." + bd;
+                if (!host.EndsWith(suffix, StringComparison.Ordinal)) continue;
+                var sub = host[..^suffix.Length];
+                if (sub.Length == 0 || sub.Contains('.') || ReservedLabels.Contains(sub)) return null;
+                return sub;
+            }
+            return null;
+        }
+
         var parts = host.Split('.');
-        if (parts.Length >= 3)
-            return parts[0].ToLowerInvariant();
-
-        // Priority 2: X-Tenant-Slug header (dev, API clients, integration tests)
-        if (context.Request.Headers.TryGetValue("X-Tenant-Slug", out var headerSlug)
-            && !string.IsNullOrWhiteSpace(headerSlug))
-            return headerSlug.ToString().ToLowerInvariant().Trim();
-
-        // Priority 3: JWT claim "tenant_slug" (available post-authentication)
-        var claim = context.User.FindFirst("tenant_slug");
-        if (claim is not null && !string.IsNullOrWhiteSpace(claim.Value))
-            return claim.Value.ToLowerInvariant().Trim();
-
-        return null;
+        return parts.Length >= 3 && !ReservedLabels.Contains(parts[0]) ? parts[0] : null;
     }
 
-    // Prefix-based exclusion — path starts with any excluded prefix (case-insensitive).
+    private static string? Normalize(string? s) =>
+        string.IsNullOrWhiteSpace(s) ? null : s.Trim().ToLowerInvariant();
+
     private static bool IsExcluded(string path)
     {
-        if (path == "/")
-            return true;
+        foreach (var p in ExcludedExact)
+            if (path.Equals(p, StringComparison.OrdinalIgnoreCase)) return true;
 
-        foreach (var prefix in ExcludedPathPrefixes)
-        {
-            if (prefix == "/")
-                continue;
-
-            if (path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+        foreach (var p in ExcludedSegments)
+            if (path.Equals(p, StringComparison.OrdinalIgnoreCase)
+                || path.StartsWith(p + "/", StringComparison.OrdinalIgnoreCase))
                 return true;
-        }
 
         return false;
     }
