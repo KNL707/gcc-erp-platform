@@ -65,12 +65,13 @@ public sealed record LeadReassigned(
     Guid NewAccountId,
     DateTimeOffset OccurredAt) : IDomainEvent;
 
+// FC-0: ITenantScopedMessage added — OpportunityReassignedConsumer in SalesManagement.
 public sealed record OpportunityReassigned(
     Guid OpportunityId,
     Guid TenantId,
     Guid PreviousAccountId,
     Guid NewAccountId,
-    DateTimeOffset OccurredAt) : IDomainEvent;
+    DateTimeOffset OccurredAt) : IDomainEvent, ITenantScopedMessage;
 // Session 1 — expanded with optional contact fields at end
 public sealed record LeadCreated(
     Guid LeadId,
@@ -119,6 +120,7 @@ public sealed record LeadConverted(Guid LeadId, Guid OpportunityId, Guid TenantI
 
 
 // Session 2 — expanded with optional value fields at end
+// FC-0: ITenantScopedMessage added — OpportunityCreatedConsumer in SalesManagement.
 public sealed record OpportunityCreated(
     Guid OpportunityId,
     Guid TenantId,
@@ -130,7 +132,7 @@ public sealed record OpportunityCreated(
     DateTimeOffset OccurredAt,
     // new optional value fields — positional defaults keep existing callers compiling:
     decimal? EstimatedValue = null,
-    string? Currency = null) : IDomainEvent;
+    string? Currency = null) : IDomainEvent, ITenantScopedMessage;
 
 public sealed record OpportunityStageAdvanced(
     Guid OpportunityId,
@@ -151,6 +153,7 @@ public sealed record OpportunityWon(
     Guid? ClosedByUserId,
     DateTimeOffset OccurredAt) : IDomainEvent, ITenantScopedMessage;
 
+// FC-0: ITenantScopedMessage added — OpportunityLostConsumer in SalesManagement.
 public sealed record OpportunityLost(
     Guid OpportunityId,
     Guid TenantId,
@@ -160,7 +163,7 @@ public sealed record OpportunityLost(
     string CloseReason,
     string? CloseNotes,
     Guid? ClosedByUserId,
-    DateTimeOffset OccurredAt) : IDomainEvent;
+    DateTimeOffset OccurredAt) : IDomainEvent, ITenantScopedMessage;
 
 /// <summary>
 /// Raised when an Account is deactivated.

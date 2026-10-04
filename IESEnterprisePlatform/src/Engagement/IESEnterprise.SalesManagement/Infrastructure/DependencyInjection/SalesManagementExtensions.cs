@@ -92,6 +92,10 @@ public static class SalesManagementExtensions
         configurator.AddConsumer<LeadConvertedConsumer>();
         configurator.AddConsumer<OpportunityWonConsumer>();
         configurator.AddConsumer<OpportunityStageAdvancedConsumer>();
+        // FC-0 — pipeline integrity
+        configurator.AddConsumer<OpportunityLostConsumer>();
+        configurator.AddConsumer<OpportunityCreatedConsumer>();
+        configurator.AddConsumer<OpportunityReassignedConsumer>();
         return configurator;
     }
 }
