@@ -123,23 +123,44 @@ public sealed class Opportunity : AggregateRoot<OpportunityId>
             businessUnitId,
             DateTimeOffset.UtcNow,
             estimatedValue,
-            string.IsNullOrWhiteSpace(currency) ? null : currency.ToUpperInvariant()));
+            string.IsNullOrWhiteSpace(currency) ? null : currency.ToUpperInvariant(),
+            expectedCloseDate));
 
         return opportunity;
     }
 
     /// <summary>
     /// Updates the financial value fields on the Opportunity.
-    /// Informational VO fields only — no lifecycle change, no domain event raised.
+    /// FC-1 decision reversal: value / currency / expected close date are lifecycle-relevant
+    /// for forecasting. Raises OpportunityValueChanged only when a field actually changes.
     /// </summary>
     public void UpdateValue(
         decimal? estimatedValue,
         string? currency,
         DateTimeOffset? expectedCloseDate)
     {
+        var normalizedCurrency = string.IsNullOrWhiteSpace(currency) ? null : currency.ToUpperInvariant();
+
+        var changed =
+            EstimatedValue != estimatedValue
+            || Currency != normalizedCurrency
+            || ExpectedCloseDate != expectedCloseDate;
+
         EstimatedValue = estimatedValue;
-        Currency = string.IsNullOrWhiteSpace(currency) ? null : currency.ToUpperInvariant();
+        Currency = normalizedCurrency;
         ExpectedCloseDate = expectedCloseDate;
+
+        if (!changed)
+            return;
+
+        RaiseDomainEvent(new OpportunityValueChanged(
+            Id.Value,
+            TenantId.Value,
+            BusinessUnitId,
+            EstimatedValue,
+            Currency,
+            ExpectedCloseDate,
+            DateTimeOffset.UtcNow));
     }
     
     /// <summary>
@@ -189,7 +210,10 @@ public sealed class Opportunity : AggregateRoot<OpportunityId>
             AccountId.Value,
             previousStatus.ToString(),
             nextStatus.ToString(),
-            DateTimeOffset.UtcNow));
+            DateTimeOffset.UtcNow,
+            EstimatedValue,
+            Currency,
+            ExpectedCloseDate));
     }
 
     /// <summary>
@@ -216,7 +240,10 @@ public sealed class Opportunity : AggregateRoot<OpportunityId>
             reason.ToString(),
             notes,
             closedByUserId,
-            DateTimeOffset.UtcNow));
+            DateTimeOffset.UtcNow,
+            EstimatedValue,
+            Currency,
+            ExpectedCloseDate));
     }
 
     /// <summary>
@@ -243,7 +270,10 @@ public sealed class Opportunity : AggregateRoot<OpportunityId>
             reason.ToString(),
             notes,
             closedByUserId,
-            DateTimeOffset.UtcNow));
+            DateTimeOffset.UtcNow,
+            EstimatedValue,
+            Currency,
+            ExpectedCloseDate));
     }
 
     private bool IsClosedWon() => Status == OpportunityStatus.ClosedWon;
