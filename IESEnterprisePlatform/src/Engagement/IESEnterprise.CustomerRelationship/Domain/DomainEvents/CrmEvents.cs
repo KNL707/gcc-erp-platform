@@ -121,6 +121,7 @@ public sealed record LeadConverted(Guid LeadId, Guid OpportunityId, Guid TenantI
 
 // Session 2 — expanded with optional value fields at end
 // FC-0: ITenantScopedMessage added — OpportunityCreatedConsumer in SalesManagement.
+// FC-1: ExpectedCloseDate appended (optional trailing — rule 5.24).
 public sealed record OpportunityCreated(
     Guid OpportunityId,
     Guid TenantId,
@@ -132,16 +133,22 @@ public sealed record OpportunityCreated(
     DateTimeOffset OccurredAt,
     // new optional value fields — positional defaults keep existing callers compiling:
     decimal? EstimatedValue = null,
-    string? Currency = null) : IDomainEvent, ITenantScopedMessage;
+    string? Currency = null,
+    DateTimeOffset? ExpectedCloseDate = null) : IDomainEvent, ITenantScopedMessage;
 
+// FC-1: optional value snapshot fields for forecast projection consumers.
 public sealed record OpportunityStageAdvanced(
     Guid OpportunityId,
     Guid TenantId,
     Guid AccountId,
     string PreviousStatus,
     string NewStatus,
-    DateTimeOffset OccurredAt) : IDomainEvent, ITenantScopedMessage;
+    DateTimeOffset OccurredAt,
+    decimal? EstimatedValue = null,
+    string? Currency = null,
+    DateTimeOffset? ExpectedCloseDate = null) : IDomainEvent, ITenantScopedMessage;
 
+// FC-1: optional value snapshot fields for forecast projection consumers.
 public sealed record OpportunityWon(
     Guid OpportunityId,
     Guid TenantId,
@@ -151,9 +158,13 @@ public sealed record OpportunityWon(
     string CloseReason,
     string? CloseNotes,
     Guid? ClosedByUserId,
-    DateTimeOffset OccurredAt) : IDomainEvent, ITenantScopedMessage;
+    DateTimeOffset OccurredAt,
+    decimal? EstimatedValue = null,
+    string? Currency = null,
+    DateTimeOffset? ExpectedCloseDate = null) : IDomainEvent, ITenantScopedMessage;
 
 // FC-0: ITenantScopedMessage added — OpportunityLostConsumer in SalesManagement.
+// FC-1: optional value snapshot fields for forecast projection consumers.
 public sealed record OpportunityLost(
     Guid OpportunityId,
     Guid TenantId,
@@ -163,6 +174,25 @@ public sealed record OpportunityLost(
     string CloseReason,
     string? CloseNotes,
     Guid? ClosedByUserId,
+    DateTimeOffset OccurredAt,
+    decimal? EstimatedValue = null,
+    string? Currency = null,
+    DateTimeOffset? ExpectedCloseDate = null) : IDomainEvent, ITenantScopedMessage;
+
+/// <summary>
+/// FC-1: Raised when Opportunity value / currency / expected close date changes.
+/// Decision reversal: UpdateValue() previously raised no event ("informational,
+/// not lifecycle"). Forecast makes value and close date lifecycle-relevant
+/// (same class of reversal as AUD-1). Raised only when a field actually changed.
+/// Consumed by SalesManagement forecast projection (FC-2).
+/// </summary>
+public sealed record OpportunityValueChanged(
+    Guid OpportunityId,
+    Guid TenantId,
+    Guid BusinessUnitId,
+    decimal? EstimatedValue,
+    string? Currency,
+    DateTimeOffset? ExpectedCloseDate,
     DateTimeOffset OccurredAt) : IDomainEvent, ITenantScopedMessage;
 
 /// <summary>
