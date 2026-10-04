@@ -36,6 +36,10 @@ public sealed class SalesDbContext : DbContext
     // FC-3
     public DbSet<StageProbabilityConfig> StageProbabilityConfigs => Set<StageProbabilityConfig>();
 
+    // FC-4
+    public DbSet<ExchangeRate> ExchangeRates => Set<ExchangeRate>();
+    public DbSet<TenantReportingCurrency> TenantReportingCurrencies => Set<TenantReportingCurrency>();
+
     public SalesDbContext(
         DbContextOptions<SalesDbContext> options,
         ITenantSchemaResolver schemaResolver)
@@ -72,6 +76,10 @@ public sealed class SalesDbContext : DbContext
 
         // FC-3
         modelBuilder.ApplyConfiguration(new StageProbabilityConfigConfiguration());
+
+        // FC-4
+        modelBuilder.ApplyConfiguration(new ExchangeRateConfiguration());
+        modelBuilder.ApplyConfiguration(new TenantReportingCurrencyConfiguration());
 
         // No global query filters — removed to prevent IConvertible / Sanitize
         // crash in EF Core 10 when TenantId VO passes through ValueConverter.
