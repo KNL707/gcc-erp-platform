@@ -1,0 +1,273 @@
+@page "/settings/stage-probabilities"
+@attribute [Authorize]
+@inherits IESEnterprise.Web.Components.TenantAwareComponentBase
+@using IESEnterprise.Web.Services
+@inject ApiClient Api
+@inject ICurrentUserContext CurrentUser
+@inject NotificationService Notifications
+
+<PageTitle>Stage probabilities — Settings</PageTitle>
+
+@if (!_isAuthorized)
+{
+    <RadzenStack Gap="1rem" class="rz-p-4" AlignItems="AlignItems.Center">
+        <RadzenIcon Icon="lock" Style="font-size:2rem; color:var(--rz-text-disabled-color);" />
+        <RadzenText TextStyle="TextStyle.Body1">
+            You need <strong>Forecast:Configure</strong> (or full access) to manage stage probabilities.
+        </RadzenText>
+    </RadzenStack>
+}
+else if (ClaimError is not null)
+{
+    <RadzenAlert AlertStyle="AlertStyle.Danger" ShowIcon="true" Variant="Variant.Flat" class="rz-m-4">
+        @ClaimError
+    </RadzenAlert>
+}
+else
+{
+    <RadzenStack Gap="1.25rem" class="rz-p-4">
+        <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center">
+            <RadzenStack Gap="0.25rem">
+                <RadzenText TextStyle="TextStyle.H4" class="rz-m-0">Stage probabilities</RadzenText>
+                <RadzenText TextStyle="TextStyle.Body2" class="rz-color-secondary rz-m-0">
+                    Weighted pipeline values use these percentages. Resolution: BU override → tenant default → built-in seed.
+                    Closed Won / Closed Lost are fixed at 100% / 0% and are not configurable.
+                </RadzenText>
+            </RadzenStack>
+            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" AlignItems="AlignItems.Center">
+                <RadzenButton Text="Recompute open pipeline" Icon="refresh"
+                              ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                              Disabled="@_loading || _saving"
+                              Click="@RecomputeAsync" />
+            </RadzenStack>
+        </RadzenStack>
+
+        <RadzenCard>
+            <RadzenStack Orientation="Orientation.Horizontal" Gap="1rem" AlignItems="AlignItems.End">
+                <RadzenStack Gap="0.25rem" Style="min-width:16rem">
+                    <RadzenLabel>Scope</RadzenLabel>
+                    <RadzenDropDown TValue="Guid?" @bind-Value="_selectedBuId"
+                                    Data="@_scopeOptions" TextProperty="Name" ValueProperty="Id"
+                                    Style="width:100%" Change="@(async args => await OnScopeChanged())" />
+                </RadzenStack>
+                <RadzenText TextStyle="TextStyle.Caption" class="rz-color-secondary">
+                    @(_selectedBuId is null
+                        ? "Editing tenant-wide defaults (used when a BU has no override)."
+                        : "Editing BU overrides. Unset stages fall back to tenant default, then seed.")
+                </RadzenText>
+            </RadzenStack>
+        </RadzenCard>
+
+        @if (_loading)
+        {
+            <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate"
+                                       Size="ProgressBarCircularSize.Small" />
+        }
+        else
+        {
+            <RadzenDataGrid Data="@_rows" TItem="StageProbabilityRow" AllowSorting="false" Density="Density.Compact">
+                <Columns>
+                    <RadzenDataGridColumn TItem="StageProbabilityRow" Property="Stage" Title="Stage" Width="10rem" />
+                    <RadzenDataGridColumn TItem="StageProbabilityRow" Title="Probability %" Width="10rem">
+                        <Template Context="row">
+                            <RadzenNumeric @bind-Value="row.ProbabilityPercent" TValue="decimal"
+                                           Min="0" Max="100" Step="1" Style="width:7rem"
+                                           Disabled="@_saving" />
+                        </Template>
+                    </RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="StageProbabilityRow" Title="Approved" Width="7rem" TextAlign="TextAlign.Center">
+                        <Template Context="row">
+                            <RadzenCheckBox @bind-Value="row.IsApproved" TValue="bool" Disabled="@_saving" />
+                        </Template>
+                    </RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="StageProbabilityRow" Title="Current source" Width="8rem">
+                        <Template Context="row">
+                            <RadzenBadge Text="@row.Source"
+                                         BadgeStyle="@(row.Source == "Seed" ? BadgeStyle.Warning
+                                                     : row.Source == "BU" ? BadgeStyle.Info
+                                                     : BadgeStyle.Secondary)" />
+                        </Template>
+                    </RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="StageProbabilityRow" Title="" Width="7rem">
+                        <Template Context="row">
+                            <RadzenButton Text="Save" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Primary"
+                                          Disabled="@_saving" Click="@(async () => await SaveRowAsync(row))" />
+                        </Template>
+                    </RadzenDataGridColumn>
+                </Columns>
+            </RadzenDataGrid>
+
+            <RadzenAlert AlertStyle="AlertStyle.Info" Variant="Variant.Flat" ShowIcon="true">
+                Seed values (10 / 20 / 50 / 75) stay <strong>unapproved</strong> until Sales Ops confirms them.
+                After changing probabilities, use <strong>Recompute open pipeline</strong> to refresh weighted values on open opportunities.
+            </RadzenAlert>
+        }
+    </RadzenStack>
+}
+
+@code {
+    private bool _loading = true;
+    private bool _saving;
+    private bool _isAuthorized;
+
+    private Guid? _selectedBuId;
+    private List<ScopeOption> _scopeOptions = new();
+    private List<StageProbabilityRow> _rows = new();
+
+    protected override async Task OnTenantLoadAsync()
+    {
+        await ((BlazorCurrentUserContext)CurrentUser).InitialiseAsync();
+
+        _isAuthorized = CurrentUser.HasPermission("Forecast:Configure")
+                     || CurrentUser.HasPermission("*:*");
+
+        if (!_isAuthorized)
+        {
+            _loading = false;
+            return;
+        }
+
+        await LoadScopeOptionsAsync();
+        await LoadRowsAsync();
+    }
+
+    private async Task LoadScopeOptionsAsync()
+    {
+        _scopeOptions = new List<ScopeOption>
+        {
+            new(null, "Tenant default")
+        };
+
+        try
+        {
+            var bus = await Api.ListBusinessUnitsForTenantAsync(TenantId);
+            foreach (var bu in (bus ?? new List<BusinessUnitDto>()).Where(b => b.IsActive).OrderBy(b => b.Name))
+                _scopeOptions.Add(new ScopeOption(bu.Id, bu.Name));
+        }
+        catch
+        {
+            // BU list is optional — tenant default still works
+        }
+    }
+
+    private async Task OnScopeChanged()
+    {
+        await LoadRowsAsync();
+    }
+
+    private async Task LoadRowsAsync()
+    {
+        _loading = true;
+        try
+        {
+            var list = await Api.ListStageProbabilitiesAsync(TenantId, _selectedBuId);
+            _rows = (list ?? Array.Empty<StageProbabilityDto>())
+                .Select(d => new StageProbabilityRow
+                {
+                    Stage = d.Stage,
+                    ProbabilityPercent = d.ProbabilityPercent,
+                    IsApproved = d.IsApproved,
+                    Source = d.Source
+                })
+                .ToList();
+
+            // Ensure all four stages appear even if API returns partial
+            foreach (var stage in new[] { "Prospecting", "Qualification", "Proposal", "Negotiation" })
+            {
+                if (_rows.All(r => r.Stage != stage))
+                {
+                    _rows.Add(new StageProbabilityRow
+                    {
+                        Stage = stage,
+                        ProbabilityPercent = stage switch
+                        {
+                            "Prospecting" => 10m,
+                            "Qualification" => 20m,
+                            "Proposal" => 50m,
+                            _ => 75m
+                        },
+                        IsApproved = false,
+                        Source = "Seed"
+                    });
+                }
+            }
+
+            _rows = _rows
+                .OrderBy(r => Array.IndexOf(new[] { "Prospecting", "Qualification", "Proposal", "Negotiation" }, r.Stage))
+                .ToList();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Couldn't load stage probabilities", ex.Message);
+            _rows = new();
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task SaveRowAsync(StageProbabilityRow row)
+    {
+        _saving = true;
+        try
+        {
+            await Api.SetStageProbabilityAsync(new SetStageProbabilityRequest(
+                TenantId,
+                row.Stage,
+                row.ProbabilityPercent,
+                row.IsApproved,
+                _selectedBuId,
+                CurrentUser.UserId == Guid.Empty ? null : CurrentUser.UserId));
+
+            Notifications.Notify(NotificationSeverity.Success, "Saved",
+                $"{row.Stage} → {row.ProbabilityPercent:0.##}% ({(row.IsApproved ? "approved" : "unapproved")}).");
+            await LoadRowsAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Save failed", ex.Message);
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task RecomputeAsync()
+    {
+        _saving = true;
+        try
+        {
+            var result = await Api.RecomputeStageProbabilitiesAsync(
+                new RecomputeStageProbabilitiesRequest(TenantId, _selectedBuId));
+
+            var n = result?.UpdatedCount ?? 0;
+            Notifications.Notify(NotificationSeverity.Success, "Recompute complete",
+                n == 0 ? "No open pipeline rows needed an update." : $"Updated {n} open pipeline entr{(n == 1 ? "y" : "ies")}.");
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Recompute failed", ex.Message);
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private sealed class ScopeOption
+    {
+        public Guid? Id { get; }
+        public string Name { get; }
+        public ScopeOption(Guid? id, string name) { Id = id; Name = name; }
+    }
+
+    private sealed class StageProbabilityRow
+    {
+        public string Stage { get; set; } = "";
+        public decimal ProbabilityPercent { get; set; }
+        public bool IsApproved { get; set; }
+        public string Source { get; set; } = "Seed";
+    }
+}
