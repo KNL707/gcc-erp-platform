@@ -320,10 +320,14 @@ internal sealed class GetPipelineQueryHandler(SalesDbContext db)
 
         return rows
             .Select(r => new PipelineEntryDto(
-                r.Id, r.OpportunityId, r.Stage,
-                r.EstimatedValue, r.WeightedValue,
-                r.IsOpen, r.IsWon, r.IsLost))
-                r.IsOpen, r.IsWon, r.IsLost,
+                r.Id,
+                r.OpportunityId,
+                r.Stage,
+                r.EstimatedValue,
+                r.WeightedValue,
+                r.IsOpen,
+                r.IsWon,
+                r.IsLost,
                 ReadinessScore: r.ReadinessScore,
                 PurchaseLikelihood: r.PurchaseLikelihood))
             .ToList()
@@ -340,6 +344,8 @@ internal sealed class GetPipelineQueryHandler(SalesDbContext db)
         public bool IsOpen { get; set; }
         public bool IsWon { get; set; }
         public bool IsLost { get; set; }
+        public int? ReadinessScore { get; set; }
+        public string? PurchaseLikelihood { get; set; }
     }
 }
 
