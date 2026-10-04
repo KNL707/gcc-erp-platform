@@ -578,6 +578,7 @@ app.MapWhatsAppWebhookEndpoints();
 app.MapWhatsAppConfigEndpoints();
 app.MapGlobalSearchEndpoints();
 app.MapSalesEndpoints();
+app.MapSalesStageProbabilityEndpoints(); 
 app.MapProductCatalogEndpoints();
 app.MapSecurityEndpoints();
 app.MapWorkspaceLookupEndpoints();
