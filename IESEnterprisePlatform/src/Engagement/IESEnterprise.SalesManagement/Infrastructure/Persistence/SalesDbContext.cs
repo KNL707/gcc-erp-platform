@@ -33,6 +33,8 @@ public sealed class SalesDbContext : DbContext
     public DbSet<UnitOfMeasure> UnitsOfMeasure => Set<UnitOfMeasure>();
     public DbSet<ProductAttribute> ProductAttributes => Set<ProductAttribute>();
 
+    // FC-3
+    public DbSet<StageProbabilityConfig> StageProbabilityConfigs => Set<StageProbabilityConfig>();
 
     public SalesDbContext(
         DbContextOptions<SalesDbContext> options,
@@ -67,6 +69,10 @@ public sealed class SalesDbContext : DbContext
         modelBuilder.ApplyConfiguration(new TagConfiguration());
         modelBuilder.ApplyConfiguration(new ProductTagConfiguration());
         modelBuilder.ApplyConfiguration(new UnitOfMeasureConfiguration());
+
+        // FC-3
+        modelBuilder.ApplyConfiguration(new StageProbabilityConfigConfiguration());
+
         // No global query filters — removed to prevent IConvertible / Sanitize
         // crash in EF Core 10 when TenantId VO passes through ValueConverter.
         // Every repository method includes explicit TenantId + BusinessUnitId

@@ -1,5 +1,6 @@
 using IESEnterprise.CustomerRelationship.Domain.DomainEvents;
 using IESEnterprise.Platform.Multitenancy;
+using IESEnterprise.SalesManagement.Application.Services;
 using IESEnterprise.SalesManagement.Domain.Ports.Repositories;
 using IESEnterprise.SalesManagement.Domain.Services;
 using IESEnterprise.SalesManagement.Infrastructure.Messaging;
@@ -76,7 +77,11 @@ public static class SalesManagementExtensions
         services.AddScoped<ITagRepository, SqlServerTagRepository>();
         services.AddScoped<IProductTagRepository, SqlServerProductTagRepository>();
         services.AddScoped<IProductBundleLookupRepository, SqlServerProductBundleLookupRepository>();
-        services.AddScoped<IUnitOfMeasureRepository, SqlServerUnitOfMeasureRepository>();  
+        services.AddScoped<IUnitOfMeasureRepository, SqlServerUnitOfMeasureRepository>();
+
+        // FC-3 — stage probability configuration
+        services.AddScoped<IStageProbabilityConfigRepository, SqlServerStageProbabilityConfigRepository>();
+        services.AddScoped<IStageProbabilityResolver, StageProbabilityResolver>();
 
         return services;
     }
