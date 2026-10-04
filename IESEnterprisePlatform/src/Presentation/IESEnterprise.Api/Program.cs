@@ -573,6 +573,7 @@ app.MapProvisioningEndpoints();
 app.MapCampaignEndpoints();
 app.MapEmailTrackingEndpoints(); 
 app.MapCrmEndpoints();
+app.MapCrmOpportunityValueEndpoints(); 
 app.MapActivityEndpoints();
 app.MapWhatsAppWebhookEndpoints();
 app.MapWhatsAppConfigEndpoints();
@@ -585,6 +586,7 @@ app.MapAccessRequestEndpoints();
 app.MapAiWorkflowEndpoints();
 app.MapWhatsAppUnmatchedEndpoints();
 app.MapReportEndpoints();
+
 
 // ── GET /connect/authorize ────────────────────────────────────────────────────
 app.MapGet("/connect/authorize", async (HttpContext ctx) =>

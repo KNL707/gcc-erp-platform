@@ -770,6 +770,9 @@ public sealed class ApiClient
     public Task AssignOpportunityAsync(
         Guid opportunityId, AssignOpportunityRequest request, CancellationToken ct = default) =>
         PutAsync($"/api/crm/opportunities/{opportunityId}/assign", request, ct);
+    public Task UpdateOpportunityValueAsync(
+    Guid opportunityId, UpdateOpportunityValueRequest request, CancellationToken ct = default) =>
+    PutAsync($"/api/crm/opportunities/{opportunityId}/value", request, ct);
 
     // =========================================================================
     // Activity Log — My Tasks (ACT-6)
@@ -2318,6 +2321,12 @@ public sealed record AssignOpportunityRequest(
     Guid AssignedToUserId,
     string AssignedToUserName,
     Guid AssignedByUserId);
+public sealed record UpdateOpportunityValueRequest(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    decimal? EstimatedValue = null,
+    string? Currency = null,
+    DateTimeOffset? ExpectedCloseDate = null);
 
 // ── Sales ─────────────────────────────────────────────────────────────────────
 public sealed record PipelineEntryDto(Guid Id, Guid OpportunityId, string Stage, decimal? EstimatedValue, decimal? WeightedValue, bool IsOpen, bool IsWon, bool IsLost, int? ReadinessScore, string? PurchaseLikelihood);
