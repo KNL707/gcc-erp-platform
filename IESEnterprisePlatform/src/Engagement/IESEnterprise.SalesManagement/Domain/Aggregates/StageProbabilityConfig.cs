@@ -24,7 +24,7 @@ public sealed class StageProbabilityConfig
             ["Negotiation"] = 75m,
         };
 
-    public StageProbabilityConfigId Id { get; private set; }
+    public StageProbabilityConfigId Id { get; private set; } = null!;
     public TenantId TenantId { get; private set; } = null!;
     /// <summary>Null = tenant-wide default; non-null = BU override.</summary>
     public Guid? BusinessUnitId { get; private set; }
