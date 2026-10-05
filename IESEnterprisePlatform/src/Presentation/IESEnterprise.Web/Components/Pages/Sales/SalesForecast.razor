@@ -5,6 +5,7 @@
 @inject ApiClient Api
 @inject ICurrentUserContext CurrentUser
 @inject NotificationService Notifications
+@inject NavigationManager Nav
 
 <PageTitle>Sales Forecast</PageTitle>
 
@@ -63,7 +64,6 @@ else
             }
         </RadzenCard>
 
-        @* KPI strip *@
         <RadzenRow Gap="1rem">
             <RadzenColumn Size="3">
                 <RadzenCard><RadzenText TextStyle="TextStyle.Caption">Commit</RadzenText>
@@ -113,10 +113,8 @@ else
 }
 
 @code {
-    [CascadingParameter(Name = "ActiveBusinessUnitId")]
-    private Guid ActiveBusinessUnitId { get; set; }
-
-    [Inject] private NavigationManager Nav { get; set; } = default!;
+    // Do NOT declare ActiveBusinessUnitId here — TenantAwareComponentBase already has
+    // [CascadingParameter(Name = "ActiveBusinessUnitId")]. Use BusinessUnitId instead.
 
     private bool _loading;
     private bool _busy;
@@ -153,7 +151,7 @@ else
 
     private async Task EnsureDraftAsync()
     {
-        if (ActiveBusinessUnitId == Guid.Empty)
+        if (BusinessUnitId == Guid.Empty)
         {
             Notifications.Notify(NotificationSeverity.Warning, "Business unit", "Select an active business unit first.");
             return;
@@ -171,7 +169,7 @@ else
 
             var userId = CurrentUser.UserId == Guid.Empty ? Guid.NewGuid() : CurrentUser.UserId;
             var draft = await Api.CreateOrGetDraftSubmissionAsync(new CreateDraftSubmissionRequest(
-                TenantId, ActiveBusinessUnitId, _periodId.Value, userId));
+                TenantId, BusinessUnitId, _periodId.Value, userId));
 
             _submissionId = draft?.SubmissionId;
 
@@ -192,7 +190,7 @@ else
         _loading = true;
         try
         {
-            var open = await Api.GetOpenPipelineForPeriodAsync(TenantId, ActiveBusinessUnitId);
+            var open = await Api.GetOpenPipelineForPeriodAsync(TenantId, BusinessUnitId);
             var openList = (open ?? Array.Empty<OpenPipelineLineDto>()).ToList();
 
             Dictionary<Guid, string>? catMap = null;
