@@ -577,6 +577,7 @@ app.MapActivityEndpoints();
 app.MapWhatsAppWebhookEndpoints();
 app.MapWhatsAppConfigEndpoints();
 app.MapSalesTerritoryQuotaEndpoints();
+app.MapForecastEndpoints();
 app.MapGlobalSearchEndpoints();
 app.MapSalesEndpoints();
 app.MapSalesTerritoryQuotaEndpoints(); 
