@@ -771,6 +771,32 @@ public sealed class ApiClient
         Guid opportunityId, AssignOpportunityRequest request, CancellationToken ct = default) =>
         PutAsync($"/api/crm/opportunities/{opportunityId}/assign", request, ct);
 
+    public Task UpdateOpportunityValueAsync(
+        Guid opportunityId,
+        UpdateOpportunityValueRequest request,
+        CancellationToken ct = default) =>
+        PutAsync($"/api/crm/opportunities/{opportunityId}/value", request, ct);
+
+
+    public Task<IReadOnlyList<StageProbabilityDto>?> ListStageProbabilitiesAsync(
+    Guid tenantId, Guid? businessUnitId = null, CancellationToken ct = default)
+    {
+        var qs = BuildQueryString(
+            ("tenantId", tenantId.ToString()),
+            ("businessUnitId", businessUnitId?.ToString()));
+        return GetAsync<IReadOnlyList<StageProbabilityDto>>(
+            $"/api/sales/stage-probabilities{qs}", ct);
+    }
+
+    public Task SetStageProbabilityAsync(
+    SetStageProbabilityRequest request, CancellationToken ct = default) =>
+    PutAsync("/api/sales/stage-probabilities", request, ct);
+
+    public Task<RecomputeStageProbabilitiesResult?> RecomputeStageProbabilitiesAsync(
+    RecomputeStageProbabilitiesRequest request, CancellationToken ct = default) =>
+    PostClassAsync<RecomputeStageProbabilitiesRequest, RecomputeStageProbabilitiesResult>(
+        "/api/sales/stage-probabilities/recompute", request, ct);
+
     // =========================================================================
     // Activity Log — My Tasks (ACT-6)
     // =========================================================================
@@ -1341,6 +1367,46 @@ public sealed class ApiClient
     public Task UpdatePipelineStageAsync(
     Guid opportunityId, UpdatePipelineStageRequest request, CancellationToken ct = default) =>
     PutAsync($"/api/sales/pipeline/{opportunityId}/stage", request, ct);
+
+    public Task<IReadOnlyList<TerritoryAccountAssignmentDto>?> ListTerritoryAccountAssignmentsAsync(
+    Guid tenantId, Guid territoryId, CancellationToken ct = default)
+    {
+        var qs = BuildQueryString(("tenantId", tenantId.ToString()));
+        return GetAsync<IReadOnlyList<TerritoryAccountAssignmentDto>>(
+            $"/api/sales/territories/{territoryId}/accounts{qs}", ct);
+    }
+
+    public Task AssignAccountToTerritoryAsync(
+        Guid territoryId, AssignAccountToTerritoryRequest request, CancellationToken ct = default) =>
+        PostAsync($"/api/sales/territories/{territoryId}/accounts", request, ct);
+
+    public Task EndTerritoryAccountAssignmentAsync(
+        Guid assignmentId, EndTerritoryAssignmentRequest request, CancellationToken ct = default) =>
+        PutAsync($"/api/sales/territory-assignments/{assignmentId}/end", request, ct);
+
+    public Task<IReadOnlyList<SalesQuotaDto>?> ListSalesQuotasAsync(
+    Guid tenantId, string? periodType = null, DateOnly? periodStart = null, CancellationToken ct = default)
+    {
+        var qs = BuildQueryString(
+            ("tenantId", tenantId.ToString()),
+            ("periodType", periodType),
+            ("periodStart", periodStart?.ToString("yyyy-MM-dd")));
+        return GetAsync<IReadOnlyList<SalesQuotaDto>>($"/api/sales/quotas{qs}", ct);
+    }
+
+    public Task SetSalesQuotaAsync(SetSalesQuotaRequest request, CancellationToken ct = default) =>
+        PutAsync("/api/sales/quotas", request, ct);
+
+    public Task<IReadOnlyList<QuotaMismatchWarningDto>?> GetQuotaMismatchWarningsAsync(
+        Guid tenantId, DateOnly periodStart, string periodType = "Month", CancellationToken ct = default)
+    {
+        var qs = BuildQueryString(
+            ("tenantId", tenantId.ToString()),
+            ("periodStart", periodStart.ToString("yyyy-MM-dd")),
+            ("periodType", periodType));
+        return GetAsync<IReadOnlyList<QuotaMismatchWarningDto>>(
+            $"/api/sales/quotas/mismatch-warnings{qs}", ct);
+    }
 
     // =========================================================================
     // CAMPAIGN — Segments
@@ -2319,6 +2385,36 @@ public sealed record AssignOpportunityRequest(
     string AssignedToUserName,
     Guid AssignedByUserId);
 
+public sealed record StageProbabilityDto(
+    string Stage,
+    decimal ProbabilityPercent,
+    bool IsApproved,
+    Guid? BusinessUnitId,
+    string Source);
+
+public sealed record SetStageProbabilityRequest(
+    Guid TenantId,
+    string Stage,
+    decimal ProbabilityPercent,
+    bool IsApproved,
+    Guid? BusinessUnitId = null,
+    Guid? UpdatedByUserId = null);
+
+public sealed record RecomputeStageProbabilitiesRequest(
+    Guid TenantId,
+    Guid? BusinessUnitId = null);
+
+public sealed record RecomputeStageProbabilitiesResult(int UpdatedCount);
+
+public sealed record UpdateOpportunityValueRequest(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    decimal? EstimatedValue,
+    string? Currency,
+    DateTimeOffset? ExpectedCloseDate);
+
+
+
 // ── Sales ─────────────────────────────────────────────────────────────────────
 public sealed record PipelineEntryDto(Guid Id, Guid OpportunityId, string Stage, decimal? EstimatedValue, decimal? WeightedValue, bool IsOpen, bool IsWon, bool IsLost, int? ReadinessScore, string? PurchaseLikelihood);
 public sealed record ForecastDto(string Stage, int OpportunityCount, decimal TotalWeightedValue);
@@ -2499,6 +2595,26 @@ public sealed record CreateTerritoryRequest(Guid TenantId, Guid BusinessUnitId, 
 public sealed record AssignRepresentativeRequest(Guid TenantId, Guid BusinessUnitId, Guid UserId, string FullName, string? Email);
 public sealed record UpdatePipelineStageRequest(Guid TenantId, Guid BusinessUnitId, string StageName,
                                                          decimal ProbabilityPercent, decimal EstimatedValue);
+public sealed record TerritoryAccountAssignmentDto(
+    Guid Id, Guid TerritoryId, Guid AccountId, DateOnly EffectiveFrom, DateOnly? EffectiveTo);
+
+public sealed record AssignAccountToTerritoryRequest(
+    Guid TenantId, Guid AccountId, DateOnly EffectiveFrom, Guid? UpdatedByUserId = null);
+
+public sealed record EndTerritoryAssignmentRequest(
+    Guid TenantId, DateOnly EffectiveTo, Guid? UpdatedByUserId = null);
+
+public sealed record SalesQuotaDto(
+    Guid Id, string SubjectType, Guid SubjectId, string PeriodType,
+    DateOnly PeriodStart, string Currency, decimal Amount);
+
+public sealed record SetSalesQuotaRequest(
+    Guid TenantId, string SubjectType, Guid SubjectId, string PeriodType,
+    DateOnly PeriodStart, string Currency, decimal Amount, Guid? UpdatedByUserId = null);
+
+public sealed record QuotaMismatchWarningDto(
+    Guid TerritoryId, decimal TerritoryQuotaAmount, decimal SumOfRepQuotaAmounts, string Currency);
+
 // ── Security — paged result wrapper ──────────────────────────────────────────
 public sealed record PagedResultDto<T>(IReadOnlyList<T> Items, int TotalCount, int Page, int PageSize)
 {

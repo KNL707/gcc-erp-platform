@@ -37,7 +37,7 @@ else
             <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" AlignItems="AlignItems.Center">
                 <RadzenButton Text="Recompute open pipeline" Icon="refresh"
                               ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
-                              Disabled="@_loading || _saving"
+                              Disabled="_loading||_saving"
                               Click="@RecomputeAsync" />
             </RadzenStack>
         </RadzenStack>
