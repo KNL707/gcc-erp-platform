@@ -1,0 +1,237 @@
+@page "/sales/forecast/team"
+@attribute [Authorize]
+@inherits IESEnterprise.Web.Components.TenantAwareComponentBase
+@using IESEnterprise.Web.Services
+@inject ApiClient Api
+@inject ICurrentUserContext CurrentUser
+@inject NotificationService Notifications
+@inject DialogService DialogService
+
+<PageTitle>Team forecast</PageTitle>
+
+@if (!_isAuthorized)
+{
+    <RadzenStack Gap="1rem" class="rz-p-4" AlignItems="AlignItems.Center">
+        <RadzenIcon Icon="lock" Style="font-size:2rem; color:var(--rz-text-disabled-color);" />
+        <RadzenText TextStyle="TextStyle.Body1">You need Forecast:Read.</RadzenText>
+    </RadzenStack>
+}
+else
+{
+    <RadzenStack Gap="1.25rem" class="rz-p-4">
+        <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center">
+            <RadzenStack Gap="0.25rem">
+                <RadzenText TextStyle="TextStyle.H4" class="rz-m-0">Team forecast</RadzenText>
+                <RadzenText TextStyle="TextStyle.Body2" class="rz-color-secondary rz-m-0">
+                    Submitted snapshot totals by business unit (v1). Territory/Rep grouping improves after FC-2.
+                </RadzenText>
+            </RadzenStack>
+            <RadzenButton Text="My forecast" Icon="person" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                          Click="@(() => Nav.NavigateTo("/sales/forecast"))" />
+        </RadzenStack>
+
+        <RadzenCard>
+            <RadzenStack Orientation="Orientation.Horizontal" Gap="1rem" AlignItems="AlignItems.End" Wrap="FlexWrap.Wrap">
+                <RadzenStack Gap="0.25rem">
+                    <RadzenLabel>Period type</RadzenLabel>
+                    <RadzenDropDown @bind-Value="_periodType" Data="@_periodTypes" Style="width:9rem" />
+                </RadzenStack>
+                <RadzenStack Gap="0.25rem">
+                    <RadzenLabel>Period start</RadzenLabel>
+                    <RadzenDatePicker @bind-Value="_periodStartUi" DateFormat="yyyy-MM-dd" Style="width:11rem" />
+                </RadzenStack>
+                <RadzenButton Text="Load summary" Icon="refresh" ButtonStyle="ButtonStyle.Primary" Size="ButtonSize.Small"
+                              Disabled="@_loading" Click="@LoadSummaryAsync" />
+            </RadzenStack>
+        </RadzenCard>
+
+        @if (_dataQuality is not null)
+        {
+            <RadzenAlert AlertStyle="AlertStyle.Warning" Variant="Variant.Flat" ShowIcon="true">
+                <strong>Data quality</strong> —
+                No close date: @_dataQuality.NoCloseDate ·
+                No currency: @_dataQuality.NoCurrency ·
+                Unassigned territory: @_dataQuality.UnassignedTerritory ·
+                Missing FX: @_dataQuality.MissingFxRate
+                <div class="rz-mt-1">
+                    <RadzenLink Path="/settings/stage-probabilities" Text="Approve probabilities" />
+                    · <RadzenLink Path="/settings/exchange-rates" Text="Exchange rates" />
+                    · <RadzenLink Path="/sales/quotas" Text="Quotas" />
+                </div>
+            </RadzenAlert>
+        }
+
+        @if (_loading)
+        {
+            <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate" Size="ProgressBarCircularSize.Small" />
+        }
+        else
+        {
+            <RadzenDataGrid Data="@_groups" TItem="ForecastGroupSummaryDto" Density="Density.Compact" AllowSorting="true">
+                <Columns>
+                    <RadzenDataGridColumn TItem="ForecastGroupSummaryDto" Property="GroupLabel" Title="Group" />
+                    <RadzenDataGridColumn TItem="ForecastGroupSummaryDto" Property="Closed" Title="Closed" TextAlign="TextAlign.Right" />
+                    <RadzenDataGridColumn TItem="ForecastGroupSummaryDto" Property="Commit" Title="Commit" TextAlign="TextAlign.Right" />
+                    <RadzenDataGridColumn TItem="ForecastGroupSummaryDto" Property="BestCase" Title="Best case" TextAlign="TextAlign.Right" />
+                    <RadzenDataGridColumn TItem="ForecastGroupSummaryDto" Property="Pipeline" Title="Pipeline" TextAlign="TextAlign.Right" />
+                    <RadzenDataGridColumn TItem="ForecastGroupSummaryDto" Property="WeightedPipeline" Title="Weighted" TextAlign="TextAlign.Right" />
+                    <RadzenDataGridColumn TItem="ForecastGroupSummaryDto" Property="Quota" Title="Quota" TextAlign="TextAlign.Right" />
+                    <RadzenDataGridColumn TItem="ForecastGroupSummaryDto" Property="AttainmentPercent" Title="Attain %" TextAlign="TextAlign.Right" />
+                </Columns>
+            </RadzenDataGrid>
+
+            @if (_history.Count > 0)
+            {
+                <RadzenText TextStyle="TextStyle.Subtitle1">Submission history</RadzenText>
+                <RadzenDataGrid Data="@_history" TItem="ForecastHistoryItemDto" Density="Density.Compact">
+                    <Columns>
+                        <RadzenDataGridColumn TItem="ForecastHistoryItemDto" Property="SubmissionId" Title="Submission" />
+                        <RadzenDataGridColumn TItem="ForecastHistoryItemDto" Property="Status" Title="Status" Width="8rem" />
+                        <RadzenDataGridColumn TItem="ForecastHistoryItemDto" Property="SubmittedAt" Title="Submitted" Width="12rem" />
+                        <RadzenDataGridColumn TItem="ForecastHistoryItemDto" Property="LineCount" Title="Lines" Width="5rem" />
+                        <RadzenDataGridColumn TItem="ForecastHistoryItemDto" Title="" Width="8rem">
+                            <Template Context="h">
+                                <RadzenButton Text="Detail" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light"
+                                              Click="@(async () => await OpenDetailAsync(h.SubmissionId))" />
+                            </Template>
+                        </RadzenDataGridColumn>
+                    </Columns>
+                </RadzenDataGrid>
+            }
+        }
+
+        @if (_detail is not null)
+        {
+            <RadzenCard>
+                <RadzenText TextStyle="TextStyle.Subtitle1">Submission detail (@_detail.Status)</RadzenText>
+                <RadzenDataGrid Data="@_detail.Lines" TItem="ForecastLineDetailDto" Density="Density.Compact">
+                    <Columns>
+                        <RadzenDataGridColumn TItem="ForecastLineDetailDto" Property="OpportunityId" Title="Opportunity" />
+                        <RadzenDataGridColumn TItem="ForecastLineDetailDto" Property="Category" Title="Category" Width="8rem" />
+                        <RadzenDataGridColumn TItem="ForecastLineDetailDto" Property="ManagerCategoryOverride" Title="Override" Width="8rem" />
+                        <RadzenDataGridColumn TItem="ForecastLineDetailDto" Property="StageAtSubmit" Title="Stage" Width="8rem" />
+                        <RadzenDataGridColumn TItem="ForecastLineDetailDto" Property="ReportingAmountAtSubmit" Title="Reporting amt" TextAlign="TextAlign.Right" />
+                        <RadzenDataGridColumn TItem="ForecastLineDetailDto" Title="" Width="9rem">
+                            <Template Context="line">
+                                @if (_canOverride)
+                                {
+                                    <RadzenButton Text="Override" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Warning"
+                                                  Click="@(async () => await OverrideAsync(line))" />
+                                }
+                            </Template>
+                        </RadzenDataGridColumn>
+                    </Columns>
+                </RadzenDataGrid>
+            </RadzenCard>
+        }
+    </RadzenStack>
+}
+
+@code {
+    [Inject] private NavigationManager Nav { get; set; } = default!;
+
+    private bool _loading;
+    private bool _isAuthorized;
+    private bool _canOverride;
+
+    private string _periodType = "Month";
+    private readonly string[] _periodTypes = ["Month", "Quarter"];
+    private DateTime? _periodStartUi = new DateTime(DateTime.UtcNow.Year, DateTime.UtcNow.Month, 1);
+
+    private List<ForecastGroupSummaryDto> _groups = new();
+    private List<ForecastHistoryItemDto> _history = new();
+    private ForecastDataQualityDto? _dataQuality;
+    private ForecastDetailDto? _detail;
+    private Guid? _periodId;
+
+    protected override async Task OnTenantLoadAsync()
+    {
+        await ((BlazorCurrentUserContext)CurrentUser).InitialiseAsync();
+        _canOverride = CurrentUser.HasPermission("Forecast:Override") || CurrentUser.HasPermission("*:*");
+        _isAuthorized = _canOverride
+                     || CurrentUser.HasPermission("Forecast:Read")
+                     || CurrentUser.HasPermission("Forecast:Configure")
+                     || CurrentUser.HasPermission("*:*");
+    }
+
+    private DateOnly PeriodStart => DateOnly.FromDateTime(_periodStartUi ?? DateTime.UtcNow);
+    private DateOnly PeriodEnd =>
+        _periodType == "Quarter"
+            ? PeriodStart.AddMonths(3).AddDays(-1)
+            : PeriodStart.AddMonths(1).AddDays(-1);
+
+    private async Task LoadSummaryAsync()
+    {
+        _loading = true;
+        _detail = null;
+        try
+        {
+            var period = await Api.EnsureForecastPeriodAsync(new EnsureForecastPeriodRequest(
+                TenantId, _periodType, PeriodStart, PeriodEnd));
+            _periodId = period?.PeriodId;
+            if (_periodId is null || _periodId == Guid.Empty)
+                throw new InvalidOperationException("Period missing.");
+
+            var summary = await Api.GetForecastSummaryAsync(TenantId, _periodId.Value, "BusinessUnit");
+            _groups = (summary?.Groups ?? Array.Empty<ForecastGroupSummaryDto>()).ToList();
+            _dataQuality = summary?.DataQuality;
+
+            var hist = await Api.GetForecastHistoryAsync(TenantId, _periodId.Value);
+            _history = (hist ?? Array.Empty<ForecastHistoryItemDto>()).ToList();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Load failed", ex.Message);
+            _groups = new();
+            _history = new();
+            _dataQuality = null;
+        }
+        finally { _loading = false; }
+    }
+
+    private async Task OpenDetailAsync(Guid submissionId)
+    {
+        try
+        {
+            _detail = await Api.GetForecastDetailAsync(TenantId, submissionId);
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Detail failed", ex.Message);
+        }
+    }
+
+    private async Task OverrideAsync(ForecastLineDetailDto line)
+    {
+        if (_detail is null) return;
+
+        var reason = await DialogService.Prompt(
+            "Manager override reason (required)", "Override category", "Move to Commit", null);
+        if (string.IsNullOrWhiteSpace(reason)) return;
+
+        var category = await DialogService.Prompt(
+            "New category: Pipeline, BestCase, or Commit", "Category", line.Category, null);
+        if (string.IsNullOrWhiteSpace(category)) return;
+
+        try
+        {
+            await Api.OverrideForecastLineCategoryAsync(
+                _detail.SubmissionId,
+                line.OpportunityId,
+                new OverrideForecastLineCategoryRequest(
+                    TenantId,
+                    category.Trim(),
+                    CurrentUser.UserId == Guid.Empty ? Guid.NewGuid() : CurrentUser.UserId,
+                    reason.Trim()));
+
+            Notifications.Notify(NotificationSeverity.Success, "Overridden", "Manager category saved.");
+            await OpenDetailAsync(_detail.SubmissionId);
+            if (_periodId is Guid pid)
+                await LoadSummaryAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Override failed", ex.Message);
+        }
+    }
+}

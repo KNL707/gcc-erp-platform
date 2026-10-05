@@ -1,103 +1,302 @@
 @page "/sales/forecast"
+@attribute [Authorize]
+@inherits IESEnterprise.Web.Components.TenantAwareComponentBase
 @using IESEnterprise.Web.Services
-@inject IESEnterprise.Web.Services.ApiClient Api
-@inject IESEnterprise.Web.Auth.ICurrentUserContext UserContext
+@inject ApiClient Api
+@inject ICurrentUserContext CurrentUser
+@inject NotificationService Notifications
 
 <PageTitle>Sales Forecast</PageTitle>
 
-<RadzenStack Gap="1rem">
+@if (!_isAuthorized)
+{
+    <RadzenStack Gap="1rem" class="rz-p-4" AlignItems="AlignItems.Center">
+        <RadzenIcon Icon="lock" Style="font-size:2rem; color:var(--rz-text-disabled-color);" />
+        <RadzenText TextStyle="TextStyle.Body1">You need Forecast:Read or Forecast:Configure.</RadzenText>
+    </RadzenStack>
+}
+else if (ClaimError is not null)
+{
+    <RadzenAlert AlertStyle="AlertStyle.Danger" ShowIcon="true" Variant="Variant.Flat" class="rz-m-4">@ClaimError</RadzenAlert>
+}
+else
+{
+    <RadzenStack Gap="1.25rem" class="rz-p-4">
+        <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center" Wrap="FlexWrap.Wrap">
+            <RadzenStack Gap="0.25rem">
+                <RadzenText TextStyle="TextStyle.H4" class="rz-m-0">My forecast</RadzenText>
+                <RadzenText TextStyle="TextStyle.Body2" class="rz-color-secondary rz-m-0">
+                    Open pipeline for the active business unit. Categories are saved on your draft; Submit freezes a snapshot.
+                </RadzenText>
+            </RadzenStack>
+            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem">
+                <RadzenButton Text="Team view" Icon="groups" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                              Click="@(() => Nav.NavigateTo("/sales/forecast/team"))" />
+            </RadzenStack>
+        </RadzenStack>
 
-    <RadzenText TextStyle="TextStyle.H5">Sales Forecast</RadzenText>
-
-    @if (_loading)
-    {
-        <RadzenProgressBar Mode="ProgressBarMode.Indeterminate" />
-    }
-    else if (_error is not null)
-    {
-        <RadzenAlert AlertStyle="AlertStyle.Danger" AllowClose="false">@_error</RadzenAlert>
-    }
-    else if (_rows.Count == 0)
-    {
-        <RadzenAlert AlertStyle="AlertStyle.Info" AllowClose="false">
-            No open pipeline data for this Business Unit.
-        </RadzenAlert>
-    }
-    else
-    {
         <RadzenCard>
-            <RadzenDataGrid Data="@_rows" TItem="ForecastDto"
-                            AllowSorting="true" AllowPaging="false"
-                            GridLines="DataGridGridLines.Horizontal">
+            <RadzenStack Orientation="Orientation.Horizontal" Gap="1rem" AlignItems="AlignItems.End" Wrap="FlexWrap.Wrap">
+                <RadzenStack Gap="0.25rem">
+                    <RadzenLabel>Period type</RadzenLabel>
+                    <RadzenDropDown @bind-Value="_periodType" Data="@_periodTypes" Style="width:9rem" />
+                </RadzenStack>
+                <RadzenStack Gap="0.25rem">
+                    <RadzenLabel>Period start</RadzenLabel>
+                    <RadzenDatePicker @bind-Value="_periodStartUi" DateFormat="yyyy-MM-dd" Style="width:11rem" />
+                </RadzenStack>
+                <RadzenButton Text="Load / create draft" Icon="play_arrow" ButtonStyle="ButtonStyle.Primary" Size="ButtonSize.Small"
+                              Disabled="@(_loading || _busy)" Click="@EnsureDraftAsync" />
+                @if (_submissionId is not null && _canConfigure)
+                {
+                    <RadzenButton Text="Submit" Icon="send" ButtonStyle="ButtonStyle.Success" Size="ButtonSize.Small"
+                                  Disabled="@_busy" Click="@SubmitAsync" />
+                    <RadzenButton Text="Reopen" Icon="lock_open" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                                  Disabled="@_busy" Click="@ReopenAsync" />
+                }
+            </RadzenStack>
+            @if (_submissionId is not null)
+            {
+                <RadzenText TextStyle="TextStyle.Caption" class="rz-mt-2 rz-color-secondary">
+                    Submission @_submissionId · Status @_submissionStatus · Period @_periodId
+                </RadzenText>
+            }
+        </RadzenCard>
+
+        @* KPI strip *@
+        <RadzenRow Gap="1rem">
+            <RadzenColumn Size="3">
+                <RadzenCard><RadzenText TextStyle="TextStyle.Caption">Commit</RadzenText>
+                    <RadzenText TextStyle="TextStyle.H6">@_kpiCommit.ToString("N0")</RadzenText></RadzenCard>
+            </RadzenColumn>
+            <RadzenColumn Size="3">
+                <RadzenCard><RadzenText TextStyle="TextStyle.Caption">Best case</RadzenText>
+                    <RadzenText TextStyle="TextStyle.H6">@_kpiBest.ToString("N0")</RadzenText></RadzenCard>
+            </RadzenColumn>
+            <RadzenColumn Size="3">
+                <RadzenCard><RadzenText TextStyle="TextStyle.Caption">Pipeline</RadzenText>
+                    <RadzenText TextStyle="TextStyle.H6">@_kpiPipeline.ToString("N0")</RadzenText></RadzenCard>
+            </RadzenColumn>
+            <RadzenColumn Size="3">
+                <RadzenCard><RadzenText TextStyle="TextStyle.Caption">Weighted</RadzenText>
+                    <RadzenText TextStyle="TextStyle.H6">@_kpiWeighted.ToString("N0")</RadzenText></RadzenCard>
+            </RadzenColumn>
+        </RadzenRow>
+
+        @if (_loading)
+        {
+            <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate" Size="ProgressBarCircularSize.Small" />
+        }
+        else if (_lines.Count == 0)
+        {
+            <RadzenAlert AlertStyle="AlertStyle.Info" Variant="Variant.Flat">No open pipeline lines. Load a draft after selecting period and BU.</RadzenAlert>
+        }
+        else
+        {
+            <RadzenDataGrid Data="@_lines" TItem="ForecastLineUi" Density="Density.Compact" AllowSorting="true">
                 <Columns>
-                    <RadzenDataGridColumn TItem="ForecastDto"
-                                          Property="Stage" Title="Stage" />
-                    <RadzenDataGridColumn TItem="ForecastDto"
-                                          Property="OpportunityCount" Title="Count"
-                                          Width="80px" TextAlign="TextAlign.Right" />
-                    <RadzenDataGridColumn TItem="ForecastDto"
-                                          Property="TotalWeightedValue" Title="Weighted Value"
-                                          Width="180px" TextAlign="TextAlign.Right">
-                        <Template Context="r">AED @r.TotalWeightedValue.ToString("N2")</Template>
+                    <RadzenDataGridColumn TItem="ForecastLineUi" Property="OpportunityName" Title="Opportunity" />
+                    <RadzenDataGridColumn TItem="ForecastLineUi" Property="CurrentStage" Title="Stage" Width="9rem" />
+                    <RadzenDataGridColumn TItem="ForecastLineUi" Property="EstimatedValue" Title="Value" Width="8rem" TextAlign="TextAlign.Right" />
+                    <RadzenDataGridColumn TItem="ForecastLineUi" Property="ProbabilityPercent" Title="Prob %" Width="6rem" TextAlign="TextAlign.Right" />
+                    <RadzenDataGridColumn TItem="ForecastLineUi" Title="Category" Width="10rem">
+                        <Template Context="row">
+                            <RadzenDropDown @bind-Value="row.Category" Data="@_categories" Style="width:100%"
+                                            Disabled="@(!_canConfigure || _busy)"
+                                            Change="@(async args => await OnCategoryChangedAsync(row))" />
+                        </Template>
                     </RadzenDataGridColumn>
                 </Columns>
             </RadzenDataGrid>
-        </RadzenCard>
-
-        <RadzenCard>
-            <RadzenStack Orientation="Orientation.Horizontal" Gap="2rem">
-                <div>
-                    <RadzenText TextStyle="TextStyle.Caption">Total Weighted</RadzenText>
-                    <RadzenText TextStyle="TextStyle.H6">
-                        AED @(_rows.Sum(r => r.TotalWeightedValue).ToString("N2"))
-                    </RadzenText>
-                </div>
-                <div>
-                    <RadzenText TextStyle="TextStyle.Caption">Opportunities</RadzenText>
-                    <RadzenText TextStyle="TextStyle.H6">@_rows.Sum(r => r.OpportunityCount)</RadzenText>
-                </div>
-            </RadzenStack>
-        </RadzenCard>
-    }
-
-</RadzenStack>
+        }
+    </RadzenStack>
+}
 
 @code {
     [CascadingParameter(Name = "ActiveBusinessUnitId")]
     private Guid ActiveBusinessUnitId { get; set; }
 
-    private List<ForecastDto> _rows      = [];
-    private bool              _loading   = false;
-    private string?           _error     = null;
-    private Guid              _loadedBuId;
+    [Inject] private NavigationManager Nav { get; set; } = default!;
 
-    protected override async Task OnInitializedAsync()
+    private bool _loading;
+    private bool _busy;
+    private bool _isAuthorized;
+    private bool _canConfigure;
+
+    private string _periodType = "Month";
+    private readonly string[] _periodTypes = ["Month", "Quarter"];
+    private readonly string[] _categories = ["Pipeline", "BestCase", "Commit"];
+    private DateTime? _periodStartUi = new DateTime(DateTime.UtcNow.Year, DateTime.UtcNow.Month, 1);
+
+    private Guid? _periodId;
+    private Guid? _submissionId;
+    private string _submissionStatus = "—";
+
+    private List<ForecastLineUi> _lines = new();
+
+    private decimal _kpiCommit, _kpiBest, _kpiPipeline, _kpiWeighted;
+
+    protected override async Task OnTenantLoadAsync()
     {
-        await ((IESEnterprise.Web.Auth.BlazorCurrentUserContext)UserContext).InitialiseAsync();
+        await ((BlazorCurrentUserContext)CurrentUser).InitialiseAsync();
+        _canConfigure = CurrentUser.HasPermission("Forecast:Configure") || CurrentUser.HasPermission("*:*");
+        _isAuthorized = _canConfigure || CurrentUser.HasPermission("Forecast:Read") || CurrentUser.HasPermission("*:*");
+        _loading = false;
     }
 
-    protected override async Task OnParametersSetAsync()
-    {
-        if (ActiveBusinessUnitId == Guid.Empty || ActiveBusinessUnitId == _loadedBuId) return;
-        if (!RendererInfo.IsInteractive) return;
-        _loadedBuId = ActiveBusinessUnitId;
-        await LoadAsync();
-    }
+    private DateOnly PeriodStart => DateOnly.FromDateTime(_periodStartUi ?? DateTime.UtcNow);
 
-    private async Task LoadAsync()
+    private DateOnly PeriodEnd =>
+        _periodType == "Quarter"
+            ? PeriodStart.AddMonths(3).AddDays(-1)
+            : PeriodStart.AddMonths(1).AddDays(-1);
+
+    private async Task EnsureDraftAsync()
     {
-        _loading = true;
-        _error   = null;
+        if (ActiveBusinessUnitId == Guid.Empty)
+        {
+            Notifications.Notify(NotificationSeverity.Warning, "Business unit", "Select an active business unit first.");
+            return;
+        }
+
+        _busy = true;
         try
         {
-            var result = await Api.GetForecastAsync(
-                UserContext.TenantId.Value, ActiveBusinessUnitId);
-            _rows = result?.ToList() ?? [];
+            var periodResp = await Api.EnsureForecastPeriodAsync(new EnsureForecastPeriodRequest(
+                TenantId, _periodType, PeriodStart, PeriodEnd));
+            _periodId = periodResp?.PeriodId;
+
+            if (_periodId is null || _periodId == Guid.Empty)
+                throw new InvalidOperationException("Period was not created.");
+
+            var userId = CurrentUser.UserId == Guid.Empty ? Guid.NewGuid() : CurrentUser.UserId;
+            var draft = await Api.CreateOrGetDraftSubmissionAsync(new CreateDraftSubmissionRequest(
+                TenantId, ActiveBusinessUnitId, _periodId.Value, userId));
+
+            _submissionId = draft?.SubmissionId;
+
+            await LoadLinesAsync();
         }
         catch (Exception ex)
         {
-            _error = $"Couldn't load forecast: {ex.Message}";
+            Notifications.Notify(NotificationSeverity.Error, "Draft failed", ex.Message);
         }
-        finally { _loading = false; }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task LoadLinesAsync()
+    {
+        _loading = true;
+        try
+        {
+            var open = await Api.GetOpenPipelineForPeriodAsync(TenantId, ActiveBusinessUnitId);
+            var openList = (open ?? Array.Empty<OpenPipelineLineDto>()).ToList();
+
+            Dictionary<Guid, string>? catMap = null;
+            if (_submissionId is Guid sid)
+            {
+                var detail = await Api.GetForecastDetailAsync(TenantId, sid);
+                _submissionStatus = detail?.Status ?? "Draft";
+                catMap = detail?.Lines?.ToDictionary(l => l.OpportunityId, l => l.Category)
+                         ?? new Dictionary<Guid, string>();
+            }
+
+            _lines = openList.Select(o => new ForecastLineUi
+            {
+                OpportunityId = o.OpportunityId,
+                OpportunityName = o.OpportunityName,
+                CurrentStage = o.CurrentStage,
+                EstimatedValue = o.EstimatedValue ?? 0m,
+                ProbabilityPercent = o.ProbabilityPercent ?? 0m,
+                Category = catMap != null && catMap.TryGetValue(o.OpportunityId, out var c) ? c : "Pipeline"
+            }).ToList();
+
+            RecomputeKpis();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Load failed", ex.Message);
+            _lines = new();
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void RecomputeKpis()
+    {
+        _kpiCommit = _lines.Where(l => l.Category == "Commit").Sum(l => l.EstimatedValue);
+        _kpiBest = _lines.Where(l => l.Category == "BestCase").Sum(l => l.EstimatedValue);
+        _kpiPipeline = _lines.Where(l => l.Category == "Pipeline").Sum(l => l.EstimatedValue);
+        _kpiWeighted = _lines.Sum(l => l.EstimatedValue * (l.ProbabilityPercent / 100m));
+    }
+
+    private async Task OnCategoryChangedAsync(ForecastLineUi row)
+    {
+        if (_submissionId is null || !_canConfigure) return;
+        _busy = true;
+        try
+        {
+            await Api.SetForecastLineCategoryAsync(
+                _submissionId.Value, row.OpportunityId,
+                new SetForecastLineCategoryRequest(TenantId, row.Category));
+            RecomputeKpis();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Category save failed", ex.Message);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task SubmitAsync()
+    {
+        if (_submissionId is null) return;
+        _busy = true;
+        try
+        {
+            await Api.SubmitForecastAsync(_submissionId.Value, new TenantOnlyRequest(TenantId));
+            Notifications.Notify(NotificationSeverity.Success, "Submitted", "Forecast snapshot frozen.");
+            await LoadLinesAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Submit failed", ex.Message);
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task ReopenAsync()
+    {
+        if (_submissionId is null) return;
+        _busy = true;
+        try
+        {
+            await Api.ReopenForecastAsync(_submissionId.Value, new TenantOnlyRequest(TenantId));
+            Notifications.Notify(NotificationSeverity.Success, "Reopened", "You can edit categories again.");
+            await LoadLinesAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Reopen failed", ex.Message);
+        }
+        finally { _busy = false; }
+    }
+
+    private sealed class ForecastLineUi
+    {
+        public Guid OpportunityId { get; set; }
+        public string OpportunityName { get; set; } = "";
+        public string CurrentStage { get; set; } = "";
+        public decimal EstimatedValue { get; set; }
+        public decimal ProbabilityPercent { get; set; }
+        public string Category { get; set; } = "Pipeline";
     }
 }
