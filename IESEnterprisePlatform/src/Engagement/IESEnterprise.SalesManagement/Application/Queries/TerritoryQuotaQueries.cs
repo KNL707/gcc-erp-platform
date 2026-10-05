@@ -1,6 +1,8 @@
 using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using IESEnterprise.SalesManagement.Application.Services;
+using IESEnterprise.SalesManagement.Domain.Aggregates;
+using IESEnterprise.SalesManagement.Domain.Ports.Repositories;
 using IESEnterprise.SalesManagement.Domain.ValueObjects;
 using MediatR;
 
@@ -130,7 +132,7 @@ public sealed record GetQuotaMismatchWarningsQuery(
 
 internal sealed class GetQuotaMismatchWarningsHandler(
     ISalesQuotaRepository quotaRepository,
-    IESEnterprise.SalesManagement.Domain.Ports.Repositories.ISalesTerritoryRepository territoryRepository)
+    ISalesTerritoryRepository territoryRepository)
     : IRequestHandler<GetQuotaMismatchWarningsQuery, IReadOnlyList<QuotaMismatchWarningDto>>
 {
     public async Task<IReadOnlyList<QuotaMismatchWarningDto>> Handle(
@@ -150,8 +152,8 @@ internal sealed class GetQuotaMismatchWarningsHandler(
 
         foreach (var tq in territoryQuotas)
         {
-            // Load territory to get rep UserIds — best-effort; skip if territory missing
-            var territory = await territoryRepository.FindByIdAsync(tenantId, tq.SubjectId, ct);
+            var territory = await territoryRepository.FindByIdAsync(
+                new SalesTerritoryId(tq.SubjectId), tenantId, ct);
             if (territory is null)
                 continue;
 
