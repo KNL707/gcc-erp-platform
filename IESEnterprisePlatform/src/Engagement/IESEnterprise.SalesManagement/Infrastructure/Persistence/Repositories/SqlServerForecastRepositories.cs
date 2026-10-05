@@ -1,0 +1,126 @@
+using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
+using IESEnterprise.SalesManagement.Application.Services;
+using IESEnterprise.SalesManagement.Domain.Aggregates;
+using IESEnterprise.SalesManagement.Domain.ValueObjects;
+using Microsoft.EntityFrameworkCore;
+
+namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Repositories;
+
+internal sealed class SqlServerForecastPeriodRepository(SalesDbContext db) : IForecastPeriodRepository
+{
+    public async Task<ForecastPeriod?> FindByIdAsync(TenantId tenantId, ForecastPeriodId id, CancellationToken ct = default)
+    {
+        var g = tenantId.Value;
+        return await db.ForecastPeriods
+            .Where(x => EF.Property<Guid>(x, "TenantId") == g && x.Id == id)
+            .FirstOrDefaultAsync(ct);
+    }
+
+    public async Task<ForecastPeriod?> FindByRangeAsync(
+        TenantId tenantId, QuotaPeriodType periodType, DateOnly start, CancellationToken ct = default)
+    {
+        var g = tenantId.Value;
+        return await db.ForecastPeriods
+            .Where(x => EF.Property<Guid>(x, "TenantId") == g
+                        && x.PeriodType == periodType
+                        && x.Start == start)
+            .FirstOrDefaultAsync(ct);
+    }
+
+    public async Task AddAsync(ForecastPeriod entity, CancellationToken ct = default)
+    {
+        db.ForecastPeriods.Add(entity);
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task UpdateAsync(ForecastPeriod entity, CancellationToken ct = default)
+    {
+        db.ForecastPeriods.Update(entity);
+        await db.SaveChangesAsync(ct);
+    }
+}
+
+internal sealed class SqlServerForecastSubmissionRepository(SalesDbContext db) : IForecastSubmissionRepository
+{
+    public async Task<ForecastSubmission?> FindByIdAsync(
+        TenantId tenantId, ForecastSubmissionId id, CancellationToken ct = default)
+    {
+        var g = tenantId.Value;
+        return await db.ForecastSubmissions
+            .Where(x => EF.Property<Guid>(x, "TenantId") == g && x.Id == id)
+            .FirstOrDefaultAsync(ct);
+    }
+
+    public async Task<ForecastSubmission?> FindDraftOrReopenedAsync(
+        TenantId tenantId, Guid businessUnitId, Guid periodId, Guid submittedByUserId, CancellationToken ct = default)
+    {
+        var g = tenantId.Value;
+        return await db.ForecastSubmissions
+            .Where(x => EF.Property<Guid>(x, "TenantId") == g
+                        && x.BusinessUnitId == businessUnitId
+                        && x.PeriodId == periodId
+                        && x.SubmittedByUserId == submittedByUserId
+                        && (x.Status == ForecastSubmissionStatus.Draft
+                            || x.Status == ForecastSubmissionStatus.Reopened))
+            .FirstOrDefaultAsync(ct);
+    }
+
+    public async Task AddAsync(ForecastSubmission entity, CancellationToken ct = default)
+    {
+        db.ForecastSubmissions.Add(entity);
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task UpdateAsync(ForecastSubmission entity, CancellationToken ct = default)
+    {
+        db.ForecastSubmissions.Update(entity);
+        await db.SaveChangesAsync(ct);
+    }
+}
+
+internal sealed class SqlServerForecastLineRepository(SalesDbContext db) : IForecastLineRepository
+{
+    public async Task<IReadOnlyList<ForecastLine>> ListBySubmissionAsync(
+        Guid tenantId, Guid submissionId, CancellationToken ct = default)
+    {
+        return await db.ForecastLines
+            .Where(x => x.TenantId == tenantId && x.SubmissionId == submissionId)
+            .ToListAsync(ct);
+    }
+
+    public async Task<ForecastLine?> FindAsync(
+        Guid tenantId, Guid submissionId, Guid opportunityId, CancellationToken ct = default)
+    {
+        return await db.ForecastLines
+            .Where(x => x.TenantId == tenantId
+                        && x.SubmissionId == submissionId
+                        && x.OpportunityId == opportunityId)
+            .FirstOrDefaultAsync(ct);
+    }
+
+    public async Task<ForecastLine?> FindByIdAsync(
+        Guid tenantId, ForecastLineId id, CancellationToken ct = default)
+    {
+        return await db.ForecastLines
+            .Where(x => x.TenantId == tenantId && x.Id == id)
+            .FirstOrDefaultAsync(ct);
+    }
+
+    public async Task AddAsync(ForecastLine entity, CancellationToken ct = default)
+    {
+        db.ForecastLines.Add(entity);
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task UpdateAsync(ForecastLine entity, CancellationToken ct = default)
+    {
+        db.ForecastLines.Update(entity);
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task AddRangeAsync(IEnumerable<ForecastLine> entities, CancellationToken ct = default)
+    {
+        db.ForecastLines.AddRange(entities);
+        await db.SaveChangesAsync(ct);
+    }
+}
