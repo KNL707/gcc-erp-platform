@@ -1,0 +1,153 @@
+@using IESEnterprise.Web.Services
+@inject ApiClient Api
+@inject NotificationService Notifications
+@inject ICurrentUserContext CurrentUser
+
+@* FC-5 — embed on SalesTerritories detail: <TerritoryAccountsPanel TerritoryId="..." TenantId="..." /> *@
+
+<RadzenStack Gap="0.75rem">
+    <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center">
+        <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-m-0">Account assignments</RadzenText>
+        <RadzenButton Text="Refresh" Icon="refresh" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light"
+                      Disabled="@_loading" Click="@LoadAsync" />
+    </RadzenStack>
+
+    @if (_canConfigure)
+    {
+        <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" AlignItems="AlignItems.End" Wrap="FlexWrap.Wrap">
+            <RadzenStack Gap="0.25rem">
+                <RadzenLabel>Account Id</RadzenLabel>
+                <RadzenTextBox @bind-Value="_accountIdText" Style="width:18rem" Placeholder="Account Guid" />
+            </RadzenStack>
+            <RadzenStack Gap="0.25rem">
+                <RadzenLabel>Effective from</RadzenLabel>
+                <RadzenDatePicker @bind-Value="_effectiveFrom" DateFormat="yyyy-MM-dd" Style="width:11rem" />
+            </RadzenStack>
+            <RadzenButton Text="Assign" Icon="add" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Primary"
+                          Disabled="@_saving" Click="@AssignAsync" />
+        </RadzenStack>
+    }
+
+    @if (_loading)
+    {
+        <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate" Size="ProgressBarCircularSize.Small" />
+    }
+    else if (_rows.Count == 0)
+    {
+        <RadzenText TextStyle="TextStyle.Body2" class="rz-color-secondary">No account assignments yet.</RadzenText>
+    }
+    else
+    {
+        <RadzenDataGrid Data="@_rows" TItem="TerritoryAccountAssignmentDto" Density="Density.Compact" AllowSorting="true">
+            <Columns>
+                <RadzenDataGridColumn TItem="TerritoryAccountAssignmentDto" Property="AccountId" Title="Account Id" />
+                <RadzenDataGridColumn TItem="TerritoryAccountAssignmentDto" Property="EffectiveFrom" Title="From" Width="8rem" />
+                <RadzenDataGridColumn TItem="TerritoryAccountAssignmentDto" Property="EffectiveTo" Title="To" Width="8rem" />
+                <RadzenDataGridColumn TItem="TerritoryAccountAssignmentDto" Title="" Width="7rem">
+                    <Template Context="row">
+                        @if (_canConfigure && row.EffectiveTo is null)
+                        {
+                            <RadzenButton Text="End" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light"
+                                          Disabled="@_saving" Click="@(async () => await EndAsync(row))" />
+                        }
+                    </Template>
+                </RadzenDataGridColumn>
+            </Columns>
+        </RadzenDataGrid>
+    }
+</RadzenStack>
+
+@code {
+    [Parameter, EditorRequired] public Guid TerritoryId { get; set; }
+    [Parameter, EditorRequired] public Guid TenantId { get; set; }
+
+    private bool _loading = true;
+    private bool _saving;
+    private bool _canConfigure;
+
+    private string _accountIdText = "";
+    private DateTime? _effectiveFrom = DateTime.UtcNow.Date;
+
+    private List<TerritoryAccountAssignmentDto> _rows = new();
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _canConfigure = CurrentUser.HasPermission("Forecast:Configure") || CurrentUser.HasPermission("*:*");
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        if (TerritoryId == Guid.Empty || TenantId == Guid.Empty)
+            return;
+
+        _loading = true;
+        try
+        {
+            var list = await Api.ListTerritoryAccountAssignmentsAsync(TenantId, TerritoryId);
+            _rows = (list ?? Array.Empty<TerritoryAccountAssignmentDto>()).ToList();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Couldn't load assignments", ex.Message);
+            _rows = new();
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task AssignAsync()
+    {
+        if (!Guid.TryParse(_accountIdText.Trim(), out var accountId))
+        {
+            Notifications.Notify(NotificationSeverity.Warning, "Invalid account", "Account Id must be a Guid.");
+            return;
+        }
+
+        _saving = true;
+        try
+        {
+            var from = DateOnly.FromDateTime(_effectiveFrom ?? DateTime.UtcNow);
+            await Api.AssignAccountToTerritoryAsync(TerritoryId, new AssignAccountToTerritoryRequest(
+                TenantId, accountId, from,
+                CurrentUser.UserId == Guid.Empty ? null : CurrentUser.UserId));
+
+            Notifications.Notify(NotificationSeverity.Success, "Assigned", "Account assigned to territory.");
+            _accountIdText = "";
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Assign failed", ex.Message);
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task EndAsync(TerritoryAccountAssignmentDto row)
+    {
+        _saving = true;
+        try
+        {
+            var to = DateOnly.FromDateTime(DateTime.UtcNow);
+            await Api.EndTerritoryAccountAssignmentAsync(row.Id, new EndTerritoryAssignmentRequest(
+                TenantId, to,
+                CurrentUser.UserId == Guid.Empty ? null : CurrentUser.UserId));
+
+            Notifications.Notify(NotificationSeverity.Success, "Ended", "Assignment closed.");
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "End failed", ex.Message);
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+}
