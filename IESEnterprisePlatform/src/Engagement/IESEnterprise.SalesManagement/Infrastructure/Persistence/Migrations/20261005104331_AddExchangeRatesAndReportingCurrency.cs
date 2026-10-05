@@ -1,11 +1,11 @@
-using System;
+﻿using System;
 using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
 
 namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
 {
-    /// <summary>FC-4 — ExchangeRates + TenantReportingCurrencies tables.</summary>
+    /// <inheritdoc />
     public partial class AddExchangeRatesAndReportingCurrency : Migration
     {
         /// <inheritdoc />
@@ -30,6 +30,7 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
                     table.PrimaryKey("PK_ExchangeRates", x => x.Id);
                 });
 
+           
             migrationBuilder.CreateTable(
                 name: "TenantReportingCurrencies",
                 schema: "sales",
@@ -59,6 +60,7 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
                 columns: new[] { "TenantId", "FromCurrency", "ToCurrency", "EffectiveDate" },
                 unique: true);
 
+                        
             migrationBuilder.CreateIndex(
                 name: "IX_TenantReportingCurrencies_TenantId",
                 schema: "sales",
@@ -70,8 +72,14 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.DropTable(name: "ExchangeRates", schema: "sales");
-            migrationBuilder.DropTable(name: "TenantReportingCurrencies", schema: "sales");
+            migrationBuilder.DropTable(
+                name: "ExchangeRates",
+                schema: "sales");
+
+            
+            migrationBuilder.DropTable(
+                name: "TenantReportingCurrencies",
+                schema: "sales");
         }
     }
 }
