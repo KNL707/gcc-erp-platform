@@ -12,6 +12,38 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
         protected override void Up(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.CreateTable(
+        name: "ForecastPeriods",
+        schema: "sales",
+        columns: table => new
+        {
+            Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+            TenantId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+            PeriodType = table.Column<string>(type: "nvarchar(20)", maxLength: 20, nullable: false),
+            Start = table.Column<DateOnly>(type: "date", nullable: false),
+            End = table.Column<DateOnly>(type: "date", nullable: false),
+            Status = table.Column<string>(type: "nvarchar(20)", maxLength: 20, nullable: false),
+            UpdatedAt = table.Column<DateTimeOffset>(type: "datetimeoffset", nullable: false)
+        },
+        constraints: table => table.PrimaryKey("PK_ForecastPeriods", x => x.Id));
+
+            migrationBuilder.CreateTable(
+                name: "ForecastSubmissions",
+                schema: "sales",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    TenantId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    BusinessUnitId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    PeriodId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    SubmittedByUserId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    Status = table.Column<string>(type: "nvarchar(20)", maxLength: 20, nullable: false),
+                    SubmittedAt = table.Column<DateTimeOffset>(type: "datetimeoffset", nullable: true),
+                    UpdatedAt = table.Column<DateTimeOffset>(type: "datetimeoffset", nullable: false),
+                    NoCloseDateCount = table.Column<int>(type: "int", nullable: false)
+                },
+                constraints: table => table.PrimaryKey("PK_ForecastSubmissions", x => x.Id));
+
+            migrationBuilder.CreateTable(
                 name: "ForecastLines",
                 schema: "sales",
                 columns: table => new
@@ -36,109 +68,47 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
                     ExpectedCloseDateAtSubmit = table.Column<DateTimeOffset>(type: "datetimeoffset", nullable: true),
                     IsSnapshot = table.Column<bool>(type: "bit", nullable: false)
                 },
-                constraints: table =>
-                {
-                    table.PrimaryKey("PK_ForecastLines", x => x.Id);
-                });
-
-            migrationBuilder.CreateTable(
-                name: "ForecastPeriods",
-                schema: "sales",
-                columns: table => new
-                {
-                    Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
-                    TenantId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
-                    PeriodType = table.Column<string>(type: "nvarchar(20)", maxLength: 20, nullable: false),
-                    Start = table.Column<DateOnly>(type: "date", nullable: false),
-                    End = table.Column<DateOnly>(type: "date", nullable: false),
-                    Status = table.Column<string>(type: "nvarchar(20)", maxLength: 20, nullable: false),
-                    UpdatedAt = table.Column<DateTimeOffset>(type: "datetimeoffset", nullable: false)
-                },
-                constraints: table =>
-                {
-                    table.PrimaryKey("PK_ForecastPeriods", x => x.Id);
-                });
-
-            migrationBuilder.CreateTable(
-                name: "ForecastSubmissions",
-                schema: "sales",
-                columns: table => new
-                {
-                    Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
-                    TenantId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
-                    BusinessUnitId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
-                    PeriodId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
-                    SubmittedByUserId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
-                    Status = table.Column<string>(type: "nvarchar(20)", maxLength: 20, nullable: false),
-                    SubmittedAt = table.Column<DateTimeOffset>(type: "datetimeoffset", nullable: true),
-                    UpdatedAt = table.Column<DateTimeOffset>(type: "datetimeoffset", nullable: false),
-                    NoCloseDateCount = table.Column<int>(type: "int", nullable: false)
-                },
-                constraints: table =>
-                {
-                    table.PrimaryKey("PK_ForecastSubmissions", x => x.Id);
-                });
-
-            migrationBuilder.CreateIndex(
-                name: "IX_ForecastLines_SubmissionId_OpportunityId",
-                schema: "sales",
-                table: "ForecastLines",
-                columns: new[] { "SubmissionId", "OpportunityId" },
-                unique: true);
-
-            migrationBuilder.CreateIndex(
-                name: "IX_ForecastLines_TenantId",
-                schema: "sales",
-                table: "ForecastLines",
-                column: "TenantId");
-
-            migrationBuilder.CreateIndex(
-                name: "IX_ForecastLines_TenantId_SubmissionId",
-                schema: "sales",
-                table: "ForecastLines",
-                columns: new[] { "TenantId", "SubmissionId" });
+                constraints: table => table.PrimaryKey("PK_ForecastLines", x => x.Id));
 
             migrationBuilder.CreateIndex(
                 name: "IX_ForecastPeriods_TenantId",
-                schema: "sales",
-                table: "ForecastPeriods",
-                column: "TenantId");
+                schema: "sales", table: "ForecastPeriods", column: "TenantId");
 
             migrationBuilder.CreateIndex(
                 name: "IX_ForecastPeriods_TenantId_PeriodType_Start",
-                schema: "sales",
-                table: "ForecastPeriods",
-                columns: new[] { "TenantId", "PeriodType", "Start" },
-                unique: true);
+                schema: "sales", table: "ForecastPeriods",
+                columns: new[] { "TenantId", "PeriodType", "Start" }, unique: true);
 
             migrationBuilder.CreateIndex(
                 name: "IX_ForecastSubmissions_TenantId",
-                schema: "sales",
-                table: "ForecastSubmissions",
-                column: "TenantId");
+                schema: "sales", table: "ForecastSubmissions", column: "TenantId");
 
             migrationBuilder.CreateIndex(
                 name: "IX_ForecastSubmissions_TenantId_BusinessUnitId_PeriodId_SubmittedByUserId",
-                schema: "sales",
-                table: "ForecastSubmissions",
-                columns: new[] { "TenantId", "BusinessUnitId", "PeriodId", "SubmittedByUserId" },
-                unique: true);
+                schema: "sales", table: "ForecastSubmissions",
+                columns: new[] { "TenantId", "BusinessUnitId", "PeriodId", "SubmittedByUserId" }, unique: true);
+
+            migrationBuilder.CreateIndex(
+                name: "IX_ForecastLines_TenantId",
+                schema: "sales", table: "ForecastLines", column: "TenantId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_ForecastLines_TenantId_SubmissionId",
+                schema: "sales", table: "ForecastLines",
+                columns: new[] { "TenantId", "SubmissionId" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_ForecastLines_SubmissionId_OpportunityId",
+                schema: "sales", table: "ForecastLines",
+                columns: new[] { "SubmissionId", "OpportunityId" }, unique: true);
         }
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.DropTable(
-                name: "ForecastLines",
-                schema: "sales");
-
-            migrationBuilder.DropTable(
-                name: "ForecastPeriods",
-                schema: "sales");
-
-            migrationBuilder.DropTable(
-                name: "ForecastSubmissions",
-                schema: "sales");
+            migrationBuilder.DropTable(name: "ForecastLines", schema: "sales");
+            migrationBuilder.DropTable(name: "ForecastSubmissions", schema: "sales");
+            migrationBuilder.DropTable(name: "ForecastPeriods", schema: "sales");
         }
     }
 }
