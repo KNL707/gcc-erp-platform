@@ -70,12 +70,10 @@ internal sealed class CreateOrGetDraftSubmissionHandler(
         if (existing is not null)
             return existing.Id.Value;
 
-        // Unique index is on SubmittedByUserId+Period+BU — if a Submitted row exists, reopen path is separate.
         var submission = ForecastSubmission.CreateDraft(
             tenantId, command.BusinessUnitId, command.PeriodId, command.SubmittedByUserId);
         await submissionRepository.AddAsync(submission, ct);
 
-        // Seed draft lines from open pipeline in BU.
         // FC-2: filter by ExpectedCloseDate in period + OwnerUserId; until then include all open BU entries.
         var open = await db.PipelineEntries.AsNoTracking()
             .Where(x => EF.Property<Guid>(x, "TenantId") == command.TenantId
@@ -153,8 +151,7 @@ internal sealed class SubmitForecastHandler(
     SalesDbContext db,
     ICurrencyConverter currencyConverter,
     IExchangeRateRepository rateRepository,
-    ITenantReportingCurrencyRepository reportingCurrencyRepository,
-    ITerritoryAccountAssignmentRepository assignmentRepository)
+    ITenantReportingCurrencyRepository reportingCurrencyRepository)
     : ICommandHandler<SubmitForecastCommand>
 {
     public async Task<Unit> Handle(SubmitForecastCommand command, CancellationToken ct)
@@ -196,7 +193,6 @@ internal sealed class SubmitForecastHandler(
 
             if (entry?.EstimatedValue is decimal val && reportingCode is not null)
             {
-                // Without FC-2 Currency column, treat amount as already reporting currency.
                 currency = reportingCode;
                 try
                 {
@@ -212,7 +208,7 @@ internal sealed class SubmitForecastHandler(
                 }
             }
 
-            // Territory: need AccountId on pipeline — not available pre-FC-2; leave null.
+            // Territory/owner/close date need FC-2 pipeline fields.
             Guid? territoryId = null;
 
             line.CaptureSnapshot(
