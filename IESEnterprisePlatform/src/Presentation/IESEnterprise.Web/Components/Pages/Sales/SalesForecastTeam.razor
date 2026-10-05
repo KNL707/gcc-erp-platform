@@ -2,6 +2,7 @@
 @attribute [Authorize]
 @inherits IESEnterprise.Web.Components.TenantAwareComponentBase
 @using IESEnterprise.Web.Services
+@using IESEnterprise.Web.Components.Shared
 @inject ApiClient Api
 @inject ICurrentUserContext CurrentUser
 @inject NotificationService Notifications
@@ -205,13 +206,26 @@ else
     {
         if (_detail is null) return;
 
-        var reason = await DialogService.Prompt(
-            "Manager override reason (required)", "Override category", "Move to Commit", null);
-        if (string.IsNullOrWhiteSpace(reason)) return;
-
-        var category = await DialogService.Prompt(
-            "New category: Pipeline, BestCase, or Commit", "Category", line.Category, null);
+        var category = await DialogService.OpenAsync<PromptDialog>("Override category",
+            new Dictionary<string, object?>
+            {
+                ["Message"] = "New manager category (e.g. Commit, BestCase, Pipeline, Omitted)",
+                ["Placeholder"] = "Category",
+                ["Initial"] = line.ManagerCategoryOverride ?? line.Category,
+                ["OkText"] = "Next",
+                ["Rows"] = 1
+            }) as string;
         if (string.IsNullOrWhiteSpace(category)) return;
+
+        var reason = await DialogService.OpenAsync<PromptDialog>("Override reason",
+            new Dictionary<string, object?>
+            {
+                ["Message"] = "Why are you overriding this line?",
+                ["Placeholder"] = "Reason",
+                ["OkText"] = "Save",
+                ["Rows"] = 3
+            }) as string;
+        if (string.IsNullOrWhiteSpace(reason)) return;
 
         try
         {
@@ -226,7 +240,7 @@ else
 
             Notifications.Notify(NotificationSeverity.Success, "Overridden", "Manager category saved.");
             await OpenDetailAsync(_detail.SubmissionId);
-            if (_periodId is Guid pid)
+            if (_periodId is not null)
                 await LoadSummaryAsync();
         }
         catch (Exception ex)
