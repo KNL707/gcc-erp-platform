@@ -40,6 +40,10 @@ public sealed class SalesDbContext : DbContext
     public DbSet<ExchangeRate> ExchangeRates => Set<ExchangeRate>();
     public DbSet<TenantReportingCurrency> TenantReportingCurrencies => Set<TenantReportingCurrency>();
 
+    // FC-5
+    public DbSet<TerritoryAccountAssignment> TerritoryAccountAssignments => Set<TerritoryAccountAssignment>();
+    public DbSet<SalesQuota> SalesQuotas => Set<SalesQuota>();
+
     public SalesDbContext(
         DbContextOptions<SalesDbContext> options,
         ITenantSchemaResolver schemaResolver)
@@ -80,6 +84,10 @@ public sealed class SalesDbContext : DbContext
         // FC-4
         modelBuilder.ApplyConfiguration(new ExchangeRateConfiguration());
         modelBuilder.ApplyConfiguration(new TenantReportingCurrencyConfiguration());
+
+        // FC-5
+        modelBuilder.ApplyConfiguration(new TerritoryAccountAssignmentConfiguration());
+        modelBuilder.ApplyConfiguration(new SalesQuotaConfiguration());
 
         // No global query filters — removed to prevent IConvertible / Sanitize
         // crash in EF Core 10 when TenantId VO passes through ValueConverter.

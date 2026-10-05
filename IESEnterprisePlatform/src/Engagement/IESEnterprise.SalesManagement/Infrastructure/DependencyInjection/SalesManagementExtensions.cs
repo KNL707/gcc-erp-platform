@@ -88,6 +88,10 @@ public static class SalesManagementExtensions
         services.AddScoped<ITenantReportingCurrencyRepository, SqlServerTenantReportingCurrencyRepository>();
         services.AddSingleton<ICurrencyConverter, CurrencyConverter>();
 
+        // FC-5 — territory account assignment + quotas
+        services.AddScoped<ITerritoryAccountAssignmentRepository, SqlServerTerritoryAccountAssignmentRepository>();
+        services.AddScoped<ISalesQuotaRepository, SqlServerSalesQuotaRepository>();
+
         return services;
     }
 
