@@ -20,7 +20,6 @@ public static class SalesManagementExtensions
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        // ── DbContext ──────────────────────────────────────────────────────────
         services.AddDbContext<SalesDbContext>((sp, opts) =>
         {
             var resolver = sp.GetRequiredService<ITenantConnectionResolver>();
@@ -51,14 +50,11 @@ public static class SalesManagementExtensions
                     sp.GetRequiredService<ILoggerFactory>().CreateLogger<PoolTenantConnectionInterceptor>()));
         });
 
-        // ── Repositories ───────────────────────────────────────────────────────
         services.AddScoped<ISalesMethodRepository, SqlServerSalesMethodRepository>();
         services.AddScoped<ISalesTerritoryRepository, SqlServerSalesTerritoryRepository>();
         services.AddScoped<IQuoteRepository, SqlServerQuoteRepository>();
         services.AddScoped<ISalesPipelineRepository, SqlServerSalesPipelineRepository>();
 
-
-        // CPQ (Session 1) — no IOutboxDispatcher, no cross-context events yet.
         services.AddScoped<IProductRepository, SqlServerProductRepository>();
         services.AddScoped<IProductFamilyRepository, SqlServerProductFamilyRepository>();
         services.AddScoped<IProductBundleRepository, SqlServerProductBundleRepository>();
@@ -79,34 +75,30 @@ public static class SalesManagementExtensions
         services.AddScoped<IProductBundleLookupRepository, SqlServerProductBundleLookupRepository>();
         services.AddScoped<IUnitOfMeasureRepository, SqlServerUnitOfMeasureRepository>();
 
-        // FC-3 — stage probability configuration
         services.AddScoped<IStageProbabilityConfigRepository, SqlServerStageProbabilityConfigRepository>();
         services.AddScoped<IStageProbabilityResolver, StageProbabilityResolver>();
 
-        // FC-4 — currency & exchange rates
         services.AddScoped<IExchangeRateRepository, SqlServerExchangeRateRepository>();
         services.AddScoped<ITenantReportingCurrencyRepository, SqlServerTenantReportingCurrencyRepository>();
         services.AddSingleton<ICurrencyConverter, CurrencyConverter>();
 
-        // FC-5 — territory account assignment + quotas
         services.AddScoped<ITerritoryAccountAssignmentRepository, SqlServerTerritoryAccountAssignmentRepository>();
         services.AddScoped<ISalesQuotaRepository, SqlServerSalesQuotaRepository>();
+
+        // FC-6 — forecast aggregate
+        services.AddScoped<IForecastPeriodRepository, SqlServerForecastPeriodRepository>();
+        services.AddScoped<IForecastSubmissionRepository, SqlServerForecastSubmissionRepository>();
+        services.AddScoped<IForecastLineRepository, SqlServerForecastLineRepository>();
 
         return services;
     }
 
-
-    /// <summary>
-    /// Registers the Sales MassTransit consumers into the bus configurator.
-    /// Called from Api/Program.cs inside AddMassTransit.
-    /// </summary>
     public static IBusRegistrationConfigurator AddSalesManagementConsumers(
         this IBusRegistrationConfigurator configurator)
     {
         configurator.AddConsumer<LeadConvertedConsumer>();
         configurator.AddConsumer<OpportunityWonConsumer>();
         configurator.AddConsumer<OpportunityStageAdvancedConsumer>();
-        // FC-0 — pipeline integrity
         configurator.AddConsumer<OpportunityLostConsumer>();
         configurator.AddConsumer<OpportunityCreatedConsumer>();
         configurator.AddConsumer<OpportunityReassignedConsumer>();
