@@ -24,7 +24,10 @@ public sealed record PipelineEntryDto(
     bool IsWon,
     bool IsLost,
     int? ReadinessScore = null,
-    string? PurchaseLikelihood = null);
+    string? PurchaseLikelihood = null,
+    string? OpportunityName = null,
+    string? AccountName = null,
+    decimal? ProbabilityPercent = null);
 
 public sealed record ForecastDto(
     string Stage,
@@ -75,7 +78,7 @@ public sealed record SalesMethodSummaryDto(
     int StageCount);
 
 public sealed record SalesTerritoryDto(
-    Guid TerritoryId,
+    Guid Id,
     string Name,
     string Type,
     bool IsActive,
@@ -301,19 +304,21 @@ internal sealed class GetPipelineQueryHandler(SalesDbContext db)
                 SELECT
                     Id,
                     OpportunityId,
-                    CurrentStage                                                          AS Stage,
+                    CurrentStage AS Stage,
                     EstimatedValue,
-                    CAST(EstimatedValue * ProbabilityPercent / 100.0 AS decimal(18,4))   AS WeightedValue,
-                    CAST(CASE WHEN IsWon = 0 AND IsLost = 0 THEN 1 ELSE 0 END AS bit)   AS IsOpen,
+                    CAST(EstimatedValue * ProbabilityPercent / 100.0 AS decimal(18,4)) AS WeightedValue,
+                    CAST(CASE WHEN IsWon = 0 AND IsLost = 0 THEN 1 ELSE 0 END AS bit) AS IsOpen,
                     IsWon,
                     IsLost,
                     ReadinessScore,
-                    PurchaseLikelihood
+                    PurchaseLikelihood,
+                    OpportunityName,
+                    AccountName,
+                    ProbabilityPercent
                 FROM [sales].[SalesPipelineEntries]
-                WHERE TenantId       = {tenantId}
+                WHERE TenantId = {tenantId}
                   AND BusinessUnitId = {businessUnitId}
-                  AND IsWon  = 0
-                  AND IsLost = 0
+                  AND IsWon = 0 AND IsLost = 0
                 ORDER BY CurrentStage, EstimatedValue DESC
                 """)
             .ToListAsync(ct);
