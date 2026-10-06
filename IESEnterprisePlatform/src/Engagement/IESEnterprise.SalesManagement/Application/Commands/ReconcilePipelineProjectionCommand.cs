@@ -1,6 +1,6 @@
+using IESEnterprise.CustomerRelationship.Application.Queries;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using IESEnterprise.SalesManagement.Domain.Aggregates;
-using IESEnterprise.SalesManagement.Domain.Ports.Repositories;
 using IESEnterprise.SalesManagement.Infrastructure.Persistence;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -9,32 +9,11 @@ namespace IESEnterprise.SalesManagement.Application.Commands;
 
 /// <summary>
 /// FC-2 — repair SalesPipelineEntry from CRM reconcile rows (no cross-schema joins).
-/// CRM supplies rows via MediatR query implemented in CRM assembly.
+/// CRM supplies rows via SystemListOpportunitiesForReconcileQuery.
 /// </summary>
 public sealed record ReconcilePipelineProjectionCommand(
     Guid TenantId,
     Guid? BusinessUnitId = null) : IRequest<PipelineDriftReport>;
-
-public sealed record CrmOpportunityReconcileRow(
-    Guid OpportunityId,
-    Guid AccountId,
-    Guid BusinessUnitId,
-    string Title,
-    string AccountName,
-    string Status,
-    decimal EstimatedValue,
-    string? Currency,
-    DateTimeOffset? ExpectedCloseDate,
-    Guid? AssignedToUserId,
-    string? AssignedToName,
-    DateTimeOffset? ClosedAt,
-    decimal? ValueAtClose,
-    string? CurrencyAtClose);
-
-/// <summary>Implemented in CRM; Sales only depends on the request type + MediatR.</summary>
-public sealed record SystemListOpportunitiesForReconcileQuery(
-    Guid TenantId,
-    Guid? BusinessUnitId) : IRequest<IReadOnlyList<CrmOpportunityReconcileRow>>;
 
 public sealed record PipelineDriftReport(
     int Compared,
@@ -57,7 +36,7 @@ internal sealed class ReconcilePipelineProjectionHandler(
             new SystemListOpportunitiesForReconcileQuery(cmd.TenantId, cmd.BusinessUnitId), ct);
 
         var tenantGuid = cmd.TenantId;
-        var entries = await db.PipelineEntries
+        var entries = await db.Set<SalesPipelineEntry>()
             .Where(x => EF.Property<Guid>(x, "TenantId") == tenantGuid)
             .ToListAsync(ct);
 
@@ -84,7 +63,11 @@ internal sealed class ReconcilePipelineProjectionHandler(
                     row.BusinessUnitId,
                     row.AccountName,
                     row.Title,
-                    row.EstimatedValue);
+                    row.EstimatedValue,
+                    currency: row.Currency,
+                    expectedCloseDate: row.ExpectedCloseDate,
+                    ownerUserId: row.AssignedToUserId,
+                    ownerName: row.AssignedToName);
 
                 entry.ReconcileFromCrm(
                     row.Title, row.AccountName, row.AccountId, row.BusinessUnitId,
@@ -92,7 +75,7 @@ internal sealed class ReconcilePipelineProjectionHandler(
                     row.AssignedToUserId, row.AssignedToName,
                     isWon, isLost, row.ClosedAt, row.ValueAtClose, row.CurrencyAtClose);
 
-                db.PipelineEntries.Add(entry);
+                db.Set<SalesPipelineEntry>().Add(entry);
                 created++;
                 continue;
             }
