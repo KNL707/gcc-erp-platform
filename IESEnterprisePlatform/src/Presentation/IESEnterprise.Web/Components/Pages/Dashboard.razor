@@ -182,7 +182,11 @@ else
                         </RadzenStack>
                     </HeaderTemplate>
                     <ChildContent>
-                        <RadzenText TextStyle="TextStyle.H4" class="kpi-value-lg rz-mb-0">@_openDealCount</RadzenText>
+                        <RadzenStack Gap="0.25rem">
+                            <RadzenText TextStyle="TextStyle.H4" class="kpi-value-lg rz-mb-0">@_openDealCount</RadzenText>
+                            <DashboardPipelineSourceNote OpenDealCount="@_openDealCount"
+                                                        ProjectionOpenCount="@_projectionOpenCount" />
+                        </RadzenStack>                    
                     </ChildContent>
                 </RadzenTileLayoutItem>
 
@@ -1257,6 +1261,7 @@ else
     private List<ActivityDto> UpcomingTasks =>
         _myOpenTasks.Where(t => t.DueAt.HasValue && t.DueAt.Value.Date > DateTimeOffset.UtcNow.Date).ToList();
 
+    private int? _projectionOpenCount;
 
 
     private void OpenDashboardAssistant()
@@ -1679,6 +1684,22 @@ else
             var openOpps = opportunities.Where(o => !ClosedStatuses.Contains(o.Status)).ToList();
 
             _openDealCount     = openOpps.Count;
+            try
+            {
+                if (buId != Guid.Empty)
+                {
+                    var proj = await Api.GetPipelineAsync(tenantId, buId);
+                    _projectionOpenCount = proj?.Count(p => p.IsOpen) ?? 0;
+                }
+                else
+                {
+                    _projectionOpenCount = null;
+                }
+            }
+            catch
+            {
+                _projectionOpenCount = null;
+            }
             _openPipelineValue = openOpps.Sum(o => o.EstimatedValue ?? 0m);
             _wonValue          = opportunities
                 .Where(o => string.Equals(o.Status, WonStatus, StringComparison.OrdinalIgnoreCase))
