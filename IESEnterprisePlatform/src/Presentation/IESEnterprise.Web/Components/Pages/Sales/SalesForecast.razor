@@ -5,14 +5,11 @@
 @inject ApiClient Api
 @inject ICurrentUserContext CurrentUser
 @inject NotificationService Notifications
+@inject NavigationManager Nav
 
 <PageTitle>Sales Forecast</PageTitle>
 
-@if (!_initialised)
-{
-    <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate" Size="ProgressBarCircularSize.Small" class="rz-m-4" />
-}
-else if (!_isAuthorized)
+@if (!_isAuthorized)
 {
     <RadzenStack Gap="1rem" class="rz-p-4" AlignItems="AlignItems.Center">
         <RadzenIcon Icon="lock" Style="font-size:2rem; color:var(--rz-text-disabled-color);" />
@@ -53,27 +50,20 @@ else
                               Disabled="@(_loading || _busy)" Click="@EnsureDraftAsync" />
                 @if (_submissionId is not null && _canConfigure)
                 {
-                    @if (IsEditable)
-                    {
-                        <RadzenButton Text="Submit" Icon="send" ButtonStyle="ButtonStyle.Success" Size="ButtonSize.Small"
-                                      Disabled="@_busy" Click="@SubmitAsync" />
-                    }
-                    else
-                    {
-                        <RadzenButton Text="Reopen" Icon="lock_open" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
-                                      Disabled="@_busy" Click="@ReopenAsync" />
-                    }
+                    <RadzenButton Text="Submit" Icon="send" ButtonStyle="ButtonStyle.Success" Size="ButtonSize.Small"
+                                  Disabled="@_busy" Click="@SubmitAsync" />
+                    <RadzenButton Text="Reopen" Icon="lock_open" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                                  Disabled="@_busy" Click="@ReopenAsync" />
                 }
             </RadzenStack>
             @if (_submissionId is not null)
             {
                 <RadzenText TextStyle="TextStyle.Caption" class="rz-mt-2 rz-color-secondary">
-                    Period @PeriodStart.ToString("yyyy-MM-dd") – @PeriodEnd.ToString("yyyy-MM-dd") · Status @_submissionStatus · Submission @_submissionId
+                    Submission @_submissionId · Status @_submissionStatus · Period @_periodId
                 </RadzenText>
             }
         </RadzenCard>
 
-        @* KPI strip *@
         <RadzenRow Gap="1rem">
             <RadzenColumn Size="3">
                 <RadzenCard><RadzenText TextStyle="TextStyle.Caption">Commit</RadzenText>
@@ -112,7 +102,7 @@ else
                     <RadzenDataGridColumn TItem="ForecastLineUi" Title="Category" Width="10rem">
                         <Template Context="row">
                             <RadzenDropDown @bind-Value="row.Category" Data="@_categories" Style="width:100%"
-                                            Disabled="@(!_canConfigure || _busy || !IsEditable)"
+                                            Disabled="@(!_canConfigure || _busy)"
                                             Change="@(async args => await OnCategoryChangedAsync(row))" />
                         </Template>
                     </RadzenDataGridColumn>
@@ -123,12 +113,9 @@ else
 }
 
 @code {
-    // NOTE: ActiveBusinessUnitId is NOT declared here. TenantAwareComponentBase already
-    // declares the cascading parameter; redeclaring it crashes the component. Use BusinessUnitId.
+    // Do NOT declare ActiveBusinessUnitId here — TenantAwareComponentBase already has
+    // [CascadingParameter(Name = "ActiveBusinessUnitId")]. Use BusinessUnitId instead.
 
-    [Inject] private NavigationManager Nav { get; set; } = default!;
-
-    private bool _initialised;
     private bool _loading;
     private bool _busy;
     private bool _isAuthorized;
@@ -147,36 +134,15 @@ else
 
     private decimal _kpiCommit, _kpiBest, _kpiPipeline, _kpiWeighted;
 
-    private bool IsEditable => _submissionStatus is "Draft" or "Reopened";
-
-    // Runs on first load AND on every active-BU change (base class).
     protected override async Task OnTenantLoadAsync()
     {
         await ((BlazorCurrentUserContext)CurrentUser).InitialiseAsync();
         _canConfigure = CurrentUser.HasPermission("Forecast:Configure") || CurrentUser.HasPermission("*:*");
         _isAuthorized = _canConfigure || CurrentUser.HasPermission("Forecast:Read") || CurrentUser.HasPermission("*:*");
-        _initialised = true;
-
-        // Drop state that belonged to the previous business unit.
-        _lines = new();
-        _periodId = null;
-        _submissionId = null;
-        _submissionStatus = "—";
         _loading = false;
-        RecomputeKpis();
     }
 
-    // Normalised to the first day of the month / quarter so periods never overlap.
-    private DateOnly PeriodStart
-    {
-        get
-        {
-            var d = DateOnly.FromDateTime(_periodStartUi ?? DateTime.UtcNow);
-            return _periodType == "Quarter"
-                ? new DateOnly(d.Year, ((d.Month - 1) / 3) * 3 + 1, 1)
-                : new DateOnly(d.Year, d.Month, 1);
-        }
-    }
+    private DateOnly PeriodStart => DateOnly.FromDateTime(_periodStartUi ?? DateTime.UtcNow);
 
     private DateOnly PeriodEnd =>
         _periodType == "Quarter"
@@ -191,13 +157,6 @@ else
             return;
         }
 
-        // Drafts are keyed by submitter; a random fallback id would create a new draft on every click.
-        if (CurrentUser.UserId == Guid.Empty)
-        {
-            Notifications.Notify(NotificationSeverity.Error, "User", "Your user id isn't available. Sign out and sign in again.");
-            return;
-        }
-
         _busy = true;
         try
         {
@@ -208,8 +167,9 @@ else
             if (_periodId is null || _periodId == Guid.Empty)
                 throw new InvalidOperationException("Period was not created.");
 
+            var userId = CurrentUser.UserId == Guid.Empty ? Guid.NewGuid() : CurrentUser.UserId;
             var draft = await Api.CreateOrGetDraftSubmissionAsync(new CreateDraftSubmissionRequest(
-                TenantId, BusinessUnitId, _periodId.Value, CurrentUser.UserId));
+                TenantId, BusinessUnitId, _periodId.Value, userId));
 
             _submissionId = draft?.SubmissionId;
 
@@ -230,7 +190,6 @@ else
         _loading = true;
         try
         {
-            // TODO: confirm this endpoint is period-scoped; it takes no period argument.
             var open = await Api.GetOpenPipelineForPeriodAsync(TenantId, BusinessUnitId);
             var openList = (open ?? Array.Empty<OpenPipelineLineDto>()).ToList();
 
@@ -243,19 +202,14 @@ else
                          ?? new Dictionary<Guid, string>();
             }
 
-            _lines = openList.Select(o =>
+            _lines = openList.Select(o => new ForecastLineUi
             {
-                var cat = catMap != null && catMap.TryGetValue(o.OpportunityId, out var c) ? c : "Pipeline";
-                return new ForecastLineUi
-                {
-                    OpportunityId = o.OpportunityId,
-                    OpportunityName = o.OpportunityName,
-                    CurrentStage = o.CurrentStage,
-                    EstimatedValue = o.EstimatedValue ?? 0m,
-                    ProbabilityPercent = o.ProbabilityPercent ?? 0m,
-                    Category = cat,
-                    SavedCategory = cat
-                };
+                OpportunityId = o.OpportunityId,
+                OpportunityName = o.OpportunityName,
+                CurrentStage = o.CurrentStage,
+                EstimatedValue = o.EstimatedValue ?? 0m,
+                ProbabilityPercent = o.ProbabilityPercent ?? 0m,
+                Category = catMap != null && catMap.TryGetValue(o.OpportunityId, out var c) ? c : "Pipeline"
             }).ToList();
 
             RecomputeKpis();
@@ -264,7 +218,6 @@ else
         {
             Notifications.Notify(NotificationSeverity.Error, "Load failed", ex.Message);
             _lines = new();
-            RecomputeKpis();
         }
         finally
         {
@@ -282,23 +235,21 @@ else
 
     private async Task OnCategoryChangedAsync(ForecastLineUi row)
     {
-        if (_submissionId is null || !_canConfigure || !IsEditable) return;
+        if (_submissionId is null || !_canConfigure) return;
         _busy = true;
         try
         {
             await Api.SetForecastLineCategoryAsync(
                 _submissionId.Value, row.OpportunityId,
                 new SetForecastLineCategoryRequest(TenantId, row.Category));
-            row.SavedCategory = row.Category;
+            RecomputeKpis();
         }
         catch (Exception ex)
         {
-            row.Category = row.SavedCategory;   // revert the UI to what the server has
             Notifications.Notify(NotificationSeverity.Error, "Category save failed", ex.Message);
         }
         finally
         {
-            RecomputeKpis();
             _busy = false;
         }
     }
@@ -345,6 +296,5 @@ else
         public decimal EstimatedValue { get; set; }
         public decimal ProbabilityPercent { get; set; }
         public string Category { get; set; } = "Pipeline";
-        public string SavedCategory { get; set; } = "Pipeline";
     }
 }

@@ -2,11 +2,10 @@
 @attribute [Authorize]
 @inherits IESEnterprise.Web.Components.TenantAwareComponentBase
 @using IESEnterprise.Web.Services
-@using IESEnterprise.Web.Components.Shared
 @inject ApiClient Api
 @inject ICurrentUserContext CurrentUser
 @inject NotificationService Notifications
-@inject DialogService DialogService
+@inject NavigationManager Nav
 
 <PageTitle>Team forecast</PageTitle>
 
@@ -86,9 +85,19 @@ else
                 <RadzenText TextStyle="TextStyle.Subtitle1">Submission history</RadzenText>
                 <RadzenDataGrid Data="@_history" TItem="ForecastHistoryItemDto" Density="Density.Compact">
                     <Columns>
-                        <RadzenDataGridColumn TItem="ForecastHistoryItemDto" Property="SubmissionId" Title="Submission" />
+                        <RadzenDataGridColumn TItem="ForecastHistoryItemDto" Title="Submission">
+                            <Template Context="h">
+                                <RadzenStack Gap="0">
+                                    <RadzenText TextStyle="TextStyle.Body2" class="rz-mb-0">
+                                        @h.Status · @h.LineCount lines
+                                    </RadzenText>
+                                    <RadzenText TextStyle="TextStyle.Caption" class="rz-color-secondary rz-mb-0">
+                                        @(h.SubmittedAt?.ToString("dd MMM yyyy HH:mm") ?? "Not submitted yet")
+                                    </RadzenText>
+                                </RadzenStack>
+                            </Template>
+                        </RadzenDataGridColumn>
                         <RadzenDataGridColumn TItem="ForecastHistoryItemDto" Property="Status" Title="Status" Width="8rem" />
-                        <RadzenDataGridColumn TItem="ForecastHistoryItemDto" Property="SubmittedAt" Title="Submitted" Width="12rem" />
                         <RadzenDataGridColumn TItem="ForecastHistoryItemDto" Property="LineCount" Title="Lines" Width="5rem" />
                         <RadzenDataGridColumn TItem="ForecastHistoryItemDto" Title="" Width="8rem">
                             <Template Context="h">
@@ -104,20 +113,52 @@ else
         @if (_detail is not null)
         {
             <RadzenCard>
-                <RadzenText TextStyle="TextStyle.Subtitle1">Submission detail (@_detail.Status)</RadzenText>
+                <RadzenText TextStyle="TextStyle.Subtitle1">
+                    Submission detail — @_detail.Status
+                    @if (_detail.SubmittedAt is not null)
+                    {
+                        <span class="rz-color-secondary"> · @_detail.SubmittedAt.Value.ToString("dd MMM yyyy HH:mm")</span>
+                    }
+                </RadzenText>
+
+                @if (_canOverride && _overrideLine is not null)
+                {
+                    <RadzenStack Orientation="Orientation.Horizontal" Gap="0.75rem" AlignItems="AlignItems.End" class="rz-mb-3" Wrap="FlexWrap.Wrap">
+                        <RadzenStack Gap="0.25rem">
+                            <RadzenLabel>Category</RadzenLabel>
+                            <RadzenDropDown @bind-Value="_overrideCategory" Data="@_categories" Style="width:10rem" />
+                        </RadzenStack>
+                        <RadzenStack Gap="0.25rem" Style="min-width:16rem">
+                            <RadzenLabel>Reason (required)</RadzenLabel>
+                            <RadzenTextBox @bind-Value="_overrideReason" Style="width:100%" />
+                        </RadzenStack>
+                        <RadzenButton Text="Save override" ButtonStyle="ButtonStyle.Warning" Size="ButtonSize.Small"
+                                      Disabled="@_busy" Click="@SaveOverrideAsync" />
+                        <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                                      Click="@(() => _overrideLine = null)" />
+                    </RadzenStack>
+                }
+
                 <RadzenDataGrid Data="@_detail.Lines" TItem="ForecastLineDetailDto" Density="Density.Compact">
                     <Columns>
-                        <RadzenDataGridColumn TItem="ForecastLineDetailDto" Property="OpportunityId" Title="Opportunity" />
+                        <RadzenDataGridColumn TItem="ForecastLineDetailDto" Title="Opportunity">
+                            <Template Context="line">
+                                @(string.IsNullOrWhiteSpace(line.StageAtSubmit)
+                                    ? ShortGuid(line.OpportunityId)
+                                    : $"{line.StageAtSubmit} · {ShortGuid(line.OpportunityId)}")
+                            </Template>
+                        </RadzenDataGridColumn>
                         <RadzenDataGridColumn TItem="ForecastLineDetailDto" Property="Category" Title="Category" Width="8rem" />
                         <RadzenDataGridColumn TItem="ForecastLineDetailDto" Property="ManagerCategoryOverride" Title="Override" Width="8rem" />
                         <RadzenDataGridColumn TItem="ForecastLineDetailDto" Property="StageAtSubmit" Title="Stage" Width="8rem" />
+                        <RadzenDataGridColumn TItem="ForecastLineDetailDto" Property="ProbabilityAtSubmit" Title="Prob %" Width="6rem" TextAlign="TextAlign.Right" />
                         <RadzenDataGridColumn TItem="ForecastLineDetailDto" Property="ReportingAmountAtSubmit" Title="Reporting amt" TextAlign="TextAlign.Right" />
                         <RadzenDataGridColumn TItem="ForecastLineDetailDto" Title="" Width="9rem">
                             <Template Context="line">
                                 @if (_canOverride)
                                 {
                                     <RadzenButton Text="Override" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Warning"
-                                                  Click="@(async () => await OverrideAsync(line))" />
+                                                  Click="@(() => BeginOverride(line))" />
                                 }
                             </Template>
                         </RadzenDataGridColumn>
@@ -129,14 +170,14 @@ else
 }
 
 @code {
-    [Inject] private NavigationManager Nav { get; set; } = default!;
-
     private bool _loading;
+    private bool _busy;
     private bool _isAuthorized;
     private bool _canOverride;
 
     private string _periodType = "Month";
     private readonly string[] _periodTypes = ["Month", "Quarter"];
+    private readonly string[] _categories = ["Pipeline", "BestCase", "Commit"];
     private DateTime? _periodStartUi = new DateTime(DateTime.UtcNow.Year, DateTime.UtcNow.Month, 1);
 
     private List<ForecastGroupSummaryDto> _groups = new();
@@ -144,6 +185,10 @@ else
     private ForecastDataQualityDto? _dataQuality;
     private ForecastDetailDto? _detail;
     private Guid? _periodId;
+
+    private ForecastLineDetailDto? _overrideLine;
+    private string _overrideCategory = "Commit";
+    private string _overrideReason = "";
 
     protected override async Task OnTenantLoadAsync()
     {
@@ -165,6 +210,7 @@ else
     {
         _loading = true;
         _detail = null;
+        _overrideLine = null;
         try
         {
             var period = await Api.EnsureForecastPeriodAsync(new EnsureForecastPeriodRequest(
@@ -195,6 +241,7 @@ else
         try
         {
             _detail = await Api.GetForecastDetailAsync(TenantId, submissionId);
+            _overrideLine = null;
         }
         catch (Exception ex)
         {
@@ -202,44 +249,38 @@ else
         }
     }
 
-    private async Task OverrideAsync(ForecastLineDetailDto line)
+    private void BeginOverride(ForecastLineDetailDto line)
     {
-        if (_detail is null) return;
+        _overrideLine = line;
+        _overrideCategory = string.IsNullOrWhiteSpace(line.Category) ? "Commit" : line.Category;
+        _overrideReason = "";
+    }
 
-        var category = await DialogService.OpenAsync<PromptDialog>("Override category",
-            new Dictionary<string, object?>
-            {
-                ["Message"] = "New manager category (e.g. Commit, BestCase, Pipeline, Omitted)",
-                ["Placeholder"] = "Category",
-                ["Initial"] = line.ManagerCategoryOverride ?? line.Category,
-                ["OkText"] = "Next",
-                ["Rows"] = 1
-            }) as string;
-        if (string.IsNullOrWhiteSpace(category)) return;
+    private async Task SaveOverrideAsync()
+    {
+        if (_detail is null || _overrideLine is null) return;
+        if (string.IsNullOrWhiteSpace(_overrideReason))
+        {
+            Notifications.Notify(NotificationSeverity.Warning, "Reason required", "Enter a manager override reason.");
+            return;
+        }
 
-        var reason = await DialogService.OpenAsync<PromptDialog>("Override reason",
-            new Dictionary<string, object?>
-            {
-                ["Message"] = "Why are you overriding this line?",
-                ["Placeholder"] = "Reason",
-                ["OkText"] = "Save",
-                ["Rows"] = 3
-            }) as string;
-        if (string.IsNullOrWhiteSpace(reason)) return;
-
+        _busy = true;
         try
         {
             await Api.OverrideForecastLineCategoryAsync(
                 _detail.SubmissionId,
-                line.OpportunityId,
+                _overrideLine.OpportunityId,
                 new OverrideForecastLineCategoryRequest(
                     TenantId,
-                    category.Trim(),
+                    _overrideCategory.Trim(),
                     CurrentUser.UserId == Guid.Empty ? Guid.NewGuid() : CurrentUser.UserId,
-                    reason.Trim()));
+                    _overrideReason.Trim()));
 
             Notifications.Notify(NotificationSeverity.Success, "Overridden", "Manager category saved.");
-            await OpenDetailAsync(_detail.SubmissionId);
+            var sid = _detail.SubmissionId;
+            _overrideLine = null;
+            await OpenDetailAsync(sid);
             if (_periodId is not null)
                 await LoadSummaryAsync();
         }
@@ -247,5 +288,12 @@ else
         {
             Notifications.Notify(NotificationSeverity.Error, "Override failed", ex.Message);
         }
+        finally { _busy = false; }
+    }
+
+    private static string ShortGuid(Guid id)
+    {
+        var s = id.ToString("D");
+        return s.Length > 13 ? s[..8] + "…" : s;
     }
 }
