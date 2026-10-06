@@ -48,6 +48,22 @@ public sealed partial class ApiClient
             $"/api/sales/forecast/submissions/{submissionId}/lines/{opportunityId}/category",
             new SetLineCategoryBody(tenantId, category), ct);
 
+    // Overload used by some razor screens with request object
+    public Task SetForecastLineCategoryAsync(
+        Guid submissionId,
+        Guid opportunityId,
+        SetForecastLineCategoryRequest request,
+        CancellationToken ct = default) =>
+        PutAsync(
+            $"/api/sales/forecast/submissions/{submissionId}/lines/{opportunityId}/category",
+            request, ct);
+
+    public Task SubmitForecastAsync(Guid submissionId, TenantOnlyRequest request, CancellationToken ct = default) =>
+        PostAsync($"/api/sales/forecast/submissions/{submissionId}/submit", request, ct);
+
+    public Task ReopenForecastAsync(Guid submissionId, TenantOnlyRequest request, CancellationToken ct = default) =>
+        PostAsync($"/api/sales/forecast/submissions/{submissionId}/reopen", request, ct);
+
     // ── Forecast reads ───────────────────────────────────────────────────────
 
     public Task<ForecastSummaryDto?> GetForecastSummaryAsync(
@@ -76,11 +92,11 @@ public sealed partial class ApiClient
     public Task<IReadOnlyList<TerritoryAccountAssignmentDto>?> ListTerritoryAccountAssignmentsAsync(
         Guid tenantId, Guid territoryId, CancellationToken ct = default) =>
         GetAsync<IReadOnlyList<TerritoryAccountAssignmentDto>>(
-            $"/api/sales/territories/{territoryId}/account-assignments?tenantId={tenantId}", ct);
+            $"/api/sales/territories/{territoryId}/accounts?tenantId={tenantId}", ct);
 
     public Task EndTerritoryAccountAssignmentAsync(
         Guid assignmentId, EndTerritoryAssignmentRequest request, CancellationToken ct = default) =>
-        PutAsync($"/api/sales/territory-account-assignments/{assignmentId}/end", request, ct);
+        PutAsync($"/api/sales/territory-assignments/{assignmentId}/end", request, ct);
 }
 
 // ── Request / response types ─────────────────────────────────────────────────
@@ -90,12 +106,14 @@ public sealed record TenantOnlyBody(Guid TenantId);
 public sealed record EnsureForecastPeriodRequest(
     Guid TenantId, string PeriodType, DateOnly Start, DateOnly End);
 
-public sealed record EnsureForecastPeriodResult(Guid PeriodId);
+public sealed record EnsureForecastPeriodResult(
+    [property: System.Text.Json.Serialization.JsonPropertyName("periodId")] Guid PeriodId);
 
 public sealed record CreateDraftSubmissionRequest(
     Guid TenantId, Guid BusinessUnitId, Guid PeriodId, Guid SubmittedByUserId);
 
-public sealed record CreateDraftSubmissionResult(Guid SubmissionId);
+public sealed record CreateDraftSubmissionResult(
+    [property: System.Text.Json.Serialization.JsonPropertyName("submissionId")] Guid SubmissionId);
 
 public sealed record SetLineCategoryBody(Guid TenantId, string Category);
 
@@ -173,6 +191,8 @@ public sealed record TerritoryAccountAssignmentDto(
     DateOnly EffectiveFrom,
     DateOnly? EffectiveTo);
 
+// 3-arg — matches TerritoryAccountsPanel + API EndTerritoryAssignmentApiRequest
 public sealed record EndTerritoryAssignmentRequest(
     Guid TenantId,
-    DateOnly EffectiveTo);
+    DateOnly EffectiveTo,
+    Guid? UpdatedByUserId = null);
