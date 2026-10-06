@@ -20,7 +20,6 @@
                       Click="@(() => Nav.NavigateTo("/sales/forecast/team"))" />
     </RadzenStack>
 
-    @* KPI strip — top of page *@
     <RadzenRow Gap="1rem">
         <RadzenColumn Size="4">
             <RadzenCard>
@@ -56,11 +55,15 @@
     }
     else
     {
-        <RadzenDataGrid Data="@_entries" TItem="PipelineEntryDto"
-                        AllowSorting="true" AllowFiltering="true" AllowPaging="true" PageSize="25"
-                        FilterMode="FilterMode.Simple" Density="Density.Compact"
+        <RadzenDataGrid TItem="PipelineEntryDto"
+                        Data="@_entries"
+                        AllowSorting="true"
+                        AllowFiltering="true"
+                        AllowPaging="true"
+                        PageSize="25"
+                        FilterMode="FilterMode.Simple"
+                        Density="Density.Compact"
                         GridLines="DataGridGridLines.Horizontal"
-                        GroupColumn="Stage"
                         class="rz-shadow-0">
             <Columns>
                 <RadzenDataGridColumn TItem="PipelineEntryDto" Property="Stage" Title="Stage" Width="9rem" />
@@ -78,7 +81,9 @@
                     </Template>
                 </RadzenDataGridColumn>
                 <RadzenDataGridColumn TItem="PipelineEntryDto" Property="EstimatedValue" Title="Est. value" Width="8rem" TextAlign="TextAlign.Right">
-                    <Template Context="e">@(e.EstimatedValue.HasValue ? $"AED {e.EstimatedValue:N0}" : "—")</Template>
+                    <Template Context="e">
+                        @(e.EstimatedValue.HasValue ? $"AED {e.EstimatedValue:N0}" : "—")
+                    </Template>
                 </RadzenDataGridColumn>
                 <RadzenDataGridColumn TItem="PipelineEntryDto" Title="Prob %" Width="5.5rem" TextAlign="TextAlign.Right">
                     <Template Context="e">
@@ -90,30 +95,48 @@
                         {
                             @($"{Math.Round(e.WeightedValue.Value / e.EstimatedValue.Value * 100m, 0)}%")
                         }
-                        else { <span>—</span> }
+                        else
+                        {
+                            <span>—</span>
+                        }
                     </Template>
                 </RadzenDataGridColumn>
                 <RadzenDataGridColumn TItem="PipelineEntryDto" Property="WeightedValue" Title="Weighted" Width="8rem" TextAlign="TextAlign.Right">
-                    <Template Context="e">@(e.WeightedValue.HasValue ? $"AED {e.WeightedValue:N0}" : "—")</Template>
+                    <Template Context="e">
+                        @(e.WeightedValue.HasValue ? $"AED {e.WeightedValue:N0}" : "—")
+                    </Template>
                 </RadzenDataGridColumn>
                 <RadzenDataGridColumn TItem="PipelineEntryDto" Property="ReadinessScore" Title="Readiness" Width="6rem" TextAlign="TextAlign.Right">
-                    <Template Context="e">@(e.ReadinessScore.HasValue ? $"{e.ReadinessScore}%" : "—")</Template>
+                    <Template Context="e">
+                        @(e.ReadinessScore.HasValue ? $"{e.ReadinessScore}%" : "—")
+                    </Template>
                 </RadzenDataGridColumn>
                 <RadzenDataGridColumn TItem="PipelineEntryDto" Property="PurchaseLikelihood" Title="Likelihood" Width="7rem">
-                    <Template Context="e">@(e.PurchaseLikelihood ?? "—")</Template>
+                    <Template Context="e">
+                        @(e.PurchaseLikelihood ?? "—")
+                    </Template>
                 </RadzenDataGridColumn>
                 <RadzenDataGridColumn TItem="PipelineEntryDto" Title="Status" Width="6rem" TextAlign="TextAlign.Center">
                     <Template Context="e">
-                        @if (e.IsWon) { <RadzenBadge BadgeStyle="BadgeStyle.Success" Text="Won" /> }
-                        else if (e.IsLost) { <RadzenBadge BadgeStyle="BadgeStyle.Danger" Text="Lost" /> }
-                        else { <RadzenBadge BadgeStyle="BadgeStyle.Info" Text="Open" /> }
+                        @if (e.IsWon)
+                        {
+                            <RadzenBadge BadgeStyle="BadgeStyle.Success" Text="Won" />
+                        }
+                        else if (e.IsLost)
+                        {
+                            <RadzenBadge BadgeStyle="BadgeStyle.Danger" Text="Lost" />
+                        }
+                        else
+                        {
+                            <RadzenBadge BadgeStyle="BadgeStyle.Info" Text="Open" />
+                        }
                     </Template>
                 </RadzenDataGridColumn>
                 <RadzenDataGridColumn TItem="PipelineEntryDto" Title="" Width="6rem" TextAlign="TextAlign.Center">
                     <Template Context="e">
                         <RadzenButton Icon="open_in_new" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light"
                                       title="Open opportunity"
-                                      Click="@(() => Nav.NavigateTo($"/crm/opportunities"))" />
+                                      Click="@(() => Nav.NavigateTo("/crm/opportunities"))" />
                     </Template>
                 </RadzenDataGridColumn>
             </Columns>
