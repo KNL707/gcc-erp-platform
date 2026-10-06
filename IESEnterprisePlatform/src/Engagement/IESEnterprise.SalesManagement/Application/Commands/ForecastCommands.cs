@@ -76,7 +76,7 @@ internal sealed class CreateOrGetDraftSubmissionHandler(
 
         // FC-2: filter by ExpectedCloseDate in period + OwnerUserId; until then include all open BU entries.
         var open = await db.PipelineEntries.AsNoTracking()
-            .Where(x => EF.Property<Guid>(x, "TenantId") == command.TenantId
+            .Where(x => EF.Property<TenantId>(x, "TenantId") == tenantId
                         && x.BusinessUnitId == command.BusinessUnitId
                         && !x.IsWon && !x.IsLost)
             .Select(x => x.OpportunityId)
@@ -182,7 +182,7 @@ internal sealed class SubmitForecastHandler(
         foreach (var line in lines)
         {
             var entry = await db.PipelineEntries.AsNoTracking()
-                .Where(x => EF.Property<Guid>(x, "TenantId") == command.TenantId
+                .Where(x => EF.Property<TenantId>(x, "TenantId") == tenantId
                             && x.OpportunityId == line.OpportunityId)
                 .FirstOrDefaultAsync(ct);
 

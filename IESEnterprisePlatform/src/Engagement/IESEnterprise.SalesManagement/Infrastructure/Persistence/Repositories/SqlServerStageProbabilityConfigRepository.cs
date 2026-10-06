@@ -5,15 +5,16 @@ using Microsoft.EntityFrameworkCore;
 
 namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Repositories;
 
+// Tenant pattern: EF.Property<TenantId>(x, "TenantId") == tenantId (VO-typed), as in
+// SqlServerSalesRepositories.cs. EF.Property<Guid> on a VO-mapped column crashes with IConvertible.
 internal sealed class SqlServerStageProbabilityConfigRepository(SalesDbContext db)
     : IStageProbabilityConfigRepository
 {
     public async Task<StageProbabilityConfig?> FindAsync(
         TenantId tenantId, Guid? businessUnitId, string stage, CancellationToken ct = default)
     {
-        var tenantGuid = tenantId.Value;
         var q = db.StageProbabilityConfigs.AsQueryable()
-            .Where(x => EF.Property<Guid>(x, "TenantId") == tenantGuid
+            .Where(x => EF.Property<TenantId>(x, "TenantId") == tenantId
                         && x.Stage == stage);
 
         q = businessUnitId is null
@@ -26,9 +27,8 @@ internal sealed class SqlServerStageProbabilityConfigRepository(SalesDbContext d
     public async Task<IReadOnlyList<StageProbabilityConfig>> ListAsync(
         TenantId tenantId, Guid? businessUnitId, CancellationToken ct = default)
     {
-        var tenantGuid = tenantId.Value;
         var q = db.StageProbabilityConfigs.AsQueryable()
-            .Where(x => EF.Property<Guid>(x, "TenantId") == tenantGuid);
+            .Where(x => EF.Property<TenantId>(x, "TenantId") == tenantId);
 
         if (businessUnitId is Guid bu)
             q = q.Where(x => x.BusinessUnitId == null || x.BusinessUnitId == bu);

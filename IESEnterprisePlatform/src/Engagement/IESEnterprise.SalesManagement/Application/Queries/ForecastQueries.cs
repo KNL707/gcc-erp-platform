@@ -95,7 +95,7 @@ internal sealed class GetForecastSummaryHandler(
             tenantId, new ForecastPeriodId(query.PeriodId), ct);
 
         var submissions = await db.ForecastSubmissions.AsNoTracking()
-            .Where(x => EF.Property<Guid>(x, "TenantId") == query.TenantId
+            .Where(x => EF.Property<TenantId>(x, "TenantId") == tenantId
                         && x.PeriodId == query.PeriodId
                         && x.Status == ForecastSubmissionStatus.Submitted)
             .ToListAsync(ct);
@@ -105,7 +105,7 @@ internal sealed class GetForecastSummaryHandler(
         var lines = submissionIds.Count == 0
             ? new List<ForecastLine>()
             : await db.ForecastLines.AsNoTracking()
-                .Where(x => x.TenantId == query.TenantId && submissionIds.Contains(x.SubmissionId))
+                .Where(x => EF.Property<TenantId>(x, "TenantId") == tenantId && submissionIds.Contains(x.SubmissionId))
                 .ToListAsync(ct);
 
         var dq = new ForecastDataQualityDto(
@@ -228,7 +228,7 @@ internal sealed class GetForecastHistoryHandler(SalesDbContext db)
         GetForecastHistoryQuery query, CancellationToken ct)
     {
         var submissions = await db.ForecastSubmissions.AsNoTracking()
-            .Where(x => EF.Property<Guid>(x, "TenantId") == query.TenantId
+            .Where(x => EF.Property<TenantId>(x, "TenantId") == new TenantId(query.TenantId)
                         && x.PeriodId == query.PeriodId)
             .OrderByDescending(x => x.SubmittedAt)
             .ToListAsync(ct);
@@ -261,7 +261,7 @@ internal sealed class GetOpenPipelineForPeriodHandler(SalesDbContext db)
     {
         // FC-2 will filter ExpectedCloseDate within period
         var rows = await db.PipelineEntries.AsNoTracking()
-            .Where(x => EF.Property<Guid>(x, "TenantId") == query.TenantId
+            .Where(x => EF.Property<TenantId>(x, "TenantId") == new TenantId(query.TenantId)
                         && x.BusinessUnitId == query.BusinessUnitId
                         && !x.IsWon && !x.IsLost)
             .Select(x => new OpenPipelineLineDto(

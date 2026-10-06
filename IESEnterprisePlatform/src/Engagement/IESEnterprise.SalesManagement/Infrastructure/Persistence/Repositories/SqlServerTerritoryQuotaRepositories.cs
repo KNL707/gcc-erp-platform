@@ -6,24 +6,27 @@ using Microsoft.EntityFrameworkCore;
 
 namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Repositories;
 
+// Tenant/ID pattern: EF.Property<VOType>(x, "Column") == voInstance, matching
+// SqlServerSalesRepositories.cs (confirmed working). EF.Property<Guid> on a VO-mapped
+// column crashes with "Object must implement IConvertible".
+
 internal sealed class SqlServerTerritoryAccountAssignmentRepository(SalesDbContext db)
     : ITerritoryAccountAssignmentRepository
 {
     public async Task<TerritoryAccountAssignment?> FindByIdAsync(
         TenantId tenantId, TerritoryAccountAssignmentId id, CancellationToken ct = default)
     {
-        var tenantGuid = tenantId.Value;
         return await db.TerritoryAccountAssignments
-            .Where(x => EF.Property<Guid>(x, "TenantId") == tenantGuid && x.Id == id)
+            .Where(x => EF.Property<TerritoryAccountAssignmentId>(x, "Id") == id
+                     && EF.Property<TenantId>(x, "TenantId") == tenantId)
             .FirstOrDefaultAsync(ct);
     }
 
     public async Task<IReadOnlyList<TerritoryAccountAssignment>> ListByTerritoryAsync(
         TenantId tenantId, Guid territoryId, CancellationToken ct = default)
     {
-        var tenantGuid = tenantId.Value;
         return await db.TerritoryAccountAssignments
-            .Where(x => EF.Property<Guid>(x, "TenantId") == tenantGuid && x.TerritoryId == territoryId)
+            .Where(x => EF.Property<TenantId>(x, "TenantId") == tenantId && x.TerritoryId == territoryId)
             .OrderByDescending(x => x.EffectiveFrom)
             .ToListAsync(ct);
     }
@@ -31,9 +34,8 @@ internal sealed class SqlServerTerritoryAccountAssignmentRepository(SalesDbConte
     public async Task<IReadOnlyList<TerritoryAccountAssignment>> ListByAccountAsync(
         TenantId tenantId, Guid accountId, CancellationToken ct = default)
     {
-        var tenantGuid = tenantId.Value;
         return await db.TerritoryAccountAssignments
-            .Where(x => EF.Property<Guid>(x, "TenantId") == tenantGuid && x.AccountId == accountId)
+            .Where(x => EF.Property<TenantId>(x, "TenantId") == tenantId && x.AccountId == accountId)
             .OrderByDescending(x => x.EffectiveFrom)
             .ToListAsync(ct);
     }
@@ -41,9 +43,8 @@ internal sealed class SqlServerTerritoryAccountAssignmentRepository(SalesDbConte
     public async Task<TerritoryAccountAssignment?> FindActiveForAccountAsync(
         TenantId tenantId, Guid accountId, DateOnly asOf, CancellationToken ct = default)
     {
-        var tenantGuid = tenantId.Value;
         return await db.TerritoryAccountAssignments
-            .Where(x => EF.Property<Guid>(x, "TenantId") == tenantGuid
+            .Where(x => EF.Property<TenantId>(x, "TenantId") == tenantId
                         && x.AccountId == accountId
                         && x.EffectiveFrom <= asOf
                         && (x.EffectiveTo == null || x.EffectiveTo >= asOf))
@@ -59,9 +60,8 @@ internal sealed class SqlServerTerritoryAccountAssignmentRepository(SalesDbConte
         TerritoryAccountAssignmentId? excludeId = null,
         CancellationToken ct = default)
     {
-        var tenantGuid = tenantId.Value;
         var candidates = await db.TerritoryAccountAssignments
-            .Where(x => EF.Property<Guid>(x, "TenantId") == tenantGuid && x.AccountId == accountId)
+            .Where(x => EF.Property<TenantId>(x, "TenantId") == tenantId && x.AccountId == accountId)
             .ToListAsync(ct);
 
         foreach (var row in candidates)
@@ -99,11 +99,10 @@ internal sealed class SqlServerSalesQuotaRepository(SalesDbContext db) : ISalesQ
         DateOnly periodStart,
         CancellationToken ct = default)
     {
-        var tenantGuid = tenantId.Value;
         periodStart = SalesQuota.NormalizePeriodStart(periodType, periodStart);
 
         return await db.SalesQuotas
-            .Where(x => EF.Property<Guid>(x, "TenantId") == tenantGuid
+            .Where(x => EF.Property<TenantId>(x, "TenantId") == tenantId
                         && x.SubjectType == subjectType
                         && x.SubjectId == subjectId
                         && x.PeriodType == periodType
@@ -117,8 +116,7 @@ internal sealed class SqlServerSalesQuotaRepository(SalesDbContext db) : ISalesQ
         DateOnly? periodStart = null,
         CancellationToken ct = default)
     {
-        var tenantGuid = tenantId.Value;
-        var q = db.SalesQuotas.Where(x => EF.Property<Guid>(x, "TenantId") == tenantGuid);
+        var q = db.SalesQuotas.Where(x => EF.Property<TenantId>(x, "TenantId") == tenantId);
 
         if (periodType is { } pt)
             q = q.Where(x => x.PeriodType == pt);

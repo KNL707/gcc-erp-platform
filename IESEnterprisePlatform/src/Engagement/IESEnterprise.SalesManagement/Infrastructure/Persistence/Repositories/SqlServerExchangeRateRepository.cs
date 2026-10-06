@@ -15,7 +15,7 @@ internal sealed class SqlServerExchangeRateRepository(SalesDbContext db) : IExch
         toCurrency = ExchangeRate.NormalizeCurrency(toCurrency);
 
         return await db.ExchangeRates
-            .Where(x => EF.Property<Guid>(x, "TenantId") == tenantGuid
+            .Where(x => EF.Property<TenantId>(x, "TenantId") == tenantId
                         && x.FromCurrency == fromCurrency
                         && x.ToCurrency == toCurrency
                         && x.EffectiveDate == effectiveDate)
@@ -26,7 +26,7 @@ internal sealed class SqlServerExchangeRateRepository(SalesDbContext db) : IExch
     {
         var tenantGuid = tenantId.Value;
         return await db.ExchangeRates
-            .Where(x => EF.Property<Guid>(x, "TenantId") == tenantGuid)
+            .Where(x => EF.Property<TenantId>(x, "TenantId") == tenantId)
             .OrderByDescending(x => x.EffectiveDate)
             .ThenBy(x => x.FromCurrency)
             .ThenBy(x => x.ToCurrency)
@@ -38,7 +38,7 @@ internal sealed class SqlServerExchangeRateRepository(SalesDbContext db) : IExch
     {
         var tenantGuid = tenantId.Value;
         var rows = await db.ExchangeRates
-            .Where(x => EF.Property<Guid>(x, "TenantId") == tenantGuid
+            .Where(x => EF.Property<TenantId>(x, "TenantId") == tenantId
                         && x.EffectiveDate <= asOf)
             .Select(x => new ExchangeRateSnapshot(x.FromCurrency, x.ToCurrency, x.Rate, x.EffectiveDate))
             .ToListAsync(ct);
@@ -65,7 +65,7 @@ internal sealed class SqlServerTenantReportingCurrencyRepository(SalesDbContext 
     {
         var tenantGuid = tenantId.Value;
         return await db.TenantReportingCurrencies
-            .Where(x => EF.Property<Guid>(x, "TenantId") == tenantGuid)
+            .Where(x => EF.Property<TenantId>(x, "TenantId") == tenantId)
             .FirstOrDefaultAsync(ct);
     }
 
