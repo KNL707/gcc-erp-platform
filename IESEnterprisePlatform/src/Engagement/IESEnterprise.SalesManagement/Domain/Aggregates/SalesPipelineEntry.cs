@@ -9,6 +9,7 @@ namespace IESEnterprise.SalesManagement.Domain.Aggregates;
 ///
 /// Not an aggregate — no domain events are raised here.
 /// Written by integration event handlers via ISalesPipelineRepository.
+/// FC-2 adds currency, close date, owner, and close-stamp fields for forecast.
 /// </summary>
 public sealed class SalesPipelineEntry
 {
@@ -37,6 +38,15 @@ public sealed class SalesPipelineEntry
     public int? ReadinessScore { get; private set; }
     public string? PurchaseLikelihood { get; private set; }
 
+    // FC-2 — nullable forecast enrichment (rule 5.24)
+    public string? Currency { get; private set; }
+    public DateTimeOffset? ExpectedCloseDate { get; private set; }
+    public Guid? OwnerUserId { get; private set; }
+    public string? OwnerName { get; private set; }
+    public DateTimeOffset? ClosedAt { get; private set; }
+    public decimal? ValueAtClose { get; private set; }
+    public string? CurrencyAtClose { get; private set; }
+
     // EF Core constructor
     private SalesPipelineEntry() { }
 
@@ -53,7 +63,11 @@ public sealed class SalesPipelineEntry
         string opportunityName,
         decimal estimatedValue,
         int? readinessScore = null,
-        string? purchaseLikelihood = null)
+        string? purchaseLikelihood = null,
+        string? currency = null,
+        DateTimeOffset? expectedCloseDate = null,
+        Guid? ownerUserId = null,
+        string? ownerName = null)
     {
         if (opportunityId == Guid.Empty)
             throw new ArgumentException("OpportunityId is required.", nameof(opportunityId));
@@ -71,15 +85,18 @@ public sealed class SalesPipelineEntry
             BusinessUnitId = businessUnitId,
             AccountName = accountName.Trim(),
             OpportunityName = opportunityName.Trim(),
-            // CRM creates opportunities at Prospecting (Opportunity.cs ctor).
             CurrentStage = "Prospecting",
             EstimatedValue = estimatedValue,
-            ProbabilityPercent = 10m, // matches Prospecting placeholder in stage map
+            ProbabilityPercent = 10m,
             IsWon = false,
             IsLost = false,
             LastUpdated = DateTimeOffset.UtcNow,
             ReadinessScore = readinessScore,
             PurchaseLikelihood = purchaseLikelihood,
+            Currency = string.IsNullOrWhiteSpace(currency) ? null : currency.Trim().ToUpperInvariant(),
+            ExpectedCloseDate = expectedCloseDate,
+            OwnerUserId = ownerUserId,
+            OwnerName = string.IsNullOrWhiteSpace(ownerName) ? null : ownerName.Trim(),
         };
     }
 
@@ -106,25 +123,108 @@ public sealed class SalesPipelineEntry
         LastUpdated = DateTimeOffset.UtcNow;
     }
 
+    public void ApplyValueDetails(
+        decimal estimatedValue,
+        string? currency,
+        DateTimeOffset? expectedCloseDate)
+    {
+        EstimatedValue = estimatedValue;
+        if (!string.IsNullOrWhiteSpace(currency))
+            Currency = currency.Trim().ToUpperInvariant();
+        ExpectedCloseDate = expectedCloseDate;
+        LastUpdated = DateTimeOffset.UtcNow;
+    }
+
+    public void ApplyOwner(Guid? ownerUserId, string? ownerName)
+    {
+        OwnerUserId = ownerUserId;
+        OwnerName = string.IsNullOrWhiteSpace(ownerName) ? null : ownerName.Trim();
+        LastUpdated = DateTimeOffset.UtcNow;
+    }
+
     public void MarkWon()
     {
-        if (IsWon)
-            return; // idempotent
-
-        IsWon = true;
-        IsLost = false;
-        ProbabilityPercent = 100m;
-        LastUpdated = DateTimeOffset.UtcNow;
+        StampClosedWon(DateTimeOffset.UtcNow, EstimatedValue, Currency);
     }
 
     public void MarkLost()
     {
-        if (IsLost)
-            return; // idempotent
+        StampClosedLost(DateTimeOffset.UtcNow, EstimatedValue, Currency);
+    }
+
+    /// <summary>Stamp close facts once; later CRM edits must not rewrite history.</summary>
+    public void StampClosedWon(DateTimeOffset closedAt, decimal valueAtClose, string? currencyAtClose)
+    {
+        if (IsWon && ClosedAt is not null)
+            return;
+
+        IsWon = true;
+        IsLost = false;
+        ProbabilityPercent = 100m;
+        ClosedAt = closedAt;
+        ValueAtClose = valueAtClose;
+        CurrencyAtClose = string.IsNullOrWhiteSpace(currencyAtClose)
+            ? Currency
+            : currencyAtClose.Trim().ToUpperInvariant();
+        LastUpdated = DateTimeOffset.UtcNow;
+    }
+
+    public void StampClosedLost(DateTimeOffset closedAt, decimal? valueAtClose, string? currencyAtClose)
+    {
+        if (IsLost && ClosedAt is not null)
+            return;
 
         IsLost = true;
         IsWon = false;
         ProbabilityPercent = 0m;
+        ClosedAt = closedAt;
+        ValueAtClose = valueAtClose;
+        CurrencyAtClose = string.IsNullOrWhiteSpace(currencyAtClose)
+            ? Currency
+            : currencyAtClose?.Trim().ToUpperInvariant();
+        LastUpdated = DateTimeOffset.UtcNow;
+    }
+
+    public void ReconcileFromCrm(
+        string opportunityName,
+        string accountName,
+        Guid accountId,
+        Guid businessUnitId,
+        string stage,
+        decimal estimatedValue,
+        decimal probabilityPercent,
+        string? currency,
+        DateTimeOffset? expectedCloseDate,
+        Guid? ownerUserId,
+        string? ownerName,
+        bool isWon,
+        bool isLost,
+        DateTimeOffset? closedAt,
+        decimal? valueAtClose,
+        string? currencyAtClose)
+    {
+        OpportunityName = opportunityName.Trim();
+        AccountName = accountName.Trim();
+        AccountId = accountId;
+        BusinessUnitId = businessUnitId;
+        CurrentStage = stage.Trim();
+        EstimatedValue = estimatedValue;
+        ProbabilityPercent = probabilityPercent;
+        Currency = string.IsNullOrWhiteSpace(currency) ? Currency : currency.Trim().ToUpperInvariant();
+        ExpectedCloseDate = expectedCloseDate;
+        OwnerUserId = ownerUserId;
+        OwnerName = string.IsNullOrWhiteSpace(ownerName) ? null : ownerName.Trim();
+
+        if (isWon)
+            StampClosedWon(closedAt ?? DateTimeOffset.UtcNow, valueAtClose ?? estimatedValue, currencyAtClose);
+        else if (isLost)
+            StampClosedLost(closedAt ?? DateTimeOffset.UtcNow, valueAtClose, currencyAtClose);
+        else
+        {
+            IsWon = false;
+            IsLost = false;
+        }
+
         LastUpdated = DateTimeOffset.UtcNow;
     }
 }
