@@ -153,6 +153,19 @@ else
                         <RadzenDataGridColumn TItem="ForecastLineDetailDto" Property="StageAtSubmit" Title="Stage" Width="8rem" />
                         <RadzenDataGridColumn TItem="ForecastLineDetailDto" Property="ProbabilityAtSubmit" Title="Prob %" Width="6rem" TextAlign="TextAlign.Right" />
                         <RadzenDataGridColumn TItem="ForecastLineDetailDto" Property="ReportingAmountAtSubmit" Title="Reporting amt" TextAlign="TextAlign.Right" />
+                        <RadzenDataGridColumn TItem="ForecastLineDetailDto" Title="At risk" Width="10rem">
+                            <Template Context="line">
+                                @{ var risks = EvaluateAtRisk(line); }
+                                @if (risks.Count == 0)
+                                {
+                                    <RadzenBadge BadgeStyle="BadgeStyle.Success" Text="OK" />
+                                }
+                                else
+                                {
+                                    <RadzenBadge BadgeStyle="BadgeStyle.Warning" Text="@string.Join("; ", risks)" />
+                                }
+                            </Template>
+                        </RadzenDataGridColumn>
                         <RadzenDataGridColumn TItem="ForecastLineDetailDto" Title="" Width="9rem">
                             <Template Context="line">
                                 @if (_canOverride)
@@ -289,6 +302,31 @@ else
             Notifications.Notify(NotificationSeverity.Error, "Override failed", ex.Message);
         }
         finally { _busy = false; }
+    }
+
+    /// <summary>FC-9 client-side flags (mirrors server AtRiskEvaluator draft thresholds).</summary>
+    private static IReadOnlyList<string> EvaluateAtRisk(ForecastLineDetailDto line)
+    {
+        var reasons = new List<string>();
+        var category = line.ManagerCategoryOverride ?? line.Category;
+
+        if (string.Equals(category, "Commit", StringComparison.OrdinalIgnoreCase)
+            && line.ProbabilityAtSubmit is decimal p && p < 50m)
+            reasons.Add("Commit &lt;50%");
+
+        if (line.ReportingAmountAtSubmit is null or <= 0)
+            reasons.Add("No value");
+
+        var stage = line.StageAtSubmit ?? "";
+        if (stage.Contains("Prospecting", StringComparison.OrdinalIgnoreCase)
+            || stage.Contains("Qualification", StringComparison.OrdinalIgnoreCase))
+        {
+            if (string.Equals(category, "Commit", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(category, "BestCase", StringComparison.OrdinalIgnoreCase))
+                reasons.Add("Early stage");
+        }
+
+        return reasons;
     }
 
     private static string ShortGuid(Guid id)
