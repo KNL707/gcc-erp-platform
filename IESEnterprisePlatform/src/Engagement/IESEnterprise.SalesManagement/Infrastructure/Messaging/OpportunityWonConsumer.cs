@@ -1,4 +1,4 @@
-﻿using IESEnterprise.CustomerRelationship.Domain.DomainEvents;
+using IESEnterprise.CustomerRelationship.Domain.DomainEvents;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using IESEnterprise.SalesManagement.Domain.Ports.Repositories;
 using MassTransit;
@@ -25,21 +25,22 @@ public sealed class OpportunityWonConsumer(
         var entry = await pipelineRepository.FindByOpportunityIdAsync(evt.OpportunityId, tenantId, ct);
         if (entry is null)
         {
-            // Expected for Opportunities created directly (not via lead conversion) —
-            // SalesPipelineEntry is only created by LeadConvertedConsumer.
             logger.LogInformation("No SalesPipelineEntry for this Opportunity; Won not mirrored");
             return;
         }
 
-        if (entry.IsWon)
+        if (entry.IsWon && entry.ClosedAt is not null)
         {
             logger.LogInformation("Duplicate OpportunityWon delivery skipped; entry already Won");
             return;
         }
 
-        entry.MarkWon();
-        await pipelineRepository.UpdateAsync(entry, ct);
+        entry.StampClosedWon(
+            evt.OccurredAt,
+            evt.EstimatedValue ?? entry.EstimatedValue,
+            evt.Currency ?? entry.Currency);
 
-        logger.LogInformation("SalesPipelineEntry marked Won");
+        await pipelineRepository.UpdateAsync(entry, ct);
+        logger.LogInformation("SalesPipelineEntry stamped Closed Won");
     }
 }

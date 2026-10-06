@@ -33,15 +33,18 @@ public sealed class OpportunityLostConsumer(
             return;
         }
 
-        if (entry.IsLost)
+        if (entry.IsLost && entry.ClosedAt is not null)
         {
             logger.LogInformation("Duplicate OpportunityLost delivery skipped; entry already Lost");
             return;
         }
 
-        entry.MarkLost();
-        await pipelineRepository.UpdateAsync(entry, ct);
+        entry.StampClosedLost(
+            evt.OccurredAt,
+            evt.EstimatedValue,
+            evt.Currency);
 
-        logger.LogInformation("SalesPipelineEntry marked Lost");
+        await pipelineRepository.UpdateAsync(entry, ct);
+        logger.LogInformation("SalesPipelineEntry stamped Closed Lost");
     }
 }

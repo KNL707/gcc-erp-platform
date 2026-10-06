@@ -13,9 +13,7 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Messaging;
 /// <summary>
 /// Creates a SalesPipelineEntry for Opportunities that did not come from lead
 /// conversion (decision D6: direct creates appear in the forecast).
-/// Idempotent on (TenantId, OpportunityId). LeadConvertedConsumer may also fire
-/// for converted leads — whichever arrives second skips cleanly. Unique-index
-/// races are treated as "already exists".
+/// Idempotent on (TenantId, OpportunityId).
 /// </summary>
 public sealed class OpportunityCreatedConsumer(
     ISalesPipelineRepository pipelineRepository,
@@ -62,7 +60,9 @@ public sealed class OpportunityCreatedConsumer(
             evt.BusinessUnitId,
             accountName,
             evt.Title,
-            estimatedValue: evt.EstimatedValue ?? 0m);
+            estimatedValue: evt.EstimatedValue ?? 0m,
+            currency: evt.Currency,
+            expectedCloseDate: evt.ExpectedCloseDate);
 
         try
         {
@@ -72,8 +72,6 @@ public sealed class OpportunityCreatedConsumer(
         }
         catch (DbUpdateException ex) when (IsUniqueViolation(ex))
         {
-            // Concurrent LeadConverted / OpportunityCreated — unique index on
-            // (TenantId, OpportunityId). Treat as already exists.
             logger.LogInformation(
                 "SalesPipelineEntry unique-index race for Opportunity {OpportunityId}; treating as already exists",
                 evt.OpportunityId);
@@ -82,7 +80,6 @@ public sealed class OpportunityCreatedConsumer(
 
     private static bool IsUniqueViolation(DbUpdateException ex)
     {
-        // SQL Server unique constraint / index violation numbers.
         var msg = ex.InnerException?.Message ?? ex.Message;
         return msg.Contains("2627", StringComparison.Ordinal)
             || msg.Contains("2601", StringComparison.Ordinal)
