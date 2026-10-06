@@ -1,0 +1,167 @@
+@page "/settings/exchange-rates"
+@attribute [Authorize]
+@inherits IESEnterprise.Web.Components.TenantAwareComponentBase
+@using IESEnterprise.Web.Services
+@inject ApiClient Api
+@inject ICurrentUserContext CurrentUser
+@inject NotificationService Notifications
+
+<PageTitle>Exchange rates</PageTitle>
+
+@if (ClaimError is not null)
+{
+    <RadzenAlert AlertStyle="AlertStyle.Danger" class="rz-m-4">@ClaimError</RadzenAlert>
+}
+else
+{
+    <RadzenStack Gap="1.25rem" class="rz-p-4">
+        <RadzenStack Gap="0.25rem">
+            <RadzenText TextStyle="TextStyle.H4" class="rz-m-0">Exchange rates</RadzenText>
+            <RadzenText TextStyle="TextStyle.Body2" class="rz-color-secondary rz-m-0">
+                Tenant reporting currency and FX rates used for forecast normalization (FC-4).
+            </RadzenText>
+        </RadzenStack>
+
+        <RadzenCard>
+            <RadzenText TextStyle="TextStyle.Subtitle1">Reporting currency</RadzenText>
+            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.75rem" AlignItems="AlignItems.End" Wrap="FlexWrap.Wrap">
+                <RadzenStack Gap="0.25rem">
+                    <RadzenLabel>Code</RadzenLabel>
+                    <RadzenTextBox @bind-Value="_reportingCurrency" MaxLength="3" Style="width:6rem" />
+                </RadzenStack>
+                <RadzenButton Text="Save" Icon="save" ButtonStyle="ButtonStyle.Primary" Size="ButtonSize.Small"
+                              Disabled="@_busy" Click="@SaveReportingAsync" />
+                <RadzenButton Text="Refresh" Icon="refresh" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                              Disabled="@_loading" Click="@LoadAsync" />
+            </RadzenStack>
+        </RadzenCard>
+
+        <RadzenCard>
+            <RadzenText TextStyle="TextStyle.Subtitle1">Upsert rate</RadzenText>
+            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.75rem" AlignItems="AlignItems.End" Wrap="FlexWrap.Wrap">
+                <RadzenStack Gap="0.25rem">
+                    <RadzenLabel>From</RadzenLabel>
+                    <RadzenTextBox @bind-Value="_from" MaxLength="3" Style="width:5rem" />
+                </RadzenStack>
+                <RadzenStack Gap="0.25rem">
+                    <RadzenLabel>To</RadzenLabel>
+                    <RadzenTextBox @bind-Value="_to" MaxLength="3" Style="width:5rem" />
+                </RadzenStack>
+                <RadzenStack Gap="0.25rem">
+                    <RadzenLabel>Rate</RadzenLabel>
+                    <RadzenNumeric @bind-Value="_rate" Min="0" Style="width:9rem" />
+                </RadzenStack>
+                <RadzenStack Gap="0.25rem">
+                    <RadzenLabel>Effective</RadzenLabel>
+                    <RadzenDatePicker @bind-Value="_effectiveUi" DateFormat="yyyy-MM-dd" Style="width:11rem" />
+                </RadzenStack>
+                <RadzenButton Text="Save rate" Icon="save" ButtonStyle="ButtonStyle.Primary" Size="ButtonSize.Small"
+                              Disabled="@_busy" Click="@SaveRateAsync" />
+            </RadzenStack>
+        </RadzenCard>
+
+        @if (_loading)
+        {
+            <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate" Size="ProgressBarCircularSize.Small" />
+        }
+        else if (_error is not null)
+        {
+            <RadzenAlert AlertStyle="AlertStyle.Danger" Variant="Variant.Flat">@_error</RadzenAlert>
+        }
+        else
+        {
+            <RadzenDataGrid Data="@_rates" TItem="ExchangeRateRowDto" AllowSorting="true" Density="Density.Compact">
+                <Columns>
+                    <RadzenDataGridColumn TItem="ExchangeRateRowDto" Property="FromCurrency" Title="From" Width="5rem" />
+                    <RadzenDataGridColumn TItem="ExchangeRateRowDto" Property="ToCurrency" Title="To" Width="5rem" />
+                    <RadzenDataGridColumn TItem="ExchangeRateRowDto" Property="Rate" Title="Rate" TextAlign="TextAlign.Right" Width="8rem" />
+                    <RadzenDataGridColumn TItem="ExchangeRateRowDto" Property="EffectiveDate" Title="Effective" Width="8rem" />
+                    <RadzenDataGridColumn TItem="ExchangeRateRowDto" Property="UpdatedAt" Title="Updated" Width="10rem" />
+                </Columns>
+            </RadzenDataGrid>
+        }
+    </RadzenStack>
+}
+
+@code {
+    private bool _loading;
+    private bool _busy;
+    private string? _error;
+
+    private string _reportingCurrency = "AED";
+    private string _from = "USD";
+    private string _to = "AED";
+    private decimal _rate = 1m;
+    private DateTime? _effectiveUi = DateTime.UtcNow.Date;
+
+    private List<ExchangeRateRowDto> _rates = new();
+
+    protected override async Task OnTenantLoadAsync()
+    {
+        await ((BlazorCurrentUserContext)CurrentUser).InitialiseAsync();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _error = null;
+        try
+        {
+            var reporting = await Api.GetReportingCurrencyAsync(TenantId);
+            if (!string.IsNullOrWhiteSpace(reporting?.CurrencyCode))
+                _reportingCurrency = reporting!.CurrencyCode;
+
+            var rates = await Api.ListExchangeRatesAsync(TenantId);
+            _rates = (rates ?? Array.Empty<ExchangeRateRowDto>()).ToList();
+        }
+        catch (Exception ex)
+        {
+            _error = $"Couldn't load exchange rates: {ex.Message}";
+            _rates = new();
+        }
+        finally { _loading = false; }
+    }
+
+    private async Task SaveReportingAsync()
+    {
+        _busy = true;
+        try
+        {
+            await Api.SetReportingCurrencyAsync(new SetReportingCurrencyRequest(
+                TenantId,
+                _reportingCurrency.Trim().ToUpperInvariant(),
+                CurrentUser.UserId == Guid.Empty ? null : CurrentUser.UserId));
+            Notifications.Notify(NotificationSeverity.Success, "Saved", "Reporting currency updated.");
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Save failed", ex.Message);
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task SaveRateAsync()
+    {
+        _busy = true;
+        try
+        {
+            var effective = DateOnly.FromDateTime(_effectiveUi ?? DateTime.UtcNow.Date);
+            await Api.UpsertExchangeRateAsync(new UpsertExchangeRateRequest(
+                TenantId,
+                _from.Trim().ToUpperInvariant(),
+                _to.Trim().ToUpperInvariant(),
+                _rate,
+                effective,
+                CurrentUser.UserId == Guid.Empty ? null : CurrentUser.UserId));
+            Notifications.Notify(NotificationSeverity.Success, "Saved", "Exchange rate updated.");
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Save failed", ex.Message);
+        }
+        finally { _busy = false; }
+    }
+}

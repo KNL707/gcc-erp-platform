@@ -18,7 +18,7 @@ else
         <RadzenStack Gap="0.25rem">
             <RadzenText TextStyle="TextStyle.H4" class="rz-m-0">Sales quotas</RadzenText>
             <RadzenText TextStyle="TextStyle.Body2" class="rz-color-secondary rz-m-0">
-                User and territory quotas are independent (rule 5.53). Pick a territory by name — no raw GUIDs.
+                User and territory quotas are independent (rule 5.53). Pick a person or territory by name — no raw GUIDs.
             </RadzenText>
         </RadzenStack>
 
@@ -62,10 +62,16 @@ else
                 }
                 else
                 {
-                    <RadzenStack Gap="0.25rem" Style="min-width:14rem">
-                        <RadzenLabel>User Id</RadzenLabel>
-                        <RadzenTextBox @bind-Value="_userIdText" Placeholder="Paste user GUID for now" Style="width:100%" />
-                        <RadzenText TextStyle="TextStyle.Caption" class="rz-color-secondary">User directory picker can replace this when Security API is wired.</RadzenText>
+                    <RadzenStack Gap="0.25rem" Style="min-width:18rem">
+                        <RadzenLabel>User</RadzenLabel>
+                        <RadzenDropDown @bind-Value="_selectedUserId"
+                                        Data="@_users"
+                                        TextProperty="DisplayLabel"
+                                        ValueProperty="UserId"
+                                        AllowFiltering="true"
+                                        FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive"
+                                        Placeholder="Search user by name or email…"
+                                        Style="width:100%" />
                     </RadzenStack>
                 }
 
@@ -118,11 +124,12 @@ else
     private string _subjectType = "Territory";
     private readonly string[] _subjectTypes = ["Territory", "User"];
     private Guid? _selectedTerritoryId;
-    private string _userIdText = "";
+    private Guid? _selectedUserId;
     private string _currency = "AED";
     private decimal _amount;
 
     private List<SalesTerritoryDto> _territories = new();
+    private List<UserPickerItem> _users = new();
     private List<QuotaRowUi> _rows = new();
 
     private DateOnly PeriodStart => DateOnly.FromDateTime(_periodStartUi ?? DateTime.UtcNow);
@@ -131,6 +138,7 @@ else
     {
         await ((BlazorCurrentUserContext)CurrentUser).InitialiseAsync();
         await LoadTerritoriesAsync();
+        await LoadUsersAsync();
         await LoadAsync();
     }
 
@@ -138,6 +146,8 @@ else
     {
         if (_subjectType == "Territory" && _territories.Count == 0)
             await LoadTerritoriesAsync();
+        if (_subjectType == "User" && _users.Count == 0)
+            await LoadUsersAsync();
     }
 
     private async Task LoadTerritoriesAsync()
@@ -151,6 +161,28 @@ else
         catch
         {
             _territories = new();
+        }
+    }
+
+    private async Task LoadUsersAsync()
+    {
+        try
+        {
+            // Active users, larger page for a usable picker (searchable client-side).
+            var page = await Api.ListUsersAsync(TenantId, isActiveFilter: true, searchTerm: null, page: 1, pageSize: 200);
+            var items = page?.Items ?? Array.Empty<UserSummaryDto>();
+            _users = items
+                .Select(u => new UserPickerItem(
+                    u.UserId,
+                    string.IsNullOrWhiteSpace(u.FullName)
+                        ? u.Email
+                        : $"{u.FullName} ({u.Email})"))
+                .OrderBy(u => u.DisplayLabel)
+                .ToList();
+        }
+        catch
+        {
+            _users = new();
         }
     }
 
@@ -185,9 +217,13 @@ else
     {
         if (string.Equals(subjectType, "Territory", StringComparison.OrdinalIgnoreCase))
         {
-            // Web DTO uses Id (see SalesTerritories.razor); Salesqueries uses TerritoryId — support both via Id.
             var t = _territories.FirstOrDefault(x => TerritoryKey(x) == subjectId);
             if (t is not null) return t.Name;
+        }
+        else if (string.Equals(subjectType, "User", StringComparison.OrdinalIgnoreCase))
+        {
+            var u = _users.FirstOrDefault(x => x.UserId == subjectId);
+            if (u is not null) return u.DisplayLabel;
         }
         var s = subjectId.ToString("D");
         return s.Length > 13 ? s[..8] + "…" : s;
@@ -195,7 +231,6 @@ else
 
     private static Guid TerritoryKey(SalesTerritoryDto t)
     {
-        // Prefer Id (ApiClient / Territories page). Fallback TerritoryId if present on some branches.
         var idProp = t.GetType().GetProperty("Id");
         if (idProp?.GetValue(t) is Guid id && id != Guid.Empty) return id;
         var tidProp = t.GetType().GetProperty("TerritoryId");
@@ -217,11 +252,12 @@ else
         }
         else
         {
-            if (!Guid.TryParse(_userIdText, out subjectId) || subjectId == Guid.Empty)
+            if (_selectedUserId is null || _selectedUserId == Guid.Empty)
             {
-                Notifications.Notify(NotificationSeverity.Warning, "User", "Enter a valid user GUID.");
+                Notifications.Notify(NotificationSeverity.Warning, "User", "Select a user.");
                 return;
             }
+            subjectId = _selectedUserId.Value;
         }
 
         _busy = true;
@@ -246,6 +282,8 @@ else
         }
         finally { _busy = false; }
     }
+
+    private sealed record UserPickerItem(Guid UserId, string DisplayLabel);
 
     private sealed class QuotaRowUi
     {
