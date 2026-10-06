@@ -73,8 +73,7 @@ public sealed record OpenPipelineLineDto(
     Guid BusinessUnitId);
 
 // ── FC-7 GetForecastSummary ──────────────────────────────────────────────────
-// v1: groups by BusinessUnit from submitted snapshot lines; live pipeline fills gaps.
-// Full Territory/Rep grouping improves after FC-2 owner/territory snapshot fields.
+// SqlQuery avoids EF.Property<Guid>(TenantId) + ValueConverter.Sanitize crash (v9 rule 5.11).
 
 [Permission("Forecast:Read")]
 public sealed record GetForecastSummaryQuery(
@@ -94,19 +93,56 @@ internal sealed class GetForecastSummaryHandler(
         var period = await periodRepository.FindByIdAsync(
             tenantId, new ForecastPeriodId(query.PeriodId), ct);
 
-        var submissions = await db.ForecastSubmissions.AsNoTracking()
-            .Where(x => EF.Property<Guid>(x, "TenantId") == query.TenantId
-                        && x.PeriodId == query.PeriodId
-                        && x.Status == ForecastSubmissionStatus.Submitted)
+        var submissions = await db.Database
+            .SqlQuery<SubmissionRawRow>($"""
+                SELECT
+                    Id,
+                    BusinessUnitId,
+                    PeriodId,
+                    Status,
+                    SubmittedAt
+                FROM [sales].[ForecastSubmissions]
+                WHERE TenantId = {query.TenantId}
+                  AND PeriodId = {query.PeriodId}
+                  AND Status = N'Submitted'
+                """)
             .ToListAsync(ct);
 
-        var submissionIds = submissions.Select(s => s.Id.Value).ToList();
+        var submissionIds = submissions.Select(s => s.Id).ToList();
 
-        var lines = submissionIds.Count == 0
-            ? new List<ForecastLine>()
-            : await db.ForecastLines.AsNoTracking()
-                .Where(x => x.TenantId == query.TenantId && submissionIds.Contains(x.SubmissionId))
-                .ToListAsync(ct);
+        List<LineRawRow> lines;
+        if (submissionIds.Count == 0)
+        {
+            lines = new List<LineRawRow>();
+        }
+        else
+        {
+            // Parameterized IN-list via sequential queries is simpler/safer than building dynamic SQL.
+            lines = new List<LineRawRow>();
+            foreach (var sid in submissionIds)
+            {
+                var batch = await db.Database
+                    .SqlQuery<LineRawRow>($"""
+                        SELECT
+                            SubmissionId,
+                            OpportunityId,
+                            Category,
+                            ManagerCategoryOverride,
+                            StageAtSubmit,
+                            ProbabilityAtSubmit,
+                            ValueAtSubmit,
+                            CurrencyAtSubmit,
+                            ReportingAmountAtSubmit,
+                            ExpectedCloseDateAtSubmit,
+                            TerritoryIdAtSubmit
+                        FROM [sales].[ForecastLines]
+                        WHERE TenantId = {query.TenantId}
+                          AND SubmissionId = {sid}
+                        """)
+                    .ToListAsync(ct);
+                lines.AddRange(batch);
+            }
+        }
 
         var dq = new ForecastDataQualityDto(
             NoCloseDate: lines.Count(l => l.ExpectedCloseDateAtSubmit is null),
@@ -115,20 +151,20 @@ internal sealed class GetForecastSummaryHandler(
             UnapprovedProbabilities: 0,
             MissingFxRate: lines.Count(l => l.ReportingAmountAtSubmit is null && l.ValueAtSubmit is not null));
 
-        // Group by BU via submission
-        var byBu = submissions.ToDictionary(s => s.Id.Value, s => s.BusinessUnitId);
+        var byBu = submissions.ToDictionary(s => s.Id, s => s.BusinessUnitId);
         var groups = new List<ForecastGroupSummaryDto>();
 
         foreach (var buGroup in lines.GroupBy(l => byBu.GetValueOrDefault(l.SubmissionId)))
         {
             var buId = buGroup.Key;
-            decimal SumCat(ForecastCategory c) =>
-                buGroup.Where(l => EffectiveCategory(l) == c)
+
+            decimal SumCat(string category) =>
+                buGroup.Where(l => EffectiveCategory(l) == category)
                     .Sum(l => l.ReportingAmountAtSubmit ?? l.ValueAtSubmit ?? 0m);
 
-            var commit = SumCat(ForecastCategory.Commit);
-            var best = SumCat(ForecastCategory.BestCase);
-            var pipeline = SumCat(ForecastCategory.Pipeline);
+            var commit = SumCat("Commit");
+            var best = SumCat("BestCase");
+            var pipeline = SumCat("Pipeline");
             var weighted = buGroup.Sum(l =>
             {
                 var amt = l.ReportingAmountAtSubmit ?? l.ValueAtSubmit ?? 0m;
@@ -136,7 +172,6 @@ internal sealed class GetForecastSummaryHandler(
                 return amt * p;
             });
 
-            // Quota: territory/user not grouped yet — null attainment if no matching quota
             decimal? quota = null;
             if (period is not null)
             {
@@ -147,14 +182,13 @@ internal sealed class GetForecastSummaryHandler(
                     period.PeriodType,
                     period.Start,
                     ct);
-                // BU is not Territory subject — leave null unless you store BU quotas later
                 _ = q;
             }
 
             groups.Add(new ForecastGroupSummaryDto(
                 GroupKey: buId.ToString(),
                 GroupLabel: buId.ToString(),
-                Closed: null, // FC-2 ClosedAt/ValueAtClose
+                Closed: null,
                 Commit: commit,
                 BestCase: best,
                 Pipeline: pipeline,
@@ -168,8 +202,34 @@ internal sealed class GetForecastSummaryHandler(
         return new ForecastSummaryDto(query.PeriodId, query.GroupBy, groups, dq);
     }
 
-    private static ForecastCategory EffectiveCategory(ForecastLine l) =>
-        l.ManagerCategoryOverride ?? l.Category;
+    private static string EffectiveCategory(LineRawRow l) =>
+        !string.IsNullOrWhiteSpace(l.ManagerCategoryOverride)
+            ? l.ManagerCategoryOverride!
+            : (l.Category ?? "Pipeline");
+
+    private sealed class SubmissionRawRow
+    {
+        public Guid Id { get; set; }
+        public Guid BusinessUnitId { get; set; }
+        public Guid PeriodId { get; set; }
+        public string Status { get; set; } = null!;
+        public DateTimeOffset? SubmittedAt { get; set; }
+    }
+
+    private sealed class LineRawRow
+    {
+        public Guid SubmissionId { get; set; }
+        public Guid OpportunityId { get; set; }
+        public string? Category { get; set; }
+        public string? ManagerCategoryOverride { get; set; }
+        public string? StageAtSubmit { get; set; }
+        public decimal? ProbabilityAtSubmit { get; set; }
+        public decimal? ValueAtSubmit { get; set; }
+        public string? CurrencyAtSubmit { get; set; }
+        public decimal? ReportingAmountAtSubmit { get; set; }
+        public DateOnly? ExpectedCloseDateAtSubmit { get; set; }
+        public Guid? TerritoryIdAtSubmit { get; set; }
+    }
 }
 
 // ── FC-7 GetForecastDetail ───────────────────────────────────────────────────
@@ -227,26 +287,40 @@ internal sealed class GetForecastHistoryHandler(SalesDbContext db)
     public async Task<IReadOnlyList<ForecastHistoryItemDto>> Handle(
         GetForecastHistoryQuery query, CancellationToken ct)
     {
-        var submissions = await db.ForecastSubmissions.AsNoTracking()
-            .Where(x => EF.Property<Guid>(x, "TenantId") == query.TenantId
-                        && x.PeriodId == query.PeriodId)
-            .OrderByDescending(x => x.SubmittedAt)
+        var submissions = await db.Database
+            .SqlQuery<HistoryRawRow>($"""
+                SELECT
+                    s.Id              AS SubmissionId,
+                    s.SubmittedByUserId,
+                    s.Status,
+                    s.SubmittedAt,
+                    (SELECT COUNT(*) FROM [sales].[ForecastLines] l
+                     WHERE l.TenantId = s.TenantId AND l.SubmissionId = s.Id) AS LineCount
+                FROM [sales].[ForecastSubmissions] s
+                WHERE s.TenantId = {query.TenantId}
+                  AND s.PeriodId = {query.PeriodId}
+                ORDER BY s.SubmittedAt DESC
+                """)
             .ToListAsync(ct);
 
-        var result = new List<ForecastHistoryItemDto>();
-        foreach (var s in submissions)
-        {
-            var count = await db.ForecastLines.AsNoTracking()
-                .CountAsync(x => x.TenantId == query.TenantId && x.SubmissionId == s.Id.Value, ct);
-            result.Add(new ForecastHistoryItemDto(
-                s.Id.Value, s.SubmittedByUserId, s.Status.ToString(), s.SubmittedAt, count));
-        }
+        return submissions
+            .Select(s => new ForecastHistoryItemDto(
+                s.SubmissionId, s.SubmittedByUserId, s.Status, s.SubmittedAt, s.LineCount))
+            .ToList();
+    }
 
-        return result;
+    private sealed class HistoryRawRow
+    {
+        public Guid SubmissionId { get; set; }
+        public Guid SubmittedByUserId { get; set; }
+        public string Status { get; set; } = null!;
+        public DateTimeOffset? SubmittedAt { get; set; }
+        public int LineCount { get; set; }
     }
 }
 
 // ── FC-7 GetOpenPipelineForPeriod (live draft screen) ────────────────────────
+// Same SqlQuery pattern as GetPipelineQueryHandler — avoids IConvertible on TenantId VO.
 
 [Permission("Forecast:Read")]
 public sealed record GetOpenPipelineForPeriodQuery(
@@ -259,20 +333,42 @@ internal sealed class GetOpenPipelineForPeriodHandler(SalesDbContext db)
     public async Task<IReadOnlyList<OpenPipelineLineDto>> Handle(
         GetOpenPipelineForPeriodQuery query, CancellationToken ct)
     {
-        // FC-2 will filter ExpectedCloseDate within period
-        var rows = await db.PipelineEntries.AsNoTracking()
-            .Where(x => EF.Property<Guid>(x, "TenantId") == query.TenantId
-                        && x.BusinessUnitId == query.BusinessUnitId
-                        && !x.IsWon && !x.IsLost)
-            .Select(x => new OpenPipelineLineDto(
-                x.OpportunityId,
-                x.OpportunityName,
-                x.CurrentStage,
-                x.EstimatedValue,
-                x.ProbabilityPercent,
-                x.BusinessUnitId))
+        var rows = await db.Database
+            .SqlQuery<OpenPipelineRawRow>($"""
+                SELECT
+                    OpportunityId,
+                    ISNULL(OpportunityName, N'') AS OpportunityName,
+                    CurrentStage,
+                    EstimatedValue,
+                    ProbabilityPercent,
+                    BusinessUnitId
+                FROM [sales].[SalesPipelineEntries]
+                WHERE TenantId       = {query.TenantId}
+                  AND BusinessUnitId = {query.BusinessUnitId}
+                  AND IsWon  = 0
+                  AND IsLost = 0
+                ORDER BY CurrentStage, EstimatedValue DESC
+                """)
             .ToListAsync(ct);
 
-        return rows;
+        return rows
+            .Select(r => new OpenPipelineLineDto(
+                r.OpportunityId,
+                r.OpportunityName,
+                r.CurrentStage,
+                r.EstimatedValue,
+                r.ProbabilityPercent,
+                r.BusinessUnitId))
+            .ToList();
+    }
+
+    private sealed class OpenPipelineRawRow
+    {
+        public Guid OpportunityId { get; set; }
+        public string OpportunityName { get; set; } = "";
+        public string CurrentStage { get; set; } = null!;
+        public decimal? EstimatedValue { get; set; }
+        public decimal? ProbabilityPercent { get; set; }
+        public Guid BusinessUnitId { get; set; }
     }
 }
