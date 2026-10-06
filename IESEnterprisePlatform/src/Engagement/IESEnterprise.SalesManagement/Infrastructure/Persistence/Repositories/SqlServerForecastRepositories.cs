@@ -12,7 +12,7 @@ internal sealed class SqlServerForecastPeriodRepository(SalesDbContext db) : IFo
     {
         var g = tenantId.Value;
         return await db.ForecastPeriods
-            .Where(x => EF.Property<Guid>(x, "TenantId") == g && x.Id == id)
+            .Where(x => EF.Property<TenantId>(x, "TenantId") == tenantId && x.Id == id)
             .FirstOrDefaultAsync(ct);
     }
 
@@ -21,7 +21,7 @@ internal sealed class SqlServerForecastPeriodRepository(SalesDbContext db) : IFo
     {
         var g = tenantId.Value;
         return await db.ForecastPeriods
-            .Where(x => EF.Property<Guid>(x, "TenantId") == g
+            .Where(x => EF.Property<TenantId>(x, "TenantId") == tenantId
                         && x.PeriodType == periodType
                         && x.Start == start)
             .FirstOrDefaultAsync(ct);
@@ -47,7 +47,7 @@ internal sealed class SqlServerForecastSubmissionRepository(SalesDbContext db) :
     {
         var g = tenantId.Value;
         return await db.ForecastSubmissions
-            .Where(x => EF.Property<Guid>(x, "TenantId") == g && x.Id == id)
+            .Where(x => EF.Property<TenantId>(x, "TenantId") == tenantId && x.Id == id)
             .FirstOrDefaultAsync(ct);
     }
 
@@ -56,7 +56,7 @@ internal sealed class SqlServerForecastSubmissionRepository(SalesDbContext db) :
     {
         var g = tenantId.Value;
         return await db.ForecastSubmissions
-            .Where(x => EF.Property<Guid>(x, "TenantId") == g
+            .Where(x => EF.Property<TenantId>(x, "TenantId") == tenantId
                         && x.BusinessUnitId == businessUnitId
                         && x.PeriodId == periodId
                         && x.SubmittedByUserId == submittedByUserId

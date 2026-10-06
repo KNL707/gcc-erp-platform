@@ -2320,7 +2320,6 @@ public sealed record AssignOpportunityRequest(
     Guid AssignedByUserId);
 
 // ── Sales ─────────────────────────────────────────────────────────────────────
-public sealed record PipelineEntryDto(Guid Id, Guid OpportunityId, string Stage, decimal? EstimatedValue, decimal? WeightedValue, bool IsOpen, bool IsWon, bool IsLost, int? ReadinessScore, string? PurchaseLikelihood);
 public sealed record ForecastDto(string Stage, int OpportunityCount, decimal TotalWeightedValue);
 public sealed record QuoteSummaryDto(Guid Id, string QuoteNumber, string Status, decimal TotalAmount, DateTimeOffset CreatedAt, Guid? OpportunityId = null);
 public sealed record CreateQuoteRequest(Guid TenantId, Guid BusinessUnitId, Guid? OpportunityId,

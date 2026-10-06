@@ -13,7 +13,7 @@ internal sealed class SqlServerStageProbabilityConfigRepository(SalesDbContext d
     {
         var tenantGuid = tenantId.Value;
         var q = db.StageProbabilityConfigs.AsQueryable()
-            .Where(x => EF.Property<Guid>(x, "TenantId") == tenantGuid
+            .Where(x => EF.Property<TenantId>(x, "TenantId") == tenantId
                         && x.Stage == stage);
 
         q = businessUnitId is null
@@ -28,7 +28,7 @@ internal sealed class SqlServerStageProbabilityConfigRepository(SalesDbContext d
     {
         var tenantGuid = tenantId.Value;
         var q = db.StageProbabilityConfigs.AsQueryable()
-            .Where(x => EF.Property<Guid>(x, "TenantId") == tenantGuid);
+            .Where(x => EF.Property<TenantId>(x, "TenantId") == tenantId);
 
         if (businessUnitId is Guid bu)
             q = q.Where(x => x.BusinessUnitId == null || x.BusinessUnitId == bu);
