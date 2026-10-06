@@ -1,2 +1,2370 @@
 @page "/"
-PLACEHOLDER_RESTORE_FROM_LOCAL
+@using Microsoft.JSInterop;
+@using Radzen.Blazor
+@using Radzen.Blazor.Rendering;
+@using IESEnterprise.Web.Services
+@using IESEnterprise.Web.Services.Ai
+@inject IESEnterprise.Web.Auth.ICurrentUserContext UserContext
+@inject IESEnterprise.Web.Services.ApiClient Api
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+
+
+<PageTitle>Dashboard</PageTitle>
+
+@if (_loading)
+{
+    <RadzenStack AlignItems="AlignItems.Center" JustifyContent="JustifyContent.Center" Style="height: 60vh;">
+        <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate" />
+    </RadzenStack>
+}
+else
+{
+    <RadzenStack Gap="1.5rem">
+
+        @if (_failedWidgets.Count > 0)
+        {
+            <RadzenAlert AlertStyle="AlertStyle.Warning" Variant="Variant.Flat" Size="AlertSize.Small">
+                Couldn't load: @string.Join(", ", _failedWidgets). The rest of the dashboard loaded fine.
+            </RadzenAlert>
+        }
+        <RadzenButton Icon="auto_awesome" Text="Ask about this dashboard"
+                 ButtonStyle="ButtonStyle.Light" Click="OpenDashboardAssistant" />
+       <AiAssistSlidePanel @bind-IsOpen="_dashboardAssistantOpen"
+                    Title="Dashboard Assistant"
+                    AllowedTools="@DashboardAssistantTools"
+                    ContextPrimer="@_dashboardAssistantPrimer"
+                    HiddenSystemInstructions="@_dashboardHiddenInstructions"
+                    QuickActions="@_dashboardQuickActions" />
+        <RadzenStack Orientation="Orientation.Horizontal"
+                     JustifyContent="JustifyContent.SpaceBetween"
+                     AlignItems="AlignItems.Center">
+            <div>
+                <RadzenText TextStyle="TextStyle.H4" class="rz-mb-0">Good @_greeting, @UserContext.DisplayName</RadzenText>
+                <RadzenText TextStyle="TextStyle.Body2" class="rz-text-secondary-color">
+                    @DateTime.Now.ToString("dddd, d MMMM yyyy")
+                </RadzenText>
+            </div>
+            @if (_canAct)
+            {
+                <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem">
+                    <RadzenButton Text="New Opportunity" Icon="add"
+                                  Click="@(() => Nav.NavigateTo("/crm/opportunities"))" />
+                    <RadzenButton Text="New Lead" Icon="add" ButtonStyle="ButtonStyle.Light"
+                                  Click="@(() => Nav.NavigateTo("/crm/leads"))" />
+                    <RadzenButton Text="New Quote" Icon="add" ButtonStyle="ButtonStyle.Light"
+                                  Click="@(() => Nav.NavigateTo("/sales/quotes/create"))" />
+                </RadzenStack>
+            }
+            else
+            {
+                <RadzenBadge BadgeStyle="BadgeStyle.Light" Text="Read-only access" />
+            }
+        </RadzenStack>
+
+        @* ── Tile customization toolbar — controls EditMode/ShowGrid for every
+           RadzenTileLayout on the page (one shared pair of toggles, not one per
+           section, so "customize layout" is a single, obvious on/off for the
+           whole dashboard rather than four separate switches). Per-tile Col/Row/
+           ColSpan/RowSpan changes are persisted to the browser's localStorage
+           (rule: never use localStorage inside sandbox Artifacts — this is real,
+           deployed Blazor Server app code, not a sandbox artifact, so it's the
+           right, standard tool here) and reapplied on next visit. Reset clears
+           the saved layout and falls back to the built-in defaults below. *@
+        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center"
+                     Gap="1.5rem" Wrap="FlexWrap.Wrap" class="tile-toolbar">
+            <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
+                <RadzenSwitch @bind-Value="@_tileEditMode" Name="TileEditMode" />
+                <RadzenLabel Text="Customize layout" Component="TileEditMode" />
+            </RadzenStack>
+            @if (_tileEditMode)
+            {
+                <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
+                    <RadzenSwitch @bind-Value="@_tileShowGrid" Name="TileShowGrid" />
+                    <RadzenLabel Text="Show grid" Component="TileShowGrid" />
+                </RadzenStack>
+                <RadzenButton Text="Reset layout" Icon="restart_alt" ButtonStyle="ButtonStyle.Light"
+                              Size="ButtonSize.Small" Click="@ResetTileLayoutAsync" />
+                <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary-color rz-mb-0">
+                    Drag a tile's header to move it, or its bottom-right corner to resize it.
+                </RadzenText>
+            }
+        </RadzenStack>
+        @* ── My Tasks — personal, deliberately NOT role-gated (everyone has tasks;
+   Activity carries no role restriction). Own standalone RadzenTileLayout,
+   not nested in the Sales section's, since it must render for every
+   authenticated user regardless of _showSales/_showCampaigns/etc. Placed
+   ahead of every role-gated section per ACT-6's own priority note. *@
+        <RadzenText TextStyle="TextStyle.Overline" class="section-eyebrow">My Tasks</RadzenText>
+
+        <RadzenTileLayout Columns="12" RowHeight="80" Gap="12"
+                          EditMode="@_tileEditMode" ShowGrid="@_tileShowGrid"
+                          Change="@OnTileChanged" class="dashboard-tile-layout">
+
+            @{
+                var tMyTasks = Tile("mytasks.strip", col: 1, row: 1, colSpan: 4, rowSpan: 3);
+            }
+            <RadzenTileLayoutItem @key="tMyTasks" class="@MyTasksStripClass"
+                                  @bind-Col="tMyTasks.Col" @bind-Row="tMyTasks.Row"
+                                  @bind-ColSpan="tMyTasks.ColSpan" @bind-RowSpan="tMyTasks.RowSpan">
+                <HeaderTemplate>
+                    <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween"
+                                 AlignItems="AlignItems.Center" class="rz-flex-grow-1">
+                        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap=".5rem">
+                            <RadzenIcon Icon="@MyTasksHeaderIcon"
+                                        Style="@MyTasksHeaderIconStyle" />
+                            <RadzenText TextStyle="TextStyle.Subtitle2" TagName="TagName.Span" class="rz-mb-0">My Tasks</RadzenText>
+                        </RadzenStack>
+                        <RadzenBadge BadgeStyle="@(OverdueTasks.Count > 0 ? BadgeStyle.Danger : BadgeStyle.Light)"
+                                     Text="@_myOpenTasks.Count.ToString()" />
+                    </RadzenStack>
+                </HeaderTemplate>
+                <ChildContent>
+                    @if (_myOpenTasks.Count == 0)
+                    {
+                        <RadzenText TextStyle="TextStyle.Body2" class="rz-text-secondary-color rz-mb-0">
+                            You're all caught up — no open tasks for this business unit.
+                        </RadzenText>
+                    }
+                    else
+                    {
+                        <RadzenStack Gap="1rem">
+                            @foreach (var group in TaskGroups)
+                            {
+                                <div>
+                                    <RadzenText TextStyle="TextStyle.Caption"
+                                                Style="@($"color:{group.Color}; font-weight:600; text-transform:uppercase; letter-spacing:.04em;")">
+                                        @group.Label (@group.Items.Count)
+                                    </RadzenText>
+                                    <div class="task-wrap">
+                                        @foreach (var task in group.Items)
+                                        {
+                                            <div class="task-chip" style="@($"border-left:3px solid {group.Color};")">
+                                                <RadzenCheckBox Value="false" Change="@(async (bool _) => await CompleteTaskAsync(task))" />
+                                                <div class="task-body" @onclick="@(() => NavigateToTaskEntity(task))" style="cursor:pointer;">
+                                                    <RadzenText TextStyle="TextStyle.Body2" class="rz-mb-0">@task.Subject</RadzenText>
+                                                    <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary-color">
+                                                        @EntityLabel(task)@(task.DueAt.HasValue ? $" · Due {task.DueAt:d MMM}" : "")
+                                                    </RadzenText>
+                                                </div>
+                                            </div>
+                                        }
+                                    </div>
+                                </div>
+                            }
+                            @if (HiddenTaskCount > 0)
+                            {
+                                <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary-color rz-mb-0">
+                                    +@HiddenTaskCount more task@(HiddenTaskCount == 1 ? "" : "s") — resize the tile or open Sales to see the rest
+                                </RadzenText>
+                            }
+                        </RadzenStack>
+                    }
+                </ChildContent>
+            </RadzenTileLayoutItem>
+
+            @{ ResetRowCursor(); }
+
+        @if (_showSales)
+        {
+            <RadzenText TextStyle="TextStyle.Overline" class="section-eyebrow">Sales &amp; Pipeline</RadzenText>
+
+                var salesBase = ClaimRows(21);
+                var tOpenDeals = Tile("sales.kpi.openDeals", col: 1, row: salesBase, colSpan: 3, rowSpan: 2);
+                <RadzenTileLayoutItem @key="tOpenDeals"
+                                      class="kpi-tile kpi-tile-primary"
+                                      @bind-Col="tOpenDeals.Col" @bind-Row="tOpenDeals.Row"
+                                      @bind-ColSpan="tOpenDeals.ColSpan" @bind-RowSpan="tOpenDeals.RowSpan">
+                    <HeaderTemplate>
+                        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap=".6rem" class="rz-flex-grow-1">
+                            <div class="kpi-icon-badge"><RadzenIcon Icon="trending_up" /></div>
+                            <RadzenText TextStyle="TextStyle.Subtitle2" TagName="TagName.Span" class="rz-mb-0">Open Deals</RadzenText>
+                        </RadzenStack>
+                    </HeaderTemplate>
+                    <ChildContent>
+                        <RadzenText TextStyle="TextStyle.H4" class="kpi-value-lg rz-mb-0">@_openDealCount</RadzenText>
+                    </ChildContent>
+                </RadzenTileLayoutItem>
+
+                var tPipelineValue = Tile("sales.kpi.pipelineValue", col: 4, row: salesBase, colSpan: 3, rowSpan: 2);
+                <RadzenTileLayoutItem @key="tPipelineValue"
+                                      class="kpi-tile kpi-tile-info"
+                                      @bind-Col="tPipelineValue.Col" @bind-Row="tPipelineValue.Row"
+                                      @bind-ColSpan="tPipelineValue.ColSpan" @bind-RowSpan="tPipelineValue.RowSpan">
+                    <HeaderTemplate>
+                        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap=".6rem" class="rz-flex-grow-1">
+                            <div class="kpi-icon-badge"><RadzenIcon Icon="payments" /></div>
+                            <RadzenText TextStyle="TextStyle.Subtitle2" TagName="TagName.Span" class="rz-mb-0">Pipeline Value</RadzenText>
+                        </RadzenStack>
+                    </HeaderTemplate>
+                    <ChildContent>
+                        <RadzenText TextStyle="TextStyle.H4" class="kpi-value-lg rz-mb-0">@FormatAed(_openPipelineValue)</RadzenText>
+                    </ChildContent>
+                </RadzenTileLayoutItem>
+
+                var tWonDeals = Tile("sales.kpi.wonDeals", col: 7, row: salesBase, colSpan: 3, rowSpan: 2);
+                <RadzenTileLayoutItem @key="tWonDeals"
+                                      class="kpi-tile kpi-tile-success"
+                                      @bind-Col="tWonDeals.Col" @bind-Row="tWonDeals.Row"
+                                      @bind-ColSpan="tWonDeals.ColSpan" @bind-RowSpan="tWonDeals.RowSpan">
+                    <HeaderTemplate>
+                        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap=".6rem" class="rz-flex-grow-1">
+                            <div class="kpi-icon-badge"><RadzenIcon Icon="emoji_events" /></div>
+                            <RadzenText TextStyle="TextStyle.Subtitle2" TagName="TagName.Span" class="rz-mb-0">Won Deals</RadzenText>
+                        </RadzenStack>
+                    </HeaderTemplate>
+                    <ChildContent>
+                        <RadzenText TextStyle="TextStyle.H4" class="kpi-value-lg rz-mb-0">@FormatAed(_wonValue)</RadzenText>
+                    </ChildContent>
+                </RadzenTileLayoutItem>
+
+                var tActiveCampaignsSales = Tile("sales.kpi.activeCampaigns", col: 10, row: salesBase, colSpan: 3, rowSpan: 2);
+                <RadzenTileLayoutItem @key="tActiveCampaignsSales"
+                                      class="kpi-tile kpi-tile-warning"
+                                      @bind-Col="tActiveCampaignsSales.Col" @bind-Row="tActiveCampaignsSales.Row"
+                                      @bind-ColSpan="tActiveCampaignsSales.ColSpan" @bind-RowSpan="tActiveCampaignsSales.RowSpan">
+                    <HeaderTemplate>
+                        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap=".6rem" class="rz-flex-grow-1">
+                            <div class="kpi-icon-badge"><RadzenIcon Icon="campaign" /></div>
+                            <RadzenText TextStyle="TextStyle.Subtitle2" TagName="TagName.Span" class="rz-mb-0">Active Campaigns</RadzenText>
+                        </RadzenStack>
+                    </HeaderTemplate>
+                    <ChildContent>
+                        <RadzenText TextStyle="TextStyle.H4" class="kpi-value-lg rz-mb-0">@_activeCampaignCount</RadzenText>
+                    </ChildContent>
+                </RadzenTileLayoutItem>
+
+                var tWinRate = Tile("sales.kpi.winRate", col: 1, row: salesBase + 2, colSpan: 3, rowSpan: 2);
+                <RadzenTileLayoutItem @key="tWinRate"
+                                      class="kpi-tile kpi-tile-success"
+                                      @bind-Col="tWinRate.Col" @bind-Row="tWinRate.Row"
+                                      @bind-ColSpan="tWinRate.ColSpan" @bind-RowSpan="tWinRate.RowSpan">
+                    <HeaderTemplate>
+                        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap=".6rem" class="rz-flex-grow-1">
+                            <div class="kpi-icon-badge"><RadzenIcon Icon="percent" /></div>
+                            <RadzenText TextStyle="TextStyle.Subtitle2" TagName="TagName.Span" class="rz-mb-0">Win Rate</RadzenText>
+                        </RadzenStack>
+                    </HeaderTemplate>
+                    <ChildContent>
+                        <RadzenText TextStyle="TextStyle.H4" class="kpi-value-lg rz-mb-0">@(_winRatePercent.HasValue ? $"{_winRatePercent:0.#}%" : "—")</RadzenText>
+                    </ChildContent>
+                </RadzenTileLayoutItem>
+
+                var tAtRisk = Tile("sales.kpi.atRiskPipeline", col: 4, row: salesBase + 2, colSpan: 3, rowSpan: 2);
+                <RadzenTileLayoutItem @key="tAtRisk"
+                                      class="kpi-tile kpi-tile-warning"
+                                      @bind-Col="tAtRisk.Col" @bind-Row="tAtRisk.Row"
+                                      @bind-ColSpan="tAtRisk.ColSpan" @bind-RowSpan="tAtRisk.RowSpan">
+                    <HeaderTemplate>
+                        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap=".6rem" class="rz-flex-grow-1">
+                            <div class="kpi-icon-badge"><RadzenIcon Icon="warning" /></div>
+                            <RadzenText TextStyle="TextStyle.Subtitle2" TagName="TagName.Span" class="rz-mb-0">At-Risk Pipeline</RadzenText>
+                        </RadzenStack>
+                    </HeaderTemplate>
+                    <ChildContent>
+                        <RadzenText TextStyle="TextStyle.H4" class="kpi-value-lg rz-mb-0">@FormatAed(_atRiskPipelineValue)</RadzenText>
+                        <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary-color rz-mb-0">@_atRiskDealCount overdue deal@(_atRiskDealCount == 1 ? "" : "s")</RadzenText>
+                    </ChildContent>
+                </RadzenTileLayoutItem>
+
+                var tLeadConversion = Tile("sales.kpi.leadConversion", col: 7, row: salesBase + 2, colSpan: 3, rowSpan: 2);
+                <RadzenTileLayoutItem @key="tLeadConversion"
+                                      class="kpi-tile kpi-tile-info"
+                                      @bind-Col="tLeadConversion.Col" @bind-Row="tLeadConversion.Row"
+                                      @bind-ColSpan="tLeadConversion.ColSpan" @bind-RowSpan="tLeadConversion.RowSpan">
+                    <HeaderTemplate>
+                        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap=".6rem" class="rz-flex-grow-1">
+                            <div class="kpi-icon-badge"><RadzenIcon Icon="swap_horiz" /></div>
+                            <RadzenText TextStyle="TextStyle.Subtitle2" TagName="TagName.Span" class="rz-mb-0">Lead Conversion</RadzenText>
+                        </RadzenStack>
+                    </HeaderTemplate>
+                    <ChildContent>
+                        <RadzenText TextStyle="TextStyle.H4" class="kpi-value-lg rz-mb-0">@(_leadConversionPercent.HasValue ? $"{_leadConversionPercent:0.#}%" : "—")</RadzenText>
+                    </ChildContent>
+                </RadzenTileLayoutItem>
+
+                var tUnconvertedLeadValue = Tile("sales.kpi.unconvertedLeadValue", col: 10, row: salesBase + 2, colSpan: 3, rowSpan: 2);
+                <RadzenTileLayoutItem @key="tUnconvertedLeadValue"
+                                      class="kpi-tile kpi-tile-primary"
+                                      @bind-Col="tUnconvertedLeadValue.Col" @bind-Row="tUnconvertedLeadValue.Row"
+                                      @bind-ColSpan="tUnconvertedLeadValue.ColSpan" @bind-RowSpan="tUnconvertedLeadValue.RowSpan">
+                    <HeaderTemplate>
+                        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap=".6rem" class="rz-flex-grow-1">
+                            <div class="kpi-icon-badge"><RadzenIcon Icon="pending_actions" /></div>
+                            <RadzenText TextStyle="TextStyle.Subtitle2" TagName="TagName.Span" class="rz-mb-0">Unconverted Lead Value</RadzenText>
+                        </RadzenStack>
+                    </HeaderTemplate>
+                    <ChildContent>
+                        <RadzenText TextStyle="TextStyle.H4" class="kpi-value-lg rz-mb-0">@FormatAed(_unconvertedLeadValue)</RadzenText>
+                    </ChildContent>
+                </RadzenTileLayoutItem>
+
+                var tPipelineByStage = Tile("sales.panel.pipelineByStage", col: 1, row: salesBase + 4, colSpan: 6, rowSpan: 5);
+                <RadzenTileLayoutItem @key="tPipelineByStage" class="panel-tile"
+                                      @bind-Col="tPipelineByStage.Col" @bind-Row="tPipelineByStage.Row"
+                                      @bind-ColSpan="tPipelineByStage.ColSpan" @bind-RowSpan="tPipelineByStage.RowSpan">
+                    <HeaderTemplate>
+                        <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween"
+                                     AlignItems="AlignItems.Center" class="rz-flex-grow-1">
+                            <RadzenText TextStyle="TextStyle.Subtitle2" TagName="TagName.Span" class="rz-mb-0">Pipeline by stage</RadzenText>
+                            <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary-color rz-mb-0">
+                                @_openDealCount open · @FormatAed(_openPipelineValue)
+                            </RadzenText>
+                        </RadzenStack>
+                    </HeaderTemplate>
+                    <ChildContent>
+                        @if (_stageBreakdown.Count > 0)
+                        {
+                            <RadzenStack Orientation="Orientation.Horizontal" Gap="1rem" style="width: 100%;">
+                                <div style="height: 260px; flex: 1 1 auto; min-width: 0;">
+                                    @* Swapped from RadzenFunnelSeries to RadzenPieSeries per
+                                       explicit direction, matching the confirmed-working
+                                       Playground combo you pointed at: FillMode="Gradient",
+                                       SegmentGap, CornerRadius, RadzenSeriesDataLabels, no
+                                       TooltipTemplate. Worth flagging once: the funnel was the
+                                       one chart on this dashboard rendering with zero issues
+                                       across every prior round — a pie loses the "narrowing
+                                       through sequential stages" read a funnel gives for
+                                       pipeline data (Prospecting -> ... -> Negotiation isn't
+                                       really a parts-of-a-whole breakdown, it's a sequence).
+                                       Doing it as asked since it was explicit and referenced
+                                       twice — say the word if you want the funnel shape back
+                                       once you see this rendered.
+                                       No SeriesClick nav-to-pipeline on this version — Pie
+                                       slices don't carry the same "click a stage" affordance
+                                       a funnel band does as naturally; the "View full
+                                       pipeline" button below still covers that. *@
+                                    <RadzenChart>
+                                        <RadzenPieSeries Data="@_stageBreakdown"
+                                                          CategoryProperty="Stage"
+                                                          ValueProperty="Value"
+                                                          Title="Pipeline"
+                                                          Fills="@_stageFills"
+                                                          FillMode="FillMode.Gradient"
+                                                          SegmentGap="2"
+                                                          CornerRadius="4">
+                                            <RadzenSeriesDataLabels Visible="true" Formatter="@(v => FormatAed(Convert.ToDecimal(v)))" />
+                                        </RadzenPieSeries>
+                                        <RadzenLegend Visible="false" />
+                                    </RadzenChart>
+                                </div>
+
+                                <RadzenStack Gap="0.75rem" style="min-width: 140px; flex-shrink: 0; justify-content: center;">
+                                    @for (var i = 0; i < _stageBreakdown.Count; i++)
+                                    {
+                                        var stage = _stageBreakdown[i];
+                                        var swatch = i < _stageFills.Count ? _stageFills[i] : "var(--rz-primary)";
+                                        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
+                                            <div style="width:10px;height:10px;border-radius:2px;flex-shrink:0;background:@swatch;"></div>
+                                            <RadzenText TextStyle="TextStyle.Body2" class="rz-mb-0">@stage.Stage</RadzenText>
+                                        </RadzenStack>
+                                    }
+                                </RadzenStack>
+                            </RadzenStack>
+                        }
+                        else
+                        {
+                            <RadzenText TextStyle="TextStyle.Body2" class="rz-text-secondary-color">
+                                No open pipeline for this business unit yet.
+                            </RadzenText>
+                        }
+                        <RadzenButton Text="View full pipeline" ButtonStyle="ButtonStyle.Light"
+                                      Size="ButtonSize.Small"
+                                      Click="@(() => Nav.NavigateTo("/sales/pipeline"))"
+                                      class="rz-mt-3" />
+                    </ChildContent>
+                </RadzenTileLayoutItem>
+
+                var tOppsByMonth = Tile("sales.panel.opportunitiesByMonth", col: 7, row: salesBase + 4, colSpan: 6, rowSpan: 5);
+                <RadzenTileLayoutItem @key="tOppsByMonth" Title="Opportunities Created — Last 6 Months" class="panel-tile"
+                                      @bind-Col="tOppsByMonth.Col" @bind-Row="tOppsByMonth.Row"
+                                      @bind-ColSpan="tOppsByMonth.ColSpan" @bind-RowSpan="tOppsByMonth.RowSpan">
+                    @if (_monthlyByIndustry.Count > 0)
+                    {
+                        <div style="height: 260px;">
+                            @* Grouped column chart per explicit direction — one sibling
+                               RadzenColumnSeries per industry, all sharing the same
+                               MonthLabel categories, matching the confirmed reference
+                               pattern (multiple series in one RadzenChart group
+                               automatically, same structure as the Apples/Oranges/
+                               Bananas demo). Industry comes from a join: Opportunity ->
+                               AccountId -> AccountResponse.Industry (both confirmed real
+                               fields, not guessed). Industry is free text, not a fixed
+                               enum, so this is capped to the top 5 industries by volume
+                               plus a catch-all "Other" bucket — an uncapped free-text
+                               group-by would risk a dozen+ near-empty series and an
+                               unreadable chart on real tenant data. *@
+                            <RadzenChart>
+                                <RadzenColumnOptions Width="20" Margin="4" Radius="4" />
+                                @foreach (var industry in _monthlyByIndustry.Keys)
+                                {
+                                    <RadzenColumnSeries Data="@_monthlyByIndustry[industry]"
+                                                         CategoryProperty="MonthLabel"
+                                                         ValueProperty="Count"
+                                                         Title="@industry"
+                                                         Fill="@_monthlyIndustryFills[industry]">
+                                        @* RadzenSeriesDataLabels removed here — RZ9996 fired
+                                           for real: RadzenColumnSeries's whitelist for nested
+                                           content is only ChildContent/TooltipTemplate, no
+                                           DataLabels slot, unlike Pie/Funnel/Pyramid where the
+                                           exact same tag does compile. That's a real per-
+                                           component difference in Radzen's analyzer, not
+                                           something I can work around with the same recipe.
+                                           Not re-guessing at a replacement attribute name
+                                           (burned twice already on invented Radzen params) —
+                                           on-bar numbers for this chart need a real, verified
+                                           mechanism before I add them back. Tooltip still
+                                           gives the exact figure on hover in the meantime. *@
+                                        <TooltipTemplate Context="m">
+                                            <div class="chart-tooltip">
+                                                <div class="chart-tooltip-title">@industry — @m.MonthLabel</div>
+                                                <div class="chart-tooltip-body">@m.Count opportunit@(m.Count == 1 ? "y" : "ies") created</div>
+                                            </div>
+                                        </TooltipTemplate>
+                                    </RadzenColumnSeries>
+                                }
+                                <RadzenCategoryAxis Padding="20" />
+                                @* Step="1" is a real, documented RadzenValueAxis parameter
+                                   (confirmed against Radzen's own chart-axis guide) — it
+                                   overrides the "nice number" auto-scaling that was
+                                   producing 0.5 increments. My previous fix (a Formatter
+                                   rounding each tick value) was wrong twice over: Math.Round
+                                   defaults to banker's rounding (rounds to the nearest EVEN
+                                   number), so 1.5 rounded to 2 and 0.5 rounded to 0 — that's
+                                   exactly why the axis showed repeated "2" and "0" labels.
+                                   Step="1" fixes the actual cause (fractional tick spacing)
+                                   instead of reformatting already-wrong tick values. *@
+                                <RadzenValueAxis Min="0" Step="1" />
+                                <RadzenLegend Position="LegendPosition.Bottom" />
+                            </RadzenChart>
+                        </div>
+                    }
+                    else
+                    {
+                        <RadzenText TextStyle="TextStyle.Body2" class="rz-text-secondary-color">
+                            No opportunities created in the last 6 months yet.
+                        </RadzenText>
+                    }
+                </RadzenTileLayoutItem>
+
+                var tLeadsByStatus = Tile("sales.panel.leadsByStatus", col: 1, row: salesBase + 9, colSpan: 6, rowSpan: 5);
+                <RadzenTileLayoutItem @key="tLeadsByStatus" Title="Leads by Status" class="panel-tile"
+                                      @bind-Col="tLeadsByStatus.Col" @bind-Row="tLeadsByStatus.Row"
+                                      @bind-ColSpan="tLeadsByStatus.ColSpan" @bind-RowSpan="tLeadsByStatus.RowSpan">
+                    @if (_leadFunnel.Count > 0)
+                    {
+                        <RadzenStack Orientation="Orientation.Horizontal" Gap="1rem" style="width: 100%; height: 260px;">
+                            <div style="flex: 1 1 auto; min-width: 0; height: 100%;">
+                                @* Native RadzenSeriesDataLabels on RadzenDonutSeries compiled
+                                   clean (no RZ9996) but rendered nothing visible — likely
+                                   colliding with the center-hole TitleTemplate content, but
+                                   I don't have a confirmed parameter name to fix that
+                                   positioning directly, and I'm not guessing another one.
+                                   Switched to the same custom side-legend-with-counts
+                                   pattern already proven 100% reliable elsewhere in this
+                                   file (Pyramid, and the original Pie build) instead of
+                                   continuing to chase an unverifiable runtime mystery.
+                                   FillMode.Solid kept (fixed the real black-render bug from
+                                   two rounds ago); TooltipTemplate restored since there's no
+                                   competing DataLabels sibling anymore. *@
+                                <RadzenChart Style="height:100%; width:100%;" Animate="true" TooltipVisible="true">
+                                    <RadzenDonutSeries Data="@_leadFunnel"
+                                                        CategoryProperty="Stage"
+                                                        ValueProperty="Count"
+                                                        Title="Leads"
+                                                        Fills="@_leadFunnelFills"
+                                                        FillMode="FillMode.Solid"
+                                                        SegmentGap="4"
+                                                        CornerRadius="4">
+                                        <TooltipTemplate Context="f">
+                                            <div class="chart-tooltip">
+                                                <div class="chart-tooltip-title">@f.Stage</div>
+                                                <div class="chart-tooltip-body">@f.Count lead@(f.Count == 1 ? "" : "s")</div>
+                                            </div>
+                                        </TooltipTemplate>
+                                        <TitleTemplate>
+                                            <div class="rz-donut-content">
+                                                <div>Total Leads</div>
+                                                <div>@_leadFunnel.Sum(l => l.Count)</div>
+                                            </div>
+                                        </TitleTemplate>
+                                    </RadzenDonutSeries>
+                                    <RadzenLegend Visible="false" />
+                                </RadzenChart>
+                            </div>
+                            <RadzenStack Gap="0.75rem" style="min-width: 140px; flex-shrink: 0; justify-content: center;">
+                                @for (var i = 0; i < _leadFunnel.Count; i++)
+                                {
+                                    var f = _leadFunnel[i];
+                                    var swatch = i < _leadFunnelFills.Count ? _leadFunnelFills[i] : "var(--rz-primary)";
+                                    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
+                                        <div style="width:10px;height:10px;border-radius:2px;flex-shrink:0;background:@swatch;"></div>
+                                        <RadzenStack Gap="0">
+                                            <RadzenText TextStyle="TextStyle.Body2" class="rz-mb-0">@f.Stage</RadzenText>
+                                            <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary-color rz-mb-0">@f.Count lead@(f.Count == 1 ? "" : "s")</RadzenText>
+                                        </RadzenStack>
+                                    </RadzenStack>
+                                }
+                            </RadzenStack>
+                        </RadzenStack>
+                    }
+                    else
+                    {
+                        <RadzenText TextStyle="TextStyle.Body2" class="rz-text-secondary-color">
+                            No leads for this business unit yet.
+                        </RadzenText>
+                    }
+                </RadzenTileLayoutItem>
+
+                var tPurchaseLikelihood = Tile("sales.panel.purchaseLikelihood", col: 7, row: salesBase + 9, colSpan: 6, rowSpan: 5);
+                <RadzenTileLayoutItem @key="tPurchaseLikelihood" class="panel-tile"
+                                      @bind-Col="tPurchaseLikelihood.Col" @bind-Row="tPurchaseLikelihood.Row"
+                                      @bind-ColSpan="tPurchaseLikelihood.ColSpan" @bind-RowSpan="tPurchaseLikelihood.RowSpan">
+                    <HeaderTemplate>
+                        <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween"
+                                     AlignItems="AlignItems.Center" class="rz-flex-grow-1">
+                            <RadzenText TextStyle="TextStyle.Subtitle2" TagName="TagName.Span" class="rz-mb-0">Purchase Likelihood</RadzenText>
+                            @if (_purchaseLikelihood.Count > 0)
+                            {
+                                @* RadzenPyramidSeries has no TitleTemplate/center-label slot —
+                                   that's a RadzenDonutSeries-only feature (donut extends pie with
+                                   a hollow center to put text in; pyramid has no such hole).
+                                   Moved the "Total Leads" figure the old donut showed in its
+                                   center up here instead of inventing a property that doesn't exist. *@
+                                <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary-color rz-mb-0">
+                                    Total: @_purchaseLikelihood.Sum(p => p.Count) leads
+                                </RadzenText>
+                            }
+                        </RadzenStack>
+                    </HeaderTemplate>
+                    <ChildContent>
+                        @if (_purchaseLikelihood.Count > 0)
+                        {
+                            <RadzenStack Orientation="Orientation.Horizontal" Gap="1rem" style="width: 100%;">
+                                @* Padding on all sides — the pyramid's base/apex previously spanned
+                                   the full container with zero margin, causing the triangle to
+                                   visually touch the card edges left/right/top. *@
+                                <div style="height: 260px; flex: 1 1 auto; min-width: 0; padding: 16px 24px 8px 24px; box-sizing: border-box; overflow: hidden;">
+                                    @* Style="height:100%; width:100%" added directly on RadzenChart —
+                                       it was previously left to its own default sizing, which for a
+                                       pyramid's wide/short SVG aspect ratio was overriding this
+                                       wrapper's height cap and painting past the card into the page
+                                       below. Pie/Donut default-size fine at this same card width
+                                       (more circular, less aspect-ratio-sensitive); pyramid clearly
+                                       doesn't. overflow:hidden on the wrapper is a hard backstop
+                                       regardless of the exact internal cause. *@
+                                    <RadzenChart Style="height:100%; width:100%;">
+                                        @* Same RZ9996 constraint as the Funnel above — data labels
+                                           and TooltipTemplate can't coexist on this series in this
+                                           build. Restoring the labels since that's what actually
+                                           matches the reference image's "permanent numbers on
+                                           gradient bands" look; the side legend still gives the
+                                           "N leads" wording the raw on-shape number doesn't.
+
+                                           FillMode switched from Gradient to Solid — confirmed
+                                           black rendering live when this tenant's real data
+                                           collapses to a single populated bucket (e.g. all 2
+                                           leads landing in "Not set", every other bucket at
+                                           zero). Same root cause as the Donut fix above: Gradient
+                                           mode's radial easing goes dark at/near a 100%-share
+                                           segment; Solid has no such math. *@
+                                        <RadzenPyramidSeries Data="@_purchaseLikelihood"
+                                                              CategoryProperty="Stage"
+                                                              ValueProperty="Count"
+                                                              Fills="@_purchaseLikelihoodFills"
+                                                              FillMode="FillMode.Solid">
+                                            <RadzenSeriesDataLabels Visible="true" />
+                                        </RadzenPyramidSeries>
+                                        <RadzenLegend Visible="false" />
+                                    </RadzenChart>
+                                </div>
+                                <RadzenStack Gap="0.75rem" style="min-width: 140px; flex-shrink: 0; justify-content: center;">
+                                    @for (var i = 0; i < _purchaseLikelihood.Count; i++)
+                                    {
+                                        var p = _purchaseLikelihood[i];
+                                        var swatch = i < _purchaseLikelihoodFills.Count ? _purchaseLikelihoodFills[i] : "var(--rz-primary)";
+                                        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
+                                            <div style="width:10px;height:10px;border-radius:2px;flex-shrink:0;background:@swatch;"></div>
+                                            <RadzenStack Gap="0">
+                                                <RadzenText TextStyle="TextStyle.Body2" class="rz-mb-0">@p.Stage</RadzenText>
+                                                <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary-color rz-mb-0">@p.Count lead@(p.Count == 1 ? "" : "s")</RadzenText>
+                                            </RadzenStack>
+                                        </RadzenStack>
+                                    }
+                                </RadzenStack>
+                            </RadzenStack>
+                        }
+                        else
+                        {
+                            <RadzenText TextStyle="TextStyle.Body2" class="rz-text-secondary-color">
+                                No leads for this business unit yet.
+                            </RadzenText>
+                        }
+                    </ChildContent>
+                </RadzenTileLayoutItem>
+
+                @* ── Needs Attention — a full-width tile instead of a tall side panel
+                   (mostly empty whitespace whenever there's nothing to flag). Empty
+                   state collapses to one reassuring line; non-empty state lists items
+                   horizontally-wrapped rather than stacked, so it doesn't dominate the
+                   page on a day with several flagged items. The tile's content area
+                   scrolls (overflow:auto, built into RadzenTileLayoutItem) if a
+                   resized-down tile can't fit every chip — nothing gets clipped. *@
+                var tAttention = Tile("sales.attention", col: 1, row: salesBase + 14, colSpan: 12, rowSpan: 3);
+                <RadzenTileLayoutItem @key="tAttention" class="@AttentionStripClass"
+                                      @bind-Col="tAttention.Col" @bind-Row="tAttention.Row"
+                                      @bind-ColSpan="tAttention.ColSpan" @bind-RowSpan="tAttention.RowSpan">
+                    <HeaderTemplate>
+                        <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween"
+                                     AlignItems="AlignItems.Center" class="rz-flex-grow-1">
+                            <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap=".5rem">
+                                <RadzenIcon Icon="@AttentionHeaderIcon"
+                                            Style="@AttentionHeaderIconStyle" />
+                                <RadzenText TextStyle="TextStyle.Subtitle2" TagName="TagName.Span" class="rz-mb-0">Needs Attention</RadzenText>
+                            </RadzenStack>
+                            <RadzenBadge BadgeStyle="@(_attentionItems.Count > 0 ? BadgeStyle.Danger : BadgeStyle.Light)"
+                                         Text="@_attentionItems.Count.ToString()" />
+                        </RadzenStack>
+                    </HeaderTemplate>
+                    <ChildContent>
+                        @if (_attentionItems.Count == 0)
+                        {
+                            <RadzenText TextStyle="TextStyle.Body2" class="rz-text-secondary-color rz-mb-0">
+                                All caught up — no unqualified leads idle 14+ days or opportunities past their expected close date.
+                            </RadzenText>
+                        }
+                        else
+                        {
+                            <div class="attention-wrap">
+                                @foreach (var item in _attentionItems)
+                                {
+                                    <div class="attention-chip">
+                                        <div class="attention-dot"></div>
+                                        <div class="attention-body">
+                                            <RadzenText TextStyle="TextStyle.Body2" class="rz-mb-0">@item.Title</RadzenText>
+                                            <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary-color">
+                                                @item.Detail
+                                            </RadzenText>
+                                        </div>
+                                    </div>
+                                }
+                            </div>
+                        }
+                    </ChildContent>
+                </RadzenTileLayoutItem>
+
+                var tRecentActivity = Tile("sales.recentActivity", col: 1, row: salesBase + 17, colSpan: 12, rowSpan: 4);
+                <RadzenTileLayoutItem @key="tRecentActivity" Title="Recent Activity" Icon="update"
+                                      class="panel-tile"
+                                      @bind-Col="tRecentActivity.Col" @bind-Row="tRecentActivity.Row"
+                                      @bind-ColSpan="tRecentActivity.ColSpan" @bind-RowSpan="tRecentActivity.RowSpan">
+                    @if (_recentActivity.Count == 0)
+                    {
+                        <RadzenText TextStyle="TextStyle.Body2" class="rz-text-secondary-color rz-mb-0">
+                            Nothing new yet — recently created leads and opportunities will show up here.
+                        </RadzenText>
+                    }
+                    else
+                    {
+                        <div class="activity-feed">
+                            @foreach (var item in _recentActivity)
+                            {
+                                <div class="activity-row">
+                                    <div class="activity-icon @item.ColorClass"><RadzenIcon Icon="@item.Icon" /></div>
+                                    <div class="activity-body">
+                                        <RadzenText TextStyle="TextStyle.Body2" class="rz-mb-0">@item.Title</RadzenText>
+                                        <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary-color rz-mb-0">@item.Subtitle</RadzenText>
+                                    </div>
+                                    @if (item.AiFitScore.HasValue)
+                                    {
+                                        <RadzenBadge BadgeStyle="@(item.AiFitScoreIsStale ? BadgeStyle.Light : BadgeStyle.Info)"
+                                                     Text="@AiFitBadgeText(item)"
+                                                     class="activity-ai-badge" />
+                                    }
+                                    <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary-color activity-time">@RelativeTime(item.When)</RadzenText>
+                                </div>
+                            }
+                        </div>
+                    }
+                </RadzenTileLayoutItem>
+
+        }
+        @if (_showCampaigns)
+        {
+            <RadzenText TextStyle="TextStyle.Overline" class="section-eyebrow">Campaigns</RadzenText>
+
+                var campaignsBase = ClaimRows(2);
+                var tActiveCampaigns = Tile("campaigns.kpi.active", col: 1, row: campaignsBase, colSpan: 3, rowSpan: 2);
+                <RadzenTileLayoutItem @key="tActiveCampaigns" Title="Active Campaigns" Icon="campaign"
+                                      class="kpi-tile kpi-tile-warning"
+                                      @bind-Col="tActiveCampaigns.Col" @bind-Row="tActiveCampaigns.Row"
+                                      @bind-ColSpan="tActiveCampaigns.ColSpan" @bind-RowSpan="tActiveCampaigns.RowSpan">
+                    <RadzenText TextStyle="TextStyle.H4" class="kpi-value-lg rz-mb-0">@_activeCampaignCount</RadzenText>
+                </RadzenTileLayoutItem>
+
+                var tSegments = Tile("campaigns.kpi.segments", col: 4, row: campaignsBase, colSpan: 3, rowSpan: 2);
+                <RadzenTileLayoutItem @key="tSegments" Title="Segments" Icon="group_work"
+                                      class="kpi-tile kpi-tile-info"
+                                      @bind-Col="tSegments.Col" @bind-Row="tSegments.Row"
+                                      @bind-ColSpan="tSegments.ColSpan" @bind-RowSpan="tSegments.RowSpan">
+                    <RadzenText TextStyle="TextStyle.H4" class="kpi-value-lg rz-mb-0">@_segmentCount</RadzenText>
+                </RadzenTileLayoutItem>
+
+                var tCampaignsCta = Tile("campaigns.cta", col: 7, row: campaignsBase, colSpan: 6, rowSpan: 2);
+                <RadzenTileLayoutItem @key="tCampaignsCta" Title="Campaigns" Icon="rocket_launch"
+                                      class="cta-tile"
+                                      @bind-Col="tCampaignsCta.Col" @bind-Row="tCampaignsCta.Row"
+                                      @bind-ColSpan="tCampaignsCta.ColSpan" @bind-RowSpan="tCampaignsCta.RowSpan">
+                    <div class="cta-tile-body">
+                        <RadzenText TextStyle="TextStyle.Body2" class="rz-text-secondary-color rz-mb-0">
+                            Manage single-send and workflow campaigns, and audience segments.
+                        </RadzenText>
+                        <RadzenButton Text="Go to Campaigns" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                                      Click="@(() => Nav.NavigateTo("/campaigns"))" />
+                    </div>
+                </RadzenTileLayoutItem>
+
+                @* ── Budget Allocated + Money Made — KPI row. Money Made only
+                   claims its slot when _showMoneyFigures is true; when hidden,
+                   Budget Allocated stays at its fixed position (same pattern
+                   already used by the Finance section's conditional currency
+                   tile above — a gap, not a reflow). *@
+                var campaignsMoneyBase = ClaimRows(2);
+                var tBudgetAllocated = Tile("campaigns.kpi.budget", col: 1, row: campaignsMoneyBase, colSpan: 6, rowSpan: 2);
+                <RadzenTileLayoutItem @key="tBudgetAllocated" Title="Budget Allocated" Icon="account_balance_wallet"
+                                      class="kpi-tile kpi-tile-info"
+                                      @bind-Col="tBudgetAllocated.Col" @bind-Row="tBudgetAllocated.Row"
+                                      @bind-ColSpan="tBudgetAllocated.ColSpan" @bind-RowSpan="tBudgetAllocated.RowSpan">
+                    @if (_budgetByCurrency.Count > 0)
+                    {
+                        <RadzenStack Gap="0.15rem">
+                            @foreach (var kv in _budgetByCurrency)
+                            {
+                                <RadzenText TextStyle="TextStyle.H5" class="kpi-value-lg rz-mb-0">@($"{kv.Value:N0} {kv.Key}")</RadzenText>
+                            }
+                            <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary-color rz-mb-0">
+                                Planned across @_budgetedCampaignCount campaign@(_budgetedCampaignCount == 1 ? "" : "s") — no spend-to-date tracking yet
+                            </RadzenText>
+                        </RadzenStack>
+                    }
+                    else
+                    {
+                        <RadzenText TextStyle="TextStyle.H4" class="kpi-value-lg rz-mb-0">—</RadzenText>
+                        <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary-color rz-mb-0">No campaign budgets set</RadzenText>
+                    }
+                </RadzenTileLayoutItem>
+
+                @if (_showMoneyFigures)
+                {
+                    var tMoneyMade = Tile("campaigns.kpi.moneyMade", col: 7, row: campaignsMoneyBase, colSpan: 6, rowSpan: 2);
+                    <RadzenTileLayoutItem @key="tMoneyMade" Title="Campaign-Attributed Revenue" Icon="payments"
+                                          class="kpi-tile kpi-tile-success"
+                                          @bind-Col="tMoneyMade.Col" @bind-Row="tMoneyMade.Row"
+                                          @bind-ColSpan="tMoneyMade.ColSpan" @bind-RowSpan="tMoneyMade.RowSpan">
+                        <RadzenText TextStyle="TextStyle.H4" class="kpi-value-lg rz-mb-0">@FormatAed(_attributedRevenueTotal)</RadzenText>
+                        <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary-color rz-mb-0">
+                            @_attributedOpportunityCount won deal@(_attributedOpportunityCount == 1 ? "" : "s") traced back to a campaign response — not total closed revenue
+                        </RadzenText>
+                    </RadzenTileLayoutItem>
+                }
+
+                @* ── Channel Mix + Engagement trend — chart row. *@
+                var campaignsChartsBase = ClaimRows(5);
+                var tChannelMix = Tile("campaigns.panel.channelMix", col: 1, row: campaignsChartsBase, colSpan: 5, rowSpan: 5);
+                <RadzenTileLayoutItem @key="tChannelMix" Title="Channel Mix" class="panel-tile"
+                                      @bind-Col="tChannelMix.Col" @bind-Row="tChannelMix.Row"
+                                      @bind-ColSpan="tChannelMix.ColSpan" @bind-RowSpan="tChannelMix.RowSpan">
+                    @if (_channelMix.Count > 0)
+                    {
+                        <RadzenStack Orientation="Orientation.Horizontal" Gap="1rem" style="width: 100%; height: 260px;">
+                            <div style="flex: 1 1 auto; min-width: 0; height: 100%;">
+                                <RadzenChart Style="height:100%; width:100%;" Animate="true" TooltipVisible="true">
+                                    <RadzenDonutSeries Data="@_channelMix"
+                                                        CategoryProperty="Channel"
+                                                        ValueProperty="SentCount"
+                                                        Title="Sends"
+                                                        Fills="@_channelMixFills"
+                                                        FillMode="FillMode.Solid"
+                                                        SegmentGap="4"
+                                                        CornerRadius="4">
+                                        <TooltipTemplate Context="c">
+                                            <div class="chart-tooltip">
+                                                <div class="chart-tooltip-title">@c.Channel</div>
+                                                <div class="chart-tooltip-body">@c.SentCount sent</div>
+                                            </div>
+                                        </TooltipTemplate>
+                                        <TitleTemplate>
+                                            <div class="rz-donut-content">
+                                                <div>Total Sent</div>
+                                                <div>@_channelMix.Sum(c => c.SentCount)</div>
+                                            </div>
+                                        </TitleTemplate>
+                                    </RadzenDonutSeries>
+                                    <RadzenLegend Visible="false" />
+                                </RadzenChart>
+                            </div>
+                            <RadzenStack Gap="0.75rem" style="min-width: 120px; flex-shrink: 0; justify-content: center;">
+                                @for (var i = 0; i < _channelMix.Count; i++)
+                                {
+                                    var c = _channelMix[i];
+                                    var swatch = i < _channelMixFills.Count ? _channelMixFills[i] : "var(--rz-primary)";
+                                    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
+                                        <div style="@($"width:10px;height:10px;border-radius:50%;background:{swatch};flex-shrink:0;")"></div>
+                                        <RadzenText TextStyle="TextStyle.Body2" class="rz-mb-0">@c.Channel (@c.SentCount)</RadzenText>
+                                    </RadzenStack>
+                                }
+                            </RadzenStack>
+                        </RadzenStack>
+                    }
+                    else
+                    {
+                        <RadzenText TextStyle="TextStyle.Body2" class="rz-text-secondary-color">
+                            No Single Send campaigns with performance data yet.
+                        </RadzenText>
+                    }
+                </RadzenTileLayoutItem>
+
+                var tEngagementTrend = Tile("campaigns.panel.engagementTrend", col: 6, row: campaignsChartsBase, colSpan: 7, rowSpan: 5);
+                <RadzenTileLayoutItem @key="tEngagementTrend" Title="Engagement — Last 30 Days" class="panel-tile"
+                                      @bind-Col="tEngagementTrend.Col" @bind-Row="tEngagementTrend.Row"
+                                      @bind-ColSpan="tEngagementTrend.ColSpan" @bind-RowSpan="tEngagementTrend.RowSpan">
+                    @if (_engagementTrend.Any(r => r.Sent > 0))
+                    {
+                        <div style="width: 100%; height: 260px;">
+                            <RadzenChart Style="height:100%; width:100%;" Animate="true" TooltipVisible="true">
+                                <RadzenLineSeries Data="@_engagementTrend" CategoryProperty="DateLabel" ValueProperty="Sent" Title="Sent">
+                                    <TooltipTemplate Context="e">
+                                        <div class="chart-tooltip">
+                                            <div class="chart-tooltip-title">@e.DateLabel</div>
+                                            <div class="chart-tooltip-body">@e.Sent sent</div>
+                                        </div>
+                                    </TooltipTemplate>
+                                </RadzenLineSeries>
+                                <RadzenLineSeries Data="@_engagementTrend" CategoryProperty="DateLabel" ValueProperty="Opened" Title="Opened">
+                                    <TooltipTemplate Context="e">
+                                        <div class="chart-tooltip">
+                                            <div class="chart-tooltip-title">@e.DateLabel</div>
+                                            <div class="chart-tooltip-body">@e.Opened opened</div>
+                                        </div>
+                                    </TooltipTemplate>
+                                </RadzenLineSeries>
+                                @* Real endpoint (/track/click), but whether campaign emails
+                                   actually contain rewritten links pointing at it is
+                                   unverified — this series may legitimately sit flat at 0.
+                                   Rendered anyway so that gap is visible, not hidden. *@
+                                <RadzenLineSeries Data="@_engagementTrend" CategoryProperty="DateLabel" ValueProperty="Clicked" Title="Clicked">
+                                    <TooltipTemplate Context="e">
+                                        <div class="chart-tooltip">
+                                            <div class="chart-tooltip-title">@e.DateLabel</div>
+                                            <div class="chart-tooltip-body">@e.Clicked clicked</div>
+                                        </div>
+                                    </TooltipTemplate>
+                                </RadzenLineSeries>
+                                <RadzenCategoryAxis Padding="20" />
+                                <RadzenValueAxis Min="0" />
+                                <RadzenLegend Position="LegendPosition.Bottom" />
+                            </RadzenChart>
+                        </div>
+                    }
+                    else
+                    {
+                        <RadzenText TextStyle="TextStyle.Body2" class="rz-text-secondary-color">
+                            No sends in the last 30 days yet.
+                        </RadzenText>
+                    }
+                </RadzenTileLayoutItem>
+
+        }
+
+        @if (_showFinance)
+        {
+            <RadzenText TextStyle="TextStyle.Overline" class="section-eyebrow">Finance</RadzenText>
+
+                var financeBase = ClaimRows(2);
+                var tLedgerStatus = Tile("finance.kpi.ledgerStatus", col: 1, row: financeBase, colSpan: 4, rowSpan: 2);
+                <RadzenTileLayoutItem @key="tLedgerStatus" Title="Ledger Status" Icon="account_balance"
+                                      class="kpi-tile kpi-tile-primary"
+                                      @bind-Col="tLedgerStatus.Col" @bind-Row="tLedgerStatus.Row"
+                                      @bind-ColSpan="tLedgerStatus.ColSpan" @bind-RowSpan="tLedgerStatus.RowSpan">
+                    <RadzenText TextStyle="TextStyle.H4" class="kpi-value-lg rz-mb-0">@(_ledgerStatus ?? "Not initialised")</RadzenText>
+                </RadzenTileLayoutItem>
+
+                var tBaseCurrency = Tile("finance.kpi.baseCurrency", col: 5, row: financeBase, colSpan: 4, rowSpan: 2);
+                @if (!string.IsNullOrEmpty(_ledgerCurrency))
+                {                    
+                    <RadzenTileLayoutItem @key="tBaseCurrency" Title="Base Currency" Icon="paid"
+                                          class="kpi-tile kpi-tile-success"
+                                          @bind-Col="tBaseCurrency.Col" @bind-Row="tBaseCurrency.Row"
+                                          @bind-ColSpan="tBaseCurrency.ColSpan" @bind-RowSpan="tBaseCurrency.RowSpan">
+                        <RadzenText TextStyle="TextStyle.H4" class="kpi-value-lg rz-mb-0">@_ledgerCurrency</RadzenText>
+                    </RadzenTileLayoutItem>
+                }
+
+                var tFinanceCta = Tile("finance.cta", col: 9, row: financeBase, colSpan: 4, rowSpan: 2);
+                <RadzenTileLayoutItem @key="tFinanceCta" Title="Finance" Icon="account_balance_wallet"
+                                      class="cta-tile"
+                                      @bind-Col="tFinanceCta.Col" @bind-Row="tFinanceCta.Row"
+                                      @bind-ColSpan="tFinanceCta.ColSpan" @bind-RowSpan="tFinanceCta.RowSpan">
+                    <div class="cta-tile-body cta-tile-body-centered">
+                        <RadzenButton Text="Go to Ledger" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                                      Click="@(() => Nav.NavigateTo("/finance/ledger"))" />
+                    </div>
+                </RadzenTileLayoutItem>
+
+        }
+
+        @if (_showAdmin)
+        {
+            <RadzenText TextStyle="TextStyle.Overline" class="section-eyebrow">Administration</RadzenText>
+
+                var adminBase = ClaimRows(2);
+                var tUsers = Tile("admin.kpi.users", col: 1, row: adminBase, colSpan: 3, rowSpan: 2);
+                <RadzenTileLayoutItem @key="tUsers" Title="Users" Icon="group"
+                                      class="kpi-tile kpi-tile-primary"
+                                      @bind-Col="tUsers.Col" @bind-Row="tUsers.Row"
+                                      @bind-ColSpan="tUsers.ColSpan" @bind-RowSpan="tUsers.RowSpan">
+                    <RadzenText TextStyle="TextStyle.H4" class="kpi-value-lg rz-mb-0">@_userCount</RadzenText>
+                </RadzenTileLayoutItem>
+
+                var tRoles = Tile("admin.kpi.roles", col: 4, row: adminBase, colSpan: 3, rowSpan: 2);
+                <RadzenTileLayoutItem @key="tRoles" Title="Application Roles" Icon="security"
+                                      class="kpi-tile kpi-tile-info"
+                                      @bind-Col="tRoles.Col" @bind-Row="tRoles.Row"
+                                      @bind-ColSpan="tRoles.ColSpan" @bind-RowSpan="tRoles.RowSpan">
+                    <RadzenText TextStyle="TextStyle.H4" class="kpi-value-lg rz-mb-0">@_roleCount</RadzenText>
+                </RadzenTileLayoutItem>
+
+                var tPolicies = Tile("admin.kpi.policies", col: 7, row: adminBase, colSpan: 3, rowSpan: 2);
+                <RadzenTileLayoutItem @key="tPolicies" Title="Data Access Policies" Icon="policy"
+                                      class="kpi-tile kpi-tile-warning"
+                                      @bind-Col="tPolicies.Col" @bind-Row="tPolicies.Row"
+                                      @bind-ColSpan="tPolicies.ColSpan" @bind-RowSpan="tPolicies.RowSpan">
+                    <RadzenText TextStyle="TextStyle.H4" class="kpi-value-lg rz-mb-0">@_policyCount</RadzenText>
+                </RadzenTileLayoutItem>
+
+                var tAdminCta = Tile("admin.cta", col: 10, row: adminBase, colSpan: 3, rowSpan: 2);
+                <RadzenTileLayoutItem @key="tAdminCta" Title="Administration" Icon="admin_panel_settings"
+                                      class="cta-tile"
+                                      @bind-Col="tAdminCta.Col" @bind-Row="tAdminCta.Row"
+                                      @bind-ColSpan="tAdminCta.ColSpan" @bind-RowSpan="tAdminCta.RowSpan">
+                    <div class="cta-tile-body cta-tile-body-centered">
+                        <RadzenButton Text="Manage Users" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                                      Click="@(() => Nav.NavigateTo("/security/users"))" />
+                    </div>
+                </RadzenTileLayoutItem>
+
+        }
+
+        </RadzenTileLayout>
+
+        @if (!_showSales && !_showCampaigns && !_showFinance && !_showAdmin)
+        {
+            <RadzenCard class="panel-card" Style="text-align:center; padding:3rem 1rem;">
+                <RadzenIcon Icon="dashboard" Style="font-size:2.5rem; color:var(--rz-text-secondary-color);" />
+                <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-mt-2">
+                    No dashboard widgets are configured for your current role yet.
+                </RadzenText>
+                <RadzenText TextStyle="TextStyle.Body2" class="rz-text-secondary-color">
+                    Contact your administrator if you believe this is unexpected.
+                </RadzenText>
+            </RadzenCard>
+        }
+
+    </RadzenStack>
+}
+
+<style>
+    .section-eyebrow {
+        display: block;
+        margin: .25rem 0 -.5rem 0;
+        color: var(--rz-text-secondary-color);
+        letter-spacing: .06em;
+        font-weight: 600;
+    }
+
+    .tile-toolbar {
+        padding: .5rem .25rem;
+    }
+
+    /* Every RadzenTileLayout on this page — natural page flow (no fixed height,
+       no internal scrollbar); the layout grows to fit its tiles and the page
+       itself scrolls, matching how the rest of this dashboard already behaves. */
+    .dashboard-tile-layout {
+        width: 100%;
+    }
+
+    /* KPI tiles — the tile's own header (icon + title, built into
+       RadzenTileLayoutItem) replaces the old hand-rolled .kpi-icon/.kpi-label
+       markup; only the big value (and an optional caption) live in the tile's
+       content area now. Icon color per KPI "flavor" mirrors the old
+       kpi-icon-primary/info/success/warning classes. */
+    .kpi-tile .rz-tile-layout-item-content {
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        gap: .15rem;
+    }
+    .kpi-value-lg {
+        font-weight: 700;
+    }
+
+    /* Icon-badge KPI header — a small colour-tinted circle behind the icon,
+       replacing the old plain icon+title header for a more finished,
+       "enterprise SaaS" look. Colour comes from the tile's own semantic class
+       (kpi-tile-primary/info/success/warning) so nothing needs to be picked
+       per-instance in markup. */
+    .kpi-icon-badge {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 36px;
+        height: 36px;
+        border-radius: 50%;
+        flex-shrink: 0;
+    }
+    .kpi-tile-primary .kpi-icon-badge { background: color-mix(in srgb, var(--rz-primary) 15%, transparent); color: var(--rz-primary); }
+    .kpi-tile-info     .kpi-icon-badge { background: color-mix(in srgb, var(--rz-info) 15%, transparent); color: var(--rz-info); }
+    .kpi-tile-success  .kpi-icon-badge { background: color-mix(in srgb, var(--rz-success) 15%, transparent); color: var(--rz-success); }
+    .kpi-tile-warning  .kpi-icon-badge { background: color-mix(in srgb, var(--rz-warning) 15%, transparent); color: var(--rz-warning); }
+
+    /* General polish pass — subtle lift on hover so tiles read as distinct
+       cards rather than flat boxes, consistent across KPI and panel tiles. */
+    .kpi-tile, .panel-tile {
+        border-radius: 10px;
+        transition: box-shadow .15s ease, transform .15s ease;
+    }
+    .kpi-tile:hover, .panel-tile:hover {
+        box-shadow: 0 4px 14px rgba(0,0,0,.08);
+        transform: translateY(-1px);
+    }
+
+    /* Recent Activity feed */
+    .activity-feed {
+        display: flex;
+        flex-direction: column;
+        gap: .1rem;
+    }
+    .activity-row {
+        display: flex;
+        align-items: center;
+        gap: .75rem;
+        padding: .5rem .25rem;
+        border-bottom: 1px solid var(--rz-border-disabled-color, color-mix(in srgb, currentColor 12%, transparent));
+    }
+    .activity-row:last-child {
+        border-bottom: none;
+    }
+    .activity-icon {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 32px;
+        height: 32px;
+        border-radius: 50%;
+        flex-shrink: 0;
+    }
+    .activity-icon.activity-lead        { background: color-mix(in srgb, var(--rz-primary) 15%, transparent); color: var(--rz-primary); }
+    .activity-icon.activity-opportunity { background: color-mix(in srgb, var(--rz-success) 15%, transparent); color: var(--rz-success); }
+    .activity-body {
+        flex: 1 1 auto;
+        min-width: 0;
+    }
+    .activity-time {
+        flex-shrink: 0;
+        white-space: nowrap;
+    }
+    .activity-ai-badge {
+        flex-shrink: 0;
+        margin-right: .25rem;
+    }
+
+    /* Chart / breakdown panel tiles — content area already scrolls
+       (overflow:auto, built into the component) if a resized-down tile can't
+       fit its chart, so nothing needs a hard-coded inner height cap here. */
+    .panel-tile .rz-tile-layout-item-content {
+        display: flex;
+        flex-direction: column;
+    }
+
+    /* "Go to X" call-to-action tiles (Campaigns / Finance / Admin quick links). */
+    .cta-tile-body {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+        height: 100%;
+    }
+    .cta-tile-body-centered {
+        justify-content: center;
+    }
+
+    /* Needs Attention — compact strip instead of a tall side panel. Empty
+       state gets a subtle success-tinted left border; non-empty gets a
+       danger-tinted one, so the strip's severity is visible at a glance
+       before reading any text. Tile items render their outer border via an
+       inline style (highest CSS specificity short of !important), so
+       overriding just the left edge here needs !important — everything else
+       about the tile's border/shadow/radius is left exactly as the component
+       renders it by default. */
+    .attention-strip {
+        border-left: 3px solid var(--rz-success) !important;
+    }
+    .attention-strip.has-items {
+        border-left: 3px solid var(--rz-danger) !important;
+    }
+    .attention-wrap {
+        display: flex;
+        flex-wrap: wrap;
+        gap: .75rem;
+    }
+    .attention-chip {
+        display: flex;
+        gap: .5rem;
+        align-items: flex-start;
+        padding: .5rem .75rem;
+        border-radius: 8px;
+        background: color-mix(in srgb, currentColor 6%, transparent);
+        min-width: 220px;
+        flex: 1 1 260px;
+    }
+
+    .task-wrap {
+        display: flex;
+        flex-wrap: wrap;
+        gap: .4rem;
+        margin-top: .25rem;
+    }
+
+    .task-chip {
+        display: flex;
+        align-items: center;
+        gap: .5rem;
+        padding: .3rem .6rem;
+        border-radius: 6px;
+        background: color-mix(in srgb, currentColor 6%, transparent);
+        min-width: 200px;
+        flex: 1 1 220px;
+    }
+
+    /* Strip-style tiles (My Tasks, Needs Attention) — keep the content area's
+       top padding tight since these sit above/below the KPI rows and should
+       read as compact status strips, not tall panels. */
+    .attention-strip .rz-tile-layout-item-content {
+        padding-top: .35rem;
+    }
+
+    .task-body {
+        min-width: 0;
+        flex: 1;
+    }
+    .attention-dot {
+        margin-top: .4rem;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--rz-danger);
+        flex: 0 0 auto;
+    }
+    .attention-body { min-width: 0; }
+
+    .panel-card { border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+
+    /* Chart hover tooltips — a real styled card instead of bare, unstyled
+       text, using theme CSS variables so it looks correct across all 10
+       free themes rather than a single hardcoded light/dark color. */
+    .chart-tooltip {
+        padding: .4rem .6rem;
+        background: var(--rz-base-background-color, #fff);
+        border: 1px solid var(--rz-border-color, #e2e8f0);
+        border-radius: 6px;
+        box-shadow: 0 2px 8px rgba(0,0,0,.15);
+    }
+    .chart-tooltip-title { font-weight: 600; margin-bottom: .15rem; }
+    .chart-tooltip-body { color: var(--rz-text-secondary-color); font-size: .85rem; }
+</style>
+
+@code {
+    // Cascaded from MainLayout — fires OnParametersSetAsync when BU switcher changes.
+    [CascadingParameter(Name = "ActiveBusinessUnitId")]
+    private Guid ActiveBusinessUnitId { get; set; }
+
+    private bool    _loading          = true;
+    private bool    _canAct;
+    private string  _greeting         = "day";
+    private Guid    _loadedBuId       = Guid.Empty;
+    private readonly List<string> _failedWidgets = new();
+
+    // ── Role gates — WHICH sections render at all. Must be kept in sync with
+    // MainLayout.razor's nav-visibility role checks (same seeded role name
+    // strings, see SystemRoleSeeder). Admin sees every section.
+    private bool _showSales;
+    private bool _showCampaigns;
+    private bool _showFinance;
+    private bool _showAdmin;
+    private bool _showMoneyFigures;
+
+    private int          _openDealCount;
+    private decimal      _openPipelineValue;
+    private decimal      _wonValue;
+    private int          _activeCampaignCount;
+    private int          _segmentCount;
+
+    // ── Channel Mix / Engagement trend / Budget / Money Made ───────────────
+    // All sourced via fan-out over GetCampaignPerformanceAsync (Single Send
+    // only — WorkflowCampaign has no Channel/tracking concept on the domain
+    // aggregate) and, for Money Made, ListCampaignResponsesAsync per
+    // campaign. N+1 by design: reuses the existing per-campaign query layer
+    // instead of adding a new aggregate backend query. Fine at typical
+    // per-BU campaign counts; revisit if that ever changes.
+    private List<ChannelMixRow>         _channelMix = new();
+    private List<string>                _channelMixFills = new();
+    private List<EngagementTrendRow>    _engagementTrend = new();
+    private Dictionary<string, decimal> _budgetByCurrency = new();
+    private int                         _budgetedCampaignCount;
+    private decimal                     _attributedRevenueTotal;
+    private int                         _attributedOpportunityCount;
+    private List<CampaignRevenueRow>    _topRevenueByCampaign = new();
+
+    private string?      _ledgerStatus;
+    private string?      _ledgerCurrency;
+    private int          _userCount;
+    private int          _roleCount;
+    private int          _policyCount;
+    private List<StageRow>     _stageBreakdown = new();
+    private Dictionary<string, List<MonthlyOpportunityRow>> _monthlyByIndustry = new();
+    private Dictionary<string, string> _monthlyIndustryFills = new();
+    private List<AttentionRow> _attentionItems  = new();
+    private List<RecentActivityRow> _recentActivity = new();
+
+    // Zero tools by design, same reasoning as ProductCatalog.razor: every
+    // number the assistant needs is already loaded client-side by LoadAsync()
+    // — no reason to make the model fetch what we already have.
+    private static readonly IReadOnlySet<string> DashboardAssistantTools = new HashSet<string>();
+    private bool _dashboardAssistantOpen;
+    private string? _dashboardAssistantPrimer;
+    private string? _dashboardHiddenInstructions;
+    private List<AiQuickAction> _dashboardQuickActions = [];
+
+    private List<ActivityDto> _myOpenTasks = new();
+    private Dictionary<Guid, string> _taskEntityNames = new();
+
+    private List<ActivityDto> OverdueTasks =>
+        _myOpenTasks.Where(t => t.DueAt.HasValue && t.DueAt.Value.Date < DateTimeOffset.UtcNow.Date).ToList();
+
+    private List<ActivityDto> TodayTasks =>
+        _myOpenTasks.Where(t => t.DueAt.HasValue && t.DueAt.Value.Date == DateTimeOffset.UtcNow.Date).ToList();
+
+    private List<ActivityDto> UpcomingTasks =>
+        _myOpenTasks.Where(t => t.DueAt.HasValue && t.DueAt.Value.Date > DateTimeOffset.UtcNow.Date).ToList();
+
+
+
+    private void OpenDashboardAssistant()
+    {
+        // ContextPrimer — the DATA, deliberately visible (same transparency
+        // rationale as ProductCatalog.razor's catalogHint). Only includes
+        // sections the current role can actually see (_showSales etc.),
+        // matching what's rendered on screen — never hand the model a
+        // number the user themselves isn't shown.
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine("Current dashboard KPI values:");
+
+        if (_showSales)
+        {
+            sb.AppendLine($"- Open Deals: {_openDealCount}");
+            sb.AppendLine($"- Pipeline Value: {FormatAed(_openPipelineValue)}");
+            sb.AppendLine($"- Won Deals: {FormatAed(_wonValue)}");
+            sb.AppendLine($"- Win Rate: {(_winRatePercent.HasValue ? $"{_winRatePercent:0.#}%" : "no closed deals yet")}");
+            sb.AppendLine($"- At-Risk Pipeline: {FormatAed(_atRiskPipelineValue)} ({_atRiskDealCount} overdue deal{(_atRiskDealCount == 1 ? "" : "s")})");
+            sb.AppendLine($"- Lead Conversion: {(_leadConversionPercent.HasValue ? $"{_leadConversionPercent:0.#}%" : "no leads yet")}");
+
+            if (_stageBreakdown.Count > 0)
+            {
+                sb.AppendLine("- Pipeline by stage:");
+                foreach (var s in _stageBreakdown)
+                    sb.AppendLine($"    {s.Stage}: {s.Count} deal(s), {FormatAed(s.Value)}");
+            }
+        }
+
+        if (_showCampaigns)
+            {
+                sb.AppendLine($"- Active Campaigns: {_activeCampaignCount}");
+                sb.AppendLine($"- Segments: {_segmentCount}");
+             }
+
+        if (_showFinance && !string.IsNullOrWhiteSpace(_ledgerStatus))
+            sb.AppendLine($"- Ledger: {_ledgerStatus} ({_ledgerCurrency})");
+
+        if (_showAdmin)
+            sb.AppendLine($"- Users: {_userCount}, Roles: {_roleCount}, Data Access Policies: {_policyCount}");
+
+        if (_attentionItems.Count > 0)
+            {
+                sb.AppendLine($"- Items needing attention ({_attentionItems.Count}):");
+                foreach (var a in _attentionItems.Take(10)) // cap — same "don't let this grow unbounded" caution as ProductCatalog's catalogHint
+                sb.AppendLine($"    {a.Title} — {a.Detail}"); // was $"    {a}" — printed the record's default ToString() (literal "AttentionRow { Title = ..., Detail = ... }") straight into the user-visible primer. Confirmed no custom ToString() exists (record declared plain at line 1516) — this was the exact risk the original comment flagged, not a hypothetical.
+            }
+
+        _dashboardAssistantPrimer = sb.ToString();
+
+                // HiddenSystemInstructions — format contract, never shown, learned
+                // from the exact readability bug found in ProductCatalog.razor
+                // (rule: schema/formatting instructions never mixed into the
+                // visible primer).
+        _dashboardHiddenInstructions =
+                "You are a dashboard analysis assistant for the IES Enterprise platform. You have been given " +
+                "the current KPI values from the dashboard the user is looking at. Answer questions about these " +
+                "numbers directly and conversationally — plain text, no JSON, no markdown fences. If asked about " +
+                "a metric not included above, say plainly that it isn't available on this dashboard rather than " +
+                "guessing or inventing a number.";
+
+        _dashboardQuickActions =
+        [
+                    new("Summarize", "Summarize what these numbers say about current sales health.", "summarize"),
+                    new("At-risk deals", "What should I do about the at-risk pipeline?", "warning"),
+        ];
+
+        _dashboardAssistantOpen = true;
+    }
+
+
+    // ═══════════════════════════════════════════════════════════════════════
+    // Tile layout — RadzenTileLayout (Radzen.Blazor 11.1.3, added in v11.0)
+    // gives every KPI/chart/CTA widget on this page a draggable header and a
+    // resizable bottom-right corner while EditMode is on. Positions are keyed
+    // by a stable string id per widget (e.g. "sales.kpi.openDeals") rather
+    // than by list index, so a saved layout survives role/data changes that
+    // add or remove individual tiles without shifting everyone else around.
+    // ═══════════════════════════════════════════════════════════════════════
+
+    private sealed class TileState
+    {
+        public int Col { get; set; } = 1;
+        public int Row { get; set; } = 1;
+        public int ColSpan { get; set; } = 1;
+        public int RowSpan { get; set; } = 1;
+    }
+
+    private bool _tileEditMode;
+    private bool _tileShowGrid;
+    private readonly Dictionary<string, TileState> _tiles = new();
+
+    // Scoped per tenant so switching tenants (or two different tenants in the
+    // same browser, e.g. an ops/demo session) never shows one tenant's saved
+    // layout to another. Falls back to a fixed key if the tenant claim isn't
+    // resolved yet — worst case that just means the very first paint before
+    // InitialiseAsync() runs uses a shared bucket, which self-corrects on the
+    // very next save once TenantId is real.
+    private string TileLayoutStorageKey
+    {
+        get
+        {
+            try
+            {
+                // v2: bumped when My Tasks + Sales/Campaigns/Finance/Admin were
+                // merged from 5 separate grids into 1 shared 12-column grid, so
+                // every tile's row coordinate now means something different
+                // than it did under v1. Without this bump, a v1 save would
+                // reapply e.g. "sales.kpi.openDeals" at row 1 into the NEW
+                // shared grid, where row 1 now belongs to My Tasks — a real
+                // overlap, not just an oversized tile. Bumping the key makes
+                // every existing user start fresh on the new default layout
+                // exactly once, rather than silently colliding.
+                return $"ies-dashboard-tiles:v2:{UserContext.TenantId.Value}";
+            }
+            catch
+            {
+                return "ies-dashboard-tiles:v2:unresolved";
+            }
+        }
+    }
+
+    /// <summary>
+    /// Returns the persisted/default position for a tile, registering the
+    /// default the first time this key is seen. Safe to call every render —
+    /// it only inserts when the key is missing, so it never clobbers a
+    /// position the user already dragged or a position already loaded from
+    /// localStorage.
+    /// </summary>
+    private TileState Tile(string key, int col, int row, int colSpan, int rowSpan)
+    {
+        if (!_tiles.TryGetValue(key, out var state))
+        {
+            state = new TileState { Col = col, Row = row, ColSpan = colSpan, RowSpan = rowSpan };
+            _tiles[key] = state;
+        }
+
+        return state;
+    }
+
+    private Task OnTileChanged(RadzenTileLayoutItem item)
+    {
+        ApplyTileMaxColSpanConstraints();
+        return SaveTileLayoutAsync();
+    }
+
+    // Row-cursor for the merged single-grid dashboard layout. My Tasks always
+    // occupies rows 1-3; each role-gated section below claims however many
+    // rows it needs starting from wherever the cursor currently sits, so a
+    // user who only sees e.g. Admin (no Sales/Campaigns/Finance) still gets
+    // Admin placed right after My Tasks instead of a big blank gap.
+    // Deliberately real C# methods (not inline markup arithmetic) — keeps
+    // every @{ } block in the markup below down to a single statement,
+    // matching the "@{ var x = Method(); }" shape used everywhere else in
+    // this file.
+    // Extracted out of markup attributes deliberately — @(cond ? "x" : "y")
+    // nested inside an HTML attribute that uses the SAME quote character is a
+    // known Razor parser fragility (found live in this file: it was the
+    // actual cause of a cascading RZ1010 failure through the rest of the
+    // page). Every attribute that used this shape now just references a
+    // plain @PropertyName/@Method() instead — no nested quotes in markup.
+    private string MyTasksHeaderIcon => OverdueTasks.Count > 0 ? "warning" : "task_alt";
+    private string MyTasksHeaderIconStyle => OverdueTasks.Count > 0 ? "color:var(--rz-danger);" : "color:var(--rz-success);";
+
+    private string AttentionHeaderIcon => _attentionItems.Count > 0 ? "warning" : "check_circle";
+    private string AttentionHeaderIconStyle => _attentionItems.Count > 0 ? "color:var(--rz-danger);" : "color:var(--rz-success);";
+
+    private static string AiFitBadgeText(RecentActivityRow item) =>
+        item.AiFitScoreIsStale ? $"AI Fit: {item.AiFitScore} (stale)" : $"AI Fit: {item.AiFitScore}";
+
+    private int _dashboardRowCursor;
+
+    private void ResetRowCursor() => _dashboardRowCursor = 4;
+
+    private int ClaimRows(int count)
+    {
+        var claimed = _dashboardRowCursor;
+        _dashboardRowCursor += count;
+        return claimed;
+    }
+
+    private async Task LoadTileLayoutAsync()
+    {
+        try
+        {
+            var json = await JS.InvokeAsync<string?>("localStorage.getItem", TileLayoutStorageKey);
+            if (string.IsNullOrWhiteSpace(json))
+                return;
+
+            var saved = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, TileState>>(json);
+            if (saved is null)
+                return;
+
+            foreach (var (key, state) in saved)
+            {
+                _tiles[key] = state;
+            }
+
+            ApplyTileMaxColSpanConstraints();
+            StateHasChanged();
+        }
+        catch
+        {
+            // Corrupt/old payload, or JS interop unavailable for some reason —
+            // fall back to the built-in default layout rather than breaking
+            // the dashboard over a saved-preferences read.
+        }
+    }
+
+    // Hard per-tile width ceilings — enforced here (not just via a starting
+    // default in Tile()) so an already-saved layout from BEFORE a cap existed
+    // gets corrected automatically on next load, and so a live drag-resize
+    // can't exceed it either (called again from OnTileChanged below). Users
+    // can still freely resize/reposition within the cap — this only stops a
+    // tile from growing wider than makes sense for its content.
+    private static readonly Dictionary<string, int> TileMaxColSpans = new()
+    {
+        ["mytasks.strip"] = 5,
+    };
+
+    private void ApplyTileMaxColSpanConstraints()
+    {
+        foreach (var (key, maxColSpan) in TileMaxColSpans)
+        {
+            if (_tiles.TryGetValue(key, out var state) && state.ColSpan > maxColSpan)
+                state.ColSpan = maxColSpan;
+        }
+    }
+
+    private async Task SaveTileLayoutAsync()
+    {
+        try
+        {
+            var json = System.Text.Json.JsonSerializer.Serialize(_tiles);
+            await JS.InvokeVoidAsync("localStorage.setItem", TileLayoutStorageKey, json);
+        }
+        catch
+        {
+            // Best-effort — a failed save just means the custom layout won't
+            // still be there next visit; never worth surfacing an error for.
+        }
+    }
+
+    private async Task ResetTileLayoutAsync()
+    {
+        _tiles.Clear();
+
+        try
+        {
+            await JS.InvokeVoidAsync("localStorage.removeItem", TileLayoutStorageKey);
+        }
+        catch
+        {
+            // Same best-effort reasoning as SaveTileLayoutAsync.
+        }
+
+        // Tile() re-registers every default position on the next render since
+        // the dictionary is now empty — no separate "defaults" table to keep
+        // in sync.
+        StateHasChanged();
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Guard against SSR prerender — if we resolve an unauthenticated principal
+        // here, InitialiseAsync() caches it permanently (no-op on re-call) and
+        // TenantId/BusinessUnitId are empty for the entire circuit lifetime.
+        if (!RendererInfo.IsInteractive)
+            return;
+
+        await ((IESEnterprise.Web.Auth.BlazorCurrentUserContext)UserContext).InitialiseAsync();
+
+        // NOTE: "Security Administrator" is the only admin role string this file
+        // has ever confirmed against — matches the pre-existing _canAct check
+        // below exactly. Do not add "EnterpriseAdministrator" or other variants
+        // seen elsewhere in the codebase's history without confirming the
+        // actual seeded role name first (different handoff versions disagree).
+        var isAdmin = UserContext.IsInRole("Security Administrator");
+
+        _showSales = isAdmin
+                  || UserContext.IsInRole("Sales Manager / Director")
+                  || UserContext.IsInRole("Sales Representative")
+                  || UserContext.IsInRole("AccountManager");
+
+        _showCampaigns = isAdmin
+                  || UserContext.IsInRole("Marketing / Campaign Manager")
+                  || UserContext.IsInRole("Marketing Specialist / Creator");
+
+        _showFinance = isAdmin
+                  || UserContext.IsInRole("Financial Controller")
+                  || UserContext.IsInRole("ChartOfAccountsOwner");
+
+        _showAdmin = isAdmin;
+
+        // NEW — money-figure visibility gate. Narrower than _showSales/_showCampaigns:
+        // a plain "Sales Representative"/"AccountManager" or "Marketing / Campaign
+        // Manager"/"Marketing Specialist / Creator" can see their section, but NOT
+        // this specific class of panel. Scoped to the Money Made panel only —
+        // deliberately NOT retrofitted onto the existing Sales KPI cards (Pipeline
+        // Value, Won Deals, At-Risk Pipeline, Unconverted Lead Value), which already
+        // show real AED figures to plain reps today. Applying this gate there too
+        // would be a visible regression on something already working, not something
+        // asked for — if that's actually wanted, it's a separate, explicit change.
+        _showMoneyFigures = isAdmin || UserContext.IsInRole("Sales Manager / Director");
+
+        _canAct = UserContext.IsInRole("Security Administrator")
+               || UserContext.IsInRole("Sales Manager / Director")
+               || UserContext.IsInRole("Sales Representative")
+               || UserContext.IsInRole("AccountManager");
+
+        var hour = DateTime.Now.Hour;
+        _greeting = hour < 12 ? "morning" : hour < 17 ? "afternoon" : "evening";
+
+        // FIX: set _loading = false so the page renders with header/greeting cards
+        // immediately. Data cards will be zeros until OnParametersSetAsync fires
+        // with the cascaded ActiveBusinessUnitId from MainLayout. Without this,
+        // _loading stays true forever if the cascade fires before OnInitializedAsync
+        // completes (race condition) or if bu_id is temporarily Guid.Empty.
+        _loading = false;
+
+        // REMOVED (see handoff notes): a "Sales Coach" AI alerts feature used
+        // to fire an unconditional, blocking Ollama call here on every single
+        // page load for every user, computing a List<string> of alerts that
+        // was never once rendered anywhere in this file — confirmed by
+        // exhaustive grep, not assumption. It also had no catch around the
+        // LLM call, only a finally, so a slow/cold Ollama instance took down
+        // the entire circuit (unhandled exception in OnInitializedAsync)
+        // instead of degrading gracefully. Deleted rather than patched: dead
+        // output isn't worth paying real LLM latency for on every load. If
+        // this gets rebuilt, put it behind a button click (see
+        // OpportunityDetail.razor / QuoteWorkspace.razor's AI Assistant
+        // pattern) with a real try/catch, not back into OnInitializedAsync.
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // Same SSR-prerender guard used throughout this file — a static SSR
+        // pass also invokes OnAfterRenderAsync, and any JS interop call made
+        // during that pass throws ("JavaScript interop calls cannot be issued
+        // during server-side prerendering"). Only load the saved tile layout
+        // once the circuit is genuinely interactive.
+        if (!firstRender || !RendererInfo.IsInteractive)
+            return;
+
+        await LoadTileLayoutAsync();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        // ActiveBusinessUnitId is cascaded from MainLayout._activeBuId.
+        // MainLayout sets _activeBuId = CurrentUser.BusinessUnitId in its own
+        // OnInitializedAsync — which runs before child OnParametersSetAsync.
+        // Guard: skip if empty (not yet resolved) or already loaded for this BU.
+        if (ActiveBusinessUnitId == Guid.Empty || ActiveBusinessUnitId == _loadedBuId)
+            return;
+
+        // Also skip during SSR prerender — UserContext won't be resolved yet.
+        if (!RendererInfo.IsInteractive)
+            return;
+
+        _loadedBuId = ActiveBusinessUnitId;
+        _loading    = true;
+        _failedWidgets.Clear();
+
+        await LoadDashboardDataAsync(UserContext.TenantId.Value, ActiveBusinessUnitId);
+
+        _loading = false;
+    }
+
+    // Statuses that represent a CLOSED opportunity. Everything else on the
+    // OpportunityStatus enum (Prospecting/Qualification/Proposal/Negotiation)
+    // is "open" for dashboard purposes.
+    private static readonly HashSet<string> ClosedStatuses = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "ClosedWon", "ClosedLost"
+    };
+    private const string WonStatus = "ClosedWon";
+
+    // Left-to-right bar order for the pipeline chart — the four open
+    // OpportunityStatus values in their natural sequence (confirmed real
+    // enum values, same ones referenced in the overdueOpps bug-fix note below).
+    private static readonly Dictionary<string, int> StageOrder = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Prospecting"] = 0,
+        ["Qualification"] = 1,
+        ["Proposal"] = 2,
+        ["Negotiation"] = 3
+    };
+
+
+
+    private async Task LoadDashboardDataAsync(Guid tenantId, Guid buId)
+    {
+        await LoadMyTasksAsync(tenantId, buId);
+
+        // Hoisted out of the `_showSales` block below — the Money Made block
+        // further down (gated on _showSales && _showCampaigns) needs both
+        // lists too, and re-fetching them there would double the API calls.
+        var leads = new List<IESEnterprise.Web.Services.LeadSummaryDto>();
+        var opportunities = new List<IESEnterprise.Web.Services.OpportunitySummaryDto>();
+
+        // ── Sales & Pipeline — only load if the section will actually render ──
+        if (_showSales)
+        {
+            leads = await TryLoadAsync("Leads",
+                () => Api.ListLeadsAsync(tenantId, buId),
+                new List<IESEnterprise.Web.Services.LeadSummaryDto>());
+
+            // Opportunities is the CRM aggregate — the same data the /crm/opportunities
+            // Kanban reads. KPIs are derived from here, NOT from SalesManagement's
+            // SalesPipelineEntry projection: that table is only populated via the
+            // LeadConverted / OpportunityWon consumers, so any Opportunity created
+            // directly (not through lead conversion) never appears there. Deriving
+            // top-line KPIs from a partial, eventually-consistent read model produced
+            // silently-wrong zeros. See known issue #47 in the master handoff.
+            opportunities = await TryLoadAsync("Opportunities",
+                () => Api.ListOpportunitiesAsync(tenantId, buId),
+                new List<IESEnterprise.Web.Services.OpportunitySummaryDto>());
+
+            var openOpps = opportunities.Where(o => !ClosedStatuses.Contains(o.Status)).ToList();
+
+            _openDealCount     = openOpps.Count;
+            _openPipelineValue = openOpps.Sum(o => o.EstimatedValue ?? 0m);
+            _wonValue          = opportunities
+                .Where(o => string.Equals(o.Status, WonStatus, StringComparison.OrdinalIgnoreCase))
+                .Sum(o => o.EstimatedValue ?? 0m);
+
+            _stageBreakdown = openOpps
+                .GroupBy(o => o.Status)
+                .Select(g => new StageRow(g.Key, g.Count(), g.Sum(o => o.EstimatedValue ?? 0m)))
+                // Ordered left-to-right by actual pipeline sequence, not group-by's
+                // arbitrary insertion order — matters for a bar chart's axis in a
+                // way it didn't for the donut. Unrecognised statuses sort last.
+                .OrderBy(s => StageOrder.TryGetValue(s.Stage, out var i) ? i : int.MaxValue)
+                .ToList();
+            // Built from the same ordered enumeration as _stageBreakdown above — index i
+            // here MUST correspond to _stageBreakdown[i], since RadzenFunnelSeries.Fills
+            // is a positional list, not keyed by category name. FunnelStrokes (below)
+            // relies on this same index alignment via a plain .Select() over _stageBreakdown.
+            _stageFills = _stageBreakdown.Select(s => StageColor(s.Stage)).ToList();
+
+            // Recent Activity — built entirely from real timestamps already on the
+            // Lead/Opportunity summary DTOs (CreatedAt). Deliberately does NOT include
+            // a "won at" style event: this codebase doesn't track a real closed-at
+            // timestamp on Opportunity today (only ExpectedCloseDate, a forecast, not
+            // an actual event time), so fabricating a "won 2 hours ago" line here would
+            // show a plausible but false time. Extend this once a real stage-history
+            // timestamp is available (see OpportunityStageHistory / v14 #50).
+            _recentActivity = leads
+                .Select(l => new RecentActivityRow(
+                    "person_add", "activity-lead",
+                    $"New lead: {(string.IsNullOrWhiteSpace(l.FirstName) && string.IsNullOrWhiteSpace(l.LastName) ? l.Description : $"{l.FirstName} {l.LastName}".Trim())}",
+                    l.Company ?? "No company on file", l.CreatedAt,
+                    l.AiFitScore, l.AiFitScoreIsStale))
+                .Concat(opportunities
+                    .Where(o => o.CreatedAt.HasValue)
+                    .Select(o => new RecentActivityRow(
+                        "work", "activity-opportunity",
+                        $"New opportunity: {o.Title}",
+                        FormatAed(o.EstimatedValue ?? 0m), o.CreatedAt!.Value)))
+                .OrderByDescending(r => r.When)
+                .Take(6)
+                .ToList();
+
+            var staleLeads = leads
+                .Where(l => l.Status == "New" && l.CreatedAt < DateTimeOffset.UtcNow.AddDays(-14))
+                .Select(l => new AttentionRow(
+                    // FirstName/LastName over Description — Description is a free-text
+                    // fallback, not the lead's name (rule from CRM Enhancement plan Track A).
+                    string.IsNullOrWhiteSpace(l.FirstName) && string.IsNullOrWhiteSpace(l.LastName)
+                        ? l.Description
+                        : $"{l.FirstName} {l.LastName}".Trim(),
+                    $"Unqualified since {l.CreatedAt:d MMM} ({(DateTimeOffset.UtcNow - l.CreatedAt).Days}d)"));
+
+            // BUG FIXED: previous filter compared o.Status == "Open", a literal that
+            // does not exist anywhere in the OpportunityStatus enum (real values are
+            // Prospecting/Qualification/Proposal/Negotiation/ClosedWon/ClosedLost) —
+            // so this list was unconditionally empty. Also compared CreatedAt against
+            // "now", which is true for every row ever created; the correct signal for
+            // "overdue" is ExpectedCloseDate, not CreatedAt.
+            var overdueOpps = openOpps
+                .Where(o => o.ExpectedCloseDate.HasValue
+                         && o.ExpectedCloseDate.Value < DateTimeOffset.UtcNow)
+                .Select(o => new AttentionRow(
+                    o.Title,
+                    $"Expected close was {o.ExpectedCloseDate:d MMM yyyy} — now overdue"));
+
+            _attentionItems = staleLeads.Concat(overdueOpps).ToList();
+
+            // ── Win Rate — ClosedWon ÷ (ClosedWon + ClosedLost). Both are
+            // confirmed real OpportunityStatus values (same enum already used
+            // in ClosedStatuses/WonStatus above). Guards divide-by-zero when
+            // nothing has closed yet rather than showing NaN or throwing. ──
+            var closedWonCount  = opportunities.Count(o => string.Equals(o.Status, WonStatus, StringComparison.OrdinalIgnoreCase));
+            var closedLostCount = opportunities.Count(o => string.Equals(o.Status, "ClosedLost", StringComparison.OrdinalIgnoreCase));
+            var closedTotal = closedWonCount + closedLostCount;
+            _winRatePercent = closedTotal == 0 ? (decimal?)null : Math.Round(100m * closedWonCount / closedTotal, 1);
+
+            // ── At-Risk Pipeline — value of open opportunities already past
+            // their expected close date (same overdue definition as the
+            // Needs Attention strip above, computed once and reused). ──
+            var overdueOpenOpps = openOpps
+                .Where(o => o.ExpectedCloseDate.HasValue
+                         && o.ExpectedCloseDate.Value < DateTimeOffset.UtcNow)
+                .ToList();
+            _atRiskPipelineValue = overdueOpenOpps.Sum(o => o.EstimatedValue ?? 0m);
+            _atRiskDealCount     = overdueOpenOpps.Count;
+
+            // ── Lead Conversion — Converted ÷ total leads. "Converted" is the
+            // confirmed real Lead.Status value set by ConvertLeadCommand. ──
+            _leadConversionPercent = leads.Count == 0
+                ? (decimal?)null
+                : Math.Round(100m * leads.Count(l => l.Status == "Converted") / leads.Count, 1);
+
+            // ── Unconverted Lead Value — sum of EstimatedBudget (confirmed real,
+            // Sprint 13 Track A) for leads still active (not yet Converted or
+            // Disqualified) — i.e. budget still genuinely in play. ──
+            _unconvertedLeadValue = leads
+                .Where(l => l.Status != "Converted" && l.Status != "Disqualified")
+                .Sum(l => l.EstimatedBudget ?? 0m);
+
+            // ── Lead Funnel — count per Lead.Status (New/Qualified/Disqualified/
+            // Converted — confirmed real values, same ones the leads pipeline
+            // Kanban itself groups by). ──
+            _leadFunnel = leads
+                .GroupBy(l => l.Status)
+                .Select(g => new FunnelRow(g.Key, g.Count()))
+                .OrderByDescending(f => f.Count)
+                .ToList();
+            // Distinct color per status — matches the exact same status strings and
+            // colors already used in LeadsPipeline.razor's OnGroupRowRender switch, so
+            // this pie agrees visually with the Leads screen's own status badges rather
+            // than inventing a separate palette. Previous version repeated one color
+            // for every category via Enumerable.Repeat — real bug, not intentional;
+            // that's why Qualified/Disqualified rendered visually identical.
+            _leadFunnelFills = _leadFunnel.Select(f => f.Stage switch
+            {
+                "New" => "#0EA5E9",
+                "Qualified" => "#059669",
+                "Disqualified" => "#EF4444",
+                "Converted" => "#8B5CF6",
+                _ => "#94A3B8"
+            }).ToList();
+
+            // ── Purchase Likelihood — Lead.PurchaseLikelihood is a nullable
+            // free-form string (confirmed Session 6 field), not a typed enum on
+            // this DTO. Domain values are documented as Low/Medium/High; anything
+            // else (including null/empty) is bucketed as "Not set" rather than
+            // silently dropped or guessed into one of the three real buckets. ──
+            _purchaseLikelihood = leads
+                .GroupBy(l => string.IsNullOrWhiteSpace(l.PurchaseLikelihood) ? "Not set" : l.PurchaseLikelihood)
+                .Select(g => new FunnelRow(g.Key, g.Count()))
+                .OrderBy(f => PurchaseLikelihoodOrder.TryGetValue(f.Stage, out var i) ? i : int.MaxValue)
+                .ToList();
+            // Was: every single bucket (High/Medium/Low/fallback) mapped to the exact
+            // same value, "--rz-base-background-color" — the panel's own background,
+            // not a data color, AND a bare custom-property name rather than valid
+            // CSS (needed var(--...) to mean anything as a fill). That's the real
+            // cause of "showing black data", not just FillMode — distinct real hex
+            // colors, keyed by bucket like _leadFunnelFills above.
+            _purchaseLikelihoodFills = _purchaseLikelihood.Select(f => f.Stage switch
+            {
+                "High" => "#3B82F6",
+                "Medium" => "#8B5CF6",
+                "Low" => "#EC4899",
+                _ => "#94A3B8"
+            }).ToList();
+
+            // ── Opportunities Created — by Month AND Industry (grouped column
+            // chart). Joins OpportunitySummaryDto.AccountId -> AccountResponse.Industry
+            // (both confirmed real fields — AccountId is nullable on the opportunity,
+            // Industry is a non-nullable free-text string on the account). CreatedAt is
+            // confirmed nullable; rows without it are excluded, same as before. ──
+            var accounts = await TryLoadAsync("Accounts",
+                () => Api.ListAccountsAsync(tenantId, buId),
+                new List<IESEnterprise.Web.Services.AccountResponse>());
+
+            var industryByAccountId = accounts.ToDictionary(a => a.AccountId, a => a.Industry);
+
+            string IndustryFor(IESEnterprise.Web.Services.OpportunitySummaryDto o)
+            {
+                if (!o.AccountId.HasValue) return "Unspecified";
+                if (!industryByAccountId.TryGetValue(o.AccountId.Value, out var industry)) return "Unspecified";
+                return string.IsNullOrWhiteSpace(industry) ? "Unspecified" : industry.Trim();
+            }
+
+            var sixMonthsAgo = new DateTimeOffset(DateTime.UtcNow.Year, DateTime.UtcNow.Month, 1, 0, 0, 0, TimeSpan.Zero)
+                .AddMonths(-5);
+            var monthStarts = Enumerable.Range(0, 6).Select(i => sixMonthsAgo.AddMonths(i)).ToList();
+
+            var opportunitiesInWindow = opportunities
+                .Where(o => o.CreatedAt.HasValue
+                         && o.CreatedAt.Value >= sixMonthsAgo
+                         && o.CreatedAt.Value < sixMonthsAgo.AddMonths(6))
+                .ToList();
+
+            // Industry is FREE TEXT on the account, not a fixed enum — a real tenant
+            // could produce a dozen+ distinct values, which would turn a grouped
+            // column chart into unreadable noise (the exact risk flagged before this
+            // was built). Capped to the top 5 industries by total volume over this
+            // window; everything else collapses into "Other" rather than getting its
+            // own series. "Unspecified" (no account, or account missing/blank
+            // industry) is treated as just another bucket for ranking purposes, not
+            // given special priority.
+            const int MaxIndustrySeries = 5;
+            var topIndustries = opportunitiesInWindow
+                .GroupBy(IndustryFor)
+                .OrderByDescending(g => g.Count())
+                .Take(MaxIndustrySeries)
+                .Select(g => g.Key)
+                .ToList();
+            var topIndustrySet = new HashSet<string>(topIndustries, StringComparer.OrdinalIgnoreCase);
+
+            string BucketFor(IESEnterprise.Web.Services.OpportunitySummaryDto o)
+            {
+                var industry = IndustryFor(o);
+                return topIndustrySet.Contains(industry) ? industry : "Other";
+            }
+
+            var seriesOrder = topIndustries
+                .Concat(opportunitiesInWindow.Select(BucketFor).Any(b => b == "Other") ? new[] { "Other" } : Array.Empty<string>())
+                .ToList();
+
+            _monthlyByIndustry = seriesOrder.ToDictionary(
+                industry => industry,
+                industry => monthStarts
+                    .Select(monthStart => new MonthlyOpportunityRow(
+                        monthStart.ToString("MMM yyyy"),
+                        opportunitiesInWindow.Count(o =>
+                            BucketFor(o) == industry
+                            && o.CreatedAt!.Value.Year == monthStart.Year
+                            && o.CreatedAt!.Value.Month == monthStart.Month)))
+                    .ToList());
+
+            // One consistent color per INDUSTRY (whole series), not per bar — uses the
+            // singular Fill property (confirmed: RadzenColumnSeries has both Fill,
+            // one color for the whole series, and Fills, a per-item override list
+            // that takes precedence over Fill — this wants the former, matching how
+            // the reference grouped-column demo colors each fruit's series). "Other"
+            // and "Unspecified" always get the same neutral grey regardless of
+            // position, so they read consistently even as real industries rotate in
+            // and out of the top-5 as data changes.
+            var industryPalette = new[] { "#6366F1", "#059669", "#F59E0B", "#EC4899", "#0EA5E9" };
+            _monthlyIndustryFills = seriesOrder.ToDictionary(
+                industry => industry,
+                industry => industry is "Other" or "Unspecified"
+                    ? "#94A3B8"
+                    : industryPalette[topIndustries.IndexOf(industry) % industryPalette.Length]);
+        }
+
+        // Hoisted — Money Made further down needs both lists too, same
+        // reasoning as the leads/opportunities hoist above.
+        var singleSend = new List<IESEnterprise.Web.Services.SingleSendCampaignDto>();
+        var workflows = new List<IESEnterprise.Web.Services.WorkflowCampaignDto>();
+
+        // ── Campaigns activity count — shown on the Sales KPI row AND the
+        // Campaigns section, so load if either is visible ──────────────────────
+        if (_showSales || _showCampaigns)
+        {
+            singleSend = await TryLoadAsync("Campaigns",
+                () => Api.ListSingleSendCampaignsAsync(tenantId, buId),
+                new List<IESEnterprise.Web.Services.SingleSendCampaignDto>());
+
+            workflows = await TryLoadAsync("Workflow campaigns",
+                () => Api.ListWorkflowCampaignsAsync(tenantId, buId),
+                new List<IESEnterprise.Web.Services.WorkflowCampaignDto>());
+
+            _activeCampaignCount =
+                singleSend.Count(c => c.Status is "Scheduled" or "Sent") +
+                workflows.Count(c => c.Status == "Active");
+        }
+
+        // ── Campaigns section — segment count ───────────────────────────────
+        if (_showCampaigns)
+        {
+            var segments = await TryLoadAsync("Segments",
+                () => Api.ListCampaignSegmentsAsync(tenantId, buId),
+                new List<IESEnterprise.Web.Services.CampaignSegmentDto>());
+
+            _segmentCount = segments.Count(s => !s.IsArchived);
+
+            // ── Channel Mix + Engagement trend ──────────────────────────────
+            // Both built from ONE fan-out over GetCampaignPerformanceAsync
+            // (Single Send only — WorkflowCampaign has no Channel property on
+            // the aggregate, and CampaignPerformanceDto's TrackingApplicable
+            // flag is Single-Send-specific by design). Confirmed directly
+            // against ApiClient.cs and CampaignAggregates.cs — neither
+            // SingleSendCampaignDto nor WorkflowCampaignDto carries Channel
+            // at all, so this is the only source for it.
+            var channelCounts  = new Dictionary<string, int>();
+            var dailySent      = new Dictionary<DateOnly, int>();
+            var dailyOpened    = new Dictionary<DateOnly, int>();
+            var dailyClicked   = new Dictionary<DateOnly, int>();
+            var trendWindowStart = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-29));
+
+            try
+            {
+                foreach (var campaign in singleSend)
+                {
+                    var perf = await Api.GetCampaignPerformanceAsync(tenantId, buId, campaign.Id);
+                    if (perf is null) continue;
+
+                    channelCounts[perf.Channel] = channelCounts.GetValueOrDefault(perf.Channel) + perf.SentCount;
+
+                    foreach (var row in perf.Rows)
+                    {
+                        if (row.SentAt is { } sentAt)
+                        {
+                            var d = DateOnly.FromDateTime(sentAt.UtcDateTime);
+                            if (d >= trendWindowStart) dailySent[d] = dailySent.GetValueOrDefault(d) + 1;
+                        }
+                        if (row.OpenedAt is { } openedAt)
+                        {
+                            var d = DateOnly.FromDateTime(openedAt.UtcDateTime);
+                            if (d >= trendWindowStart) dailyOpened[d] = dailyOpened.GetValueOrDefault(d) + 1;
+                        }
+                        // ClickedAt is real (EmailTrackingEndpoints.cs has a live
+                        // /track/click endpoint calling CampaignSendAttempt.RecordClick)
+                        // — but whether real campaign emails actually contain
+                        // rewritten links pointing at it is unverified. This may
+                        // legitimately read all-zero until that's confirmed; the
+                        // series still renders (flat at 0) rather than being hidden,
+                        // so the gap is visible instead of silently missing.
+                        if (row.ClickedAt is { } clickedAt)
+                        {
+                            var d = DateOnly.FromDateTime(clickedAt.UtcDateTime);
+                            if (d >= trendWindowStart) dailyClicked[d] = dailyClicked.GetValueOrDefault(d) + 1;
+                        }
+                    }
+                }
+
+                _channelMix = channelCounts
+                    .Select(kv => new ChannelMixRow(kv.Key, kv.Value))
+                    .OrderByDescending(r => r.SentCount)
+                    .ToList();
+                _channelMixFills = _channelMix.Select(c => c.Channel switch
+                {
+                    "WhatsApp" => "var(--rz-success)",
+                    "Email"    => "var(--rz-info)",
+                    _          => "var(--rz-secondary)"
+                }).ToList();
+
+                _engagementTrend = Enumerable.Range(0, 30)
+                    .Select(offset => trendWindowStart.AddDays(offset))
+                    .Select(d => new EngagementTrendRow(
+                        d.ToString("MMM d"),
+                        dailySent.GetValueOrDefault(d),
+                        dailyOpened.GetValueOrDefault(d),
+                        dailyClicked.GetValueOrDefault(d)))
+                    .ToList();
+            }
+            catch (Exception)
+            {
+                // Same graceful-degradation contract as TryLoadAsync — this is
+                // a manual fan-out (GetCampaignPerformanceAsync returns a single
+                // nullable object per call, not a list, so it doesn't fit
+                // TryLoadAsync's shape), same pattern as the Ledger section below.
+                _failedWidgets.Add("Campaign Engagement");
+                _channelMix = new();
+                _channelMixFills = new();
+                _engagementTrend = new();
+            }
+
+            // ── Budget Allocated — planned figure only, never a burn-down.
+            // CampaignBudget (CampaignValueObjects.cs) has no spend-to-date
+            // field — confirmed, not assumed. Single Send's BudgetAmount/
+            // BudgetCurrency are wired server-side already (tagged // MM-3);
+            // Workflow's handler mapping is unconfirmed, so workflow budgets
+            // may legitimately read null until that one-line mapping is added
+            // — see the comment on WorkflowCampaignDto in ApiClient.cs.
+            var budgeted = singleSend
+                .Where(c => c.BudgetAmount is > 0)
+                .Select(c => (Amount: c.BudgetAmount!.Value, Currency: c.BudgetCurrency ?? "AED"))
+                .Concat(workflows
+                    .Where(c => c.BudgetAmount is > 0)
+                    .Select(c => (Amount: c.BudgetAmount!.Value, Currency: c.BudgetCurrency ?? "AED")))
+                .ToList();
+
+            _budgetedCampaignCount = budgeted.Count;
+            _budgetByCurrency = budgeted
+                .GroupBy(b => b.Currency)
+                .ToDictionary(g => g.Key, g => g.Sum(b => b.Amount));
+        }
+
+        // ── Money Made — Campaign-Attributed Revenue. Gated on _showSales AND
+        // _showCampaigns (walks both CRM and Campaign data) AND
+        // _showMoneyFigures (same role gate used elsewhere on this page).
+        // Chain, confirmed field-by-field against Lead.cs / CrmQueries.cs /
+        // CampaignCommandsAndQueries.cs — not guessed:
+        //   Opportunity.LeadId -> Lead.CampaignResponseId -> CampaignResponse.CampaignId
+        // A manually-entered Lead has CampaignResponseId == null and correctly
+        // contributes zero here. Labelled "Campaign-Attributed Revenue" in the
+        // UI on purpose — this deliberately undercounts total closed revenue.
+        if (_showSales && _showCampaigns && _showMoneyFigures)
+        {
+            try
+            {
+                var allCampaignIds = singleSend.Select(c => c.Id)
+                    .Concat(workflows.Select(c => c.Id))
+                    .ToList();
+
+                var responseToCampaign = new Dictionary<Guid, Guid>();
+                foreach (var campaignId in allCampaignIds)
+                {
+                    var responses = await Api.ListCampaignResponsesAsync(tenantId, buId, campaignId);
+                    if (responses is null) continue;
+                    foreach (var r in responses)
+                        responseToCampaign[r.Id] = r.CampaignId;
+                }
+
+                var revenueByLeadId = opportunities
+                    .Where(o => string.Equals(o.Status, WonStatus, StringComparison.OrdinalIgnoreCase)
+                                && o.LeadId is not null)
+                    .GroupBy(o => o.LeadId!.Value)
+                    .ToDictionary(g => g.Key, g => g.Sum(o => o.EstimatedValue ?? 0m));
+
+                var revenueByCampaign = new Dictionary<Guid, decimal>();
+                var attributedOppCount = 0;
+
+                foreach (var lead in leads)
+                {
+                    if (lead.CampaignResponseId is not { } responseId) continue;
+                    if (!responseToCampaign.TryGetValue(responseId, out var campaignId)) continue;
+                    if (!revenueByLeadId.TryGetValue(lead.Id, out var revenue) || revenue <= 0m) continue;
+
+                    revenueByCampaign[campaignId] = revenueByCampaign.GetValueOrDefault(campaignId) + revenue;
+                    attributedOppCount++;
+                }
+
+                var campaignNames = singleSend.Select(c => (c.Id, c.Name))
+                    .Concat(workflows.Select(c => (c.Id, c.Name)))
+                    .ToDictionary(x => x.Id, x => x.Name);
+
+                _attributedRevenueTotal = revenueByCampaign.Values.Sum();
+                _attributedOpportunityCount = attributedOppCount;
+                _topRevenueByCampaign = revenueByCampaign
+                    .OrderByDescending(kv => kv.Value)
+                    .Take(5)
+                    .Select(kv => new CampaignRevenueRow(
+                        campaignNames.GetValueOrDefault(kv.Key, "(unknown campaign)"), kv.Value))
+                    .ToList();
+            }
+            catch (Exception)
+            {
+                _failedWidgets.Add("Campaign-Attributed Revenue");
+                _attributedRevenueTotal = 0m;
+                _attributedOpportunityCount = 0;
+                _topRevenueByCampaign = new();
+            }
+        }
+
+        // ── Finance section — ledger status. GetLedgerOverviewAsync returns a
+        // single nullable object, not a list, so it doesn't fit TryLoadAsync's
+        // shape — handled with its own try/catch following the same
+        // graceful-degradation pattern (add to _failedWidgets, keep going). ──
+        if (_showFinance)
+        {
+            try
+            {
+                var ledger = await Api.GetLedgerOverviewAsync(tenantId, buId);
+                _ledgerStatus   = ledger?.Status;
+                _ledgerCurrency = ledger?.BaseCurrency;
+            }
+            catch
+            {
+                _failedWidgets.Add("Ledger");
+                _ledgerStatus   = null;
+                _ledgerCurrency = null;
+            }
+        }
+
+        // ── Administration section — Users/Roles/Policies counts ───────────
+        if (_showAdmin)
+        {
+            try
+            {
+                // pageSize:1 — only TotalCount is needed, no reason to pull a
+                // full page of user rows just to display a number on a card.
+                var usersPage = await Api.ListUsersAsync(tenantId, pageSize: 1);
+                _userCount = usersPage?.TotalCount ?? 0;
+            }
+            catch
+            {
+                _failedWidgets.Add("Users");
+                _userCount = 0;
+            }
+
+            var roles = await TryLoadAsync("Application Roles",
+                () => Api.ListApplicationRolesAsync(tenantId),
+                new List<IESEnterprise.Web.Services.ApplicationRoleDto>());
+            _roleCount = roles.Count;
+
+            var policies = await TryLoadAsync("Data Access Policies",
+                () => Api.ListDataAccessPoliciesAsync(tenantId),
+                new List<IESEnterprise.Web.Services.DataAccessPolicyDto>());
+            _policyCount = policies.Count;
+        }
+    }
+
+    private async Task<List<T>> TryLoadAsync<T>(
+        string widgetName,
+        Func<Task<IReadOnlyList<T>?>> call,
+        List<T> fallback)
+    {
+        try
+        {
+            var result = await call();
+            return result?.ToList() ?? fallback;
+        }
+        catch
+        {
+            _failedWidgets.Add(widgetName);
+            return fallback;
+        }
+    }
+
+    private static string FormatAed(decimal v) =>
+        v >= 1_000_000
+            ? $"AED {v / 1_000_000:0.00}M"
+            : $"AED {v / 1_000:0}K";
+
+    private static string RelativeTime(DateTimeOffset when)
+    {
+        var delta = DateTimeOffset.UtcNow - when;
+        if (delta < TimeSpan.Zero) delta = TimeSpan.Zero;
+        return delta.TotalMinutes < 1  ? "just now"
+             : delta.TotalMinutes < 60 ? $"{(int)delta.TotalMinutes}m ago"
+             : delta.TotalHours < 24   ? $"{(int)delta.TotalHours}h ago"
+             : delta.TotalDays < 7     ? $"{(int)delta.TotalDays}d ago"
+             : when.ToString("d MMM");
+    }
+
+    // Fixed palette (Radzen-style categorical set) so a given stage keeps the
+    // same color across renders/BU switches instead of shifting with insertion
+    // order — index derived from a stable hash of the stage name, not list position.
+    private static readonly string[] StagePalette =
+    [
+        "#2E6CDF", "#16A34A", "#F59E0B", "#DB2777", "#7C3AED", "#0891B2", "#DC2626"
+    ];
+
+    private static string StageColor(string stage)
+    {
+        // string.GetHashCode() is randomized per-process (since .NET Core 3+,
+        // as a hash-flood DoS mitigation) — using it here would make stage
+        // colors reshuffle on every app restart. Use a deterministic ordinal
+        // sum instead so a given stage name always maps to the same color.
+        var sum = 0;
+        foreach (var c in stage) sum += c;
+        return StagePalette[sum % StagePalette.Length];
+    }
+
+    // RadzenColumnSeries.Fills is an index-matched list — Fills[i] colors Data[i].
+    // Recomputed alongside _stageBreakdown so index order always matches.
+    private List<string> _stageFills = new();
+
+    // RadzenFunnelSeries.Strokes — one entry per segment, positional like Fills (see index-
+    // alignment note above _stageFills's assignment in LoadDashboardDataAsync). Using the
+    // app's own background color as the stroke draws a clean divider line between funnel
+    // segments, matching the look in Radzen's own FunnelSeries demo.
+    private List<string> FunnelStrokes =>
+        _stageBreakdown.Select(_ => "var(--rz-base-background-color)").ToList();
+
+    // ── New metrics (all confirmed-real fields — see chat notes) ───────────
+    private decimal?     _winRatePercent;
+    private decimal      _atRiskPipelineValue;
+    private int           _atRiskDealCount;
+    private decimal?     _leadConversionPercent;
+    private decimal      _unconvertedLeadValue;
+    private List<FunnelRow> _leadFunnel = new();
+    private List<string>    _leadFunnelFills = new();
+    private List<FunnelRow> _purchaseLikelihood = new();
+    private List<string>    _purchaseLikelihoodFills = new();
+
+    private static readonly Dictionary<string, int> PurchaseLikelihoodOrder = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["High"] = 0, ["Medium"] = 1, ["Low"] = 2, ["Not set"] = 3
+    };
+
+    // RZ9986: a class attribute can't mix literal text and an inline @() ternary
+    // in one value — same rule already established elsewhere in this codebase
+    // (compute in @code, bind a single variable). Now also carries the base
+    // "panel-tile" look (no kpi-card/cta-tile styling) since this is a
+    // RadzenTileLayoutItem class, not a RadzenCard class, since the
+    // Needs Attention tile moved from a plain card into a full-width tile.
+    private string AttentionStripClass =>
+        _attentionItems.Count > 0 ? "panel-tile attention-strip has-items" : "panel-tile attention-strip";
+
+    private sealed record StageRow(string Stage, int Count, decimal Value);
+    private sealed record AttentionRow(string Title, string Detail);
+    private sealed record RecentActivityRow(string Icon, string ColorClass, string Title, string Subtitle, DateTimeOffset When,
+        int? AiFitScore = null, bool AiFitScoreIsStale = false);
+    private sealed record MonthlyOpportunityRow(string MonthLabel, int Count);
+    private sealed record FunnelRow(string Stage, int Count);
+    private sealed record ChannelMixRow(string Channel, int SentCount);
+    private sealed record EngagementTrendRow(string DateLabel, int Sent, int Opened, int Clicked);
+    private sealed record CampaignRevenueRow(string CampaignName, decimal Revenue);
+
+    // Caps how many task rows the strip actually renders at once — the badge
+    // in the header still shows the true total (_myOpenTasks.Count), and any
+    // overflow beyond this cap surfaces as a single "+N more" line rather than
+    // growing the tile's height with every task a rep has open.
+    private const int MaxVisibleTasks = 4;
+
+    private int HiddenTaskCount => Math.Max(0, _myOpenTasks.Count - MaxVisibleTasks);
+
+    private List<(string Label, string Color, List<ActivityDto> Items)> TaskGroups
+    {
+        get
+        {
+            var groups = new List<(string, string, List<ActivityDto>)>();
+            if (OverdueTasks.Count > 0) groups.Add(("Overdue", "var(--rz-danger)", OverdueTasks));
+            if (TodayTasks.Count > 0) groups.Add(("Today", "var(--rz-warning)", TodayTasks));
+            if (UpcomingTasks.Count > 0) groups.Add(("Upcoming", "var(--rz-info)", UpcomingTasks));
+
+            var capped = new List<(string, string, List<ActivityDto>)>();
+            var remaining = MaxVisibleTasks;
+            foreach (var (label, color, items) in groups)
+            {
+                if (remaining <= 0) break;
+                var slice = items.Take(remaining).ToList();
+                capped.Add((label, color, slice));
+                remaining -= slice.Count;
+            }
+            return capped;
+        }
+    }
+
+    private string MyTasksStripClass =>
+        OverdueTasks.Count > 0 ? "panel-tile attention-strip has-items" : "panel-tile attention-strip";
+
+    private string EntityLabel(ActivityDto task) =>
+        _taskEntityNames.TryGetValue(task.RelatedEntityId, out var name)
+            ? $"{task.RelatedEntityType}: {name}"
+            : $"{task.RelatedEntityType} ({task.RelatedEntityId.ToString()[..8]})";
+
+    private async Task CompleteTaskAsync(ActivityDto task)
+    {
+        try
+        {
+            await Api.CompleteActivityAsync(
+                UserContext.TenantId.Value, ActiveBusinessUnitId, task.ActivityId, UserContext.UserId);
+            _myOpenTasks.Remove(task);
+        }
+        catch
+        {
+            // Best-effort — a failed quick-complete just leaves the task in the
+            // list; not worth a hard error for a checkbox click.
+        }
+    }
+
+    private void NavigateToTaskEntity(ActivityDto task)
+    {
+        // Lead/Opportunity have confirmed real per-record routes. Account/Contact
+        // don't (no confirmed detail route anywhere in this codebase as of this
+        // session) — falls back to the list page rather than guessing a URL.
+        var route = task.RelatedEntityType switch
+        {
+            "Lead" => $"/crm/leads/{task.RelatedEntityId}/qualify",
+            "Opportunity" => $"/crm/opportunities/{task.RelatedEntityId}",
+            "Account" => "/crm/accounts",
+            "Contact" => "/crm/contacts",
+            _ => "/",
+        };
+        Nav.NavigateTo(route);
+    }
+
+    // Deliberately unconditional (no _showXxx gate) — a Marketing/Finance/Admin
+    // user without _showSales can still have tasks assigned to them against a
+    // CRM record. Entity-name lookups are scoped ONLY to the entity types that
+    // actually appear among the loaded tasks, and each is its own try/catch via
+    // TryLoadAsync — a user without CRM read permissions still gets the widget,
+    // just with "Lead (a1b2c3d4)" instead of a resolved name, rather than a 403
+    // taking down the whole tile.
+    private async Task LoadMyTasksAsync(Guid tenantId, Guid buId)
+    {
+        _myOpenTasks = await TryLoadAsync("My Tasks",
+            () => Api.GetMyOpenTasksAsync(tenantId, buId, UserContext.UserId),
+            new List<ActivityDto>());
+
+        _taskEntityNames = new Dictionary<Guid, string>();
+        var types = _myOpenTasks.Select(t => t.RelatedEntityType).Distinct().ToHashSet();
+
+        if (types.Contains("Lead"))
+        {
+            var leads = await TryLoadAsync("My Tasks — Leads",
+                () => Api.ListLeadsAsync(tenantId, buId), new List<LeadSummaryDto>());
+            foreach (var l in leads)
+                _taskEntityNames[l.Id] = string.IsNullOrWhiteSpace(l.FirstName) && string.IsNullOrWhiteSpace(l.LastName)
+                    ? l.Description
+                    : $"{l.FirstName} {l.LastName}".Trim();
+        }
+        if (types.Contains("Account"))
+        {
+            var accounts = await TryLoadAsync("My Tasks — Accounts",
+                () => Api.ListAccountsAsync(tenantId, buId), new List<AccountResponse>());
+            foreach (var a in accounts) _taskEntityNames[a.Id] = a.Name;
+        }
+        if (types.Contains("Contact"))
+        {
+            var contacts = await TryLoadAsync("My Tasks — Contacts",
+                () => Api.ListContactsAsync(tenantId, buId), new List<ContactSummaryDto>());
+            foreach (var c in contacts) _taskEntityNames[c.ContactId] = $"{c.FirstName} {c.LastName}".Trim();
+        }
+        if (types.Contains("Opportunity"))
+        {
+            var opps = await TryLoadAsync("My Tasks — Opportunities",
+                () => Api.ListOpportunitiesAsync(tenantId, buId), new List<OpportunitySummaryDto>());
+            foreach (var o in opps) _taskEntityNames[o.OpportunityId] = o.Title;
+        }
+    }
+}
