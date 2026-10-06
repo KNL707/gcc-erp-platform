@@ -938,6 +938,15 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("BusinessUnitId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<DateTimeOffset?>("ClosedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Currency")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("CurrencyAtClose")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("CurrentStage")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -946,6 +955,9 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
                     b.Property<decimal>("EstimatedValue")
                         .HasPrecision(18, 4)
                         .HasColumnType("decimal(18,4)");
+
+                    b.Property<DateTimeOffset?>("ExpectedCloseDate")
+                        .HasColumnType("datetimeoffset");
 
                     b.Property<bool>("IsLost")
                         .HasColumnType("bit");
@@ -964,6 +976,12 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
                         .HasMaxLength(300)
                         .HasColumnType("nvarchar(300)");
 
+                    b.Property<string>("OwnerName")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid?>("OwnerUserId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<decimal>("ProbabilityPercent")
                         .HasPrecision(5, 2)
                         .HasColumnType("decimal(5,2)");
@@ -977,6 +995,9 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal?>("ValueAtClose")
+                        .HasColumnType("decimal(18,2)");
 
                     b.HasKey("Id");
 
