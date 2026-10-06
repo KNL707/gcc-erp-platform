@@ -53,7 +53,7 @@ else
                         <RadzenDropDown @bind-Value="_selectedTerritoryId"
                                         Data="@_territories"
                                         TextProperty="Name"
-                                        ValueProperty="TerritoryId"
+                                        ValueProperty="Id"
                                         AllowFiltering="true"
                                         FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive"
                                         Placeholder="Search territory…"
@@ -160,7 +160,6 @@ else
         _loadError = null;
         try
         {
-            // Prefer list without filters if period filter causes 500 (IConvertible)
             var list = await Api.ListSalesQuotasAsync(TenantId, _periodType, PeriodStart);
             var items = (list ?? Array.Empty<SalesQuotaDto>()).ToList();
 
@@ -186,10 +185,22 @@ else
     {
         if (string.Equals(subjectType, "Territory", StringComparison.OrdinalIgnoreCase))
         {
-            var t = _territories.FirstOrDefault(x => x.TerritoryId == subjectId);
+            // Web DTO uses Id (see SalesTerritories.razor); Salesqueries uses TerritoryId — support both via Id.
+            var t = _territories.FirstOrDefault(x => TerritoryKey(x) == subjectId);
             if (t is not null) return t.Name;
         }
-        return subjectId.ToString("D")[..8] + "…";
+        var s = subjectId.ToString("D");
+        return s.Length > 13 ? s[..8] + "…" : s;
+    }
+
+    private static Guid TerritoryKey(SalesTerritoryDto t)
+    {
+        // Prefer Id (ApiClient / Territories page). Fallback TerritoryId if present on some branches.
+        var idProp = t.GetType().GetProperty("Id");
+        if (idProp?.GetValue(t) is Guid id && id != Guid.Empty) return id;
+        var tidProp = t.GetType().GetProperty("TerritoryId");
+        if (tidProp?.GetValue(t) is Guid tid) return tid;
+        return Guid.Empty;
     }
 
     private async Task SaveAsync()
