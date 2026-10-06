@@ -1,164 +1,127 @@
 @page "/sales/pipeline"
 @using IESEnterprise.Web.Services
-@inject IESEnterprise.Web.Services.ApiClient Api
+@inject ApiClient Api
 @inject IESEnterprise.Web.Auth.ICurrentUserContext UserContext
 @inject NotificationService Notifications
-@inject DialogService Dialogs
+@inject NavigationManager Nav
 
 <PageTitle>Sales Pipeline</PageTitle>
 
-<RadzenStack Gap="1rem">
+<RadzenStack Gap="1.25rem" class="rz-p-4">
 
-    <RadzenText TextStyle="TextStyle.H5">Sales Pipeline</RadzenText>
+    <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center" Wrap="FlexWrap.Wrap">
+        <RadzenStack Gap="0.15rem">
+            <RadzenText TextStyle="TextStyle.H4" class="rz-m-0">Sales Pipeline</RadzenText>
+            <RadzenText TextStyle="TextStyle.Body2" class="rz-color-secondary rz-m-0">
+                Open opportunities from the sales projection. Stage and probability come from the opportunity pipeline (not manual re-entry).
+            </RadzenText>
+        </RadzenStack>
+        <RadzenButton Text="Team forecast" Icon="groups" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                      Click="@(() => Nav.NavigateTo("/sales/forecast/team"))" />
+    </RadzenStack>
+
+    @* KPI strip — top of page *@
+    <RadzenRow Gap="1rem">
+        <RadzenColumn Size="4">
+            <RadzenCard>
+                <RadzenText TextStyle="TextStyle.Caption">Total pipeline</RadzenText>
+                <RadzenText TextStyle="TextStyle.H5" class="rz-m-0">AED @_totalPipeline.ToString("N0")</RadzenText>
+            </RadzenCard>
+        </RadzenColumn>
+        <RadzenColumn Size="4">
+            <RadzenCard>
+                <RadzenText TextStyle="TextStyle.Caption">Weighted value</RadzenText>
+                <RadzenText TextStyle="TextStyle.H5" class="rz-m-0">AED @_weightedTotal.ToString("N0")</RadzenText>
+            </RadzenCard>
+        </RadzenColumn>
+        <RadzenColumn Size="4">
+            <RadzenCard>
+                <RadzenText TextStyle="TextStyle.Caption">Open opportunities</RadzenText>
+                <RadzenText TextStyle="TextStyle.H5" class="rz-m-0">@_openCount</RadzenText>
+            </RadzenCard>
+        </RadzenColumn>
+    </RadzenRow>
 
     @if (_loading)
     {
-        <RadzenProgressBar Mode="ProgressBarMode.Indeterminate" />
+        <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate" Size="ProgressBarCircularSize.Small" />
     }
     else if (_error is not null)
     {
-        <RadzenAlert AlertStyle="AlertStyle.Danger" AllowClose="false">@_error</RadzenAlert>
+        <RadzenAlert AlertStyle="AlertStyle.Danger" Variant="Variant.Flat">@_error</RadzenAlert>
     }
     else if (_entries.Count == 0)
     {
-        <RadzenAlert AlertStyle="AlertStyle.Info" AllowClose="false">
-            No open pipeline entries for this Business Unit.
-        </RadzenAlert>
+        <RadzenAlert AlertStyle="AlertStyle.Info" Variant="Variant.Flat">No open pipeline entries for this business unit.</RadzenAlert>
     }
     else
     {
-        @foreach (var stage in _entries.GroupBy(e => e.Stage).OrderBy(g => g.Key))
-        {
-            <RadzenCard>
-                <RadzenStack Gap="0.5rem">
-                    <RadzenStack Orientation="Orientation.Horizontal"
-                                 AlignItems="AlignItems.Center"
-                                 JustifyContent="JustifyContent.SpaceBetween">
-                        <RadzenText TextStyle="TextStyle.H6">@stage.Key</RadzenText>
-                        <RadzenBadge BadgeStyle="BadgeStyle.Primary"
-                                     Text="@($"{stage.Count()} opportunities")" />
-                    </RadzenStack>
+        <RadzenDataGrid Data="@_entries" TItem="PipelineEntryDto"
+                        AllowSorting="true" AllowFiltering="true" AllowPaging="true" PageSize="25"
+                        FilterMode="FilterMode.Simple" Density="Density.Compact"
+                        GridLines="DataGridGridLines.Horizontal"
+                        GroupColumn="Stage"
+                        class="rz-shadow-0">
+            <Columns>
+                <RadzenDataGridColumn TItem="PipelineEntryDto" Property="Stage" Title="Stage" Width="9rem" />
+                <RadzenDataGridColumn TItem="PipelineEntryDto" Title="Opportunity">
+                    <Template Context="e">
+                        <RadzenStack Gap="0">
+                            <RadzenText TextStyle="TextStyle.Body2" class="rz-mb-0">
+                                @(string.IsNullOrWhiteSpace(e.OpportunityName) ? ShortGuid(e.OpportunityId) : e.OpportunityName)
+                            </RadzenText>
+                            @if (!string.IsNullOrWhiteSpace(e.AccountName))
+                            {
+                                <RadzenText TextStyle="TextStyle.Caption" class="rz-color-secondary rz-mb-0">@e.AccountName</RadzenText>
+                            }
+                        </RadzenStack>
+                    </Template>
+                </RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="PipelineEntryDto" Property="EstimatedValue" Title="Est. value" Width="8rem" TextAlign="TextAlign.Right">
+                    <Template Context="e">@(e.EstimatedValue.HasValue ? $"AED {e.EstimatedValue:N0}" : "—")</Template>
+                </RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="PipelineEntryDto" Title="Prob %" Width="5.5rem" TextAlign="TextAlign.Right">
+                    <Template Context="e">
+                        @if (e.ProbabilityPercent.HasValue)
+                        {
+                            @($"{e.ProbabilityPercent:N0}%")
+                        }
+                        else if (e.EstimatedValue is > 0 && e.WeightedValue.HasValue)
+                        {
+                            @($"{Math.Round(e.WeightedValue.Value / e.EstimatedValue.Value * 100m, 0)}%")
+                        }
+                        else { <span>—</span> }
+                    </Template>
+                </RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="PipelineEntryDto" Property="WeightedValue" Title="Weighted" Width="8rem" TextAlign="TextAlign.Right">
+                    <Template Context="e">@(e.WeightedValue.HasValue ? $"AED {e.WeightedValue:N0}" : "—")</Template>
+                </RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="PipelineEntryDto" Property="ReadinessScore" Title="Readiness" Width="6rem" TextAlign="TextAlign.Right">
+                    <Template Context="e">@(e.ReadinessScore.HasValue ? $"{e.ReadinessScore}%" : "—")</Template>
+                </RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="PipelineEntryDto" Property="PurchaseLikelihood" Title="Likelihood" Width="7rem">
+                    <Template Context="e">@(e.PurchaseLikelihood ?? "—")</Template>
+                </RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="PipelineEntryDto" Title="Status" Width="6rem" TextAlign="TextAlign.Center">
+                    <Template Context="e">
+                        @if (e.IsWon) { <RadzenBadge BadgeStyle="BadgeStyle.Success" Text="Won" /> }
+                        else if (e.IsLost) { <RadzenBadge BadgeStyle="BadgeStyle.Danger" Text="Lost" /> }
+                        else { <RadzenBadge BadgeStyle="BadgeStyle.Info" Text="Open" /> }
+                    </Template>
+                </RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="PipelineEntryDto" Title="" Width="6rem" TextAlign="TextAlign.Center">
+                    <Template Context="e">
+                        <RadzenButton Icon="open_in_new" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light"
+                                      title="Open opportunity"
+                                      Click="@(() => Nav.NavigateTo($"/crm/opportunities"))" />
+                    </Template>
+                </RadzenDataGridColumn>
+            </Columns>
+        </RadzenDataGrid>
 
-                    <RadzenDataGrid Data="@stage.ToList()" TItem="PipelineEntryDto"
-                                    AllowSorting="true" AllowPaging="false"
-                                    GridLines="DataGridGridLines.Horizontal"
-                                    Density="Density.Compact">
-                        <Columns>
-                            <RadzenDataGridColumn TItem="PipelineEntryDto"
-                                                  Property="OpportunityId" Title="Opportunity"
-                                                  Width="310px">
-                                <Template Context="e">
-                                    <code style="font-size:0.8em">@e.OpportunityId</code>
-                                </Template>
-                            </RadzenDataGridColumn>
-                            <RadzenDataGridColumn TItem="PipelineEntryDto"
-                                                  Property="EstimatedValue" Title="Est. Value"
-                                                  Width="160px" TextAlign="TextAlign.Right">
-                                <Template Context="e">
-                                    @(e.EstimatedValue.HasValue ? $"AED {e.EstimatedValue.Value:N2}" : "–")
-                                </Template>
-                            </RadzenDataGridColumn>
-                            <RadzenDataGridColumn TItem="PipelineEntryDto"
-                                                  Property="WeightedValue" Title="Weighted"
-                                                  Width="160px" TextAlign="TextAlign.Right">
-                                <Template Context="e">
-                                    @(e.WeightedValue.HasValue ? $"AED {e.WeightedValue.Value:N2}" : "–")
-                                </Template>
-                            </RadzenDataGridColumn>
-                            <RadzenDataGridColumn TItem="PipelineEntryDto" Property="ReadinessScore" Title="Readiness" Width="110px">
-                                <Template Context="e">@(e.ReadinessScore.HasValue ? $"{e.ReadinessScore}%" : "–")</Template>
-                            </RadzenDataGridColumn>
-                            <RadzenDataGridColumn TItem="PipelineEntryDto" Property="PurchaseLikelihood" Title="Likelihood" Width="110px">
-                                <Template Context="e">@(e.PurchaseLikelihood ?? "–")</Template>
-                            </RadzenDataGridColumn>
-                            <RadzenDataGridColumn TItem="PipelineEntryDto"
-                                                  Title="Status" Width="100px"
-                                                  TextAlign="TextAlign.Center">
-                                <Template Context="e">
-                                    @if (e.IsWon)
-                                    {
-                                        <RadzenBadge BadgeStyle="BadgeStyle.Success" Text="Won" />
-                                    }
-                                    else if (e.IsLost)
-                                    {
-                                        <RadzenBadge BadgeStyle="BadgeStyle.Danger" Text="Lost" />
-                                    }
-                                    else
-                                    {
-                                        <RadzenBadge BadgeStyle="BadgeStyle.Info" Text="Open" />
-                                    }
-                                </Template>
-                            </RadzenDataGridColumn>
-                            <RadzenDataGridColumn TItem="PipelineEntryDto"
-                                                  Title="Move Stage" Width="130px"
-                                                  TextAlign="TextAlign.Center">
-                                <Template Context="e">
-                                    <RadzenButton Icon="swap_horiz" Size="ButtonSize.Small"
-                                                  ButtonStyle="ButtonStyle.Secondary"
-                                                  Click="@(() => OpenMoveStagePanel(e))"
-                                                  title="Update stage" />
-                                </Template>
-                            </RadzenDataGridColumn>
-                        </Columns>
-                    </RadzenDataGrid>
-                </RadzenStack>
-            </RadzenCard>
-        }
-
-        <RadzenCard>
-            <RadzenStack Orientation="Orientation.Horizontal" Gap="2rem">
-                <div>
-                    <RadzenText TextStyle="TextStyle.Caption">Total Pipeline</RadzenText>
-                    <RadzenText TextStyle="TextStyle.H6">
-                        AED @(_entries.Sum(e => e.EstimatedValue ?? 0).ToString("N2"))
-                    </RadzenText>
-                </div>
-                <div>
-                    <RadzenText TextStyle="TextStyle.Caption">Weighted Value</RadzenText>
-                    <RadzenText TextStyle="TextStyle.H6">
-                        AED @(_entries.Sum(e => e.WeightedValue ?? 0).ToString("N2"))
-                    </RadzenText>
-                </div>
-                <div>
-                    <RadzenText TextStyle="TextStyle.Caption">Open</RadzenText>
-                    <RadzenText TextStyle="TextStyle.H6">@_entries.Count(e => e.IsOpen)</RadzenText>
-                </div>
-            </RadzenStack>
-        </RadzenCard>
-    }
-
-    @* ── Move stage panel ─────────────────────────────────────────────────── *@
-    @if (_showMoveStage && _selectedEntry is not null)
-    {
-        <RadzenCard>
-            <RadzenStack Gap="1rem">
-                <RadzenText TextStyle="TextStyle.H6">Update Pipeline Stage</RadzenText>
-                <RadzenRow>
-                    <RadzenColumn Size="6">
-                        <RadzenLabel Text="Stage Name" />
-                        <RadzenTextBox @bind-Value="_newStage" Style="width:100%"
-                                       Placeholder="e.g. Proposal, Negotiation, Closing" />
-                    </RadzenColumn>
-                    <RadzenColumn Size="3">
-                        <RadzenLabel Text="Probability %" />
-                        <RadzenNumeric @bind-Value="_newProbability" Style="width:100%"
-                                       Min="0" Max="100" Format="0.##" />
-                    </RadzenColumn>
-                    <RadzenColumn Size="3">
-                        <RadzenLabel Text="Estimated Value" />
-                        <RadzenNumeric @bind-Value="_newEstimatedValue" Style="width:100%"
-                                       Min="0" Format="0.00" />
-                    </RadzenColumn>
-                </RadzenRow>
-                <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem">
-                    <RadzenButton Text="Update" ButtonStyle="ButtonStyle.Primary"
-                                  Disabled="@string.IsNullOrWhiteSpace(_newStage)"
-                                  Click="@MoveStageAsync" />
-                    <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
-                                  Click="@(() => _showMoveStage = false)" />
-                </RadzenStack>
-            </RadzenStack>
-        </RadzenCard>
+        <RadzenText TextStyle="TextStyle.Caption" class="rz-color-secondary">
+            Stage is taken from the opportunity pipeline stage on the projection. Change stage on the Opportunities board; this page reflects it after events sync.
+        </RadzenText>
     }
 
 </RadzenStack>
@@ -167,16 +130,14 @@
     [CascadingParameter(Name = "ActiveBusinessUnitId")]
     private Guid ActiveBusinessUnitId { get; set; }
 
-    private List<PipelineEntryDto> _entries       = [];
-    private bool                   _loading       = false;
-    private string?                _error         = null;
-    private Guid                   _loadedBuId;
+    private List<PipelineEntryDto> _entries = [];
+    private bool _loading;
+    private string? _error;
+    private Guid _loadedBuId;
 
-    private bool               _showMoveStage      = false;
-    private PipelineEntryDto?  _selectedEntry;
-    private string?            _newStage;
-    private decimal            _newProbability     = 0m;
-    private decimal            _newEstimatedValue  = 0m;
+    private decimal _totalPipeline;
+    private decimal _weightedTotal;
+    private int _openCount;
 
     protected override async Task OnInitializedAsync()
     {
@@ -194,49 +155,28 @@
     private async Task LoadAsync()
     {
         _loading = true;
-        _error   = null;
-        _showMoveStage = false;
+        _error = null;
         try
         {
-            var result = await Api.GetPipelineAsync(
-                UserContext.TenantId.Value, ActiveBusinessUnitId);
+            var result = await Api.GetPipelineAsync(UserContext.TenantId.Value, ActiveBusinessUnitId);
             _entries = result?.ToList() ?? [];
+            _totalPipeline = _entries.Sum(e => e.EstimatedValue ?? 0m);
+            _weightedTotal = _entries.Sum(e => e.WeightedValue ?? 0m);
+            _openCount = _entries.Count(e => e.IsOpen);
         }
         catch (Exception ex)
         {
             _error = $"Couldn't load pipeline: {ex.Message}";
+            _entries = [];
+            _totalPipeline = _weightedTotal = 0;
+            _openCount = 0;
         }
         finally { _loading = false; }
     }
 
-    private void OpenMoveStagePanel(PipelineEntryDto entry)
+    private static string ShortGuid(Guid id)
     {
-        _selectedEntry     = entry;
-        _newStage          = entry.Stage;
-        _newProbability    = entry.WeightedValue.HasValue && entry.EstimatedValue.HasValue && entry.EstimatedValue.Value > 0
-                                ? Math.Round((entry.WeightedValue.Value / entry.EstimatedValue.Value) * 100, 2)
-                                : 0m;
-        _newEstimatedValue = entry.EstimatedValue ?? 0m;
-        _showMoveStage     = true;
-    }
-
-    private async Task MoveStageAsync()
-    {
-        if (_selectedEntry is null || string.IsNullOrWhiteSpace(_newStage)) return;
-        try
-        {
-            await Api.UpdatePipelineStageAsync(
-                _selectedEntry.OpportunityId,
-                new UpdatePipelineStageRequest(
-                    UserContext.TenantId.Value, ActiveBusinessUnitId,
-                    _newStage!, _newProbability, _newEstimatedValue));
-            _showMoveStage = false;
-            Notifications.Notify(NotificationSeverity.Success, "Stage updated");
-            await LoadAsync();
-        }
-        catch (Exception ex)
-        {
-            Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message);
-        }
+        var s = id.ToString("D");
+        return s.Length > 13 ? s[..8] + "…" : s;
     }
 }

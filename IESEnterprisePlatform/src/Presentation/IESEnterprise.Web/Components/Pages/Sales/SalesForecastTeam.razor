@@ -85,9 +85,19 @@ else
                 <RadzenText TextStyle="TextStyle.Subtitle1">Submission history</RadzenText>
                 <RadzenDataGrid Data="@_history" TItem="ForecastHistoryItemDto" Density="Density.Compact">
                     <Columns>
-                        <RadzenDataGridColumn TItem="ForecastHistoryItemDto" Property="SubmissionId" Title="Submission" />
+                        <RadzenDataGridColumn TItem="ForecastHistoryItemDto" Title="Submission">
+                            <Template Context="h">
+                                <RadzenStack Gap="0">
+                                    <RadzenText TextStyle="TextStyle.Body2" class="rz-mb-0">
+                                        @h.Status · @h.LineCount lines
+                                    </RadzenText>
+                                    <RadzenText TextStyle="TextStyle.Caption" class="rz-color-secondary rz-mb-0">
+                                        @(h.SubmittedAt?.ToString("dd MMM yyyy HH:mm") ?? "Not submitted yet")
+                                    </RadzenText>
+                                </RadzenStack>
+                            </Template>
+                        </RadzenDataGridColumn>
                         <RadzenDataGridColumn TItem="ForecastHistoryItemDto" Property="Status" Title="Status" Width="8rem" />
-                        <RadzenDataGridColumn TItem="ForecastHistoryItemDto" Property="SubmittedAt" Title="Submitted" Width="12rem" />
                         <RadzenDataGridColumn TItem="ForecastHistoryItemDto" Property="LineCount" Title="Lines" Width="5rem" />
                         <RadzenDataGridColumn TItem="ForecastHistoryItemDto" Title="" Width="8rem">
                             <Template Context="h">
@@ -103,7 +113,13 @@ else
         @if (_detail is not null)
         {
             <RadzenCard>
-                <RadzenText TextStyle="TextStyle.Subtitle1">Submission detail (@_detail.Status)</RadzenText>
+                <RadzenText TextStyle="TextStyle.Subtitle1">
+                    Submission detail — @_detail.Status
+                    @if (_detail.SubmittedAt is not null)
+                    {
+                        <span class="rz-color-secondary"> · @_detail.SubmittedAt.Value.ToString("dd MMM yyyy HH:mm")</span>
+                    }
+                </RadzenText>
 
                 @if (_canOverride && _overrideLine is not null)
                 {
@@ -125,10 +141,17 @@ else
 
                 <RadzenDataGrid Data="@_detail.Lines" TItem="ForecastLineDetailDto" Density="Density.Compact">
                     <Columns>
-                        <RadzenDataGridColumn TItem="ForecastLineDetailDto" Property="OpportunityId" Title="Opportunity" />
+                        <RadzenDataGridColumn TItem="ForecastLineDetailDto" Title="Opportunity">
+                            <Template Context="line">
+                                @(string.IsNullOrWhiteSpace(line.StageAtSubmit)
+                                    ? ShortGuid(line.OpportunityId)
+                                    : $"{line.StageAtSubmit} · {ShortGuid(line.OpportunityId)}")
+                            </Template>
+                        </RadzenDataGridColumn>
                         <RadzenDataGridColumn TItem="ForecastLineDetailDto" Property="Category" Title="Category" Width="8rem" />
                         <RadzenDataGridColumn TItem="ForecastLineDetailDto" Property="ManagerCategoryOverride" Title="Override" Width="8rem" />
                         <RadzenDataGridColumn TItem="ForecastLineDetailDto" Property="StageAtSubmit" Title="Stage" Width="8rem" />
+                        <RadzenDataGridColumn TItem="ForecastLineDetailDto" Property="ProbabilityAtSubmit" Title="Prob %" Width="6rem" TextAlign="TextAlign.Right" />
                         <RadzenDataGridColumn TItem="ForecastLineDetailDto" Property="ReportingAmountAtSubmit" Title="Reporting amt" TextAlign="TextAlign.Right" />
                         <RadzenDataGridColumn TItem="ForecastLineDetailDto" Title="" Width="9rem">
                             <Template Context="line">
@@ -266,5 +289,11 @@ else
             Notifications.Notify(NotificationSeverity.Error, "Override failed", ex.Message);
         }
         finally { _busy = false; }
+    }
+
+    private static string ShortGuid(Guid id)
+    {
+        var s = id.ToString("D");
+        return s.Length > 13 ? s[..8] + "…" : s;
     }
 }

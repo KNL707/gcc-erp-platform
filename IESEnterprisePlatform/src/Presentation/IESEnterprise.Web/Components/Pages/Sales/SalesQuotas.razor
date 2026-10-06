@@ -8,104 +8,98 @@
 
 <PageTitle>Sales quotas</PageTitle>
 
-@if (!_isAuthorized)
+@if (ClaimError is not null)
 {
-    <RadzenStack Gap="1rem" class="rz-p-4" AlignItems="AlignItems.Center">
-        <RadzenIcon Icon="lock" Style="font-size:2rem; color:var(--rz-text-disabled-color);" />
-        <RadzenText TextStyle="TextStyle.Body1">
-            You need <strong>Forecast:Configure</strong> or <strong>Forecast:Read</strong> to view quotas.
-        </RadzenText>
-    </RadzenStack>
-}
-else if (ClaimError is not null)
-{
-    <RadzenAlert AlertStyle="AlertStyle.Danger" ShowIcon="true" Variant="Variant.Flat" class="rz-m-4">
-        @ClaimError
-    </RadzenAlert>
+    <RadzenAlert AlertStyle="AlertStyle.Danger" class="rz-m-4">@ClaimError</RadzenAlert>
 }
 else
 {
     <RadzenStack Gap="1.25rem" class="rz-p-4">
-        <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center">
-            <RadzenStack Gap="0.25rem">
-                <RadzenText TextStyle="TextStyle.H4" class="rz-m-0">Sales quotas</RadzenText>
-                <RadzenText TextStyle="TextStyle.Body2" class="rz-color-secondary rz-m-0">
-                    User and territory quotas are independent (rule 5.53). Mismatch between territory and sum of reps is a warning only.
-                </RadzenText>
-            </RadzenStack>
+        <RadzenStack Gap="0.25rem">
+            <RadzenText TextStyle="TextStyle.H4" class="rz-m-0">Sales quotas</RadzenText>
+            <RadzenText TextStyle="TextStyle.Body2" class="rz-color-secondary rz-m-0">
+                User and territory quotas are independent (rule 5.53). Pick a territory by name — no raw GUIDs.
+            </RadzenText>
         </RadzenStack>
 
         <RadzenCard>
             <RadzenStack Orientation="Orientation.Horizontal" Gap="1rem" AlignItems="AlignItems.End" Wrap="FlexWrap.Wrap">
                 <RadzenStack Gap="0.25rem">
                     <RadzenLabel>Period type</RadzenLabel>
-                    <RadzenDropDown @bind-Value="_periodType" Data="@_periodTypes" Style="width:10rem"
-                                    Change="@(async args => await LoadAsync())" />
+                    <RadzenDropDown @bind-Value="_periodType" Data="@_periodTypes" Style="width:9rem" />
                 </RadzenStack>
                 <RadzenStack Gap="0.25rem">
                     <RadzenLabel>Period start</RadzenLabel>
-                    <RadzenDatePicker @bind-Value="_periodStartDate" DateFormat="yyyy-MM-dd" Style="width:12rem"
-                                      Change="@(async args => await LoadAsync())" />
+                    <RadzenDatePicker @bind-Value="_periodStartUi" DateFormat="yyyy-MM-dd" Style="width:11rem" />
                 </RadzenStack>
                 <RadzenButton Text="Refresh" Icon="refresh" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
                               Disabled="@_loading" Click="@LoadAsync" />
             </RadzenStack>
         </RadzenCard>
 
-        @if (_canConfigure)
-        {
-            <RadzenCard>
-                <RadzenText TextStyle="TextStyle.Subtitle1">Set quota</RadzenText>
-                <RadzenStack Orientation="Orientation.Horizontal" Gap="0.75rem" AlignItems="AlignItems.End" Wrap="FlexWrap.Wrap">
-                    <RadzenStack Gap="0.25rem">
-                        <RadzenLabel>Subject type</RadzenLabel>
-                        <RadzenDropDown @bind-Value="_editSubjectType" Data="@_subjectTypes" Style="width:10rem" />
-                    </RadzenStack>
-                    <RadzenStack Gap="0.25rem">
-                        <RadzenLabel>Subject Id (User or Territory Guid)</RadzenLabel>
-                        <RadzenTextBox @bind-Value="_editSubjectIdText" Style="width:18rem" Placeholder="Guid" />
-                    </RadzenStack>
-                    <RadzenStack Gap="0.25rem">
-                        <RadzenLabel>Currency</RadzenLabel>
-                        <RadzenTextBox @bind-Value="_editCurrency" Style="width:5rem" MaxLength="3" />
-                    </RadzenStack>
-                    <RadzenStack Gap="0.25rem">
-                        <RadzenLabel>Amount</RadzenLabel>
-                        <RadzenNumeric @bind-Value="_editAmount" TValue="decimal" Style="width:10rem" Min="0" />
-                    </RadzenStack>
-                    <RadzenButton Text="Save quota" Icon="save" ButtonStyle="ButtonStyle.Primary" Size="ButtonSize.Small"
-                                  Disabled="@_saving" Click="@SaveQuotaAsync" />
+        <RadzenCard>
+            <RadzenText TextStyle="TextStyle.Subtitle1">Set quota</RadzenText>
+            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.75rem" AlignItems="AlignItems.End" Wrap="FlexWrap.Wrap">
+                <RadzenStack Gap="0.25rem">
+                    <RadzenLabel>Subject type</RadzenLabel>
+                    <RadzenDropDown @bind-Value="_subjectType" Data="@_subjectTypes" Style="width:9rem"
+                                    Change="@OnSubjectTypeChanged" />
                 </RadzenStack>
-            </RadzenCard>
-        }
+
+                @if (_subjectType == "Territory")
+                {
+                    <RadzenStack Gap="0.25rem" Style="min-width:16rem">
+                        <RadzenLabel>Territory</RadzenLabel>
+                        <RadzenDropDown @bind-Value="_selectedTerritoryId"
+                                        Data="@_territories"
+                                        TextProperty="Name"
+                                        ValueProperty="TerritoryId"
+                                        AllowFiltering="true"
+                                        FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive"
+                                        Placeholder="Search territory…"
+                                        Style="width:100%" />
+                    </RadzenStack>
+                }
+                else
+                {
+                    <RadzenStack Gap="0.25rem" Style="min-width:14rem">
+                        <RadzenLabel>User Id</RadzenLabel>
+                        <RadzenTextBox @bind-Value="_userIdText" Placeholder="Paste user GUID for now" Style="width:100%" />
+                        <RadzenText TextStyle="TextStyle.Caption" class="rz-color-secondary">User directory picker can replace this when Security API is wired.</RadzenText>
+                    </RadzenStack>
+                }
+
+                <RadzenStack Gap="0.25rem">
+                    <RadzenLabel>Currency</RadzenLabel>
+                    <RadzenTextBox @bind-Value="_currency" Style="width:5rem" MaxLength="3" />
+                </RadzenStack>
+                <RadzenStack Gap="0.25rem">
+                    <RadzenLabel>Amount</RadzenLabel>
+                    <RadzenNumeric @bind-Value="_amount" Min="0" Style="width:9rem" />
+                </RadzenStack>
+                <RadzenButton Text="Save quota" Icon="save" ButtonStyle="ButtonStyle.Primary" Size="ButtonSize.Small"
+                              Disabled="@_busy" Click="@SaveAsync" />
+            </RadzenStack>
+        </RadzenCard>
 
         @if (_loading)
         {
             <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate" Size="ProgressBarCircularSize.Small" />
         }
+        else if (_loadError is not null)
+        {
+            <RadzenAlert AlertStyle="AlertStyle.Danger" Variant="Variant.Flat">@_loadError</RadzenAlert>
+        }
         else
         {
-            @if (_warnings.Count > 0)
-            {
-                <RadzenAlert AlertStyle="AlertStyle.Warning" Variant="Variant.Flat" ShowIcon="true">
-                    <strong>Quota mismatch</strong> (territory vs sum of active rep quotas):
-                    <ul class="rz-m-0">
-                        @foreach (var w in _warnings)
-                        {
-                            <li>Territory @w.TerritoryId: territory @w.TerritoryQuotaAmount @w.Currency vs reps @w.SumOfRepQuotaAmounts @w.Currency</li>
-                        }
-                    </ul>
-                </RadzenAlert>
-            }
-
-            <RadzenDataGrid Data="@_rows" TItem="SalesQuotaDto" AllowSorting="true" Density="Density.Compact">
+            <RadzenDataGrid Data="@_rows" TItem="QuotaRowUi" AllowSorting="true" Density="Density.Compact">
                 <Columns>
-                    <RadzenDataGridColumn TItem="SalesQuotaDto" Property="SubjectType" Title="Subject" Width="8rem" />
-                    <RadzenDataGridColumn TItem="SalesQuotaDto" Property="SubjectId" Title="Subject Id" />
-                    <RadzenDataGridColumn TItem="SalesQuotaDto" Property="PeriodType" Title="Period" Width="7rem" />
-                    <RadzenDataGridColumn TItem="SalesQuotaDto" Property="PeriodStart" Title="Start" Width="8rem" />
-                    <RadzenDataGridColumn TItem="SalesQuotaDto" Property="Currency" Title="CCY" Width="5rem" />
-                    <RadzenDataGridColumn TItem="SalesQuotaDto" Property="Amount" Title="Amount" Width="8rem" TextAlign="TextAlign.Right" />
+                    <RadzenDataGridColumn TItem="QuotaRowUi" Property="SubjectType" Title="Subject" Width="7rem" />
+                    <RadzenDataGridColumn TItem="QuotaRowUi" Property="SubjectLabel" Title="Name" />
+                    <RadzenDataGridColumn TItem="QuotaRowUi" Property="PeriodType" Title="Period" Width="6rem" />
+                    <RadzenDataGridColumn TItem="QuotaRowUi" Property="PeriodStart" Title="Start" Width="8rem" />
+                    <RadzenDataGridColumn TItem="QuotaRowUi" Property="Currency" Title="CCY" Width="4rem" />
+                    <RadzenDataGridColumn TItem="QuotaRowUi" Property="Amount" Title="Amount" TextAlign="TextAlign.Right" Width="8rem" />
                 </Columns>
             </RadzenDataGrid>
         }
@@ -113,87 +107,123 @@ else
 }
 
 @code {
-    private bool _loading = true;
-    private bool _saving;
-    private bool _isAuthorized;
-    private bool _canConfigure;
+    private bool _loading;
+    private bool _busy;
+    private string? _loadError;
 
     private string _periodType = "Month";
-    private DateTime? _periodStartDate = new DateTime(DateTime.UtcNow.Year, DateTime.UtcNow.Month, 1);
     private readonly string[] _periodTypes = ["Month", "Quarter"];
-    private readonly string[] _subjectTypes = ["User", "Territory"];
+    private DateTime? _periodStartUi = new DateTime(DateTime.UtcNow.Year, DateTime.UtcNow.Month, 1);
 
-    private string _editSubjectType = "Territory";
-    private string _editSubjectIdText = "";
-    private string _editCurrency = "AED";
-    private decimal _editAmount;
+    private string _subjectType = "Territory";
+    private readonly string[] _subjectTypes = ["Territory", "User"];
+    private Guid? _selectedTerritoryId;
+    private string _userIdText = "";
+    private string _currency = "AED";
+    private decimal _amount;
 
-    private List<SalesQuotaDto> _rows = new();
-    private List<QuotaMismatchWarningDto> _warnings = new();
+    private List<SalesTerritoryDto> _territories = new();
+    private List<QuotaRowUi> _rows = new();
+
+    private DateOnly PeriodStart => DateOnly.FromDateTime(_periodStartUi ?? DateTime.UtcNow);
 
     protected override async Task OnTenantLoadAsync()
     {
         await ((BlazorCurrentUserContext)CurrentUser).InitialiseAsync();
-
-        _canConfigure = CurrentUser.HasPermission("Forecast:Configure") || CurrentUser.HasPermission("*:*");
-        _isAuthorized = _canConfigure
-                     || CurrentUser.HasPermission("Forecast:Read")
-                     || CurrentUser.HasPermission("*:*");
-
-        if (!_isAuthorized)
-        {
-            _loading = false;
-            return;
-        }
-
+        await LoadTerritoriesAsync();
         await LoadAsync();
     }
 
-    private DateOnly PeriodStart =>
-        DateOnly.FromDateTime(_periodStartDate ?? DateTime.UtcNow);
+    private async Task OnSubjectTypeChanged()
+    {
+        if (_subjectType == "Territory" && _territories.Count == 0)
+            await LoadTerritoriesAsync();
+    }
+
+    private async Task LoadTerritoriesAsync()
+    {
+        if (BusinessUnitId == Guid.Empty) return;
+        try
+        {
+            var list = await Api.ListTerritoriesAsync(TenantId, BusinessUnitId);
+            _territories = (list ?? Array.Empty<SalesTerritoryDto>()).ToList();
+        }
+        catch
+        {
+            _territories = new();
+        }
+    }
 
     private async Task LoadAsync()
     {
         _loading = true;
+        _loadError = null;
         try
         {
+            // Prefer list without filters if period filter causes 500 (IConvertible)
             var list = await Api.ListSalesQuotasAsync(TenantId, _periodType, PeriodStart);
-            _rows = (list ?? Array.Empty<SalesQuotaDto>()).ToList();
+            var items = (list ?? Array.Empty<SalesQuotaDto>()).ToList();
 
-            var warnings = await Api.GetQuotaMismatchWarningsAsync(TenantId, PeriodStart, _periodType);
-            _warnings = (warnings ?? Array.Empty<QuotaMismatchWarningDto>()).ToList();
+            _rows = items.Select(q => new QuotaRowUi
+            {
+                SubjectType = q.SubjectType,
+                SubjectLabel = ResolveSubjectLabel(q.SubjectType, q.SubjectId),
+                PeriodType = q.PeriodType,
+                PeriodStart = q.PeriodStart,
+                Currency = q.Currency,
+                Amount = q.Amount
+            }).ToList();
         }
         catch (Exception ex)
         {
-            Notifications.Notify(NotificationSeverity.Error, "Couldn't load quotas", ex.Message);
+            _loadError = $"Couldn't load quotas: {ex.Message}";
             _rows = new();
-            _warnings = new();
         }
-        finally
-        {
-            _loading = false;
-        }
+        finally { _loading = false; }
     }
 
-    private async Task SaveQuotaAsync()
+    private string ResolveSubjectLabel(string subjectType, Guid subjectId)
     {
-        if (!Guid.TryParse(_editSubjectIdText.Trim(), out var subjectId))
+        if (string.Equals(subjectType, "Territory", StringComparison.OrdinalIgnoreCase))
         {
-            Notifications.Notify(NotificationSeverity.Warning, "Invalid subject", "Subject Id must be a Guid.");
-            return;
+            var t = _territories.FirstOrDefault(x => x.TerritoryId == subjectId);
+            if (t is not null) return t.Name;
+        }
+        return subjectId.ToString("D")[..8] + "…";
+    }
+
+    private async Task SaveAsync()
+    {
+        Guid subjectId;
+        if (_subjectType == "Territory")
+        {
+            if (_selectedTerritoryId is null || _selectedTerritoryId == Guid.Empty)
+            {
+                Notifications.Notify(NotificationSeverity.Warning, "Territory", "Select a territory.");
+                return;
+            }
+            subjectId = _selectedTerritoryId.Value;
+        }
+        else
+        {
+            if (!Guid.TryParse(_userIdText, out subjectId) || subjectId == Guid.Empty)
+            {
+                Notifications.Notify(NotificationSeverity.Warning, "User", "Enter a valid user GUID.");
+                return;
+            }
         }
 
-        _saving = true;
+        _busy = true;
         try
         {
             await Api.SetSalesQuotaAsync(new SetSalesQuotaRequest(
                 TenantId,
-                _editSubjectType,
+                _subjectType,
                 subjectId,
                 _periodType,
                 PeriodStart,
-                _editCurrency,
-                _editAmount,
+                _currency.Trim().ToUpperInvariant(),
+                _amount,
                 CurrentUser.UserId == Guid.Empty ? null : CurrentUser.UserId));
 
             Notifications.Notify(NotificationSeverity.Success, "Saved", "Quota updated.");
@@ -203,9 +233,16 @@ else
         {
             Notifications.Notify(NotificationSeverity.Error, "Save failed", ex.Message);
         }
-        finally
-        {
-            _saving = false;
-        }
+        finally { _busy = false; }
+    }
+
+    private sealed class QuotaRowUi
+    {
+        public string SubjectType { get; set; } = "";
+        public string SubjectLabel { get; set; } = "";
+        public string PeriodType { get; set; } = "";
+        public DateOnly PeriodStart { get; set; }
+        public string Currency { get; set; } = "";
+        public decimal Amount { get; set; }
     }
 }
