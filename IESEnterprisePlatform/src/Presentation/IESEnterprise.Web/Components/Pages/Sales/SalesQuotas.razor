@@ -53,12 +53,18 @@ else
                         <RadzenDropDown @bind-Value="_selectedTerritoryId"
                                         Data="@_territories"
                                         TextProperty="Name"
-                                        ValueProperty="Id"
+                                        ValueProperty="TerritoryId"
                                         AllowFiltering="true"
                                         FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive"
                                         Placeholder="Search territory…"
                                         Style="width:100%" />
                     </RadzenStack>
+                    @if (_territories.Count == 0)
+                    {
+                        <RadzenText TextStyle="TextStyle.Caption" class="rz-color-secondary">
+                            No territories for this business unit. Create one under Sales → Territories, or switch BU.
+                        </RadzenText>
+                    }
                 }
                 else
                 {
@@ -152,14 +158,19 @@ else
 
     private async Task LoadTerritoriesAsync()
     {
-        if (BusinessUnitId == Guid.Empty) return;
+        if (BusinessUnitId == Guid.Empty)
+        {
+            _territories = new();
+            return;
+        }
         try
         {
             var list = await Api.ListTerritoriesAsync(TenantId, BusinessUnitId);
             _territories = (list ?? Array.Empty<SalesTerritoryDto>()).ToList();
         }
-        catch
+        catch (Exception ex)
         {
+            Notifications.Notify(NotificationSeverity.Warning, "Territories", ex.Message);
             _territories = new();
         }
     }
@@ -168,7 +179,6 @@ else
     {
         try
         {
-            // Active users, larger page for a usable picker (searchable client-side).
             var page = await Api.ListUsersAsync(TenantId, isActiveFilter: true, searchTerm: null, page: 1, pageSize: 200);
             var items = page?.Items ?? Array.Empty<UserSummaryDto>();
             _users = items
@@ -217,7 +227,7 @@ else
     {
         if (string.Equals(subjectType, "Territory", StringComparison.OrdinalIgnoreCase))
         {
-            var t = _territories.FirstOrDefault(x => TerritoryKey(x) == subjectId);
+            var t = _territories.FirstOrDefault(x => x.TerritoryId == subjectId);
             if (t is not null) return t.Name;
         }
         else if (string.Equals(subjectType, "User", StringComparison.OrdinalIgnoreCase))
@@ -227,15 +237,6 @@ else
         }
         var s = subjectId.ToString("D");
         return s.Length > 13 ? s[..8] + "…" : s;
-    }
-
-    private static Guid TerritoryKey(SalesTerritoryDto t)
-    {
-        var idProp = t.GetType().GetProperty("Id");
-        if (idProp?.GetValue(t) is Guid id && id != Guid.Empty) return id;
-        var tidProp = t.GetType().GetProperty("TerritoryId");
-        if (tidProp?.GetValue(t) is Guid tid) return tid;
-        return Guid.Empty;
     }
 
     private async Task SaveAsync()
