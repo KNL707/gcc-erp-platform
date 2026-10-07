@@ -53,7 +53,7 @@ else
                         <RadzenDropDown @bind-Value="_selectedTerritoryId"
                                         Data="@_territories"
                                         TextProperty="Name"
-                                        ValueProperty="TerritoryId"
+                                        ValueProperty="Id"
                                         AllowFiltering="true"
                                         FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive"
                                         Placeholder="Search territory…"
@@ -227,7 +227,7 @@ else
     {
         if (string.Equals(subjectType, "Territory", StringComparison.OrdinalIgnoreCase))
         {
-            var t = _territories.FirstOrDefault(x => x.TerritoryId == subjectId);
+            var t = _territories.FirstOrDefault(x => x.Id == subjectId);
             if (t is not null) return t.Name;
         }
         else if (string.Equals(subjectType, "User", StringComparison.OrdinalIgnoreCase))
