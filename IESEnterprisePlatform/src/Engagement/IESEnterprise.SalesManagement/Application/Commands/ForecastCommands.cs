@@ -176,15 +176,24 @@ internal sealed class SubmitForecastHandler(
         var reportingCode = reporting?.CurrencyCode;
         var rates = await rateRepository.ListSnapshotsAsOfAsync(tenantId, asOf, ct);
 
-        // FC-2: ExpectedCloseDate null count. Until then treat all open as "unknown close date".
-        var noCloseDateCount = lines.Count;
+        var noCloseDateCount = lines.Count;   // FC-2 placeholder, unchanged
+
+        // One query for all lines, filtering only on a plain Guid column.
+        // Tenant isolation is re-applied in memory; RLS and the query filter still apply in SQL.
+        var opportunityIds = lines.Select(l => l.OpportunityId).Distinct().ToList();
+
+        var entries = await db.PipelineEntries.AsNoTracking()
+            .Where(x => opportunityIds.Contains(x.OpportunityId))
+            .ToListAsync(ct);
+
+        var entryByOpportunity = entries
+            .Where(e => e.TenantId.Value == command.TenantId)
+            .GroupBy(e => e.OpportunityId)
+            .ToDictionary(g => g.Key, g => g.First());
 
         foreach (var line in lines)
         {
-            var entry = await db.PipelineEntries.AsNoTracking()
-                .Where(x => EF.Property<Guid>(x, "TenantId") == command.TenantId
-                            && x.OpportunityId == line.OpportunityId)
-                .FirstOrDefaultAsync(ct);
+            entryByOpportunity.TryGetValue(line.OpportunityId, out var entry);
 
             decimal? reportingAmount = null;
             decimal? fxRate = null;
