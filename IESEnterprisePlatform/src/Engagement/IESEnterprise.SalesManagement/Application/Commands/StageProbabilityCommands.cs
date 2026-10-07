@@ -66,7 +66,7 @@ internal sealed class RecomputeOpenPipelineProbabilitiesHandler(
         var tenantGuid = command.TenantId;
 
         var q = db.PipelineEntries.AsQueryable()
-            .Where(x => EF.Property<Guid>(x, "TenantId") == tenantGuid
+            .Where(x => EF.Property<TenantId>(x, "TenantId") == tenantId
                         && !x.IsWon && !x.IsLost);
 
         if (command.BusinessUnitId is Guid bu)
