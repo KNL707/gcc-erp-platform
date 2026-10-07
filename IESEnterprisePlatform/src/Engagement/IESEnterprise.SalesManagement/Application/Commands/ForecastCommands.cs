@@ -74,15 +74,20 @@ internal sealed class CreateOrGetDraftSubmissionHandler(
             tenantId, command.BusinessUnitId, command.PeriodId, command.SubmittedByUserId);
         await submissionRepository.AddAsync(submission, ct);
 
-        // FC-2: filter by ExpectedCloseDate in period + OwnerUserId; until then include all open BU entries.
-        var open = await db.PipelineEntries.AsNoTracking()
-            .Where(x => EF.Property<Guid>(x, "TenantId") == command.TenantId
-                        && x.BusinessUnitId == command.BusinessUnitId
-                        && !x.IsWon && !x.IsLost)
-            .Select(x => x.OpportunityId)
+        // SqlQuery — do not use EF.Property<Guid>(TenantId) (rule 5.11 IConvertible)
+        var open = await db.Database
+            .SqlQuery<OppIdRow>($"""
+                SELECT OpportunityId
+                FROM [sales].[SalesPipelineEntries]
+                WHERE TenantId       = {command.TenantId}
+                  AND BusinessUnitId = {command.BusinessUnitId}
+                  AND IsWon  = 0
+                  AND IsLost = 0
+                """)
             .ToListAsync(ct);
 
         var lines = open
+            .Select(r => r.OpportunityId)
             .Distinct()
             .Select(oppId => ForecastLine.CreateDraft(
                 command.TenantId, submission.Id.Value, oppId, ForecastCategory.Pipeline))
@@ -92,6 +97,11 @@ internal sealed class CreateOrGetDraftSubmissionHandler(
             await lineRepository.AddRangeAsync(lines, ct);
 
         return submission.Id.Value;
+    }
+
+    private sealed class OppIdRow
+    {
+        public Guid OpportunityId { get; set; }
     }
 }
 
@@ -176,24 +186,29 @@ internal sealed class SubmitForecastHandler(
         var reportingCode = reporting?.CurrencyCode;
         var rates = await rateRepository.ListSnapshotsAsOfAsync(tenantId, asOf, ct);
 
-        var noCloseDateCount = lines.Count;   // FC-2 placeholder, unchanged
-
-        // One query for all lines, filtering only on a plain Guid column.
-        // Tenant isolation is re-applied in memory; RLS and the query filter still apply in SQL.
-        var opportunityIds = lines.Select(l => l.OpportunityId).Distinct().ToList();
-
-        var entries = await db.PipelineEntries.AsNoTracking()
-            .Where(x => opportunityIds.Contains(x.OpportunityId))
+        // Preload open pipeline rows once via SqlQuery (rule 5.11)
+        var pipelineRows = await db.Database
+            .SqlQuery<PipelineSnapRow>($"""
+                SELECT
+                    OpportunityId,
+                    CurrentStage,
+                    ProbabilityPercent,
+                    EstimatedValue
+                FROM [sales].[SalesPipelineEntries]
+                WHERE TenantId = {command.TenantId}
+                  AND IsWon  = 0
+                  AND IsLost = 0
+                """)
             .ToListAsync(ct);
 
-        var entryByOpportunity = entries
-            .Where(e => e.TenantId.Value == command.TenantId)
-            .GroupBy(e => e.OpportunityId)
-            .ToDictionary(g => g.Key, g => g.First());
+        var byOpp = pipelineRows.ToDictionary(r => r.OpportunityId);
+
+        // FC-2: ExpectedCloseDate null count. Until then treat all open as "unknown close date".
+        var noCloseDateCount = lines.Count;
 
         foreach (var line in lines)
         {
-            entryByOpportunity.TryGetValue(line.OpportunityId, out var entry);
+            byOpp.TryGetValue(line.OpportunityId, out var entry);
 
             decimal? reportingAmount = null;
             decimal? fxRate = null;
@@ -238,6 +253,14 @@ internal sealed class SubmitForecastHandler(
         submission.MarkSubmitted(noCloseDateCount);
         await submissionRepository.UpdateAsync(submission, ct);
         return Unit.Value;
+    }
+
+    private sealed class PipelineSnapRow
+    {
+        public Guid OpportunityId { get; set; }
+        public string? CurrentStage { get; set; }
+        public decimal? ProbabilityPercent { get; set; }
+        public decimal? EstimatedValue { get; set; }
     }
 }
 
