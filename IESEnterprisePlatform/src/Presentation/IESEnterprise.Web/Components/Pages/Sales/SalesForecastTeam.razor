@@ -23,7 +23,7 @@ else
             <RadzenStack Gap="0.25rem">
                 <RadzenText TextStyle="TextStyle.H4" class="rz-m-0">Team forecast</RadzenText>
                 <RadzenText TextStyle="TextStyle.Body2" class="rz-color-secondary rz-m-0">
-                    Submitted snapshot totals by business unit (v1). Territory/Rep grouping improves after FC-2.
+                    Submitted snapshot by business unit. Use Detail to review deals by name and override category when needed.
                 </RadzenText>
             </RadzenStack>
             <RadzenButton Text="My forecast" Icon="person" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
@@ -45,6 +45,36 @@ else
             </RadzenStack>
         </RadzenCard>
 
+        @if (_groups.Count > 0)
+        {
+            <RadzenRow Gap="0.75rem">
+                <RadzenColumn Size="12" SizeMD="3">
+                    <RadzenCard class="rz-text-align-center">
+                        <RadzenText TextStyle="TextStyle.Caption" class="rz-color-secondary">Commit</RadzenText>
+                        <RadzenText TextStyle="TextStyle.H5" class="rz-m-0">@FormatMoney(_groups.Sum(g => g.Commit ?? 0))</RadzenText>
+                    </RadzenCard>
+                </RadzenColumn>
+                <RadzenColumn Size="12" SizeMD="3">
+                    <RadzenCard class="rz-text-align-center">
+                        <RadzenText TextStyle="TextStyle.Caption" class="rz-color-secondary">Best case</RadzenText>
+                        <RadzenText TextStyle="TextStyle.H5" class="rz-m-0">@FormatMoney(_groups.Sum(g => g.BestCase ?? 0))</RadzenText>
+                    </RadzenCard>
+                </RadzenColumn>
+                <RadzenColumn Size="12" SizeMD="3">
+                    <RadzenCard class="rz-text-align-center">
+                        <RadzenText TextStyle="TextStyle.Caption" class="rz-color-secondary">Pipeline</RadzenText>
+                        <RadzenText TextStyle="TextStyle.H5" class="rz-m-0">@FormatMoney(_groups.Sum(g => g.Pipeline ?? 0))</RadzenText>
+                    </RadzenCard>
+                </RadzenColumn>
+                <RadzenColumn Size="12" SizeMD="3">
+                    <RadzenCard class="rz-text-align-center">
+                        <RadzenText TextStyle="TextStyle.Caption" class="rz-color-secondary">Weighted</RadzenText>
+                        <RadzenText TextStyle="TextStyle.H5" class="rz-m-0">@FormatMoney(_groups.Sum(g => g.WeightedPipeline ?? 0))</RadzenText>
+                    </RadzenCard>
+                </RadzenColumn>
+            </RadzenRow>
+        }
+
         @if (_dataQuality is not null)
         {
             <RadzenAlert AlertStyle="AlertStyle.Warning" Variant="Variant.Flat" ShowIcon="true">
@@ -52,7 +82,7 @@ else
                 No close date: @_dataQuality.NoCloseDate ·
                 No currency: @_dataQuality.NoCurrency ·
                 Unassigned territory: @_dataQuality.UnassignedTerritory ·
-                Missing FX: @_dataQuality.MissingFxRate
+                Missing amount: @_dataQuality.MissingFxRate
                 <div class="rz-mt-1">
                     <RadzenLink Path="/settings/stage-probabilities" Text="Approve probabilities" />
                     · <RadzenLink Path="/settings/exchange-rates" Text="Exchange rates" />
@@ -69,14 +99,27 @@ else
         {
             <RadzenDataGrid Data="@_groups" TItem="ForecastGroupSummaryDto" Density="Density.Compact" AllowSorting="true">
                 <Columns>
-                    <RadzenDataGridColumn TItem="ForecastGroupSummaryDto" Property="GroupLabel" Title="Group" />
-                    <RadzenDataGridColumn TItem="ForecastGroupSummaryDto" Property="Closed" Title="Closed" TextAlign="TextAlign.Right" />
-                    <RadzenDataGridColumn TItem="ForecastGroupSummaryDto" Property="Commit" Title="Commit" TextAlign="TextAlign.Right" />
-                    <RadzenDataGridColumn TItem="ForecastGroupSummaryDto" Property="BestCase" Title="Best case" TextAlign="TextAlign.Right" />
-                    <RadzenDataGridColumn TItem="ForecastGroupSummaryDto" Property="Pipeline" Title="Pipeline" TextAlign="TextAlign.Right" />
-                    <RadzenDataGridColumn TItem="ForecastGroupSummaryDto" Property="WeightedPipeline" Title="Weighted" TextAlign="TextAlign.Right" />
-                    <RadzenDataGridColumn TItem="ForecastGroupSummaryDto" Property="Quota" Title="Quota" TextAlign="TextAlign.Right" />
-                    <RadzenDataGridColumn TItem="ForecastGroupSummaryDto" Property="AttainmentPercent" Title="Attain %" TextAlign="TextAlign.Right" />
+                    <RadzenDataGridColumn TItem="ForecastGroupSummaryDto" Title="Business unit">
+                        <Template Context="g">@ResolveBuLabel(g)</Template>
+                    </RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="ForecastGroupSummaryDto" Title="Commit" TextAlign="TextAlign.Right">
+                        <Template Context="g">@FormatMoney(g.Commit)</Template>
+                    </RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="ForecastGroupSummaryDto" Title="Best case" TextAlign="TextAlign.Right">
+                        <Template Context="g">@FormatMoney(g.BestCase)</Template>
+                    </RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="ForecastGroupSummaryDto" Title="Pipeline" TextAlign="TextAlign.Right">
+                        <Template Context="g">@FormatMoney(g.Pipeline)</Template>
+                    </RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="ForecastGroupSummaryDto" Title="Weighted" TextAlign="TextAlign.Right">
+                        <Template Context="g">@FormatMoney(g.WeightedPipeline)</Template>
+                    </RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="ForecastGroupSummaryDto" Title="Quota" TextAlign="TextAlign.Right">
+                        <Template Context="g">@FormatMoney(g.Quota)</Template>
+                    </RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="ForecastGroupSummaryDto" Title="Attain %" TextAlign="TextAlign.Right">
+                        <Template Context="g">@(g.AttainmentPercent is decimal a ? $"{a:0.#}%" : "—")</Template>
+                    </RadzenDataGridColumn>
                 </Columns>
             </RadzenDataGrid>
 
@@ -113,13 +156,18 @@ else
         @if (_detail is not null)
         {
             <RadzenCard>
-                <RadzenText TextStyle="TextStyle.Subtitle1">
-                    Submission detail — @_detail.Status
-                    @if (_detail.SubmittedAt is not null)
-                    {
-                        <span class="rz-color-secondary"> · @_detail.SubmittedAt.Value.ToString("dd MMM yyyy HH:mm")</span>
-                    }
-                </RadzenText>
+                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center" class="rz-mb-2">
+                    <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-m-0">
+                        Submission detail — @_detail.Status
+                        @if (_detail.SubmittedAt is not null)
+                        {
+                            <span class="rz-color-secondary"> · @_detail.SubmittedAt.Value.ToString("dd MMM yyyy HH:mm")</span>
+                        }
+                    </RadzenText>
+                    <RadzenText TextStyle="TextStyle.Caption" class="rz-color-secondary rz-m-0">
+                        @_detail.Lines.Count lines · value total @FormatMoney(_detail.Lines.Sum(DisplayAmount))
+                    </RadzenText>
+                </RadzenStack>
 
                 @if (_canOverride && _overrideLine is not null)
                 {
@@ -139,20 +187,32 @@ else
                     </RadzenStack>
                 }
 
-                <RadzenDataGrid Data="@_detail.Lines" TItem="ForecastLineDetailDto" Density="Density.Compact">
+                <RadzenDataGrid Data="@_detail.Lines" TItem="ForecastLineDetailDto" Density="Density.Compact" AllowSorting="true" AllowFiltering="true" FilterMode="FilterMode.Simple">
                     <Columns>
-                        <RadzenDataGridColumn TItem="ForecastLineDetailDto" Title="Opportunity">
+                        <RadzenDataGridColumn TItem="ForecastLineDetailDto" Title="Opportunity" Width="18rem">
                             <Template Context="line">
-                                @(string.IsNullOrWhiteSpace(line.StageAtSubmit)
-                                    ? ShortGuid(line.OpportunityId)
-                                    : $"{line.StageAtSubmit} · {ShortGuid(line.OpportunityId)}")
+                                <RadzenStack Gap="0">
+                                    <RadzenText TextStyle="TextStyle.Body2" class="rz-mb-0">
+                                        @OpportunityLabel(line)
+                                    </RadzenText>
+                                    @if (!string.IsNullOrWhiteSpace(line.AccountName))
+                                    {
+                                        <RadzenText TextStyle="TextStyle.Caption" class="rz-color-secondary rz-mb-0">
+                                            @line.AccountName
+                                        </RadzenText>
+                                    }
+                                </RadzenStack>
                             </Template>
                         </RadzenDataGridColumn>
                         <RadzenDataGridColumn TItem="ForecastLineDetailDto" Property="Category" Title="Category" Width="8rem" />
                         <RadzenDataGridColumn TItem="ForecastLineDetailDto" Property="ManagerCategoryOverride" Title="Override" Width="8rem" />
-                        <RadzenDataGridColumn TItem="ForecastLineDetailDto" Property="StageAtSubmit" Title="Stage" Width="8rem" />
-                        <RadzenDataGridColumn TItem="ForecastLineDetailDto" Property="ProbabilityAtSubmit" Title="Prob %" Width="6rem" TextAlign="TextAlign.Right" />
-                        <RadzenDataGridColumn TItem="ForecastLineDetailDto" Property="ReportingAmountAtSubmit" Title="Reporting amt" TextAlign="TextAlign.Right" />
+                        <RadzenDataGridColumn TItem="ForecastLineDetailDto" Property="StageAtSubmit" Title="Stage" Width="9rem" />
+                        <RadzenDataGridColumn TItem="ForecastLineDetailDto" Title="Prob %" Width="6rem" TextAlign="TextAlign.Right">
+                            <Template Context="line">@(line.ProbabilityAtSubmit is decimal p ? $"{p:0.##}" : "—")</Template>
+                        </RadzenDataGridColumn>
+                        <RadzenDataGridColumn TItem="ForecastLineDetailDto" Title="Amount" TextAlign="TextAlign.Right" Width="8rem">
+                            <Template Context="line">@FormatMoney(DisplayAmount(line))</Template>
+                        </RadzenDataGridColumn>
                         <RadzenDataGridColumn TItem="ForecastLineDetailDto" Title="At risk" Width="10rem">
                             <Template Context="line">
                                 @{ var risks = EvaluateAtRisk(line); }
@@ -199,6 +259,8 @@ else
     private ForecastDetailDto? _detail;
     private Guid? _periodId;
 
+    private Dictionary<Guid, string> _buNames = new();
+
     private ForecastLineDetailDto? _overrideLine;
     private string _overrideCategory = "Commit";
     private string _overrideReason = "";
@@ -211,6 +273,19 @@ else
                      || CurrentUser.HasPermission("Forecast:Read")
                      || CurrentUser.HasPermission("Forecast:Configure")
                      || CurrentUser.HasPermission("*:*");
+
+        try
+        {
+            var bus = await Api.ListBusinessUnitsForTenantAsync(TenantId);
+            _buNames = (bus ?? Array.Empty<BusinessUnitDto>())
+                .Where(b => b.Id != Guid.Empty)
+                .GroupBy(b => b.Id)
+                .ToDictionary(g => g.Key, g => g.First().Name);
+        }
+        catch
+        {
+            _buNames = new();
+        }
     }
 
     private DateOnly PeriodStart => DateOnly.FromDateTime(_periodStartUi ?? DateTime.UtcNow);
@@ -304,17 +379,41 @@ else
         finally { _busy = false; }
     }
 
-    /// <summary>FC-9 client-side flags (mirrors server AtRiskEvaluator draft thresholds).</summary>
+    private string ResolveBuLabel(ForecastGroupSummaryDto g)
+    {
+        if (Guid.TryParse(g.GroupKey, out var id) && _buNames.TryGetValue(id, out var name))
+            return name;
+        if (!string.IsNullOrWhiteSpace(g.GroupLabel) && g.GroupLabel != g.GroupKey)
+            return g.GroupLabel;
+        return string.IsNullOrWhiteSpace(g.GroupKey) ? "Unassigned" : ShortGuid(g.GroupKey);
+    }
+
+    private static string OpportunityLabel(ForecastLineDetailDto line)
+    {
+        if (!string.IsNullOrWhiteSpace(line.OpportunityName))
+            return line.OpportunityName!;
+        if (!string.IsNullOrWhiteSpace(line.StageAtSubmit))
+            return $"{line.StageAtSubmit} · {ShortGuid(line.OpportunityId)}";
+        return ShortGuid(line.OpportunityId);
+    }
+
+    private static decimal DisplayAmount(ForecastLineDetailDto line) =>
+        line.ReportingAmountAtSubmit ?? line.ValueAtSubmit ?? 0m;
+
+    private static string FormatMoney(decimal? value) =>
+        value is null ? "—" : value.Value.ToString("N2");
+
     private static IReadOnlyList<string> EvaluateAtRisk(ForecastLineDetailDto line)
     {
         var reasons = new List<string>();
         var category = line.ManagerCategoryOverride ?? line.Category;
+        var amount = DisplayAmount(line);
 
         if (string.Equals(category, "Commit", StringComparison.OrdinalIgnoreCase)
             && line.ProbabilityAtSubmit is decimal p && p < 50m)
-            reasons.Add("Commit &lt;50%");
+            reasons.Add("Commit <50%");
 
-        if (line.ReportingAmountAtSubmit is null or <= 0)
+        if (amount <= 0)
             reasons.Add("No value");
 
         var stage = line.StageAtSubmit ?? "";
@@ -333,5 +432,12 @@ else
     {
         var s = id.ToString("D");
         return s.Length > 13 ? s[..8] + "…" : s;
+    }
+
+    private static string ShortGuid(string raw)
+    {
+        if (Guid.TryParse(raw, out var id))
+            return ShortGuid(id);
+        return raw.Length > 12 ? raw[..8] + "…" : raw;
     }
 }

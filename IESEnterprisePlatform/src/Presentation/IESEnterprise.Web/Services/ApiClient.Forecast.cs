@@ -6,14 +6,11 @@ namespace IESEnterprise.Web.Services;
 /// </summary>
 public sealed partial class ApiClient
 {
-    // ── Forecast periods / submissions ───────────────────────────────────────
-
     public async Task<EnsureForecastPeriodResult?> EnsureForecastPeriodAsync(
         EnsureForecastPeriodRequest request, CancellationToken ct = default)
     {
-        var body = await PostClassAsync<EnsureForecastPeriodRequest, EnsureForecastPeriodResult>(
+        return await PostClassAsync<EnsureForecastPeriodRequest, EnsureForecastPeriodResult>(
             "/api/sales/forecast/periods", request, ct);
-        return body;
     }
 
     public async Task<CreateDraftSubmissionResult?> CreateOrGetDraftSubmissionAsync(
@@ -48,7 +45,6 @@ public sealed partial class ApiClient
             $"/api/sales/forecast/submissions/{submissionId}/lines/{opportunityId}/category",
             new SetLineCategoryBody(tenantId, category), ct);
 
-    // Overload used by some razor screens with request object
     public Task SetForecastLineCategoryAsync(
         Guid submissionId,
         Guid opportunityId,
@@ -63,8 +59,6 @@ public sealed partial class ApiClient
 
     public Task ReopenForecastAsync(Guid submissionId, TenantOnlyRequest request, CancellationToken ct = default) =>
         PostAsync($"/api/sales/forecast/submissions/{submissionId}/reopen", request, ct);
-
-    // ── Forecast reads ───────────────────────────────────────────────────────
 
     public Task<ForecastSummaryDto?> GetForecastSummaryAsync(
         Guid tenantId, Guid periodId, string groupBy = "BusinessUnit", CancellationToken ct = default) =>
@@ -87,8 +81,6 @@ public sealed partial class ApiClient
         GetAsync<IReadOnlyList<OpenPipelineLineDto>>(
             $"/api/sales/forecast/open-pipeline?tenantId={tenantId}&businessUnitId={businessUnitId}", ct);
 
-    // ── Territory assignments (FC-5 panel) ───────────────────────────────────
-
     public Task<IReadOnlyList<TerritoryAccountAssignmentDto>?> ListTerritoryAccountAssignmentsAsync(
         Guid tenantId, Guid territoryId, CancellationToken ct = default) =>
         GetAsync<IReadOnlyList<TerritoryAccountAssignmentDto>>(
@@ -98,8 +90,6 @@ public sealed partial class ApiClient
         Guid assignmentId, EndTerritoryAssignmentRequest request, CancellationToken ct = default) =>
         PutAsync($"/api/sales/territory-assignments/{assignmentId}/end", request, ct);
 }
-
-// ── Request / response types ─────────────────────────────────────────────────
 
 public sealed record TenantOnlyBody(Guid TenantId);
 
@@ -160,7 +150,9 @@ public sealed record ForecastLineDetailDto(
     decimal? ReportingAmountAtSubmit,
     bool IsSnapshot,
     Guid? TerritoryIdAtSubmit,
-    Guid? OwnerUserIdAtSubmit);
+    Guid? OwnerUserIdAtSubmit,
+    string? OpportunityName = null,
+    string? AccountName = null);
 
 public sealed record ForecastDetailDto(
     Guid SubmissionId,
@@ -191,7 +183,6 @@ public sealed record TerritoryAccountAssignmentDto(
     DateOnly EffectiveFrom,
     DateOnly? EffectiveTo);
 
-// 3-arg — matches TerritoryAccountsPanel + API EndTerritoryAssignmentApiRequest
 public sealed record EndTerritoryAssignmentRequest(
     Guid TenantId,
     DateOnly EffectiveTo,
