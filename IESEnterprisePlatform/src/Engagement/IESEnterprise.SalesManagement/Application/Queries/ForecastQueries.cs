@@ -48,7 +48,9 @@ public sealed record ForecastLineDetailDto(
     decimal? ReportingAmountAtSubmit,
     bool IsSnapshot,
     Guid? TerritoryIdAtSubmit,
-    Guid? OwnerUserIdAtSubmit);
+    Guid? OwnerUserIdAtSubmit,
+    string? OpportunityName = null,
+    string? AccountName = null);
 
 public sealed record ForecastDetailDto(
     Guid SubmissionId,
@@ -73,7 +75,6 @@ public sealed record OpenPipelineLineDto(
     Guid BusinessUnitId);
 
 // ── FC-7 GetForecastSummary ──────────────────────────────────────────────────
-// SqlQuery avoids EF.Property<Guid>(TenantId) + ValueConverter.Sanitize crash (v9 rule 5.11).
 
 [Permission("Forecast:Read")]
 public sealed record GetForecastSummaryQuery(
@@ -117,7 +118,6 @@ internal sealed class GetForecastSummaryHandler(
         }
         else
         {
-            // Parameterized IN-list via sequential queries is simpler/safer than building dynamic SQL.
             lines = new List<LineRawRow>();
             foreach (var sid in submissionIds)
             {
@@ -149,7 +149,9 @@ internal sealed class GetForecastSummaryHandler(
             NoCurrency: lines.Count(l => string.IsNullOrEmpty(l.CurrencyAtSubmit)),
             UnassignedTerritory: lines.Count(l => l.TerritoryIdAtSubmit is null),
             UnapprovedProbabilities: 0,
-            MissingFxRate: lines.Count(l => l.ReportingAmountAtSubmit is null && l.ValueAtSubmit is not null));
+            MissingFxRate: lines.Count(l =>
+                l.ReportingAmountAtSubmit is null
+                && (l.ValueAtSubmit is null || l.ValueAtSubmit == 0)));
 
         var byBu = submissions.ToDictionary(s => s.Id, s => s.BusinessUnitId);
         var groups = new List<ForecastGroupSummaryDto>();
@@ -160,14 +162,14 @@ internal sealed class GetForecastSummaryHandler(
 
             decimal SumCat(string category) =>
                 buGroup.Where(l => EffectiveCategory(l) == category)
-                    .Sum(l => l.ReportingAmountAtSubmit ?? l.ValueAtSubmit ?? 0m);
+                    .Sum(l => EffectiveAmount(l));
 
             var commit = SumCat("Commit");
             var best = SumCat("BestCase");
             var pipeline = SumCat("Pipeline");
             var weighted = buGroup.Sum(l =>
             {
-                var amt = l.ReportingAmountAtSubmit ?? l.ValueAtSubmit ?? 0m;
+                var amt = EffectiveAmount(l);
                 var p = (l.ProbabilityAtSubmit ?? 0m) / 100m;
                 return amt * p;
             });
@@ -187,6 +189,7 @@ internal sealed class GetForecastSummaryHandler(
 
             groups.Add(new ForecastGroupSummaryDto(
                 GroupKey: buId.ToString(),
+                // Web replaces with BU name when ListBusinessUnitsForTenantAsync is available
                 GroupLabel: buId.ToString(),
                 Closed: null,
                 Commit: commit,
@@ -206,6 +209,9 @@ internal sealed class GetForecastSummaryHandler(
         !string.IsNullOrWhiteSpace(l.ManagerCategoryOverride)
             ? l.ManagerCategoryOverride!
             : (l.Category ?? "Pipeline");
+
+    private static decimal EffectiveAmount(LineRawRow l) =>
+        l.ReportingAmountAtSubmit ?? l.ValueAtSubmit ?? 0m;
 
     private sealed class SubmissionRawRow
     {
@@ -227,12 +233,13 @@ internal sealed class GetForecastSummaryHandler(
         public decimal? ValueAtSubmit { get; set; }
         public string? CurrencyAtSubmit { get; set; }
         public decimal? ReportingAmountAtSubmit { get; set; }
-        public DateOnly? ExpectedCloseDateAtSubmit { get; set; }
+        public DateTimeOffset? ExpectedCloseDateAtSubmit { get; set; }
         public Guid? TerritoryIdAtSubmit { get; set; }
     }
 }
 
 // ── FC-7 GetForecastDetail ───────────────────────────────────────────────────
+// Resolves OpportunityName / AccountName from live pipeline projection (SqlQuery).
 
 [Permission("Forecast:Read")]
 public sealed record GetForecastDetailQuery(
@@ -241,7 +248,7 @@ public sealed record GetForecastDetailQuery(
 
 internal sealed class GetForecastDetailHandler(
     IForecastSubmissionRepository submissionRepository,
-    IForecastLineRepository lineRepository)
+    SalesDbContext db)
     : IRequestHandler<GetForecastDetailQuery, ForecastDetailDto>
 {
     public async Task<ForecastDetailDto> Handle(GetForecastDetailQuery query, CancellationToken ct)
@@ -251,26 +258,68 @@ internal sealed class GetForecastDetailHandler(
             tenantId, new ForecastSubmissionId(query.SubmissionId), ct)
             ?? throw new InvalidOperationException("Submission not found.");
 
-        var lines = await lineRepository.ListBySubmissionAsync(
-            query.TenantId, query.SubmissionId, ct);
+        var rows = await db.Database
+            .SqlQuery<DetailLineRawRow>($"""
+                SELECT
+                    fl.OpportunityId,
+                    fl.Category,
+                    fl.ManagerCategoryOverride,
+                    fl.StageAtSubmit,
+                    fl.ProbabilityAtSubmit,
+                    fl.ValueAtSubmit,
+                    fl.CurrencyAtSubmit,
+                    fl.ReportingAmountAtSubmit,
+                    fl.IsSnapshot,
+                    fl.TerritoryIdAtSubmit,
+                    fl.OwnerUserIdAtSubmit,
+                    p.OpportunityName,
+                    p.AccountName
+                FROM [sales].[ForecastLines] fl
+                LEFT JOIN [sales].[SalesPipelineEntries] p
+                    ON p.TenantId = fl.TenantId
+                   AND p.OpportunityId = fl.OpportunityId
+                WHERE fl.TenantId = {query.TenantId}
+                  AND fl.SubmissionId = {query.SubmissionId}
+                ORDER BY p.OpportunityName, fl.OpportunityId
+                """)
+            .ToListAsync(ct);
 
         return new ForecastDetailDto(
             submission.Id.Value,
             submission.Status.ToString(),
             submission.SubmittedAt,
             submission.NoCloseDateCount,
-            lines.Select(l => new ForecastLineDetailDto(
-                l.OpportunityId,
-                l.Category.ToString(),
-                l.ManagerCategoryOverride?.ToString(),
-                l.StageAtSubmit,
-                l.ProbabilityAtSubmit,
-                l.ValueAtSubmit,
-                l.CurrencyAtSubmit,
-                l.ReportingAmountAtSubmit,
-                l.IsSnapshot,
-                l.TerritoryIdAtSubmit,
-                l.OwnerUserIdAtSubmit)).ToList());
+            rows.Select(r => new ForecastLineDetailDto(
+                r.OpportunityId,
+                r.Category ?? "Pipeline",
+                r.ManagerCategoryOverride,
+                r.StageAtSubmit,
+                r.ProbabilityAtSubmit,
+                r.ValueAtSubmit,
+                r.CurrencyAtSubmit,
+                r.ReportingAmountAtSubmit,
+                r.IsSnapshot,
+                r.TerritoryIdAtSubmit,
+                r.OwnerUserIdAtSubmit,
+                r.OpportunityName,
+                r.AccountName)).ToList());
+    }
+
+    private sealed class DetailLineRawRow
+    {
+        public Guid OpportunityId { get; set; }
+        public string? Category { get; set; }
+        public string? ManagerCategoryOverride { get; set; }
+        public string? StageAtSubmit { get; set; }
+        public decimal? ProbabilityAtSubmit { get; set; }
+        public decimal? ValueAtSubmit { get; set; }
+        public string? CurrencyAtSubmit { get; set; }
+        public decimal? ReportingAmountAtSubmit { get; set; }
+        public bool IsSnapshot { get; set; }
+        public Guid? TerritoryIdAtSubmit { get; set; }
+        public Guid? OwnerUserIdAtSubmit { get; set; }
+        public string? OpportunityName { get; set; }
+        public string? AccountName { get; set; }
     }
 }
 
@@ -320,7 +369,6 @@ internal sealed class GetForecastHistoryHandler(SalesDbContext db)
 }
 
 // ── FC-7 GetOpenPipelineForPeriod (live draft screen) ────────────────────────
-// Same SqlQuery pattern as GetPipelineQueryHandler — avoids IConvertible on TenantId VO.
 
 [Permission("Forecast:Read")]
 public sealed record GetOpenPipelineForPeriodQuery(

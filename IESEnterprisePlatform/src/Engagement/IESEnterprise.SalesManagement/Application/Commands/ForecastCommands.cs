@@ -74,7 +74,6 @@ internal sealed class CreateOrGetDraftSubmissionHandler(
             tenantId, command.BusinessUnitId, command.PeriodId, command.SubmittedByUserId);
         await submissionRepository.AddAsync(submission, ct);
 
-        // SqlQuery — do not use EF.Property<Guid>(TenantId) (rule 5.11 IConvertible)
         var open = await db.Database
             .SqlQuery<OppIdRow>($"""
                 SELECT OpportunityId
@@ -186,7 +185,6 @@ internal sealed class SubmitForecastHandler(
         var reportingCode = reporting?.CurrencyCode;
         var rates = await rateRepository.ListSnapshotsAsOfAsync(tenantId, asOf, ct);
 
-        // Preload open pipeline rows once via SqlQuery (rule 5.11)
         var pipelineRows = await db.Database
             .SqlQuery<PipelineSnapRow>($"""
                 SELECT
@@ -203,47 +201,50 @@ internal sealed class SubmitForecastHandler(
 
         var byOpp = pipelineRows.ToDictionary(r => r.OpportunityId);
 
-        // FC-2: ExpectedCloseDate null count. Until then treat all open as "unknown close date".
         var noCloseDateCount = lines.Count;
 
         foreach (var line in lines)
         {
             byOpp.TryGetValue(line.OpportunityId, out var entry);
 
+            decimal? value = entry?.EstimatedValue;
             decimal? reportingAmount = null;
             decimal? fxRate = null;
             DateOnly? fxDate = null;
-            string? currency = null;
+            string? currency = reportingCode;
 
-            if (entry?.EstimatedValue is decimal val && reportingCode is not null)
+            if (value is decimal val)
             {
-                currency = reportingCode;
-                try
+                // Always keep native amount; prefer reporting conversion when configured.
+                reportingAmount = val;
+                fxRate = 1m;
+
+                if (reportingCode is not null)
                 {
-                    var conv = currencyConverter.Convert(val, reportingCode, reportingCode, asOf, rates);
-                    reportingAmount = conv.ConvertedAmount;
-                    fxRate = conv.RateUsed;
-                    fxDate = conv.RateDate;
-                }
-                catch
-                {
-                    reportingAmount = val;
-                    fxRate = 1m;
+                    try
+                    {
+                        var conv = currencyConverter.Convert(val, reportingCode, reportingCode, asOf, rates);
+                        reportingAmount = conv.ConvertedAmount;
+                        fxRate = conv.RateUsed;
+                        fxDate = conv.RateDate;
+                        currency = reportingCode;
+                    }
+                    catch
+                    {
+                        // keep fallback value + rate 1
+                    }
                 }
             }
-
-            // Territory/owner/close date need FC-2 pipeline fields.
-            Guid? territoryId = null;
 
             line.CaptureSnapshot(
                 stage: entry?.CurrentStage,
                 probability: entry?.ProbabilityPercent,
-                value: entry?.EstimatedValue,
+                value: value,
                 currency: currency,
                 reportingAmount: reportingAmount,
                 fxRateUsed: fxRate,
                 fxRateDate: fxDate,
-                territoryId: territoryId,
+                territoryId: null,
                 ownerUserId: null,
                 expectedCloseDate: null);
 
