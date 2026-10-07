@@ -10,21 +10,29 @@ internal sealed class SqlServerForecastPeriodRepository(SalesDbContext db) : IFo
 {
     public async Task<ForecastPeriod?> FindByIdAsync(TenantId tenantId, ForecastPeriodId id, CancellationToken ct = default)
     {
-        var g = tenantId.Value;
-        return await db.ForecastPeriods
-            .Where(x => EF.Property<TenantId>(x, "TenantId") == tenantId && x.Id == id)
-            .FirstOrDefaultAsync(ct);
+        // SqlQuery id lookup then track via EF by PK would be ideal; use Guid compare on converter carefully.
+        // Period TenantId uses converter — load by Id only then filter in memory for safety.
+        var row = await db.ForecastPeriods.FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (row is null) return null;
+        return row.TenantId.Value == tenantId.Value ? row : null;
     }
 
     public async Task<ForecastPeriod?> FindByRangeAsync(
         TenantId tenantId, QuotaPeriodType periodType, DateOnly start, CancellationToken ct = default)
     {
-        var g = tenantId.Value;
-        return await db.ForecastPeriods
-            .Where(x => EF.Property<TenantId>(x, "TenantId") == tenantId
-                        && x.PeriodType == periodType
-                        && x.Start == start)
-            .FirstOrDefaultAsync(ct);
+        var rows = await db.Database
+            .SqlQuery<PeriodIdRow>($"""
+                SELECT Id
+                FROM [sales].[ForecastPeriods]
+                WHERE TenantId = {tenantId.Value}
+                  AND PeriodType = {periodType.ToString()}
+                  AND Start = {start}
+                """)
+            .ToListAsync(ct);
+
+        var id = rows.FirstOrDefault()?.Id;
+        if (id is null) return null;
+        return await db.ForecastPeriods.FirstOrDefaultAsync(x => x.Id == new ForecastPeriodId(id.Value), ct);
     }
 
     public async Task AddAsync(ForecastPeriod entity, CancellationToken ct = default)
@@ -38,6 +46,11 @@ internal sealed class SqlServerForecastPeriodRepository(SalesDbContext db) : IFo
         db.ForecastPeriods.Update(entity);
         await db.SaveChangesAsync(ct);
     }
+
+    private sealed class PeriodIdRow
+    {
+        public Guid Id { get; set; }
+    }
 }
 
 internal sealed class SqlServerForecastSubmissionRepository(SalesDbContext db) : IForecastSubmissionRepository
@@ -45,24 +58,38 @@ internal sealed class SqlServerForecastSubmissionRepository(SalesDbContext db) :
     public async Task<ForecastSubmission?> FindByIdAsync(
         TenantId tenantId, ForecastSubmissionId id, CancellationToken ct = default)
     {
-        var g = tenantId.Value;
-        return await db.ForecastSubmissions
-            .Where(x => EF.Property<TenantId>(x, "TenantId") == tenantId && x.Id == id)
-            .FirstOrDefaultAsync(ct);
+        var row = await db.ForecastSubmissions.FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (row is null) return null;
+        return row.TenantId.Value == tenantId.Value ? row : null;
+    }
+
+    public async Task<ForecastSubmission?> FindByKeyAsync(
+        TenantId tenantId, Guid businessUnitId, Guid periodId, Guid submittedByUserId, CancellationToken ct = default)
+    {
+        var ids = await db.Database
+            .SqlQuery<SubmissionIdRow>($"""
+                SELECT Id
+                FROM [sales].[ForecastSubmissions]
+                WHERE TenantId = {tenantId.Value}
+                  AND BusinessUnitId = {businessUnitId}
+                  AND PeriodId = {periodId}
+                  AND SubmittedByUserId = {submittedByUserId}
+                """)
+            .ToListAsync(ct);
+
+        var id = ids.FirstOrDefault()?.Id;
+        if (id is null) return null;
+        return await db.ForecastSubmissions.FirstOrDefaultAsync(x => x.Id == new ForecastSubmissionId(id.Value), ct);
     }
 
     public async Task<ForecastSubmission?> FindDraftOrReopenedAsync(
         TenantId tenantId, Guid businessUnitId, Guid periodId, Guid submittedByUserId, CancellationToken ct = default)
     {
-        var g = tenantId.Value;
-        return await db.ForecastSubmissions
-            .Where(x => EF.Property<TenantId>(x, "TenantId") == tenantId
-                        && x.BusinessUnitId == businessUnitId
-                        && x.PeriodId == periodId
-                        && x.SubmittedByUserId == submittedByUserId
-                        && (x.Status == ForecastSubmissionStatus.Draft
-                            || x.Status == ForecastSubmissionStatus.Reopened))
-            .FirstOrDefaultAsync(ct);
+        var existing = await FindByKeyAsync(tenantId, businessUnitId, periodId, submittedByUserId, ct);
+        if (existing is null) return null;
+        if (existing.Status is ForecastSubmissionStatus.Draft or ForecastSubmissionStatus.Reopened)
+            return existing;
+        return null;
     }
 
     public async Task AddAsync(ForecastSubmission entity, CancellationToken ct = default)
@@ -75,6 +102,11 @@ internal sealed class SqlServerForecastSubmissionRepository(SalesDbContext db) :
     {
         db.ForecastSubmissions.Update(entity);
         await db.SaveChangesAsync(ct);
+    }
+
+    private sealed class SubmissionIdRow
+    {
+        public Guid Id { get; set; }
     }
 }
 

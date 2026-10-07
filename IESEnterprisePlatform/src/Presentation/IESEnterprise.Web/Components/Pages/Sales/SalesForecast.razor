@@ -51,15 +51,18 @@ else
                 @if (_submissionId is not null && _canConfigure)
                 {
                     <RadzenButton Text="Submit" Icon="send" ButtonStyle="ButtonStyle.Success" Size="ButtonSize.Small"
-                                  Disabled="@_busy" Click="@SubmitAsync" />
+                                  Disabled="@(_busy || string.Equals(_submissionStatus, "Submitted", StringComparison.OrdinalIgnoreCase))"
+                                  Click="@SubmitAsync" />
                     <RadzenButton Text="Reopen" Icon="lock_open" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
-                                  Disabled="@_busy" Click="@ReopenAsync" />
+                                  Disabled="@(_busy || !string.Equals(_submissionStatus, "Submitted", StringComparison.OrdinalIgnoreCase))"
+                                  Click="@ReopenAsync" />
                 }
             </RadzenStack>
             @if (_submissionId is not null)
             {
                 <RadzenText TextStyle="TextStyle.Caption" class="rz-mt-2 rz-color-secondary">
-                    Submission @_submissionId · Status @_submissionStatus · Period @_periodId
+                    @_periodType · @PeriodStart.ToString("MMM yyyy") · Status <strong>@_submissionStatus</strong>
+                    · @_lines.Count open deals
                 </RadzenText>
             }
         </RadzenCard>
@@ -103,7 +106,7 @@ else
                     <RadzenDataGridColumn TItem="ForecastLineUi" Property="Category" Title="Category" Width="12rem">
                         <Template Context="row">
                             <RadzenDropDown @bind-Value="row.Category" Data="@_categories" Style="width:100%"
-                                            Disabled="@(!_canConfigure || _busy)"
+                                            Disabled="@(!_canConfigure || _busy || string.Equals(_submissionStatus, "Submitted", StringComparison.OrdinalIgnoreCase))"
                                             Change="@(async args => await OnCategoryChangedAsync(row))" />
                         </Template>
                     </RadzenDataGridColumn>
@@ -114,16 +117,13 @@ else
 }
 
 @code {
-    // Do NOT declare ActiveBusinessUnitId here — TenantAwareComponentBase already has
-    // [CascadingParameter(Name = "ActiveBusinessUnitId")]. Use BusinessUnitId instead.
-
     private readonly int[] _pageSizes = [10, 25, 50];
 
     private static string StageLabel(string? stage)
     {
         if (string.IsNullOrWhiteSpace(stage)) return "—";
         var t = stage.Trim();
-        return t.Contains("posal", StringComparison.OrdinalIgnoreCase) ? "Proposal" : t; // display guard for stored typo "Progposal"
+        return t.Contains("posal", StringComparison.OrdinalIgnoreCase) ? "Proposal" : t;
     }
 
     private bool _loading;
@@ -215,7 +215,7 @@ else
             _lines = openList.Select(o => new ForecastLineUi
             {
                 OpportunityId = o.OpportunityId,
-                OpportunityName = o.OpportunityName,
+                OpportunityName = string.IsNullOrWhiteSpace(o.OpportunityName) ? "(unnamed opportunity)" : o.OpportunityName,
                 CurrentStage = StageLabel(o.CurrentStage),
                 EstimatedValue = o.EstimatedValue ?? 0m,
                 ProbabilityPercent = o.ProbabilityPercent ?? 0m,

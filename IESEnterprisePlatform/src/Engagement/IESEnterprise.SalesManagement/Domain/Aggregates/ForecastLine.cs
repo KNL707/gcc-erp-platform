@@ -5,7 +5,7 @@ namespace IESEnterprise.SalesManagement.Domain.Aggregates;
 
 /// <summary>
 /// FC-6 — forecast line. Own table (not owned collection — rule 5.35).
-/// Snapshot fields are immutable after submit (rule 5.51).
+/// Snapshot fields are set on Submit; re-submit after Reopen is allowed (refresh snapshot).
 /// </summary>
 public sealed class ForecastLine
 {
@@ -18,7 +18,6 @@ public sealed class ForecastLine
     public Guid? OverriddenByUserId { get; private set; }
     public string? OverrideReason { get; private set; }
 
-    // Snapshot at submit — never recomputed
     public string? StageAtSubmit { get; private set; }
     public decimal? ProbabilityAtSubmit { get; private set; }
     public decimal? ValueAtSubmit { get; private set; }
@@ -73,7 +72,10 @@ public sealed class ForecastLine
         OverrideReason = reason.Trim();
     }
 
-    /// <summary>Called only during Submit — freezes pipeline values into snapshot fields.</summary>
+    /// <summary>
+    /// Freeze (or refresh) pipeline values into snapshot fields.
+    /// Allowed again after Reopen so Submit can refresh the snapshot.
+    /// </summary>
     public void CaptureSnapshot(
         string? stage,
         decimal? probability,
@@ -86,9 +88,6 @@ public sealed class ForecastLine
         Guid? ownerUserId,
         DateTimeOffset? expectedCloseDate)
     {
-        if (IsSnapshot)
-            throw new SalesDomainException("Snapshot already captured.");
-
         StageAtSubmit = stage;
         ProbabilityAtSubmit = probability;
         ValueAtSubmit = value;
@@ -100,5 +99,11 @@ public sealed class ForecastLine
         OwnerUserIdAtSubmit = ownerUserId;
         ExpectedCloseDateAtSubmit = expectedCloseDate;
         IsSnapshot = true;
+    }
+
+    /// <summary>Called when submission is reopened — allows category edits again.</summary>
+    public void ClearSnapshotFlag()
+    {
+        IsSnapshot = false;
     }
 }
