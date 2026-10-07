@@ -49,94 +49,62 @@
     {
         <RadzenAlert AlertStyle="AlertStyle.Danger" Variant="Variant.Flat">@_error</RadzenAlert>
     }
-    else if (_entries.Count == 0)
+    else if (_rows.Count == 0)
     {
         <RadzenAlert AlertStyle="AlertStyle.Info" Variant="Variant.Flat">No open pipeline entries for this business unit.</RadzenAlert>
     }
     else
     {
-        <RadzenDataGrid TItem="PipelineEntryDto"
-                        Data="@_entries"
+        <RadzenDataGrid TItem="PipelineRow"
+                        Data="@_rows"
                         AllowSorting="true"
                         AllowFiltering="true"
+                        FilterMode="FilterMode.Advanced"
                         AllowPaging="true"
-                        PageSize="25"
-                        FilterMode="FilterMode.Simple"
-                        Density="Density.Compact"
-                        GridLines="DataGridGridLines.Horizontal"
-                        class="rz-shadow-0">
+                        PageSize="10"
+                        PageSizeOptions="@_pageSizes"
+                        ShowPagingSummary="true"
+                        PagingSummaryFormat="Page {0} of {1} ({2} items)"
+                        PagerHorizontalAlign="HorizontalAlign.Justify"
+                        AllowColumnResize="true">
             <Columns>
-                <RadzenDataGridColumn TItem="PipelineEntryDto" Property="Stage" Title="Stage" Width="9rem" />
-                <RadzenDataGridColumn TItem="PipelineEntryDto" Title="Opportunity">
+                <RadzenDataGridColumn TItem="PipelineRow" Property="Stage" Title="Stage" Width="10rem" />
+                <RadzenDataGridColumn TItem="PipelineRow" Property="Opportunity" Title="Opportunity" MinWidth="16rem">
                     <Template Context="e">
                         <RadzenStack Gap="0">
-                            <RadzenText TextStyle="TextStyle.Body2" class="rz-mb-0">
-                                @(string.IsNullOrWhiteSpace(e.OpportunityName) ? ShortGuid(e.OpportunityId) : e.OpportunityName)
-                            </RadzenText>
-                            @if (!string.IsNullOrWhiteSpace(e.AccountName))
+                            <RadzenText TextStyle="TextStyle.Body2" class="rz-mb-0">@e.Opportunity</RadzenText>
+                            @if (!string.IsNullOrWhiteSpace(e.Account))
                             {
-                                <RadzenText TextStyle="TextStyle.Caption" class="rz-color-secondary rz-mb-0">@e.AccountName</RadzenText>
+                                <RadzenText TextStyle="TextStyle.Caption" class="rz-color-secondary rz-mb-0">@e.Account</RadzenText>
                             }
                         </RadzenStack>
                     </Template>
                 </RadzenDataGridColumn>
-                <RadzenDataGridColumn TItem="PipelineEntryDto" Property="EstimatedValue" Title="Est. value" Width="8rem" TextAlign="TextAlign.Right">
+                <RadzenDataGridColumn TItem="PipelineRow" Property="EstimatedValue" Title="Est. value" Width="10rem" TextAlign="TextAlign.Right">
+                    <Template Context="e">@(e.EstimatedValue.HasValue ? $"AED {e.EstimatedValue:N0}" : "—")</Template>
+                </RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="PipelineRow" Property="ProbabilityPercent" Title="Prob %" Width="8rem" TextAlign="TextAlign.Right">
+                    <Template Context="e">@(e.ProbabilityPercent.HasValue ? $"{e.ProbabilityPercent:N0}%" : "—")</Template>
+                </RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="PipelineRow" Property="WeightedValue" Title="Weighted" Width="10rem" TextAlign="TextAlign.Right">
+                    <Template Context="e">@(e.WeightedValue.HasValue ? $"AED {e.WeightedValue:N0}" : "—")</Template>
+                </RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="PipelineRow" Property="ReadinessScore" Title="Readiness" Width="9rem" TextAlign="TextAlign.Right">
+                    <Template Context="e">@(e.ReadinessScore.HasValue ? $"{e.ReadinessScore:N0}%" : "—")</Template>
+                </RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="PipelineRow" Property="PurchaseLikelihood" Title="Likelihood" Width="9rem">
+                    <Template Context="e">@(e.PurchaseLikelihood ?? "—")</Template>
+                </RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="PipelineRow" Property="Status" Title="Status" Width="8rem" TextAlign="TextAlign.Center">
                     <Template Context="e">
-                        @(e.EstimatedValue.HasValue ? $"AED {e.EstimatedValue:N0}" : "—")
+                        <RadzenBadge BadgeStyle="@(e.Status == "Won" ? BadgeStyle.Success : e.Status == "Lost" ? BadgeStyle.Danger : BadgeStyle.Info)" Text="@e.Status" />
                     </Template>
                 </RadzenDataGridColumn>
-                <RadzenDataGridColumn TItem="PipelineEntryDto" Title="Prob %" Width="5.5rem" TextAlign="TextAlign.Right">
-                    <Template Context="e">
-                        @if (e.ProbabilityPercent.HasValue)
-                        {
-                            @($"{e.ProbabilityPercent:N0}%")
-                        }
-                        else if (e.EstimatedValue is > 0 && e.WeightedValue.HasValue)
-                        {
-                            @($"{Math.Round(e.WeightedValue.Value / e.EstimatedValue.Value * 100m, 0)}%")
-                        }
-                        else
-                        {
-                            <span>—</span>
-                        }
-                    </Template>
-                </RadzenDataGridColumn>
-                <RadzenDataGridColumn TItem="PipelineEntryDto" Property="WeightedValue" Title="Weighted" Width="8rem" TextAlign="TextAlign.Right">
-                    <Template Context="e">
-                        @(e.WeightedValue.HasValue ? $"AED {e.WeightedValue:N0}" : "—")
-                    </Template>
-                </RadzenDataGridColumn>
-                <RadzenDataGridColumn TItem="PipelineEntryDto" Property="ReadinessScore" Title="Readiness" Width="6rem" TextAlign="TextAlign.Right">
-                    <Template Context="e">
-                        @(e.ReadinessScore.HasValue ? $"{e.ReadinessScore}%" : "—")
-                    </Template>
-                </RadzenDataGridColumn>
-                <RadzenDataGridColumn TItem="PipelineEntryDto" Property="PurchaseLikelihood" Title="Likelihood" Width="7rem">
-                    <Template Context="e">
-                        @(e.PurchaseLikelihood ?? "—")
-                    </Template>
-                </RadzenDataGridColumn>
-                <RadzenDataGridColumn TItem="PipelineEntryDto" Title="Status" Width="6rem" TextAlign="TextAlign.Center">
-                    <Template Context="e">
-                        @if (e.IsWon)
-                        {
-                            <RadzenBadge BadgeStyle="BadgeStyle.Success" Text="Won" />
-                        }
-                        else if (e.IsLost)
-                        {
-                            <RadzenBadge BadgeStyle="BadgeStyle.Danger" Text="Lost" />
-                        }
-                        else
-                        {
-                            <RadzenBadge BadgeStyle="BadgeStyle.Info" Text="Open" />
-                        }
-                    </Template>
-                </RadzenDataGridColumn>
-                <RadzenDataGridColumn TItem="PipelineEntryDto" Title="" Width="6rem" TextAlign="TextAlign.Center">
+                <RadzenDataGridColumn TItem="PipelineRow" Title="" Width="5rem" TextAlign="TextAlign.Center" Sortable="false" Filterable="false">
                     <Template Context="e">
                         <RadzenButton Icon="open_in_new" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light"
                                       title="Open opportunity"
-                                      Click="@(() => Nav.NavigateTo("/crm/opportunities"))" />
+                                      Click="@(() => Nav.NavigateTo($"/crm/opportunities/{e.OpportunityId}"))" />
                     </Template>
                 </RadzenDataGridColumn>
             </Columns>
@@ -153,7 +121,9 @@
     [CascadingParameter(Name = "ActiveBusinessUnitId")]
     private Guid ActiveBusinessUnitId { get; set; }
 
+    private readonly int[] _pageSizes = [10, 25, 50];
     private List<PipelineEntryDto> _entries = [];
+    private List<PipelineRow> _rows = [];
     private bool _loading;
     private string? _error;
     private Guid _loadedBuId;
@@ -181,8 +151,14 @@
         _error = null;
         try
         {
-            var result = await Api.GetPipelineAsync(UserContext.TenantId.Value, ActiveBusinessUnitId);
-            _entries = result?.ToList() ?? [];
+            var tenantId = UserContext.TenantId.Value;
+            var pipelineTask = Api.GetPipelineAsync(tenantId, ActiveBusinessUnitId);
+            var namesTask = LoadOpportunityNamesAsync(tenantId, ActiveBusinessUnitId);
+            await Task.WhenAll(pipelineTask, namesTask);
+
+            _entries = pipelineTask.Result?.ToList() ?? [];
+            var names = namesTask.Result;
+            _rows = _entries.Select(e => ToRow(e, names)).ToList();
             _totalPipeline = _entries.Sum(e => e.EstimatedValue ?? 0m);
             _weightedTotal = _entries.Sum(e => e.WeightedValue ?? 0m);
             _openCount = _entries.Count(e => e.IsOpen);
@@ -191,10 +167,81 @@
         {
             _error = $"Couldn't load pipeline: {ex.Message}";
             _entries = [];
+            _rows = [];
             _totalPipeline = _weightedTotal = 0;
             _openCount = 0;
         }
         finally { _loading = false; }
+    }
+
+    // Rule 5.26: the pipeline projection often has no opportunity name, so resolve it
+    // client-side from the open-pipeline list (same source the forecast page uses).
+    private async Task<Dictionary<Guid, string>> LoadOpportunityNamesAsync(Guid tenantId, Guid buId)
+    {
+        try
+        {
+            var open = await Api.GetOpenPipelineForPeriodAsync(tenantId, buId);
+            return (open ?? Array.Empty<OpenPipelineLineDto>())
+                .Where(o => !string.IsNullOrWhiteSpace(o.OpportunityName))
+                .GroupBy(o => o.OpportunityId)
+                .ToDictionary(g => g.Key, g => g.First().OpportunityName!);
+        }
+        catch
+        {
+            return new Dictionary<Guid, string>();
+        }
+    }
+
+    private static PipelineRow ToRow(PipelineEntryDto e, Dictionary<Guid, string> names)
+    {
+        var name = !string.IsNullOrWhiteSpace(e.OpportunityName)
+            ? e.OpportunityName!
+            : names.TryGetValue(e.OpportunityId, out var n)
+                ? n
+                : !string.IsNullOrWhiteSpace(e.AccountName)
+                    ? $"{e.AccountName} opportunity"
+                    : $"Opportunity {ShortGuid(e.OpportunityId)}";
+
+        decimal? prob = null;
+        if (e.ProbabilityPercent.HasValue)
+            prob = e.ProbabilityPercent.Value;
+        else if (e.EstimatedValue is > 0 && e.WeightedValue.HasValue)
+            prob = Math.Round(e.WeightedValue.Value / e.EstimatedValue.Value * 100m, 0);
+
+        return new PipelineRow
+        {
+            OpportunityId = e.OpportunityId,
+            Stage = StageLabel(e.Stage),
+            Opportunity = name,
+            Account = e.AccountName,
+            EstimatedValue = e.EstimatedValue,
+            ProbabilityPercent = prob,
+            WeightedValue = e.WeightedValue,
+            ReadinessScore = e.ReadinessScore,
+            PurchaseLikelihood = e.PurchaseLikelihood,
+            Status = e.IsWon ? "Won" : e.IsLost ? "Lost" : "Open"
+        };
+    }
+
+    private static string StageLabel(string? stage)
+    {
+        if (string.IsNullOrWhiteSpace(stage)) return "—";
+        var t = stage.Trim();
+        return t.Contains("posal", StringComparison.OrdinalIgnoreCase) ? "Proposal" : t; // display guard for stored typo "Progposal"
+    }
+
+    private sealed class PipelineRow
+    {
+        public Guid OpportunityId { get; set; }
+        public string Stage { get; set; } = "";
+        public string Opportunity { get; set; } = "";
+        public string? Account { get; set; }
+        public decimal? EstimatedValue { get; set; }
+        public decimal? ProbabilityPercent { get; set; }
+        public decimal? WeightedValue { get; set; }
+        public decimal? ReadinessScore { get; set; }
+        public string? PurchaseLikelihood { get; set; }
+        public string Status { get; set; } = "Open";
     }
 
     private static string ShortGuid(Guid id)

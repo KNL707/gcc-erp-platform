@@ -93,13 +93,14 @@ else
         }
         else
         {
-            <RadzenDataGrid Data="@_lines" TItem="ForecastLineUi" Density="Density.Compact" AllowSorting="true">
+            <RadzenDataGrid Data="@_lines" TItem="ForecastLineUi"
+                            AllowSorting="true" AllowFiltering="true" FilterMode="FilterMode.Advanced" AllowPaging="true" PageSize="10" PageSizeOptions="@_pageSizes" ShowPagingSummary="true" PagingSummaryFormat="Page {0} of {1} ({2} items)" PagerHorizontalAlign="HorizontalAlign.Justify" AllowColumnResize="true">
                 <Columns>
-                    <RadzenDataGridColumn TItem="ForecastLineUi" Property="OpportunityName" Title="Opportunity" />
-                    <RadzenDataGridColumn TItem="ForecastLineUi" Property="CurrentStage" Title="Stage" Width="9rem" />
-                    <RadzenDataGridColumn TItem="ForecastLineUi" Property="EstimatedValue" Title="Value" Width="8rem" TextAlign="TextAlign.Right" />
-                    <RadzenDataGridColumn TItem="ForecastLineUi" Property="ProbabilityPercent" Title="Prob %" Width="6rem" TextAlign="TextAlign.Right" />
-                    <RadzenDataGridColumn TItem="ForecastLineUi" Title="Category" Width="10rem">
+                    <RadzenDataGridColumn TItem="ForecastLineUi" Property="OpportunityName" Title="Opportunity" MinWidth="14rem" />
+                    <RadzenDataGridColumn TItem="ForecastLineUi" Property="CurrentStage" Title="Stage" Width="10rem" />
+                    <RadzenDataGridColumn TItem="ForecastLineUi" Property="EstimatedValue" Title="Value" Width="9rem" TextAlign="TextAlign.Right" FormatString="{0:N0}" />
+                    <RadzenDataGridColumn TItem="ForecastLineUi" Property="ProbabilityPercent" Title="Prob %" Width="8rem" TextAlign="TextAlign.Right" FormatString="{0:0.##}" />
+                    <RadzenDataGridColumn TItem="ForecastLineUi" Property="Category" Title="Category" Width="12rem">
                         <Template Context="row">
                             <RadzenDropDown @bind-Value="row.Category" Data="@_categories" Style="width:100%"
                                             Disabled="@(!_canConfigure || _busy)"
@@ -115,6 +116,15 @@ else
 @code {
     // Do NOT declare ActiveBusinessUnitId here — TenantAwareComponentBase already has
     // [CascadingParameter(Name = "ActiveBusinessUnitId")]. Use BusinessUnitId instead.
+
+    private readonly int[] _pageSizes = [10, 25, 50];
+
+    private static string StageLabel(string? stage)
+    {
+        if (string.IsNullOrWhiteSpace(stage)) return "—";
+        var t = stage.Trim();
+        return t.Contains("posal", StringComparison.OrdinalIgnoreCase) ? "Proposal" : t; // display guard for stored typo "Progposal"
+    }
 
     private bool _loading;
     private bool _busy;
@@ -206,7 +216,7 @@ else
             {
                 OpportunityId = o.OpportunityId,
                 OpportunityName = o.OpportunityName,
-                CurrentStage = o.CurrentStage,
+                CurrentStage = StageLabel(o.CurrentStage),
                 EstimatedValue = o.EstimatedValue ?? 0m,
                 ProbabilityPercent = o.ProbabilityPercent ?? 0m,
                 Category = catMap != null && catMap.TryGetValue(o.OpportunityId, out var c) ? c : "Pipeline"

@@ -97,152 +97,176 @@ else
         }
         else
         {
-            <RadzenDataGrid Data="@_groups" TItem="ForecastGroupSummaryDto" Density="Density.Compact" AllowSorting="true">
+            <RadzenDataGrid Data="@_groupRows" TItem="GroupRow"
+                            AllowSorting="true" AllowFiltering="true" FilterMode="FilterMode.Advanced" AllowPaging="true" PageSize="10" PageSizeOptions="@_pageSizes" ShowPagingSummary="true" PagingSummaryFormat="Page {0} of {1} ({2} items)" PagerHorizontalAlign="HorizontalAlign.Justify" AllowColumnResize="true">
                 <Columns>
-                    <RadzenDataGridColumn TItem="ForecastGroupSummaryDto" Title="Business unit">
-                        <Template Context="g">@ResolveBuLabel(g)</Template>
-                    </RadzenDataGridColumn>
-                    <RadzenDataGridColumn TItem="ForecastGroupSummaryDto" Title="Commit" TextAlign="TextAlign.Right">
-                        <Template Context="g">@FormatMoney(g.Commit)</Template>
-                    </RadzenDataGridColumn>
-                    <RadzenDataGridColumn TItem="ForecastGroupSummaryDto" Title="Best case" TextAlign="TextAlign.Right">
-                        <Template Context="g">@FormatMoney(g.BestCase)</Template>
-                    </RadzenDataGridColumn>
-                    <RadzenDataGridColumn TItem="ForecastGroupSummaryDto" Title="Pipeline" TextAlign="TextAlign.Right">
-                        <Template Context="g">@FormatMoney(g.Pipeline)</Template>
-                    </RadzenDataGridColumn>
-                    <RadzenDataGridColumn TItem="ForecastGroupSummaryDto" Title="Weighted" TextAlign="TextAlign.Right">
-                        <Template Context="g">@FormatMoney(g.WeightedPipeline)</Template>
-                    </RadzenDataGridColumn>
-                    <RadzenDataGridColumn TItem="ForecastGroupSummaryDto" Title="Quota" TextAlign="TextAlign.Right">
-                        <Template Context="g">@FormatMoney(g.Quota)</Template>
-                    </RadzenDataGridColumn>
-                    <RadzenDataGridColumn TItem="ForecastGroupSummaryDto" Title="Attain %" TextAlign="TextAlign.Right">
-                        <Template Context="g">@(g.AttainmentPercent is decimal a ? $"{a:0.#}%" : "—")</Template>
-                    </RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="GroupRow" Property="Label" Title="Business unit" MinWidth="14rem" />
+                    <RadzenDataGridColumn TItem="GroupRow" Property="Commit" Title="Commit" Width="9rem" TextAlign="TextAlign.Right" FormatString="{0:N2}" />
+                    <RadzenDataGridColumn TItem="GroupRow" Property="BestCase" Title="Best case" Width="9rem" TextAlign="TextAlign.Right" FormatString="{0:N2}" />
+                    <RadzenDataGridColumn TItem="GroupRow" Property="Pipeline" Title="Pipeline" Width="9rem" TextAlign="TextAlign.Right" FormatString="{0:N2}" />
+                    <RadzenDataGridColumn TItem="GroupRow" Property="Weighted" Title="Weighted" Width="9rem" TextAlign="TextAlign.Right" FormatString="{0:N2}" />
+                    <RadzenDataGridColumn TItem="GroupRow" Property="Quota" Title="Quota" Width="9rem" TextAlign="TextAlign.Right" FormatString="{0:N2}" />
+                    <RadzenDataGridColumn TItem="GroupRow" Property="Attainment" Title="Attain %" Width="9rem" TextAlign="TextAlign.Right" FormatString="{0:0.#}" />
                 </Columns>
             </RadzenDataGrid>
 
             @if (_history.Count > 0)
             {
                 <RadzenText TextStyle="TextStyle.Subtitle1">Submission history</RadzenText>
-                <RadzenDataGrid Data="@_history" TItem="ForecastHistoryItemDto" Density="Density.Compact">
+                <RadzenText TextStyle="TextStyle.Caption" class="rz-color-secondary rz-mb-2">
+                    Expand a submission to review its deals and override categories.
+                </RadzenText>
+                <RadzenDataGrid @ref="_historyGrid" Data="@_history" TItem="ForecastHistoryItemDto"
+                                AllowSorting="true" AllowFiltering="true" FilterMode="FilterMode.Advanced"
+                                AllowPaging="true" PageSize="10" PagerHorizontalAlign="HorizontalAlign.Center"
+                                ExpandMode="DataGridExpandMode.Single"
+                                RowExpand="@OnHistoryRowExpand" RowCollapse="@OnHistoryRowCollapse">
+                    <Template Context="h">
+                        @if (_detailLoadingId == h.SubmissionId || !_details.ContainsKey(h.SubmissionId))
+                        {
+                            <RadzenStack class="rz-p-4" AlignItems="AlignItems.Center">
+                                <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate" Size="ProgressBarCircularSize.Small" />
+                            </RadzenStack>
+                        }
+                        else
+                        {
+                            var detail = _details[h.SubmissionId];
+                            <RadzenStack Gap="0.75rem" class="rz-p-3">
+                                <RadzenText TextStyle="TextStyle.Caption" class="rz-color-secondary rz-m-0">
+                                    @detail.Lines.Count lines · value total @FormatMoney(detail.Lines.Sum(DisplayAmount))
+                                </RadzenText>
+
+                                @if (_canOverride && _overrideLine is not null && _overrideSubmissionId == h.SubmissionId)
+                                {
+                                    <RadzenStack Orientation="Orientation.Horizontal" Gap="0.75rem" AlignItems="AlignItems.End" Wrap="FlexWrap.Wrap">
+                                        <RadzenStack Gap="0.25rem">
+                                            <RadzenLabel>Category</RadzenLabel>
+                                            <RadzenDropDown @bind-Value="_overrideCategory" Data="@_categories" Style="width:10rem" />
+                                        </RadzenStack>
+                                        <RadzenStack Gap="0.25rem" Style="min-width:16rem">
+                                            <RadzenLabel>Reason (required)</RadzenLabel>
+                                            <RadzenTextBox @bind-Value="_overrideReason" Style="width:100%" />
+                                        </RadzenStack>
+                                        <RadzenButton Text="Save override" ButtonStyle="ButtonStyle.Warning" Size="ButtonSize.Small"
+                                                      Disabled="@_busy" Click="@SaveOverrideAsync" />
+                                        <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                                                      Click="@(() => _overrideLine = null)" />
+                                    </RadzenStack>
+                                }
+
+                                <RadzenDataGrid Data="@detail.Lines" TItem="ForecastLineDetailDto"
+                                                AllowSorting="true" AllowFiltering="true" FilterMode="FilterMode.Advanced"
+                                                AllowPaging="true" PageSize="10" PagerHorizontalAlign="HorizontalAlign.Center">
+                                    <Columns>
+                                        <RadzenDataGridColumn TItem="ForecastLineDetailDto" Property="OpportunityName" Title="Opportunity" MinWidth="16rem">
+                                            <Template Context="line">
+                                                <RadzenStack Gap="0">
+                                                    <RadzenText TextStyle="TextStyle.Body2" class="rz-mb-0">@OpportunityLabel(line)</RadzenText>
+                                                    @if (!string.IsNullOrWhiteSpace(line.AccountName))
+                                                    {
+                                                        <RadzenText TextStyle="TextStyle.Caption" class="rz-color-secondary rz-mb-0">@line.AccountName</RadzenText>
+                                                    }
+                                                </RadzenStack>
+                                            </Template>
+                                        </RadzenDataGridColumn>
+                                        <RadzenDataGridColumn TItem="ForecastLineDetailDto" Property="StageAtSubmit" Title="Stage" Width="10rem">
+                                            <Template Context="line">@StageLabel(line.StageAtSubmit)</Template>
+                                        </RadzenDataGridColumn>
+                                        <RadzenDataGridColumn TItem="ForecastLineDetailDto" Title="Category" Width="11rem" Sortable="false" Filterable="false">
+                                            <Template Context="line">
+                                                @if (!string.IsNullOrWhiteSpace(line.ManagerCategoryOverride))
+                                                {
+                                                    <RadzenStack Orientation="Orientation.Horizontal" Gap="0.35rem" AlignItems="AlignItems.Center">
+                                                        <RadzenBadge BadgeStyle="BadgeStyle.Warning" Text="@line.ManagerCategoryOverride" />
+                                                        <RadzenText TextStyle="TextStyle.Caption" class="rz-color-secondary rz-m-0" title="Original category">was @line.Category</RadzenText>
+                                                    </RadzenStack>
+                                                }
+                                                else
+                                                {
+                                                    @line.Category
+                                                }
+                                            </Template>
+                                        </RadzenDataGridColumn>
+                                        <RadzenDataGridColumn TItem="ForecastLineDetailDto" Property="ProbabilityAtSubmit" Title="Prob %" Width="8rem" TextAlign="TextAlign.Right">
+                                            <Template Context="line">@(line.ProbabilityAtSubmit is decimal p ? $"{p:0.##}" : "—")</Template>
+                                        </RadzenDataGridColumn>
+                                        <RadzenDataGridColumn TItem="ForecastLineDetailDto" Title="Amount" TextAlign="TextAlign.Right" Width="9rem" Sortable="false" Filterable="false">
+                                            <Template Context="line">@FormatMoney(DisplayAmount(line))</Template>
+                                        </RadzenDataGridColumn>
+                                        <RadzenDataGridColumn TItem="ForecastLineDetailDto" Title="At risk" Width="12rem" Sortable="false" Filterable="false">
+                                            <Template Context="line">
+                                                @{ var risks = EvaluateAtRisk(line); }
+                                                @if (risks.Count == 0)
+                                                {
+                                                    <RadzenBadge BadgeStyle="BadgeStyle.Success" Text="OK" />
+                                                }
+                                                else
+                                                {
+                                                    <RadzenBadge BadgeStyle="BadgeStyle.Warning" Text="@string.Join("; ", risks)" />
+                                                }
+                                            </Template>
+                                        </RadzenDataGridColumn>
+                                        <RadzenDataGridColumn TItem="ForecastLineDetailDto" Title="" Width="8rem" Sortable="false" Filterable="false">
+                                            <Template Context="line">
+                                                @if (_canOverride)
+                                                {
+                                                    <RadzenButton Text="Override" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Warning"
+                                                                  Click="@(() => BeginOverride(h.SubmissionId, line))" />
+                                                }
+                                            </Template>
+                                        </RadzenDataGridColumn>
+                                    </Columns>
+                                </RadzenDataGrid>
+                            </RadzenStack>
+                        }
+                    </Template>
                     <Columns>
-                        <RadzenDataGridColumn TItem="ForecastHistoryItemDto" Title="Submission">
-                            <Template Context="h">
-                                <RadzenStack Gap="0">
-                                    <RadzenText TextStyle="TextStyle.Body2" class="rz-mb-0">
-                                        @h.Status · @h.LineCount lines
-                                    </RadzenText>
-                                    <RadzenText TextStyle="TextStyle.Caption" class="rz-color-secondary rz-mb-0">
-                                        @(h.SubmittedAt?.ToString("dd MMM yyyy HH:mm") ?? "Not submitted yet")
-                                    </RadzenText>
-                                </RadzenStack>
-                            </Template>
+                        <RadzenDataGridColumn TItem="ForecastHistoryItemDto" Property="SubmittedAt" Title="Submitted" MinWidth="12rem">
+                            <Template Context="h">@(h.SubmittedAt?.ToString("dd MMM yyyy HH:mm") ?? "Not submitted yet")</Template>
                         </RadzenDataGridColumn>
-                        <RadzenDataGridColumn TItem="ForecastHistoryItemDto" Property="Status" Title="Status" Width="8rem" />
-                        <RadzenDataGridColumn TItem="ForecastHistoryItemDto" Property="LineCount" Title="Lines" Width="5rem" />
-                        <RadzenDataGridColumn TItem="ForecastHistoryItemDto" Title="" Width="8rem">
-                            <Template Context="h">
-                                <RadzenButton Text="Detail" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light"
-                                              Click="@(async () => await OpenDetailAsync(h.SubmissionId))" />
-                            </Template>
-                        </RadzenDataGridColumn>
+                        <RadzenDataGridColumn TItem="ForecastHistoryItemDto" Property="Status" Title="Status" Width="10rem" />
+                        <RadzenDataGridColumn TItem="ForecastHistoryItemDto" Property="LineCount" Title="Lines" Width="8rem" TextAlign="TextAlign.Right" />
                     </Columns>
                 </RadzenDataGrid>
             }
-        }
-
-        @if (_detail is not null)
-        {
-            <RadzenCard>
-                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center" class="rz-mb-2">
-                    <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-m-0">
-                        Submission detail — @_detail.Status
-                        @if (_detail.SubmittedAt is not null)
-                        {
-                            <span class="rz-color-secondary"> · @_detail.SubmittedAt.Value.ToString("dd MMM yyyy HH:mm")</span>
-                        }
-                    </RadzenText>
-                    <RadzenText TextStyle="TextStyle.Caption" class="rz-color-secondary rz-m-0">
-                        @_detail.Lines.Count lines · value total @FormatMoney(_detail.Lines.Sum(DisplayAmount))
-                    </RadzenText>
-                </RadzenStack>
-
-                @if (_canOverride && _overrideLine is not null)
-                {
-                    <RadzenStack Orientation="Orientation.Horizontal" Gap="0.75rem" AlignItems="AlignItems.End" class="rz-mb-3" Wrap="FlexWrap.Wrap">
-                        <RadzenStack Gap="0.25rem">
-                            <RadzenLabel>Category</RadzenLabel>
-                            <RadzenDropDown @bind-Value="_overrideCategory" Data="@_categories" Style="width:10rem" />
-                        </RadzenStack>
-                        <RadzenStack Gap="0.25rem" Style="min-width:16rem">
-                            <RadzenLabel>Reason (required)</RadzenLabel>
-                            <RadzenTextBox @bind-Value="_overrideReason" Style="width:100%" />
-                        </RadzenStack>
-                        <RadzenButton Text="Save override" ButtonStyle="ButtonStyle.Warning" Size="ButtonSize.Small"
-                                      Disabled="@_busy" Click="@SaveOverrideAsync" />
-                        <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
-                                      Click="@(() => _overrideLine = null)" />
-                    </RadzenStack>
-                }
-
-                <RadzenDataGrid Data="@_detail.Lines" TItem="ForecastLineDetailDto" Density="Density.Compact" AllowSorting="true" AllowFiltering="true" FilterMode="FilterMode.Simple">
-                    <Columns>
-                        <RadzenDataGridColumn TItem="ForecastLineDetailDto" Title="Opportunity" Width="18rem">
-                            <Template Context="line">
-                                <RadzenStack Gap="0">
-                                    <RadzenText TextStyle="TextStyle.Body2" class="rz-mb-0">
-                                        @OpportunityLabel(line)
-                                    </RadzenText>
-                                    @if (!string.IsNullOrWhiteSpace(line.AccountName))
-                                    {
-                                        <RadzenText TextStyle="TextStyle.Caption" class="rz-color-secondary rz-mb-0">
-                                            @line.AccountName
-                                        </RadzenText>
-                                    }
-                                </RadzenStack>
-                            </Template>
-                        </RadzenDataGridColumn>
-                        <RadzenDataGridColumn TItem="ForecastLineDetailDto" Property="Category" Title="Category" Width="8rem" />
-                        <RadzenDataGridColumn TItem="ForecastLineDetailDto" Property="ManagerCategoryOverride" Title="Override" Width="8rem" />
-                        <RadzenDataGridColumn TItem="ForecastLineDetailDto" Property="StageAtSubmit" Title="Stage" Width="9rem" />
-                        <RadzenDataGridColumn TItem="ForecastLineDetailDto" Title="Prob %" Width="6rem" TextAlign="TextAlign.Right">
-                            <Template Context="line">@(line.ProbabilityAtSubmit is decimal p ? $"{p:0.##}" : "—")</Template>
-                        </RadzenDataGridColumn>
-                        <RadzenDataGridColumn TItem="ForecastLineDetailDto" Title="Amount" TextAlign="TextAlign.Right" Width="8rem">
-                            <Template Context="line">@FormatMoney(DisplayAmount(line))</Template>
-                        </RadzenDataGridColumn>
-                        <RadzenDataGridColumn TItem="ForecastLineDetailDto" Title="At risk" Width="10rem">
-                            <Template Context="line">
-                                @{ var risks = EvaluateAtRisk(line); }
-                                @if (risks.Count == 0)
-                                {
-                                    <RadzenBadge BadgeStyle="BadgeStyle.Success" Text="OK" />
-                                }
-                                else
-                                {
-                                    <RadzenBadge BadgeStyle="BadgeStyle.Warning" Text="@string.Join("; ", risks)" />
-                                }
-                            </Template>
-                        </RadzenDataGridColumn>
-                        <RadzenDataGridColumn TItem="ForecastLineDetailDto" Title="" Width="9rem">
-                            <Template Context="line">
-                                @if (_canOverride)
-                                {
-                                    <RadzenButton Text="Override" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Warning"
-                                                  Click="@(() => BeginOverride(line))" />
-                                }
-                            </Template>
-                        </RadzenDataGridColumn>
-                    </Columns>
-                </RadzenDataGrid>
-            </RadzenCard>
         }
     </RadzenStack>
 }
 
 @code {
+    private readonly int[] _pageSizes = [10, 25, 50];
+    private List<GroupRow> _groupRows = new();
+
+    private sealed class GroupRow
+    {
+        public string Label { get; set; } = "";
+        public decimal? Commit { get; set; }
+        public decimal? BestCase { get; set; }
+        public decimal? Pipeline { get; set; }
+        public decimal? Weighted { get; set; }
+        public decimal? Quota { get; set; }
+        public decimal? Attainment { get; set; }
+    }
+
+    private void BuildGroupRows() =>
+        _groupRows = _groups.Select(g => new GroupRow
+        {
+            Label = ResolveBuLabel(g),
+            Commit = g.Commit,
+            BestCase = g.BestCase,
+            Pipeline = g.Pipeline,
+            Weighted = g.WeightedPipeline,
+            Quota = g.Quota,
+            Attainment = g.AttainmentPercent
+        }).ToList();
+
+    private static string StageLabel(string? stage)
+    {
+        if (string.IsNullOrWhiteSpace(stage)) return "—";
+        var t = stage.Trim();
+        return t.Contains("posal", StringComparison.OrdinalIgnoreCase) ? "Proposal" : t; // display guard for stored typo "Progposal"
+    }
+
     private bool _loading;
     private bool _busy;
     private bool _isAuthorized;
@@ -256,7 +280,10 @@ else
     private List<ForecastGroupSummaryDto> _groups = new();
     private List<ForecastHistoryItemDto> _history = new();
     private ForecastDataQualityDto? _dataQuality;
-    private ForecastDetailDto? _detail;
+    private RadzenDataGrid<ForecastHistoryItemDto>? _historyGrid;
+    private readonly Dictionary<Guid, ForecastDetailDto> _details = new();
+    private Guid? _detailLoadingId;
+    private Guid? _overrideSubmissionId;
     private Guid? _periodId;
 
     private Dictionary<Guid, string> _buNames = new();
@@ -297,48 +324,71 @@ else
     private async Task LoadSummaryAsync()
     {
         _loading = true;
-        _detail = null;
+        _details.Clear();
         _overrideLine = null;
         try
         {
-            var period = await Api.EnsureForecastPeriodAsync(new EnsureForecastPeriodRequest(
-                TenantId, _periodType, PeriodStart, PeriodEnd));
-            _periodId = period?.PeriodId;
-            if (_periodId is null || _periodId == Guid.Empty)
-                throw new InvalidOperationException("Period missing.");
-
-            var summary = await Api.GetForecastSummaryAsync(TenantId, _periodId.Value, "BusinessUnit");
-            _groups = (summary?.Groups ?? Array.Empty<ForecastGroupSummaryDto>()).ToList();
-            _dataQuality = summary?.DataQuality;
-
-            var hist = await Api.GetForecastHistoryAsync(TenantId, _periodId.Value);
-            _history = (hist ?? Array.Empty<ForecastHistoryItemDto>()).ToList();
+            await FetchSummaryAsync();
         }
         catch (Exception ex)
         {
             Notifications.Notify(NotificationSeverity.Error, "Load failed", ex.Message);
             _groups = new();
+            _groupRows = new();
             _history = new();
             _dataQuality = null;
         }
         finally { _loading = false; }
     }
 
-    private async Task OpenDetailAsync(Guid submissionId)
+    // Reloads summary + history without tearing down the grids (keeps expanded row usable after an override).
+    private async Task FetchSummaryAsync()
     {
+        var period = await Api.EnsureForecastPeriodAsync(new EnsureForecastPeriodRequest(
+            TenantId, _periodType, PeriodStart, PeriodEnd));
+        _periodId = period?.PeriodId;
+        if (_periodId is null || _periodId == Guid.Empty)
+            throw new InvalidOperationException("Period missing.");
+
+        var summary = await Api.GetForecastSummaryAsync(TenantId, _periodId.Value, "BusinessUnit");
+        _groups = (summary?.Groups ?? Array.Empty<ForecastGroupSummaryDto>()).ToList();
+        _dataQuality = summary?.DataQuality;
+        BuildGroupRows();
+
+        var hist = await Api.GetForecastHistoryAsync(TenantId, _periodId.Value);
+        _history = (hist ?? Array.Empty<ForecastHistoryItemDto>()).ToList();
+    }
+
+    private async Task OnHistoryRowExpand(ForecastHistoryItemDto h)
+    {
+        _overrideLine = null;
+        await LoadDetailAsync(h.SubmissionId, force: false);
+    }
+
+    private void OnHistoryRowCollapse(ForecastHistoryItemDto h)
+    {
+        if (_overrideSubmissionId == h.SubmissionId) _overrideLine = null;
+    }
+
+    private async Task LoadDetailAsync(Guid submissionId, bool force)
+    {
+        if (!force && _details.ContainsKey(submissionId)) return;
+        _detailLoadingId = submissionId;
         try
         {
-            _detail = await Api.GetForecastDetailAsync(TenantId, submissionId);
-            _overrideLine = null;
+            var detail = await Api.GetForecastDetailAsync(TenantId, submissionId);
+            if (detail is not null) _details[submissionId] = detail;
         }
         catch (Exception ex)
         {
             Notifications.Notify(NotificationSeverity.Error, "Detail failed", ex.Message);
         }
+        finally { _detailLoadingId = null; }
     }
 
-    private void BeginOverride(ForecastLineDetailDto line)
+    private void BeginOverride(Guid submissionId, ForecastLineDetailDto line)
     {
+        _overrideSubmissionId = submissionId;
         _overrideLine = line;
         _overrideCategory = string.IsNullOrWhiteSpace(line.Category) ? "Commit" : line.Category;
         _overrideReason = "";
@@ -346,7 +396,7 @@ else
 
     private async Task SaveOverrideAsync()
     {
-        if (_detail is null || _overrideLine is null) return;
+        if (_overrideSubmissionId is not Guid sid || _overrideLine is null) return;
         if (string.IsNullOrWhiteSpace(_overrideReason))
         {
             Notifications.Notify(NotificationSeverity.Warning, "Reason required", "Enter a manager override reason.");
@@ -357,7 +407,7 @@ else
         try
         {
             await Api.OverrideForecastLineCategoryAsync(
-                _detail.SubmissionId,
+                sid,
                 _overrideLine.OpportunityId,
                 new OverrideForecastLineCategoryRequest(
                     TenantId,
@@ -366,11 +416,12 @@ else
                     _overrideReason.Trim()));
 
             Notifications.Notify(NotificationSeverity.Success, "Overridden", "Manager category saved.");
-            var sid = _detail.SubmissionId;
             _overrideLine = null;
-            await OpenDetailAsync(sid);
-            if (_periodId is not null)
-                await LoadSummaryAsync();
+            await LoadDetailAsync(sid, force: true);
+            await FetchSummaryAsync();
+            var reopened = _history.FirstOrDefault(x => x.SubmissionId == sid);
+            if (reopened is not null && _historyGrid is not null)
+                await _historyGrid.ExpandRow(reopened);
         }
         catch (Exception ex)
         {

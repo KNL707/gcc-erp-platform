@@ -55,38 +55,67 @@ internal sealed class CreateOrGetDraftSubmissionHandler(
     SalesDbContext db)
     : IRequestHandler<CreateOrGetDraftSubmissionCommand, Guid>
 {
+    // One submission per user per period is enforced by a unique index, so look for ANY status
+    // (Draft, Reopened, Submitted). Filters only on plain Guid columns; tenant is checked in memory.
+    private async Task<Guid?> FindExistingIdAsync(CreateOrGetDraftSubmissionCommand command, CancellationToken ct)
+    {
+        var tenantId = new TenantId(command.TenantId);
+
+        var open = await submissionRepository.FindDraftOrReopenedAsync(
+            tenantId, command.BusinessUnitId, command.PeriodId, command.SubmittedByUserId, ct);
+        if (open is not null)
+            return open.Id.Value;
+
+        var any = (await db.ForecastSubmissions.AsNoTracking()
+                .Where(x => x.BusinessUnitId == command.BusinessUnitId
+                            && x.PeriodId == command.PeriodId
+                            && x.SubmittedByUserId == command.SubmittedByUserId)
+                .ToListAsync(ct))
+            .FirstOrDefault(x => x.TenantId.Value == command.TenantId);
+
+        return any?.Id.Value;
+    }
+
     public async Task<Guid> Handle(CreateOrGetDraftSubmissionCommand command, CancellationToken ct)
     {
         var tenantId = new TenantId(command.TenantId);
+
+        // Return an existing submission (even a Submitted one) BEFORE the period-open check,
+        // so a user can still view their submitted forecast after the period is locked.
+        var existingId = await FindExistingIdAsync(command, ct);
+        if (existingId is Guid found)
+            return found;
+
         var period = await periodRepository.FindByIdAsync(
             tenantId, new ForecastPeriodId(command.PeriodId), ct)
             ?? throw new SalesDomainException("Forecast period was not found.");
 
         period.EnsureOpenForWrite();
 
-        var existing = await submissionRepository.FindDraftOrReopenedAsync(
-            tenantId, command.BusinessUnitId, command.PeriodId, command.SubmittedByUserId, ct);
-
-        if (existing is not null)
-            return existing.Id.Value;
-
         var submission = ForecastSubmission.CreateDraft(
             tenantId, command.BusinessUnitId, command.PeriodId, command.SubmittedByUserId);
-        await submissionRepository.AddAsync(submission, ct);
 
-        var open = await db.Database
-            .SqlQuery<OppIdRow>($"""
-                SELECT OpportunityId
-                FROM [sales].[SalesPipelineEntries]
-                WHERE TenantId       = {command.TenantId}
-                  AND BusinessUnitId = {command.BusinessUnitId}
-                  AND IsWon  = 0
-                  AND IsLost = 0
-                """)
+        try
+        {
+            await submissionRepository.AddAsync(submission, ct);
+        }
+        catch (DbUpdateException)
+        {
+            // Lost a race (double click, two tabs): the unique index says it exists now.
+            var raced = await FindExistingIdAsync(command, ct);
+            if (raced is Guid r)
+                return r;
+            throw;
+        }
+        // FC-2: filter by ExpectedCloseDate in period + OwnerUserId; until then include all open BU entries.
+        var open = await db.PipelineEntries.AsNoTracking()
+            .Where(x => EF.Property<TenantId>(x, "TenantId") == tenantId
+                        && x.BusinessUnitId == command.BusinessUnitId
+                        && !x.IsWon && !x.IsLost)
+            .Select(x => x.OpportunityId)
             .ToListAsync(ct);
 
         var lines = open
-            .Select(r => r.OpportunityId)
             .Distinct()
             .Select(oppId => ForecastLine.CreateDraft(
                 command.TenantId, submission.Id.Value, oppId, ForecastCategory.Pipeline))
@@ -96,11 +125,6 @@ internal sealed class CreateOrGetDraftSubmissionHandler(
             await lineRepository.AddRangeAsync(lines, ct);
 
         return submission.Id.Value;
-    }
-
-    private sealed class OppIdRow
-    {
-        public Guid OpportunityId { get; set; }
     }
 }
 
