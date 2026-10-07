@@ -15,8 +15,14 @@ public interface IForecastPeriodRepository
 public interface IForecastSubmissionRepository
 {
     Task<ForecastSubmission?> FindByIdAsync(TenantId tenantId, ForecastSubmissionId id, CancellationToken ct = default);
+
+    /// <summary>Any status for unique key (Tenant+BU+Period+User) — prevents duplicate insert.</summary>
+    Task<ForecastSubmission?> FindByKeyAsync(
+        TenantId tenantId, Guid businessUnitId, Guid periodId, Guid submittedByUserId, CancellationToken ct = default);
+
     Task<ForecastSubmission?> FindDraftOrReopenedAsync(
         TenantId tenantId, Guid businessUnitId, Guid periodId, Guid submittedByUserId, CancellationToken ct = default);
+
     Task AddAsync(ForecastSubmission entity, CancellationToken ct = default);
     Task UpdateAsync(ForecastSubmission entity, CancellationToken ct = default);
 }
