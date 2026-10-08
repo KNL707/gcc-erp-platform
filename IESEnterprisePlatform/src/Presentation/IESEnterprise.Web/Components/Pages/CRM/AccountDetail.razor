@@ -24,14 +24,12 @@ else
 {
     <div class="page-shell">
 
-        @* ── Breadcrumb ────────────────────────────────────────────────────── *@
         <div class="breadcrumb">
             <a href="/crm/accounts" class="bc-link">Accounts</a>
             <span class="bc-sep">›</span>
             <span>@_account.Name</span>
         </div>
 
-        @* ── Account header ────────────────────────────────────────────────── *@
         <div class="acct-header">
             <div class="acct-avatar">@_account.Name[0]</div>
             <div class="acct-meta">
@@ -58,7 +56,6 @@ else
             </div>
         </div>
 
-        @* ── Info cards ────────────────────────────────────────────────────── *@
         <div class="info-grid">
             <div class="info-card">
                 <div class="info-label">Email</div>
@@ -106,7 +103,6 @@ else
             </div>
         </div>
 
-        @* ── Contacts tab ──────────────────────────────────────────────────── *@
         <div class="section-header">
             <h2 class="section-title">Contacts</h2>
             <RadzenButton Text="Add Contact" Icon="person_add"
@@ -158,7 +154,6 @@ else
     </div>
 }
 
-@* ── Edit Modal ───────────────────────────────────────────────────────────── *@
 @if (_showEdit && _account is not null)
 {
     <div class="modal-overlay" @onclick="@(() => { _showEdit = false; _formError = string.Empty; })">
@@ -204,7 +199,14 @@ else
                                     Placeholder="Search territory…"
                                     class="rz-w-full"
                                     Style="width:100%" />
-                    <span class="field-hint">Links this account for forecast / quota territory grouping.</span>
+                    @if (_territoryOptions.Count == 0)
+                    {
+                        <span class="field-hint" style="color:#b45309">No territories for this business unit. Create them under Sales → Territories first.</span>
+                    }
+                    else
+                    {
+                        <span class="field-hint">Links this account for forecast / quota territory grouping.</span>
+                    }
                 </div>
 
                 @if (!string.IsNullOrEmpty(_formError))
@@ -279,6 +281,10 @@ else
 @code {
     [Parameter] public Guid AccountId { get; set; }
 
+    // Prefer layout BU (same as Account list / Sales screens). CurrentUser.BusinessUnitId is often empty.
+    [CascadingParameter(Name = "ActiveBusinessUnitId")]
+    private Guid ActiveBusinessUnitId { get; set; }
+
     private bool _loading = true;
     private bool _showEdit = false;
     private bool _saving = false;
@@ -340,6 +346,17 @@ else
         finally { _loading = false; }
     }
 
+    private Guid ResolveBusinessUnitId()
+    {
+        if (ActiveBusinessUnitId != Guid.Empty)
+            return ActiveBusinessUnitId;
+        if (_account is not null && _account.BusinessUnitId != Guid.Empty)
+            return _account.BusinessUnitId;
+        if (CurrentUser.BusinessUnitId != Guid.Empty)
+            return CurrentUser.BusinessUnitId;
+        return Guid.Empty;
+    }
+
     private async Task LoadTerritoryContextAsync(Guid tenantId)
     {
         _currentTerritoryId = null;
@@ -349,14 +366,15 @@ else
 
         try
         {
-            var buId = CurrentUser.BusinessUnitId;
+            var buId = ResolveBusinessUnitId();
             if (buId == Guid.Empty)
                 return;
 
             var items = await Api.ListTerritoryItemsAsync(tenantId, buId);
+            // Include inactive only if needed; empty list usually means wrong BU or no territories created.
             _territoryOptions = (items ?? Array.Empty<TerritoryListItem>())
-                .Where(t => t.IsActive && t.Id != Guid.Empty)
-                .Select(t => new TerritoryOption(t.Id, t.Name))
+                .Where(t => t.Id != Guid.Empty)
+                .Select(t => new TerritoryOption(t.Id, string.IsNullOrWhiteSpace(t.Name) ? t.Id.ToString()[..8] : t.Name))
                 .OrderBy(t => t.Name)
                 .ToList();
 
@@ -390,9 +408,19 @@ else
         }
     }
 
-    private void OpenEdit()
+    private async Task OpenEdit()
     {
         if (_account is null) return;
+
+        if (_territoryOptions.Count == 0)
+        {
+            try
+            {
+                await LoadTerritoryContextAsync(CurrentUser.TenantId.Value);
+            }
+            catch { /* optional */ }
+        }
+
         _edit = new EditForm
         {
             Name           = _account.Name,
@@ -408,78 +436,83 @@ else
 
     private async Task SaveEdit()
     {
+        if (_account is null) return;
         _formError = string.Empty;
-        if (string.IsNullOrWhiteSpace(_edit.Name)) { _formError = "Account name is required."; return; }
+        if (string.IsNullOrWhiteSpace(_edit.Name))
+        {
+            _formError = "Account name is required.";
+            return;
+        }
 
         _saving = true;
         try
         {
             var tenantId = CurrentUser.TenantId.Value;
-            var buId = CurrentUser.BusinessUnitId;
+            await Api.UpdateAccountAsync(tenantId, _account.BusinessUnitId, AccountId,
+                new UpdateAccountApiRequest(
+                    tenantId,
+                    _account.BusinessUnitId,
+                    _edit.Name.Trim(),
+                    NullIfEmpty(_edit.Industry),
+                    NullIfEmpty(_edit.Website),
+                    NullIfEmpty(_edit.BillingCity),
+                    NullIfEmpty(_edit.BillingCountry)));
 
-            await Api.UpdateAccountAsync(tenantId, buId, AccountId,
-                new IESEnterprise.Web.Services.UpdateAccountApiRequest(
-                    TenantId:       tenantId,
-                    BusinessUnitId: buId,
-                    Name:           _edit.Name.Trim(),
-                    Industry:       _edit.Industry ?? "Unknown",
-                    Website:        NullIfEmpty(_edit.Website),
-                    BillingCity:    NullIfEmpty(_edit.BillingCity),
-                    BillingCountry: NullIfEmpty(_edit.BillingCountry)));
+            // Territory assignment (sales)
+            var newTid = _edit.TerritoryId;
+            var oldTid = _currentTerritoryId;
 
-            await SaveTerritoryAssignmentAsync(tenantId);
+            if (newTid != oldTid)
+            {
+                if (oldTid is Guid ot && ot != Guid.Empty && _currentAssignmentId is Guid aid && aid != Guid.Empty)
+                {
+                    try
+                    {
+                        await Api.EndTerritoryAccountAssignmentAsync(ot, aid, new EndTerritoryAssignmentRequest(
+                            tenantId,
+                            DateOnly.FromDateTime(DateTime.UtcNow),
+                            CurrentUser.UserId == Guid.Empty ? null : CurrentUser.UserId));
+                    }
+                    catch (Exception ex)
+                    {
+                        Notifications.Notify(NotificationSeverity.Warning, "Territory", $"Could not end previous assignment: {ex.Message}");
+                    }
+                }
 
-            Notifications.Notify(NotificationSeverity.Success, "Account updated");
+                if (newTid is Guid nt && nt != Guid.Empty)
+                {
+                    await Api.AssignAccountToTerritoryAsync(nt, new AssignAccountToTerritoryRequest(
+                        tenantId,
+                        AccountId,
+                        DateOnly.FromDateTime(DateTime.UtcNow),
+                        CurrentUser.UserId == Guid.Empty ? null : CurrentUser.UserId));
+                }
+            }
+
+            Notifications.Notify(NotificationSeverity.Success, "Saved", "Account updated.");
             _showEdit = false;
             await LoadAsync();
         }
-        catch (Exception ex) { _formError = ex.Message; }
+        catch (Exception ex)
+        {
+            _formError = ex.Message;
+        }
         finally { _saving = false; }
-    }
-
-    private async Task SaveTerritoryAssignmentAsync(Guid tenantId)
-    {
-        var selected = _edit.TerritoryId is Guid g && g != Guid.Empty ? g : (Guid?)null;
-
-        // No change
-        if (selected == _currentTerritoryId)
-            return;
-
-        // End current open assignment when changing or clearing
-        if (_currentAssignmentId is Guid assignmentId && assignmentId != Guid.Empty)
-        {
-            await Api.EndTerritoryAccountAssignmentAsync(assignmentId, new EndTerritoryAssignmentRequest(
-                tenantId,
-                DateOnly.FromDateTime(DateTime.UtcNow),
-                CurrentUser.UserId == Guid.Empty ? null : CurrentUser.UserId));
-        }
-
-        // Assign new territory
-        if (selected is Guid newTerritoryId)
-        {
-            await Api.AssignAccountToTerritoryAsync(newTerritoryId, new AssignAccountToTerritoryRequest(
-                tenantId,
-                AccountId,
-                DateOnly.FromDateTime(DateTime.UtcNow),
-                CurrentUser.UserId == Guid.Empty ? null : CurrentUser.UserId));
-        }
     }
 
     private async Task ConfirmDeactivate()
     {
-        _saving = true;
+        if (_account is null) return;
         try
         {
-            await Api.DeactivateAccountAsync(CurrentUser.TenantId.Value, CurrentUser.BusinessUnitId, AccountId);
-
-            Notifications.Notify(NotificationSeverity.Warning, "Account deactivated");
+            await Api.DeactivateAccountAsync(CurrentUser.TenantId.Value, AccountId);
+            Notifications.Notify(NotificationSeverity.Success, "Deactivated", _account.Name);
             await LoadAsync();
         }
         catch (Exception ex)
         {
             Notifications.Notify(NotificationSeverity.Error, "Deactivate failed", ex.Message);
         }
-        finally { _saving = false; }
     }
 
     private static string? NullIfEmpty(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
