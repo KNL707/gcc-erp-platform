@@ -63,6 +63,10 @@ using System.Threading.RateLimiting;
 
 
 var builder = WebApplication.CreateBuilder(args);
+builder.WebHost.ConfigureKestrel(o =>
+{
+    o.Limits.MaxRequestHeadersTotalSize = 65536;
+});
 // ── Data Protection ─────────────────────────────────────────────────────────
 // Persist keys to the dpkeys volume so cookies survive container restarts.
 // Defaults to /home/app/.aspnet/DataProtection-Keys (standard for non-root 'app' user).

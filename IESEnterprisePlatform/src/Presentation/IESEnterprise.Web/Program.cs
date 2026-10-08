@@ -19,6 +19,11 @@ using System.Security.Claims;
 
 var builder = WebApplication.CreateBuilder(args);
 
+builder.WebHost.ConfigureKestrel(o =>
+{
+    o.Limits.MaxRequestHeadersTotalSize = 65536;
+});
+
 builder.AddServiceDefaults();
 
 // ── Docker/proxy: Data Protection + forwarded headers ─────────────────────────
