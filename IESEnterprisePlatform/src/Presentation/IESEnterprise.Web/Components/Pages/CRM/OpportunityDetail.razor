@@ -60,6 +60,8 @@
                         <RadzenButton Text="Lost" ButtonStyle="ButtonStyle.Danger" Click="@OpenLost" />
                         <RadzenButton Text="AI Assistant" Icon="auto_awesome" ButtonStyle="ButtonStyle.Light"
                                       Click="@OpenAssistantAsync" />
+                        <RadzenButton Text="Edit value" Icon="edit" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                                      Click="@(() => _showValueEdit = true)" />
                     </div>
                 }
                 else
@@ -852,6 +854,16 @@
     }
 </style>
 
+<OpportunityValueEditDialog Visible="@_showValueEdit"
+                            VisibleChanged="@(v => _showValueEdit = v)"
+                            TenantId="@TenantId"
+                            BusinessUnitId="@BusinessUnitId"
+                            OpportunityId="@OpportunityId"
+                            EstimatedValue="@(_opp?.EstimatedValue)"
+                            Currency="@(_opp?.Currency)"
+                            ExpectedCloseDate="@(_opp?.ExpectedCloseDate)"
+                            OnSaved="@LoadAsync" />
+
 @code {
     [Parameter] public Guid OpportunityId { get; set; }
 
@@ -869,6 +881,7 @@
     private bool _showLost = false;
     private bool _showUpload = false;
     private bool _showAssign = false;
+    private bool _showValueEdit = false;
 
     private string _formError = string.Empty;
     private string _advanceTo = string.Empty;
