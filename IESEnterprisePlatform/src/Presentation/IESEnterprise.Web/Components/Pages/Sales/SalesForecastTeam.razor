@@ -611,12 +611,13 @@ else
         try
         {
             await Api.OverrideForecastLineCategoryAsync(
-                TenantId,
                 _overrideSubmissionId.Value,
                 _overrideLine.OpportunityId,
-                _overrideCategory,
-                CurrentUser.UserId,
-                _overrideReason.Trim());
+                new OverrideForecastLineCategoryRequest(
+                    TenantId,
+                    _overrideCategory,
+                    CurrentUser.UserId,
+                    _overrideReason.Trim()));
 
             Notifications.Notify(NotificationSeverity.Success, "Override saved");
             _overrideLine = null;
