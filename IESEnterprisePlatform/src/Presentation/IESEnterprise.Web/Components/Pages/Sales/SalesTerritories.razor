@@ -33,38 +33,33 @@
     else
     {
         <RadzenCard>
-            <RadzenDataGrid Data="@_territories" TItem="SalesTerritoryDto"
+            <RadzenDataGrid Data="@_territories" TItem="TerritoryListItem"
                             AllowSorting="true" AllowPaging="true" PageSize="20"
                             GridLines="DataGridGridLines.Horizontal">
                 <Columns>
-                    <RadzenDataGridColumn TItem="SalesTerritoryDto"
-                                          Property="Name" Title="Territory" />
-                    <RadzenDataGridColumn TItem="SalesTerritoryDto"
-                                          Title="Type" Width="130px">
+                    <RadzenDataGridColumn TItem="TerritoryListItem" Property="Name" Title="Territory" />
+                    <RadzenDataGridColumn TItem="TerritoryListItem" Title="Type" Width="130px">
                         <Template Context="t">
-                            @{ var typeLabel = TerritoryTypeLabel(t); }
-                            @if (string.IsNullOrWhiteSpace(typeLabel))
+                            @if (string.IsNullOrWhiteSpace(t.Type))
                             {
                                 <span class="rz-color-secondary">—</span>
                             }
                             else
                             {
-                                <RadzenBadge BadgeStyle="BadgeStyle.Info" Text="@typeLabel" />
+                                <RadzenBadge BadgeStyle="BadgeStyle.Info" Text="@t.Type" />
                             }
                         </Template>
                     </RadzenDataGridColumn>
-                    <RadzenDataGridColumn TItem="SalesTerritoryDto"
-                                          Property="RepCount" Title="Reps"
+                    <RadzenDataGridColumn TItem="TerritoryListItem" Property="RepCount" Title="Reps"
                                           Width="80px" TextAlign="TextAlign.Right" />
-                    <RadzenDataGridColumn TItem="SalesTerritoryDto"
-                                          Property="IsActive" Title="Active"
+                    <RadzenDataGridColumn TItem="TerritoryListItem" Property="IsActive" Title="Active"
                                           Width="90px" TextAlign="TextAlign.Center">
                         <Template Context="t">
                             <RadzenBadge BadgeStyle="@(t.IsActive ? BadgeStyle.Success : BadgeStyle.Secondary)"
                                          Text="@(t.IsActive ? "Active" : "Inactive")" />
                         </Template>
                     </RadzenDataGridColumn>
-                    <RadzenDataGridColumn TItem="SalesTerritoryDto" Width="120px" Title="Actions"
+                    <RadzenDataGridColumn TItem="TerritoryListItem" Width="120px" Title="Actions"
                                           TextAlign="TextAlign.Center">
                         <Template Context="t">
                             <RadzenButton Icon="person_add" Size="ButtonSize.Small"
@@ -152,7 +147,7 @@
     [CascadingParameter(Name = "ActiveBusinessUnitId")]
     private Guid ActiveBusinessUnitId { get; set; }
 
-    private List<SalesTerritoryDto> _territories = [];
+    private List<TerritoryListItem> _territories = [];
     private bool _loading;
     private string? _error;
     private Guid _loadedBuId;
@@ -163,7 +158,7 @@
     private string? _createType;
 
     private bool _showAssignRep;
-    private SalesTerritoryDto? _selectedTerritory;
+    private TerritoryListItem? _selectedTerritory;
     private Guid? _selectedUserId;
     private List<UserPickerItem> _users = [];
 
@@ -173,30 +168,6 @@
     private bool IsCreateFormValid =>
         !string.IsNullOrWhiteSpace(_createName) &&
         !string.IsNullOrWhiteSpace(_createType);
-
-    /// <summary>
-    /// API DTO is (TerritoryId, Name, Type, …). Some client shapes used Id/TerritoryType.
-    /// Resolve a non-empty territory key for route calls.
-    /// </summary>
-    private static Guid ResolveTerritoryId(SalesTerritoryDto t)
-    {
-        // Prefer TerritoryId (Application.Queries / API JSON "territoryId")
-        var tidProp = t.GetType().GetProperty("TerritoryId");
-        if (tidProp?.GetValue(t) is Guid tid && tid != Guid.Empty)
-            return tid;
-
-        var idProp = t.GetType().GetProperty("Id");
-        if (idProp?.GetValue(t) is Guid id && id != Guid.Empty)
-            return id;
-
-        return Guid.Empty;
-    }
-
-    private static string TerritoryTypeLabel(SalesTerritoryDto t)
-    {
-        var typeProp = t.GetType().GetProperty("Type") ?? t.GetType().GetProperty("TerritoryType");
-        return typeProp?.GetValue(t)?.ToString() ?? string.Empty;
-    }
 
     protected override async Task OnInitializedAsync()
     {
@@ -217,7 +188,7 @@
         _error = null;
         try
         {
-            var result = await Api.ListTerritoriesAsync(
+            var result = await Api.ListTerritoryItemsAsync(
                 UserContext.TenantId.Value, ActiveBusinessUnitId);
             _territories = result?.ToList() ?? [];
         }
@@ -288,7 +259,7 @@
         }
     }
 
-    private async Task OpenAssignRepPanel(SalesTerritoryDto territory)
+    private async Task OpenAssignRepPanel(TerritoryListItem territory)
     {
         _selectedTerritory = territory;
         _selectedUserId = null;
@@ -303,8 +274,7 @@
         if (_selectedTerritory is null || _selectedUserId is null || _selectedUserId == Guid.Empty)
             return;
 
-        var territoryId = ResolveTerritoryId(_selectedTerritory);
-        if (territoryId == Guid.Empty)
+        if (_selectedTerritory.Id == Guid.Empty)
         {
             Notifications.Notify(NotificationSeverity.Error, "Territory",
                 "Territory id is missing from the list response. Refresh and try again.");
@@ -322,7 +292,7 @@
         try
         {
             await Api.AssignRepresentativeAsync(
-                territoryId,
+                _selectedTerritory.Id,
                 new AssignRepresentativeRequest(
                     UserContext.TenantId.Value,
                     ActiveBusinessUnitId,
