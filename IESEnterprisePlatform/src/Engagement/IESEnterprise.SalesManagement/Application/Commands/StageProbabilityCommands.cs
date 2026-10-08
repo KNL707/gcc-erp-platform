@@ -2,6 +2,7 @@ using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using IESEnterprise.SalesManagement.Application.Services;
 using IESEnterprise.SalesManagement.Domain.Aggregates;
+using IESEnterprise.SalesManagement.Domain.ValueObjects;
 using IESEnterprise.SalesManagement.Infrastructure.Persistence;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -50,6 +51,7 @@ internal sealed class SetStageProbabilityHandler(
 }
 
 // ── FC-3 Recompute open pipeline probabilities ───────────────────────────────
+// SqlQuery avoids EF.Property<TenantId> + ValueConverter.Sanitize (rule 5.11).
 
 [Permission("Forecast:Configure")]
 public sealed record RecomputeOpenPipelineProbabilitiesCommand(
@@ -63,24 +65,47 @@ internal sealed class RecomputeOpenPipelineProbabilitiesHandler(
     public async Task<int> Handle(RecomputeOpenPipelineProbabilitiesCommand command, CancellationToken ct)
     {
         var tenantId = new TenantId(command.TenantId);
-        var tenantGuid = command.TenantId;
 
-        var q = db.PipelineEntries.AsQueryable()
-            .Where(x => EF.Property<TenantId>(x, "TenantId") == tenantId
-                        && !x.IsWon && !x.IsLost);
+        // Load open pipeline keys via SqlQuery — never filter TenantId VO in LINQ.
+        List<OpenEntryKey> keys;
+        if (command.BusinessUnitId is Guid buFilter)
+        {
+            keys = await db.Database
+                .SqlQuery<OpenEntryKey>($"""
+                    SELECT Id, BusinessUnitId, CurrentStage, ProbabilityPercent, EstimatedValue
+                    FROM [sales].[SalesPipelineEntries]
+                    WHERE TenantId = {command.TenantId}
+                      AND BusinessUnitId = {buFilter}
+                      AND IsWon = 0 AND IsLost = 0
+                    """)
+                .ToListAsync(ct);
+        }
+        else
+        {
+            keys = await db.Database
+                .SqlQuery<OpenEntryKey>($"""
+                    SELECT Id, BusinessUnitId, CurrentStage, ProbabilityPercent, EstimatedValue
+                    FROM [sales].[SalesPipelineEntries]
+                    WHERE TenantId = {command.TenantId}
+                      AND IsWon = 0 AND IsLost = 0
+                    """)
+                .ToListAsync(ct);
+        }
 
-        if (command.BusinessUnitId is Guid bu)
-            q = q.Where(x => x.BusinessUnitId == bu);
-
-        var entries = await q.ToListAsync(ct);
         var updated = 0;
 
-        foreach (var entry in entries)
+        foreach (var key in keys)
         {
             var (pct, _) = await resolver.ResolveAsync(
-                tenantId, entry.BusinessUnitId, entry.CurrentStage, ct);
+                tenantId, key.BusinessUnitId, key.CurrentStage, ct);
 
-            if (entry.ProbabilityPercent == pct)
+            if (key.ProbabilityPercent == pct)
+                continue;
+
+            // Load tracked entity by PK only (no TenantId filter in LINQ).
+            var entryId = new PipelineEntryId(key.Id);
+            var entry = await db.PipelineEntries.FirstOrDefaultAsync(x => x.Id == entryId, ct);
+            if (entry is null)
                 continue;
 
             entry.UpdateStage(entry.CurrentStage, pct, entry.EstimatedValue);
@@ -91,5 +116,14 @@ internal sealed class RecomputeOpenPipelineProbabilitiesHandler(
             await db.SaveChangesAsync(ct);
 
         return updated;
+    }
+
+    private sealed class OpenEntryKey
+    {
+        public Guid Id { get; set; }
+        public Guid BusinessUnitId { get; set; }
+        public string CurrentStage { get; set; } = null!;
+        public decimal? ProbabilityPercent { get; set; }
+        public decimal? EstimatedValue { get; set; }
     }
 }
