@@ -484,8 +484,7 @@ else
                 if (!_details.ContainsKey(h.SubmissionId))
                     await LoadDetailAsync(h.SubmissionId, force: false);
             }
-            var allLines = _details.Values.SelectMany(d => d.Lines).ToList();
-            _groupLines[g.GroupKey] = FilterLinesForGroup(g.GroupKey, allLines);
+            _groupLines[g.GroupKey] = CollectLinesForGroup(g.GroupKey);
         }
         catch (Exception ex)
         {
@@ -495,15 +494,50 @@ else
         finally { _groupLinesLoading = null; }
     }
 
-    private static List<ForecastLineDetailDto> FilterLinesForGroup(string groupKey, List<ForecastLineDetailDto> lines)
+    /// <summary>
+    /// Match summary grouping: territory wins; else owner; else submitter (pre-stamp snapshots).
+    /// </summary>
+    private List<ForecastLineDetailDto> CollectLinesForGroup(string groupKey)
     {
         if (groupKey.StartsWith("territory:", StringComparison.OrdinalIgnoreCase)
             && Guid.TryParse(groupKey["territory:".Length..], out var tid))
-            return lines.Where(l => l.TerritoryIdAtSubmit == tid).ToList();
+        {
+            return _details.Values
+                .SelectMany(d => d.Lines)
+                .Where(l => l.TerritoryIdAtSubmit == tid)
+                .ToList();
+        }
+
         if (groupKey.StartsWith("user:", StringComparison.OrdinalIgnoreCase)
             && Guid.TryParse(groupKey["user:".Length..], out var uid))
-            return lines.Where(l => l.OwnerUserIdAtSubmit == uid).ToList();
-        return lines;
+        {
+            var result = new List<ForecastLineDetailDto>();
+            foreach (var h in _history)
+            {
+                if (!_details.TryGetValue(h.SubmissionId, out var detail))
+                    continue;
+
+                foreach (var line in detail.Lines)
+                {
+                    // Territory-stamped lines belong on territory groups
+                    if (line.TerritoryIdAtSubmit is Guid t && t != Guid.Empty)
+                        continue;
+
+                    if (line.OwnerUserIdAtSubmit == uid)
+                    {
+                        result.Add(line);
+                        continue;
+                    }
+
+                    // Old snapshots: null owner → same as API (group by submitter)
+                    if (line.OwnerUserIdAtSubmit is null && h.SubmittedByUserId == uid)
+                        result.Add(line);
+                }
+            }
+            return result;
+        }
+
+        return _details.Values.SelectMany(d => d.Lines).ToList();
     }
 
     private async Task OnHistoryRowExpand(ForecastHistoryItemDto h)
