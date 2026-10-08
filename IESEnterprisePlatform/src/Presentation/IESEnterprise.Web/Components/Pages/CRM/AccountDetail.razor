@@ -49,7 +49,7 @@ else
                 {
                     <RadzenButton Text="Edit" Icon="edit"
                                   ButtonStyle="ButtonStyle.Light"
-                                  Click="@(() => _showEdit = true)" />
+                                  Click="@OpenEdit" />
                     <RadzenButton Text="Deactivate" Icon="block"
                                   ButtonStyle="ButtonStyle.Danger"
                                   Variant="Variant.Outlined"
@@ -85,6 +85,19 @@ else
                 <div class="info-value">
                     @(string.Join(", ", new[]{ _account.BillingCity, _account.BillingCountry }
                         .Where(x => !string.IsNullOrEmpty(x))) is string loc && loc.Length > 0 ? loc : "—")
+                </div>
+            </div>
+            <div class="info-card">
+                <div class="info-label">Territory</div>
+                <div class="info-value">
+                    @if (!string.IsNullOrWhiteSpace(_territoryName))
+                    {
+                        <span>@_territoryName</span>
+                    }
+                    else
+                    {
+                        <span class="muted">Not assigned</span>
+                    }
                 </div>
             </div>
             <div class="info-card">
@@ -178,6 +191,22 @@ else
                     </div>
                 </div>
 
+                <div class="field-group">
+                    <label>Territory</label>
+                    <RadzenDropDown @bind-Value="_edit.TerritoryId"
+                                    Data="@_territoryOptions"
+                                    TextProperty="Name"
+                                    ValueProperty="Id"
+                                    TValue="Guid?"
+                                    AllowClear="true"
+                                    AllowFiltering="true"
+                                    FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive"
+                                    Placeholder="Search territory…"
+                                    class="rz-w-full"
+                                    Style="width:100%" />
+                    <span class="field-hint">Links this account for forecast / quota territory grouping.</span>
+                </div>
+
                 @if (!string.IsNullOrEmpty(_formError))
                 { <div class="alert-error">@_formError</div> }
 
@@ -242,6 +271,7 @@ else
     .field-row  { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
     .field-group { display: flex; flex-direction: column; gap: .35rem; margin-bottom: 1rem; }
     .field-group label { font-size: .75rem; font-weight: 600; color: var(--rz-text-secondary-color); text-transform: uppercase; letter-spacing: .04em; }
+    .field-hint { font-size: .75rem; color: var(--rz-text-secondary-color); }
     .req  { color: #ef4444; }
     .alert-error { background: #fef2f2; border: 1px solid #fecaca; border-radius: 6px; color: #991b1b; font-size: .875rem; padding: .75rem 1rem; margin-bottom: 1rem; }
 </style>
@@ -257,7 +287,12 @@ else
     private IESEnterprise.Web.Services.AccountResponse? _account;
     private List<IESEnterprise.Web.Services.ContactResponse> _contacts = [];
 
-    private EditForm    _edit    = new();
+    private EditForm _edit = new();
+
+    private List<TerritoryOption> _territoryOptions = new();
+    private Guid? _currentTerritoryId;
+    private Guid? _currentAssignmentId;
+    private string? _territoryName;
 
     private static readonly string[] Industries =
     [
@@ -268,7 +303,6 @@ else
 
     protected override async Task OnInitializedAsync()
     {
-        // Ensure CurrentUser is initialized before accessing its properties
         if (CurrentUser is IESEnterprise.Web.Auth.BlazorCurrentUserContext ctx)
             await ctx.InitialiseAsync();
 
@@ -280,9 +314,11 @@ else
         _loading = true;
         try
         {
-            _account = await Api.GetAccountAsync(CurrentUser.TenantId.Value, AccountId);
+            var tenantId = CurrentUser.TenantId.Value;
+            _account = await Api.GetAccountAsync(tenantId, AccountId);
+            _contacts = (await Api.ListContactsByAccountAsync(tenantId, AccountId))?.ToList() ?? [];
 
-            _contacts = (await Api.ListContactsByAccountAsync(CurrentUser.TenantId.Value, AccountId))?.ToList() ?? [];
+            await LoadTerritoryContextAsync(tenantId);
 
             if (_account is not null)
             {
@@ -293,6 +329,7 @@ else
                     Website        = _account.Website,
                     BillingCity    = _account.BillingCity,
                     BillingCountry = _account.BillingCountry,
+                    TerritoryId    = _currentTerritoryId,
                 };
             }
         }
@@ -303,6 +340,72 @@ else
         finally { _loading = false; }
     }
 
+    private async Task LoadTerritoryContextAsync(Guid tenantId)
+    {
+        _currentTerritoryId = null;
+        _currentAssignmentId = null;
+        _territoryName = null;
+        _territoryOptions = new();
+
+        try
+        {
+            var buId = CurrentUser.BusinessUnitId;
+            if (buId == Guid.Empty)
+                return;
+
+            var items = await Api.ListTerritoryItemsAsync(tenantId, buId);
+            _territoryOptions = (items ?? Array.Empty<TerritoryListItem>())
+                .Where(t => t.IsActive && t.Id != Guid.Empty)
+                .Select(t => new TerritoryOption(t.Id, t.Name))
+                .OrderBy(t => t.Name)
+                .ToList();
+
+            foreach (var t in _territoryOptions)
+            {
+                IReadOnlyList<TerritoryAccountAssignmentDto>? assignments = null;
+                try
+                {
+                    assignments = await Api.ListTerritoryAccountAssignmentsAsync(tenantId, t.Id);
+                }
+                catch
+                {
+                    continue;
+                }
+
+                var active = (assignments ?? Array.Empty<TerritoryAccountAssignmentDto>())
+                    .FirstOrDefault(a => a.AccountId == AccountId && a.EffectiveTo is null);
+
+                if (active is not null)
+                {
+                    _currentTerritoryId = t.Id;
+                    _currentAssignmentId = active.Id;
+                    _territoryName = t.Name;
+                    break;
+                }
+            }
+        }
+        catch
+        {
+            // Territory is optional on account load — do not block the page.
+        }
+    }
+
+    private void OpenEdit()
+    {
+        if (_account is null) return;
+        _edit = new EditForm
+        {
+            Name           = _account.Name,
+            Industry       = _account.Industry,
+            Website        = _account.Website,
+            BillingCity    = _account.BillingCity,
+            BillingCountry = _account.BillingCountry,
+            TerritoryId    = _currentTerritoryId,
+        };
+        _formError = string.Empty;
+        _showEdit = true;
+    }
+
     private async Task SaveEdit()
     {
         _formError = string.Empty;
@@ -311,15 +414,20 @@ else
         _saving = true;
         try
         {
-            await Api.UpdateAccountAsync(CurrentUser.TenantId.Value, CurrentUser.BusinessUnitId, AccountId,
+            var tenantId = CurrentUser.TenantId.Value;
+            var buId = CurrentUser.BusinessUnitId;
+
+            await Api.UpdateAccountAsync(tenantId, buId, AccountId,
                 new IESEnterprise.Web.Services.UpdateAccountApiRequest(
-                    TenantId:       CurrentUser.TenantId.Value,
-                    BusinessUnitId: CurrentUser.BusinessUnitId,
+                    TenantId:       tenantId,
+                    BusinessUnitId: buId,
                     Name:           _edit.Name.Trim(),
                     Industry:       _edit.Industry ?? "Unknown",
                     Website:        NullIfEmpty(_edit.Website),
                     BillingCity:    NullIfEmpty(_edit.BillingCity),
                     BillingCountry: NullIfEmpty(_edit.BillingCountry)));
+
+            await SaveTerritoryAssignmentAsync(tenantId);
 
             Notifications.Notify(NotificationSeverity.Success, "Account updated");
             _showEdit = false;
@@ -327,6 +435,34 @@ else
         }
         catch (Exception ex) { _formError = ex.Message; }
         finally { _saving = false; }
+    }
+
+    private async Task SaveTerritoryAssignmentAsync(Guid tenantId)
+    {
+        var selected = _edit.TerritoryId is Guid g && g != Guid.Empty ? g : (Guid?)null;
+
+        // No change
+        if (selected == _currentTerritoryId)
+            return;
+
+        // End current open assignment when changing or clearing
+        if (_currentAssignmentId is Guid assignmentId && assignmentId != Guid.Empty)
+        {
+            await Api.EndTerritoryAccountAssignmentAsync(assignmentId, new EndTerritoryAssignmentRequest(
+                tenantId,
+                DateOnly.FromDateTime(DateTime.UtcNow),
+                CurrentUser.UserId == Guid.Empty ? null : CurrentUser.UserId));
+        }
+
+        // Assign new territory
+        if (selected is Guid newTerritoryId)
+        {
+            await Api.AssignAccountToTerritoryAsync(newTerritoryId, new AssignAccountToTerritoryRequest(
+                tenantId,
+                AccountId,
+                DateOnly.FromDateTime(DateTime.UtcNow),
+                CurrentUser.UserId == Guid.Empty ? null : CurrentUser.UserId));
+        }
     }
 
     private async Task ConfirmDeactivate()
@@ -346,8 +482,6 @@ else
         finally { _saving = false; }
     }
 
-    
-
     private static string? NullIfEmpty(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 
     private sealed class EditForm
@@ -357,6 +491,8 @@ else
         public string? Website;
         public string? BillingCity;
         public string? BillingCountry;
+        public Guid?   TerritoryId;
     }
 
+    private sealed record TerritoryOption(Guid Id, string Name);
 }
