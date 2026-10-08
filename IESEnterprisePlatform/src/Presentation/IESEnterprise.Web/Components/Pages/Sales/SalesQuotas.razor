@@ -50,16 +50,19 @@ else
                 {
                     <RadzenStack Gap="0.25rem" Style="min-width:16rem">
                         <RadzenLabel>Territory</RadzenLabel>
-                        <RadzenDropDown @bind-Value="_selectedTerritoryId"
-                                        Data="@_territories"
+                        <RadzenDropDown TValue="Guid?"
+                                        @bind-Value="_selectedTerritoryId"
+                                        Data="@_territoryOptions"
                                         TextProperty="Name"
                                         ValueProperty="Id"
                                         AllowFiltering="true"
+                                        AllowClear="true"
                                         FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive"
                                         Placeholder="Search territory…"
-                                        Style="width:100%" />
+                                        Style="width:100%"
+                                        Change="@OnTerritoryChanged" />
                     </RadzenStack>
-                    @if (_territories.Count == 0)
+                    @if (_territoryOptions.Count == 0)
                     {
                         <RadzenText TextStyle="TextStyle.Caption" class="rz-color-secondary">
                             No territories for this business unit. Create one under Sales → Territories, or switch BU.
@@ -70,11 +73,13 @@ else
                 {
                     <RadzenStack Gap="0.25rem" Style="min-width:18rem">
                         <RadzenLabel>User</RadzenLabel>
-                        <RadzenDropDown @bind-Value="_selectedUserId"
+                        <RadzenDropDown TValue="Guid?"
+                                        @bind-Value="_selectedUserId"
                                         Data="@_users"
                                         TextProperty="DisplayLabel"
                                         ValueProperty="UserId"
                                         AllowFiltering="true"
+                                        AllowClear="true"
                                         FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive"
                                         Placeholder="Search user by name or email…"
                                         Style="width:100%" />
@@ -134,7 +139,7 @@ else
     private string _currency = "AED";
     private decimal _amount;
 
-    private List<SalesTerritoryDto> _territories = new();
+    private List<TerritoryOption> _territoryOptions = new();
     private List<UserPickerItem> _users = new();
     private List<QuotaRowUi> _rows = new();
 
@@ -150,28 +155,42 @@ else
 
     private async Task OnSubjectTypeChanged()
     {
-        if (_subjectType == "Territory" && _territories.Count == 0)
+        _selectedTerritoryId = null;
+        _selectedUserId = null;
+        if (_subjectType == "Territory" && _territoryOptions.Count == 0)
             await LoadTerritoriesAsync();
         if (_subjectType == "User" && _users.Count == 0)
             await LoadUsersAsync();
+    }
+
+    private void OnTerritoryChanged(object? args)
+    {
+        // Force selection when Radzen passes the value (guards bind freeze on Guid?).
+        if (args is Guid g)
+            _selectedTerritoryId = g;
+        else if (args is null)
+            _selectedTerritoryId = null;
     }
 
     private async Task LoadTerritoriesAsync()
     {
         if (BusinessUnitId == Guid.Empty)
         {
-            _territories = new();
+            _territoryOptions = new();
             return;
         }
         try
         {
             var list = await Api.ListTerritoriesAsync(TenantId, BusinessUnitId);
-            _territories = (list ?? Array.Empty<SalesTerritoryDto>()).ToList();
+            _territoryOptions = (list ?? Array.Empty<SalesTerritoryDto>())
+                .Select(t => new TerritoryOption { Id = t.Id, Name = t.Name })
+                .OrderBy(t => t.Name)
+                .ToList();
         }
         catch (Exception ex)
         {
             Notifications.Notify(NotificationSeverity.Warning, "Territories", ex.Message);
-            _territories = new();
+            _territoryOptions = new();
         }
     }
 
@@ -182,11 +201,13 @@ else
             var page = await Api.ListUsersAsync(TenantId, isActiveFilter: true, searchTerm: null, page: 1, pageSize: 200);
             var items = page?.Items ?? Array.Empty<UserSummaryDto>();
             _users = items
-                .Select(u => new UserPickerItem(
-                    u.UserId,
-                    string.IsNullOrWhiteSpace(u.FullName)
+                .Select(u => new UserPickerItem
+                {
+                    UserId = u.UserId,
+                    DisplayLabel = string.IsNullOrWhiteSpace(u.FullName)
                         ? u.Email
-                        : $"{u.FullName} ({u.Email})"))
+                        : $"{u.FullName} ({u.Email})"
+                })
                 .OrderBy(u => u.DisplayLabel)
                 .ToList();
         }
@@ -227,7 +248,7 @@ else
     {
         if (string.Equals(subjectType, "Territory", StringComparison.OrdinalIgnoreCase))
         {
-            var t = _territories.FirstOrDefault(x => x.Id == subjectId);
+            var t = _territoryOptions.FirstOrDefault(x => x.Id == subjectId);
             if (t is not null) return t.Name;
         }
         else if (string.Equals(subjectType, "User", StringComparison.OrdinalIgnoreCase))
@@ -284,7 +305,17 @@ else
         finally { _busy = false; }
     }
 
-    private sealed record UserPickerItem(Guid UserId, string DisplayLabel);
+    private sealed class TerritoryOption
+    {
+        public Guid Id { get; set; }
+        public string Name { get; set; } = "";
+    }
+
+    private sealed class UserPickerItem
+    {
+        public Guid UserId { get; set; }
+        public string DisplayLabel { get; set; } = "";
+    }
 
     private sealed class QuotaRowUi
     {
