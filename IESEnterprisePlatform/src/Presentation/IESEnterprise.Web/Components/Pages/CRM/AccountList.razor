@@ -12,7 +12,6 @@
 
 <div class="page-shell">
 
-    @* ── Header ──────────────────────────────────────────────────────────── *@
     <div class="page-header">
         <div>
             <h1 class="page-title">Accounts</h1>
@@ -22,12 +21,11 @@
                       Click="@(() => _showImport = true)" />
         <RadzenButton Text="New Account" Icon="add"
                       ButtonStyle="ButtonStyle.Primary"
-                      Click="@(() => _showCreate = true)" />
+                      Click="@OpenCreate" />
         <RadzenButton Text="Find Duplicates" Icon="find_replace" ButtonStyle="ButtonStyle.Light"
                       Click="@(() => Nav.NavigateTo("/crm/duplicates/accounts"))" />
     </div>
 
-    @* ── Filters ──────────────────────────────────────────────────────────── *@
     <div class="filter-bar">
         <RadzenTextBox @bind-Value="_search"
                        Placeholder="Search accounts…"
@@ -51,7 +49,6 @@
                      BadgeStyle="BadgeStyle.Light" />
     </div>
 
-    @* ── Grid ─────────────────────────────────────────────────────────────── *@
     @if (_loading)
     {
         <div class="loading-state">
@@ -131,7 +128,6 @@
 
 </div>
 
-@* ── Create Account Modal ────────────────────────────────────────────────── *@
 @if (_showCreate)
 {
     <div class="modal-overlay" @onclick="@(() => { _showCreate = false; _formError = string.Empty; })">
@@ -186,6 +182,22 @@
                     <RadzenTextBox @bind-Value="_form.Website" Placeholder="https://company.com" class="rz-w-full" />
                 </div>
 
+                <div class="field-group">
+                    <label>Territory</label>
+                    <RadzenDropDown @bind-Value="_form.TerritoryId"
+                                    Data="@_territoryOptions"
+                                    TextProperty="Name"
+                                    ValueProperty="Id"
+                                    TValue="Guid?"
+                                    AllowClear="true"
+                                    AllowFiltering="true"
+                                    FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive"
+                                    Placeholder="Search territory…"
+                                    class="rz-w-full"
+                                    Style="width:100%" />
+                    <span class="field-hint">Optional — used for forecast / quota territory grouping.</span>
+                </div>
+
                 @if (!string.IsNullOrEmpty(_formError))
                 { <div class="alert-error">@_formError</div> }
 
@@ -208,7 +220,7 @@
 
 <style>
     .page-shell { max-width: 1200px; margin: 0 auto; }
-    .page-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 1.5rem; }
+    .page-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 1.5rem; gap: .5rem; flex-wrap: wrap; }
     .page-title  { font-size: 1.5rem; font-weight: 700; color: var(--rz-text-color); margin: 0 0 .2rem; }
     .page-sub    { color: var(--rz-text-secondary-color); font-size: .875rem; margin: 0; }
 
@@ -241,12 +253,12 @@
     .field-row      { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
     .field-group    { display: flex; flex-direction: column; gap: .35rem; margin-bottom: 1rem; }
     .field-group label { font-size: .75rem; font-weight: 600; color: var(--rz-text-secondary-color); text-transform: uppercase; letter-spacing: .04em; }
+    .field-hint { font-size: .75rem; color: var(--rz-text-secondary-color); }
     .req   { color: #ef4444; }
     .alert-error { background: #fef2f2; border: 1px solid #fecaca; border-radius: 6px; color: #991b1b; font-size: .875rem; padding: .75rem 1rem; margin-bottom: 1rem; }
 </style>
 
 @code {
-    // Cascaded from MainLayout — fires OnParametersSetAsync when BU switches.
     [CascadingParameter(Name = "ActiveBusinessUnitId")]
     private Guid ActiveBusinessUnitId { get; set; }
 
@@ -263,13 +275,14 @@
 
     private List<IESEnterprise.Web.Services.AccountResponse> _all      = [];
     private List<IESEnterprise.Web.Services.AccountResponse> _filtered = [];
+    private List<TerritoryOption> _territoryOptions = [];
 
     private CreateForm _form = new();
 
     private static readonly string[] AccountTypes = ["Prospect", "Customer", "Partner", "Vendor"];
     private static readonly string[] Industries   =
     [
-        "Aviation", "Energy", "Education","Finance", "Healthcare", "Hospitality", "HORECA",  
+        "Aviation", "Energy", "Education","Finance", "Healthcare", "Hospitality", "HORECA",
         "Logistics","Manufacturing", "Professional", "Retail", "RealEstate",
         "Technology", "Unknown",
     ];
@@ -297,9 +310,35 @@
                 ActiveBusinessUnitId);
             _all = result?.ToList() ?? [];
             ApplyFilter();
+            await LoadTerritoriesAsync();
         }
         catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message); }
         finally { _loading = false; }
+    }
+
+    private async Task LoadTerritoriesAsync()
+    {
+        _territoryOptions = [];
+        try
+        {
+            if (ActiveBusinessUnitId == Guid.Empty) return;
+            var items = await Api.ListTerritoryItemsAsync(UserContext.TenantId.Value, ActiveBusinessUnitId);
+            _territoryOptions = (items ?? Array.Empty<TerritoryListItem>())
+                .Where(t => t.IsActive && t.Id != Guid.Empty)
+                .Select(t => new TerritoryOption(t.Id, t.Name))
+                .OrderBy(t => t.Name)
+                .ToList();
+        }
+        catch { /* optional */ }
+    }
+
+    private async Task OpenCreate()
+    {
+        _form = new();
+        _formError = string.Empty;
+        if (_territoryOptions.Count == 0)
+            await LoadTerritoriesAsync();
+        _showCreate = true;
     }
 
     private void OnSearch(ChangeEventArgs e)
@@ -337,7 +376,7 @@
         _saving = true;
         try
         {
-            await Api.CreateAccountAsync(new IESEnterprise.Web.Services.CreateAccountApiRequest(
+            var accountId = await Api.CreateAccountAsync(new IESEnterprise.Web.Services.CreateAccountApiRequest(
                 TenantId:       UserContext.TenantId.Value,
                 BusinessUnitId: ActiveBusinessUnitId,
                 Name:           _form.Name.Trim(),
@@ -348,6 +387,23 @@
                 Phone:          NullIfEmpty(_form.Phone),
                 BillingCity:    NullIfEmpty(_form.BillingCity),
                 BillingCountry: NullIfEmpty(_form.BillingCountry)));
+
+            if (_form.TerritoryId is Guid tid && tid != Guid.Empty && accountId != Guid.Empty)
+            {
+                try
+                {
+                    await Api.AssignAccountToTerritoryAsync(tid, new AssignAccountToTerritoryRequest(
+                        UserContext.TenantId.Value,
+                        accountId,
+                        DateOnly.FromDateTime(DateTime.UtcNow),
+                        UserContext.UserId == Guid.Empty ? null : UserContext.UserId));
+                }
+                catch (Exception tex)
+                {
+                    Notifications.Notify(NotificationSeverity.Warning, "Account created",
+                        $"Territory link failed: {tex.Message}. You can assign it on Account detail.");
+                }
+            }
 
             Notifications.Notify(NotificationSeverity.Success, "Account created", _form.Name);
             _showCreate = false;
@@ -370,5 +426,8 @@
         public string? Website;
         public string? BillingCity;
         public string? BillingCountry;
+        public Guid?   TerritoryId;
     }
+
+    private sealed record TerritoryOption(Guid Id, string Name);
 }
