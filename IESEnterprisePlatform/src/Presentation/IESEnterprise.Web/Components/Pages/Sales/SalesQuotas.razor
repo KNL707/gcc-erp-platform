@@ -171,17 +171,6 @@ else
             _selectedTerritoryId = null;
     }
 
-    private static Guid ResolveTerritoryId(SalesTerritoryDto t)
-    {
-        var tidProp = t.GetType().GetProperty("TerritoryId");
-        if (tidProp?.GetValue(t) is Guid tid && tid != Guid.Empty)
-            return tid;
-        var idProp = t.GetType().GetProperty("Id");
-        if (idProp?.GetValue(t) is Guid id && id != Guid.Empty)
-            return id;
-        return Guid.Empty;
-    }
-
     private async Task LoadTerritoriesAsync()
     {
         if (BusinessUnitId == Guid.Empty)
@@ -191,10 +180,10 @@ else
         }
         try
         {
-            var list = await Api.ListTerritoriesAsync(TenantId, BusinessUnitId);
-            _territoryOptions = (list ?? Array.Empty<SalesTerritoryDto>())
-                .Select(t => new TerritoryOption { Id = ResolveTerritoryId(t), Name = t.Name })
+            var list = await Api.ListTerritoryItemsAsync(TenantId, BusinessUnitId);
+            _territoryOptions = (list ?? Array.Empty<TerritoryListItem>())
                 .Where(t => t.Id != Guid.Empty)
+                .Select(t => new TerritoryOption { Id = t.Id, Name = t.Name })
                 .OrderBy(t => t.Name)
                 .ToList();
         }
