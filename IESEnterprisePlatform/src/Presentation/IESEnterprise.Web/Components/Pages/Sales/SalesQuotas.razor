@@ -165,11 +165,21 @@ else
 
     private void OnTerritoryChanged(object? args)
     {
-        // Force selection when Radzen passes the value (guards bind freeze on Guid?).
         if (args is Guid g)
             _selectedTerritoryId = g;
         else if (args is null)
             _selectedTerritoryId = null;
+    }
+
+    private static Guid ResolveTerritoryId(SalesTerritoryDto t)
+    {
+        var tidProp = t.GetType().GetProperty("TerritoryId");
+        if (tidProp?.GetValue(t) is Guid tid && tid != Guid.Empty)
+            return tid;
+        var idProp = t.GetType().GetProperty("Id");
+        if (idProp?.GetValue(t) is Guid id && id != Guid.Empty)
+            return id;
+        return Guid.Empty;
     }
 
     private async Task LoadTerritoriesAsync()
@@ -183,7 +193,8 @@ else
         {
             var list = await Api.ListTerritoriesAsync(TenantId, BusinessUnitId);
             _territoryOptions = (list ?? Array.Empty<SalesTerritoryDto>())
-                .Select(t => new TerritoryOption { Id = t.Id, Name = t.Name })
+                .Select(t => new TerritoryOption { Id = ResolveTerritoryId(t), Name = t.Name })
+                .Where(t => t.Id != Guid.Empty)
                 .OrderBy(t => t.Name)
                 .ToList();
         }
