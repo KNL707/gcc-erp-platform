@@ -75,12 +75,15 @@ public sealed record OpenPipelineLineDto(
     Guid BusinessUnitId);
 
 // ── FC-7 GetForecastSummary ──────────────────────────────────────────────────
+// GroupBy:
+//   BusinessUnit     — legacy BU roll-up
+//   TerritoryOrUser  — Territory when stamped; else User (default for team view)
 
 [Permission("Forecast:Read")]
 public sealed record GetForecastSummaryQuery(
     Guid TenantId,
     Guid PeriodId,
-    string GroupBy = "BusinessUnit") : IQuery<ForecastSummaryDto>;
+    string GroupBy = "TerritoryOrUser") : IQuery<ForecastSummaryDto>;
 
 internal sealed class GetForecastSummaryHandler(
     SalesDbContext db,
@@ -94,6 +97,10 @@ internal sealed class GetForecastSummaryHandler(
         var period = await periodRepository.FindByIdAsync(
             tenantId, new ForecastPeriodId(query.PeriodId), ct);
 
+        var groupBy = string.IsNullOrWhiteSpace(query.GroupBy)
+            ? "TerritoryOrUser"
+            : query.GroupBy.Trim();
+
         var submissions = await db.Database
             .SqlQuery<SubmissionRawRow>($"""
                 SELECT
@@ -101,7 +108,8 @@ internal sealed class GetForecastSummaryHandler(
                     BusinessUnitId,
                     PeriodId,
                     Status,
-                    SubmittedAt
+                    SubmittedAt,
+                    SubmittedByUserId
                 FROM [sales].[ForecastSubmissions]
                 WHERE TenantId = {query.TenantId}
                   AND PeriodId = {query.PeriodId}
@@ -110,6 +118,7 @@ internal sealed class GetForecastSummaryHandler(
             .ToListAsync(ct);
 
         var submissionIds = submissions.Select(s => s.Id).ToList();
+        var bySubmission = submissions.ToDictionary(s => s.Id);
 
         List<LineRawRow> lines;
         if (submissionIds.Count == 0)
@@ -134,7 +143,8 @@ internal sealed class GetForecastSummaryHandler(
                             CurrencyAtSubmit,
                             ReportingAmountAtSubmit,
                             ExpectedCloseDateAtSubmit,
-                            TerritoryIdAtSubmit
+                            TerritoryIdAtSubmit,
+                            OwnerUserIdAtSubmit
                         FROM [sales].[ForecastLines]
                         WHERE TenantId = {query.TenantId}
                           AND SubmissionId = {sid}
@@ -153,56 +163,166 @@ internal sealed class GetForecastSummaryHandler(
                 l.ReportingAmountAtSubmit is null
                 && (l.ValueAtSubmit is null || l.ValueAtSubmit == 0)));
 
-        var byBu = submissions.ToDictionary(s => s.Id, s => s.BusinessUnitId);
-        var groups = new List<ForecastGroupSummaryDto>();
-
-        foreach (var buGroup in lines.GroupBy(l => byBu.GetValueOrDefault(l.SubmissionId)))
+        // Territory names for labels
+        var territoryNames = new Dictionary<Guid, string>();
+        var territoryIds = lines
+            .Where(l => l.TerritoryIdAtSubmit is Guid)
+            .Select(l => l.TerritoryIdAtSubmit!.Value)
+            .Distinct()
+            .ToList();
+        if (territoryIds.Count > 0)
         {
-            var buId = buGroup.Key;
-
-            decimal SumCat(string category) =>
-                buGroup.Where(l => EffectiveCategory(l) == category)
-                    .Sum(l => EffectiveAmount(l));
-
-            var commit = SumCat("Commit");
-            var best = SumCat("BestCase");
-            var pipeline = SumCat("Pipeline");
-            var weighted = buGroup.Sum(l =>
-            {
-                var amt = EffectiveAmount(l);
-                var p = (l.ProbabilityAtSubmit ?? 0m) / 100m;
-                return amt * p;
-            });
-
-            decimal? quota = null;
-            if (period is not null)
-            {
-                var q = await quotaRepository.FindAsync(
-                    tenantId,
-                    QuotaSubjectType.Territory,
-                    buId,
-                    period.PeriodType,
-                    period.Start,
-                    ct);
-                _ = q;
-            }
-
-            groups.Add(new ForecastGroupSummaryDto(
-                GroupKey: buId.ToString(),
-                // Web replaces with BU name when ListBusinessUnitsForTenantAsync is available
-                GroupLabel: buId.ToString(),
-                Closed: null,
-                Commit: commit,
-                BestCase: best,
-                Pipeline: pipeline,
-                WeightedPipeline: weighted,
-                Quota: quota,
-                AttainmentPercent: null,
-                Coverage: null,
-                Currency: buGroup.Select(l => l.CurrencyAtSubmit).FirstOrDefault(c => c is not null)));
+            var terrRows = await db.Database
+                .SqlQuery<TerritoryNameRow>($"""
+                    SELECT Id, Name
+                    FROM [sales].[SalesTerritories]
+                    WHERE TenantId = {query.TenantId}
+                    """)
+                .ToListAsync(ct);
+            foreach (var t in terrRows)
+                territoryNames[t.Id] = t.Name;
         }
 
-        return new ForecastSummaryDto(query.PeriodId, query.GroupBy, groups, dq);
+        var groups = new List<ForecastGroupSummaryDto>();
+
+        if (string.Equals(groupBy, "BusinessUnit", StringComparison.OrdinalIgnoreCase))
+        {
+            foreach (var buGroup in lines.GroupBy(l =>
+                         bySubmission.TryGetValue(l.SubmissionId, out var s) ? s.BusinessUnitId : Guid.Empty))
+            {
+                groups.Add(BuildGroup(
+                    GroupKey: $"bu:{buGroup.Key}",
+                    GroupLabel: buGroup.Key == Guid.Empty ? "Unknown BU" : buGroup.Key.ToString(),
+                    lines: buGroup,
+                    period: period,
+                    tenantId: tenantId,
+                    quotaSubjectType: null,
+                    quotaSubjectId: null,
+                    quotaRepository: quotaRepository,
+                    ct: ct));
+            }
+        }
+        else
+        {
+            // Territory if stamped; else User (owner or submitter)
+            foreach (var g in lines.GroupBy(l => ResolveTerritoryOrUserKey(l, bySubmission)))
+            {
+                var (kind, id) = g.Key;
+                string label;
+                if (kind == "Territory")
+                {
+                    label = territoryNames.TryGetValue(id, out var n) && !string.IsNullOrWhiteSpace(n)
+                        ? $"Territory · {n}"
+                        : $"Territory · {id.ToString()[..8]}…";
+                }
+                else
+                {
+                    label = $"User · {id.ToString()[..8]}…";
+                }
+
+                QuotaSubjectType? qType = kind == "Territory"
+                    ? QuotaSubjectType.Territory
+                    : QuotaSubjectType.User;
+
+                groups.Add(BuildGroup(
+                    GroupKey: $"{kind.ToLowerInvariant()}:{id}",
+                    GroupLabel: label,
+                    lines: g,
+                    period: period,
+                    tenantId: tenantId,
+                    quotaSubjectType: qType,
+                    quotaSubjectId: id,
+                    quotaRepository: quotaRepository,
+                    ct: ct));
+            }
+        }
+
+        // Await any quota lookups that BuildGroup started synchronously — BuildGroup is async
+        var materialized = new List<ForecastGroupSummaryDto>();
+        foreach (var task in groups)
+            materialized.Add(await task);
+
+        materialized = materialized
+            .OrderBy(g => g.GroupLabel)
+            .ToList();
+
+        return new ForecastSummaryDto(query.PeriodId, groupBy, materialized, dq);
+    }
+
+    private static (string Kind, Guid Id) ResolveTerritoryOrUserKey(
+        LineRawRow l,
+        Dictionary<Guid, SubmissionRawRow> bySubmission)
+    {
+        if (l.TerritoryIdAtSubmit is Guid tid && tid != Guid.Empty)
+            return ("Territory", tid);
+
+        if (l.OwnerUserIdAtSubmit is Guid oid && oid != Guid.Empty)
+            return ("User", oid);
+
+        if (bySubmission.TryGetValue(l.SubmissionId, out var s) && s.SubmittedByUserId != Guid.Empty)
+            return ("User", s.SubmittedByUserId);
+
+        return ("User", Guid.Empty);
+    }
+
+    private static async Task<ForecastGroupSummaryDto> BuildGroup(
+        string GroupKey,
+        string GroupLabel,
+        IEnumerable<LineRawRow> lines,
+        ForecastPeriod? period,
+        TenantId tenantId,
+        QuotaSubjectType? quotaSubjectType,
+        Guid? quotaSubjectId,
+        ISalesQuotaRepository quotaRepository,
+        CancellationToken ct)
+    {
+        var list = lines.ToList();
+
+        decimal SumCat(string category) =>
+            list.Where(l => EffectiveCategory(l) == category)
+                .Sum(l => EffectiveAmount(l));
+
+        var commit = SumCat("Commit");
+        var best = SumCat("BestCase");
+        var pipeline = SumCat("Pipeline");
+        var weighted = list.Sum(l =>
+        {
+            var amt = EffectiveAmount(l);
+            var p = (l.ProbabilityAtSubmit ?? 0m) / 100m;
+            return amt * p;
+        });
+
+        decimal? quota = null;
+        decimal? attain = null;
+        if (period is not null && quotaSubjectType is not null && quotaSubjectId is Guid sid && sid != Guid.Empty)
+        {
+            var q = await quotaRepository.FindAsync(
+                tenantId,
+                quotaSubjectType.Value,
+                sid,
+                period.PeriodType,
+                period.Start,
+                ct);
+            if (q is not null)
+            {
+                quota = q.Amount;
+                if (q.Amount > 0)
+                    attain = Math.Round(commit / q.Amount * 100m, 1);
+            }
+        }
+
+        return new ForecastGroupSummaryDto(
+            GroupKey: GroupKey,
+            GroupLabel: GroupLabel,
+            Closed: null,
+            Commit: commit,
+            BestCase: best,
+            Pipeline: pipeline,
+            WeightedPipeline: weighted,
+            Quota: quota,
+            AttainmentPercent: attain,
+            Coverage: null,
+            Currency: list.Select(l => l.CurrencyAtSubmit).FirstOrDefault(c => c is not null));
     }
 
     private static string EffectiveCategory(LineRawRow l) =>
@@ -220,6 +340,7 @@ internal sealed class GetForecastSummaryHandler(
         public Guid PeriodId { get; set; }
         public string Status { get; set; } = null!;
         public DateTimeOffset? SubmittedAt { get; set; }
+        public Guid SubmittedByUserId { get; set; }
     }
 
     private sealed class LineRawRow
@@ -235,11 +356,17 @@ internal sealed class GetForecastSummaryHandler(
         public decimal? ReportingAmountAtSubmit { get; set; }
         public DateTimeOffset? ExpectedCloseDateAtSubmit { get; set; }
         public Guid? TerritoryIdAtSubmit { get; set; }
+        public Guid? OwnerUserIdAtSubmit { get; set; }
+    }
+
+    private sealed class TerritoryNameRow
+    {
+        public Guid Id { get; set; }
+        public string Name { get; set; } = "";
     }
 }
 
 // ── FC-7 GetForecastDetail ───────────────────────────────────────────────────
-// Resolves OpportunityName / AccountName from live pipeline projection (SqlQuery).
 
 [Permission("Forecast:Read")]
 public sealed record GetForecastDetailQuery(
