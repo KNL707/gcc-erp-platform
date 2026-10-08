@@ -64,7 +64,6 @@ internal sealed class CreateOrGetDraftSubmissionHandler(
 
         period.EnsureOpenForWrite();
 
-        // Unique index: Tenant+BU+Period+User — always reuse existing row (any status).
         var existing = await submissionRepository.FindByKeyAsync(
             tenantId, command.BusinessUnitId, command.PeriodId, command.SubmittedByUserId, ct);
 
@@ -141,7 +140,6 @@ internal sealed class SetForecastLineCategoryHandler(
             command.TenantId, command.SubmissionId, command.OpportunityId, ct)
             ?? throw new SalesDomainException("Forecast line was not found.");
 
-        // After reopen, clear snapshot flag so SetCategory is allowed
         if (line.IsSnapshot && submission.Status == ForecastSubmissionStatus.Reopened)
             line.ClearSnapshotFlag();
 
@@ -190,13 +188,18 @@ internal sealed class SubmitForecastHandler(
         var reportingCode = reporting?.CurrencyCode;
         var rates = await rateRepository.ListSnapshotsAsOfAsync(tenantId, asOf, ct);
 
+        // Pipeline snapshot + owner + account for territory resolution
         var pipelineRows = await db.Database
             .SqlQuery<PipelineSnapRow>($"""
                 SELECT
                     OpportunityId,
+                    AccountId,
                     CurrentStage,
                     ProbabilityPercent,
-                    EstimatedValue
+                    EstimatedValue,
+                    Currency,
+                    ExpectedCloseDate,
+                    OwnerUserId
                 FROM [sales].[SalesPipelineEntries]
                 WHERE TenantId = {command.TenantId}
                   AND IsWon  = 0
@@ -206,7 +209,22 @@ internal sealed class SubmitForecastHandler(
 
         var byOpp = pipelineRows.ToDictionary(r => r.OpportunityId);
 
-        var noCloseDateCount = lines.Count;
+        // Active territory assignment by account (as-of today)
+        var territoryRows = await db.Database
+            .SqlQuery<TerritoryAssignRow>($"""
+                SELECT AccountId, TerritoryId
+                FROM [sales].[TerritoryAccountAssignments]
+                WHERE TenantId = {command.TenantId}
+                  AND EffectiveFrom <= {asOf}
+                  AND (EffectiveTo IS NULL OR EffectiveTo >= {asOf})
+                """)
+            .ToListAsync(ct);
+
+        var territoryByAccount = territoryRows
+            .GroupBy(r => r.AccountId)
+            .ToDictionary(g => g.Key, g => g.First().TerritoryId);
+
+        var noCloseDateCount = 0;
 
         foreach (var line in lines)
         {
@@ -216,18 +234,18 @@ internal sealed class SubmitForecastHandler(
             decimal? reportingAmount = null;
             decimal? fxRate = null;
             DateOnly? fxDate = null;
-            string? currency = reportingCode;
+            string? currency = entry?.Currency ?? reportingCode;
 
             if (value is decimal val)
             {
                 reportingAmount = val;
                 fxRate = 1m;
 
-                if (reportingCode is not null)
+                if (reportingCode is not null && currency is not null)
                 {
                     try
                     {
-                        var conv = currencyConverter.Convert(val, reportingCode, reportingCode, asOf, rates);
+                        var conv = currencyConverter.Convert(val, currency, reportingCode, asOf, rates);
                         reportingAmount = conv.ConvertedAmount;
                         fxRate = conv.RateUsed;
                         fxDate = conv.RateDate;
@@ -235,10 +253,25 @@ internal sealed class SubmitForecastHandler(
                     }
                     catch
                     {
-                        // keep fallback
+                        // keep fallback amount
                     }
                 }
             }
+
+            Guid? territoryId = null;
+            if (entry is not null && entry.AccountId != Guid.Empty
+                && territoryByAccount.TryGetValue(entry.AccountId, out var tid))
+            {
+                territoryId = tid;
+            }
+
+            // Owner from pipeline; else submitter (user is always BU-linked)
+            var ownerUserId = entry?.OwnerUserId is Guid o && o != Guid.Empty
+                ? o
+                : submission.SubmittedByUserId;
+
+            if (entry?.ExpectedCloseDate is null)
+                noCloseDateCount++;
 
             line.CaptureSnapshot(
                 stage: entry?.CurrentStage,
@@ -248,9 +281,9 @@ internal sealed class SubmitForecastHandler(
                 reportingAmount: reportingAmount,
                 fxRateUsed: fxRate,
                 fxRateDate: fxDate,
-                territoryId: null,
-                ownerUserId: null,
-                expectedCloseDate: null);
+                territoryId: territoryId,
+                ownerUserId: ownerUserId,
+                expectedCloseDate: entry?.ExpectedCloseDate);
 
             await lineRepository.UpdateAsync(line, ct);
         }
@@ -263,9 +296,19 @@ internal sealed class SubmitForecastHandler(
     private sealed class PipelineSnapRow
     {
         public Guid OpportunityId { get; set; }
+        public Guid AccountId { get; set; }
         public string? CurrentStage { get; set; }
         public decimal? ProbabilityPercent { get; set; }
         public decimal? EstimatedValue { get; set; }
+        public string? Currency { get; set; }
+        public DateTimeOffset? ExpectedCloseDate { get; set; }
+        public Guid? OwnerUserId { get; set; }
+    }
+
+    private sealed class TerritoryAssignRow
+    {
+        public Guid AccountId { get; set; }
+        public Guid TerritoryId { get; set; }
     }
 }
 
@@ -337,7 +380,6 @@ internal sealed class ReopenForecastHandler(
         submission.Reopen();
         await submissionRepository.UpdateAsync(submission, ct);
 
-        // Allow category edits after reopen
         var lines = await lineRepository.ListBySubmissionAsync(command.TenantId, command.SubmissionId, ct);
         foreach (var line in lines)
         {
