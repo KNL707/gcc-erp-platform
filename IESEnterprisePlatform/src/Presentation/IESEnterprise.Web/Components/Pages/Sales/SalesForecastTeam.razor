@@ -23,7 +23,7 @@ else
             <RadzenStack Gap="0.25rem">
                 <RadzenText TextStyle="TextStyle.H4" class="rz-m-0">Team forecast</RadzenText>
                 <RadzenText TextStyle="TextStyle.Body2" class="rz-color-secondary rz-m-0">
-                    Submitted snapshot by business unit. Use Detail to review deals by name and override category when needed.
+                    Groups by territory when assigned; otherwise by user. Expand a row to see submitted opportunities.
                 </RadzenText>
             </RadzenStack>
             <RadzenButton Text="My forecast" Icon="person" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
@@ -45,31 +45,31 @@ else
             </RadzenStack>
         </RadzenCard>
 
-        @if (_groups.Count > 0)
+        @if (_groupRows.Count > 0)
         {
             <RadzenRow Gap="0.75rem">
                 <RadzenColumn Size="12" SizeMD="3">
                     <RadzenCard class="rz-text-align-center">
                         <RadzenText TextStyle="TextStyle.Caption" class="rz-color-secondary">Commit</RadzenText>
-                        <RadzenText TextStyle="TextStyle.H5" class="rz-m-0">@FormatMoney(_groups.Sum(g => g.Commit ?? 0))</RadzenText>
+                        <RadzenText TextStyle="TextStyle.H5" class="rz-m-0">@FormatMoney(_groupRows.Sum(g => g.Commit ?? 0))</RadzenText>
                     </RadzenCard>
                 </RadzenColumn>
                 <RadzenColumn Size="12" SizeMD="3">
                     <RadzenCard class="rz-text-align-center">
                         <RadzenText TextStyle="TextStyle.Caption" class="rz-color-secondary">Best case</RadzenText>
-                        <RadzenText TextStyle="TextStyle.H5" class="rz-m-0">@FormatMoney(_groups.Sum(g => g.BestCase ?? 0))</RadzenText>
+                        <RadzenText TextStyle="TextStyle.H5" class="rz-m-0">@FormatMoney(_groupRows.Sum(g => g.BestCase ?? 0))</RadzenText>
                     </RadzenCard>
                 </RadzenColumn>
                 <RadzenColumn Size="12" SizeMD="3">
                     <RadzenCard class="rz-text-align-center">
                         <RadzenText TextStyle="TextStyle.Caption" class="rz-color-secondary">Pipeline</RadzenText>
-                        <RadzenText TextStyle="TextStyle.H5" class="rz-m-0">@FormatMoney(_groups.Sum(g => g.Pipeline ?? 0))</RadzenText>
+                        <RadzenText TextStyle="TextStyle.H5" class="rz-m-0">@FormatMoney(_groupRows.Sum(g => g.Pipeline ?? 0))</RadzenText>
                     </RadzenCard>
                 </RadzenColumn>
                 <RadzenColumn Size="12" SizeMD="3">
                     <RadzenCard class="rz-text-align-center">
                         <RadzenText TextStyle="TextStyle.Caption" class="rz-color-secondary">Weighted</RadzenText>
-                        <RadzenText TextStyle="TextStyle.H5" class="rz-m-0">@FormatMoney(_groups.Sum(g => g.WeightedPipeline ?? 0))</RadzenText>
+                        <RadzenText TextStyle="TextStyle.H5" class="rz-m-0">@FormatMoney(_groupRows.Sum(g => g.Weighted ?? 0))</RadzenText>
                     </RadzenCard>
                 </RadzenColumn>
             </RadzenRow>
@@ -97,10 +97,75 @@ else
         }
         else
         {
+            <RadzenText TextStyle="TextStyle.Subtitle1">By territory / user</RadzenText>
+            <RadzenText TextStyle="TextStyle.Caption" class="rz-color-secondary rz-mb-2">
+                Expand a group to review submitted opportunities (same pattern as submission history).
+            </RadzenText>
+
             <RadzenDataGrid Data="@_groupRows" TItem="GroupRow"
-                            AllowSorting="true" AllowFiltering="true" FilterMode="FilterMode.Advanced" AllowPaging="true" PageSize="10" PageSizeOptions="@_pageSizes" ShowPagingSummary="true" PagingSummaryFormat="Page {0} of {1} ({2} items)" PagerHorizontalAlign="HorizontalAlign.Justify" AllowColumnResize="true">
+                            AllowSorting="true" AllowFiltering="true" FilterMode="FilterMode.Advanced"
+                            AllowPaging="true" PageSize="10" PageSizeOptions="@_pageSizes"
+                            ShowPagingSummary="true"
+                            PagingSummaryFormat="Page {0} of {1} ({2} items)"
+                            PagerHorizontalAlign="HorizontalAlign.Justify"
+                            AllowColumnResize="true"
+                            ExpandMode="DataGridExpandMode.Single"
+                            RowExpand="@OnGroupRowExpand">
+                <Template Context="g">
+                    @if (_groupLinesLoading == g.GroupKey || !_groupLines.ContainsKey(g.GroupKey))
+                    {
+                        <RadzenStack class="rz-p-4" AlignItems="AlignItems.Center">
+                            <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate" Size="ProgressBarCircularSize.Small" />
+                        </RadzenStack>
+                    }
+                    else
+                    {
+                        var lines = _groupLines[g.GroupKey];
+                        <RadzenStack Gap="0.75rem" class="rz-p-3">
+                            <RadzenText TextStyle="TextStyle.Caption" class="rz-color-secondary rz-m-0">
+                                @lines.Count opportunities · value total @FormatMoney(lines.Sum(DisplayAmount))
+                            </RadzenText>
+                            <RadzenDataGrid Data="@lines" TItem="ForecastLineDetailDto"
+                                            AllowSorting="true" AllowFiltering="true" FilterMode="FilterMode.Advanced"
+                                            AllowPaging="true" PageSize="10" PagerHorizontalAlign="HorizontalAlign.Center">
+                                <Columns>
+                                    <RadzenDataGridColumn TItem="ForecastLineDetailDto" Property="OpportunityName" Title="Opportunity" MinWidth="16rem">
+                                        <Template Context="line">
+                                            <RadzenStack Gap="0">
+                                                <RadzenText TextStyle="TextStyle.Body2" class="rz-mb-0">@OpportunityLabel(line)</RadzenText>
+                                                @if (!string.IsNullOrWhiteSpace(line.AccountName))
+                                                {
+                                                    <RadzenText TextStyle="TextStyle.Caption" class="rz-color-secondary rz-mb-0">@line.AccountName</RadzenText>
+                                                }
+                                            </RadzenStack>
+                                        </Template>
+                                    </RadzenDataGridColumn>
+                                    <RadzenDataGridColumn TItem="ForecastLineDetailDto" Property="StageAtSubmit" Title="Stage" Width="10rem">
+                                        <Template Context="line">@StageLabel(line.StageAtSubmit)</Template>
+                                    </RadzenDataGridColumn>
+                                    <RadzenDataGridColumn TItem="ForecastLineDetailDto" Title="Category" Width="11rem" Sortable="false" Filterable="false">
+                                        <Template Context="line">
+                                            @(line.ManagerCategoryOverride ?? line.Category)
+                                        </Template>
+                                    </RadzenDataGridColumn>
+                                    <RadzenDataGridColumn TItem="ForecastLineDetailDto" Property="ProbabilityAtSubmit" Title="Prob %" Width="8rem" TextAlign="TextAlign.Right">
+                                        <Template Context="line">@(line.ProbabilityAtSubmit is decimal p ? $"{p:0.##}" : "—")</Template>
+                                    </RadzenDataGridColumn>
+                                    <RadzenDataGridColumn TItem="ForecastLineDetailDto" Title="Amount" TextAlign="TextAlign.Right" Width="9rem" Sortable="false" Filterable="false">
+                                        <Template Context="line">@FormatMoney(DisplayAmount(line))</Template>
+                                    </RadzenDataGridColumn>
+                                </Columns>
+                            </RadzenDataGrid>
+                        </RadzenStack>
+                    }
+                </Template>
                 <Columns>
-                    <RadzenDataGridColumn TItem="GroupRow" Property="Label" Title="Business unit" MinWidth="14rem" />
+                    <RadzenDataGridColumn TItem="GroupRow" Property="Kind" Title="Type" Width="7rem">
+                        <Template Context="g">
+                            <RadzenBadge BadgeStyle="@(g.Kind == "Territory" ? BadgeStyle.Info : BadgeStyle.Secondary)" Text="@g.Kind" />
+                        </Template>
+                    </RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="GroupRow" Property="Label" Title="Territory / User" MinWidth="14rem" />
                     <RadzenDataGridColumn TItem="GroupRow" Property="Commit" Title="Commit" Width="9rem" TextAlign="TextAlign.Right" FormatString="{0:N2}" />
                     <RadzenDataGridColumn TItem="GroupRow" Property="BestCase" Title="Best case" Width="9rem" TextAlign="TextAlign.Right" FormatString="{0:N2}" />
                     <RadzenDataGridColumn TItem="GroupRow" Property="Pipeline" Title="Pipeline" Width="9rem" TextAlign="TextAlign.Right" FormatString="{0:N2}" />
@@ -112,7 +177,7 @@ else
 
             @if (_history.Count > 0)
             {
-                <RadzenText TextStyle="TextStyle.Subtitle1">Submission history</RadzenText>
+                <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-mt-4">Submission history</RadzenText>
                 <RadzenText TextStyle="TextStyle.Caption" class="rz-color-secondary rz-mb-2">
                     Expand a submission to review its deals and override categories.
                 </RadzenText>
@@ -236,9 +301,13 @@ else
 @code {
     private readonly int[] _pageSizes = [10, 25, 50];
     private List<GroupRow> _groupRows = new();
+    private readonly Dictionary<string, List<ForecastLineDetailDto>> _groupLines = new();
+    private string? _groupLinesLoading;
 
     private sealed class GroupRow
     {
+        public string GroupKey { get; set; } = "";
+        public string Kind { get; set; } = "User";
         public string Label { get; set; } = "";
         public decimal? Commit { get; set; }
         public decimal? BestCase { get; set; }
@@ -248,23 +317,70 @@ else
         public decimal? Attainment { get; set; }
     }
 
-    private void BuildGroupRows() =>
-        _groupRows = _groups.Select(g => new GroupRow
+    private void BuildGroupRows()
+    {
+        _groupRows = _groups.Select(g =>
         {
-            Label = ResolveBuLabel(g),
-            Commit = g.Commit,
-            BestCase = g.BestCase,
-            Pipeline = g.Pipeline,
-            Weighted = g.WeightedPipeline,
-            Quota = g.Quota,
-            Attainment = g.AttainmentPercent
+            var (kind, label) = ResolveGroupDisplay(g);
+            return new GroupRow
+            {
+                GroupKey = g.GroupKey,
+                Kind = kind,
+                Label = label,
+                Commit = g.Commit,
+                BestCase = g.BestCase,
+                Pipeline = g.Pipeline,
+                Weighted = g.WeightedPipeline,
+                Quota = g.Quota,
+                Attainment = g.AttainmentPercent
+            };
         }).ToList();
+    }
+
+    private (string Kind, string Label) ResolveGroupDisplay(ForecastGroupSummaryDto g)
+    {
+        var key = g.GroupKey ?? "";
+        if (key.StartsWith("territory:", StringComparison.OrdinalIgnoreCase))
+        {
+            var idPart = key["territory:".Length..];
+            if (Guid.TryParse(idPart, out var tid) && _territoryNames.TryGetValue(tid, out var tname))
+                return ("Territory", tname);
+            if (!string.IsNullOrWhiteSpace(g.GroupLabel) && !g.GroupLabel.Contains(idPart, StringComparison.OrdinalIgnoreCase))
+                return ("Territory", g.GroupLabel.Replace("Territory · ", "", StringComparison.OrdinalIgnoreCase).Trim());
+            return ("Territory", !string.IsNullOrWhiteSpace(g.GroupLabel) ? g.GroupLabel : ShortGuid(idPart));
+        }
+
+        if (key.StartsWith("user:", StringComparison.OrdinalIgnoreCase))
+        {
+            var idPart = key["user:".Length..];
+            if (Guid.TryParse(idPart, out var uid) && _userNames.TryGetValue(uid, out var uname))
+                return ("User", uname);
+            return ("User", !string.IsNullOrWhiteSpace(g.GroupLabel) ? g.GroupLabel.Replace("User · ", "", StringComparison.OrdinalIgnoreCase).Trim() : ShortGuid(idPart));
+        }
+
+        if (key.StartsWith("bu:", StringComparison.OrdinalIgnoreCase))
+        {
+            var idPart = key["bu:".Length..];
+            if (Guid.TryParse(idPart, out var bid) && _buNames.TryGetValue(bid, out var bname))
+                return ("BU", bname);
+            return ("BU", ShortGuid(idPart));
+        }
+
+        // Legacy plain GUID key = business unit
+        if (Guid.TryParse(key, out var legacyBu) && _buNames.TryGetValue(legacyBu, out var legacyName))
+            return ("BU", legacyName);
+
+        if (!string.IsNullOrWhiteSpace(g.GroupLabel) && g.GroupLabel != g.GroupKey)
+            return ("Group", g.GroupLabel);
+
+        return ("Group", string.IsNullOrWhiteSpace(key) ? "Unassigned" : ShortGuid(key));
+    }
 
     private static string StageLabel(string? stage)
     {
         if (string.IsNullOrWhiteSpace(stage)) return "—";
         var t = stage.Trim();
-        return t.Contains("posal", StringComparison.OrdinalIgnoreCase) ? "Proposal" : t; // display guard for stored typo "Progposal"
+        return t.Contains("posal", StringComparison.OrdinalIgnoreCase) ? "Proposal" : t;
     }
 
     private bool _loading;
@@ -287,6 +403,8 @@ else
     private Guid? _periodId;
 
     private Dictionary<Guid, string> _buNames = new();
+    private Dictionary<Guid, string> _userNames = new();
+    private Dictionary<Guid, string> _territoryNames = new();
 
     private ForecastLineDetailDto? _overrideLine;
     private string _overrideCategory = "Commit";
@@ -309,10 +427,34 @@ else
                 .GroupBy(b => b.Id)
                 .ToDictionary(g => g.Key, g => g.First().Name);
         }
-        catch
+        catch { _buNames = new(); }
+
+        try
         {
-            _buNames = new();
+            var page = await Api.ListUsersAsync(TenantId, isActiveFilter: true, searchTerm: null, page: 1, pageSize: 300);
+            _userNames = (page?.Items ?? Array.Empty<UserSummaryDto>())
+                .Where(u => u.UserId != Guid.Empty)
+                .GroupBy(u => u.UserId)
+                .ToDictionary(g => g.Key, g =>
+                {
+                    var u = g.First();
+                    return string.IsNullOrWhiteSpace(u.FullName) ? u.Email : $"{u.FullName} ({u.Email})";
+                });
         }
+        catch { _userNames = new(); }
+
+        try
+        {
+            if (BusinessUnitId != Guid.Empty)
+            {
+                var terr = await Api.ListTerritoryItemsAsync(TenantId, BusinessUnitId);
+                _territoryNames = (terr ?? Array.Empty<TerritoryListItem>())
+                    .Where(t => t.Id != Guid.Empty)
+                    .GroupBy(t => t.Id)
+                    .ToDictionary(g => g.Key, g => g.First().Name);
+            }
+        }
+        catch { _territoryNames = new(); }
     }
 
     private DateOnly PeriodStart => DateOnly.FromDateTime(_periodStartUi ?? DateTime.UtcNow);
@@ -325,6 +467,7 @@ else
     {
         _loading = true;
         _details.Clear();
+        _groupLines.Clear();
         _overrideLine = null;
         try
         {
@@ -341,7 +484,6 @@ else
         finally { _loading = false; }
     }
 
-    // Reloads summary + history without tearing down the grids (keeps expanded row usable after an override).
     private async Task FetchSummaryAsync()
     {
         var period = await Api.EnsureForecastPeriodAsync(new EnsureForecastPeriodRequest(
@@ -350,13 +492,69 @@ else
         if (_periodId is null || _periodId == Guid.Empty)
             throw new InvalidOperationException("Period missing.");
 
-        var summary = await Api.GetForecastSummaryAsync(TenantId, _periodId.Value, "BusinessUnit");
+        // Territory when set, else User (API default TerritoryOrUser)
+        var summary = await Api.GetForecastSummaryAsync(TenantId, _periodId.Value, "TerritoryOrUser");
         _groups = (summary?.Groups ?? Array.Empty<ForecastGroupSummaryDto>()).ToList();
         _dataQuality = summary?.DataQuality;
         BuildGroupRows();
 
         var hist = await Api.GetForecastHistoryAsync(TenantId, _periodId.Value);
         _history = (hist ?? Array.Empty<ForecastHistoryItemDto>()).ToList();
+    }
+
+    private async Task OnGroupRowExpand(GroupRow g)
+    {
+        if (_groupLines.ContainsKey(g.GroupKey))
+            return;
+
+        _groupLinesLoading = g.GroupKey;
+        try
+        {
+            // Load all submission details once, then filter lines into this group
+            foreach (var h in _history.Where(x => string.Equals(x.Status, "Submitted", StringComparison.OrdinalIgnoreCase)))
+            {
+                if (!_details.ContainsKey(h.SubmissionId))
+                    await LoadDetailAsync(h.SubmissionId, force: false);
+            }
+
+            var allLines = _details.Values.SelectMany(d => d.Lines).ToList();
+            _groupLines[g.GroupKey] = FilterLinesForGroup(g.GroupKey, allLines);
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Warning, "Group deals", ex.Message);
+            _groupLines[g.GroupKey] = new();
+        }
+        finally
+        {
+            _groupLinesLoading = null;
+        }
+    }
+
+    private static List<ForecastLineDetailDto> FilterLinesForGroup(string groupKey, List<ForecastLineDetailDto> lines)
+    {
+        if (groupKey.StartsWith("territory:", StringComparison.OrdinalIgnoreCase)
+            && Guid.TryParse(groupKey["territory:".Length..], out var tid))
+        {
+            return lines.Where(l => l.TerritoryIdAtSubmit == tid).ToList();
+        }
+
+        if (groupKey.StartsWith("user:", StringComparison.OrdinalIgnoreCase)
+            && Guid.TryParse(groupKey["user:".Length..], out var uid))
+        {
+            return lines.Where(l =>
+                l.OwnerUserIdAtSubmit == uid
+                || (l.TerritoryIdAtSubmit is null && l.OwnerUserIdAtSubmit is null)).ToList();
+            // Prefer exact owner match only
+        }
+
+        if (groupKey.StartsWith("user:", StringComparison.OrdinalIgnoreCase)
+            && Guid.TryParse(groupKey["user:".Length..], out var uid2))
+        {
+            return lines.Where(l => l.OwnerUserIdAtSubmit == uid2).ToList();
+        }
+
+        return lines;
     }
 
     private async Task OnHistoryRowExpand(ForecastHistoryItemDto h)
@@ -372,34 +570,40 @@ else
 
     private async Task LoadDetailAsync(Guid submissionId, bool force)
     {
-        if (!force && _details.ContainsKey(submissionId)) return;
+        if (!force && _details.ContainsKey(submissionId))
+            return;
+
         _detailLoadingId = submissionId;
         try
         {
             var detail = await Api.GetForecastDetailAsync(TenantId, submissionId);
-            if (detail is not null) _details[submissionId] = detail;
+            if (detail is not null)
+                _details[submissionId] = detail;
         }
         catch (Exception ex)
         {
-            Notifications.Notify(NotificationSeverity.Error, "Detail failed", ex.Message);
+            Notifications.Notify(NotificationSeverity.Warning, "Detail", ex.Message);
         }
-        finally { _detailLoadingId = null; }
+        finally
+        {
+            _detailLoadingId = null;
+        }
     }
 
     private void BeginOverride(Guid submissionId, ForecastLineDetailDto line)
     {
         _overrideSubmissionId = submissionId;
         _overrideLine = line;
-        _overrideCategory = string.IsNullOrWhiteSpace(line.Category) ? "Commit" : line.Category;
+        _overrideCategory = line.ManagerCategoryOverride ?? line.Category ?? "Commit";
         _overrideReason = "";
     }
 
     private async Task SaveOverrideAsync()
     {
-        if (_overrideSubmissionId is not Guid sid || _overrideLine is null) return;
+        if (_overrideLine is null || _overrideSubmissionId is null) return;
         if (string.IsNullOrWhiteSpace(_overrideReason))
         {
-            Notifications.Notify(NotificationSeverity.Warning, "Reason required", "Enter a manager override reason.");
+            Notifications.Notify(NotificationSeverity.Warning, "Reason", "Override reason is required.");
             return;
         }
 
@@ -407,36 +611,24 @@ else
         try
         {
             await Api.OverrideForecastLineCategoryAsync(
-                sid,
+                TenantId,
+                _overrideSubmissionId.Value,
                 _overrideLine.OpportunityId,
-                new OverrideForecastLineCategoryRequest(
-                    TenantId,
-                    _overrideCategory.Trim(),
-                    CurrentUser.UserId == Guid.Empty ? Guid.NewGuid() : CurrentUser.UserId,
-                    _overrideReason.Trim()));
+                _overrideCategory,
+                CurrentUser.UserId,
+                _overrideReason.Trim());
 
-            Notifications.Notify(NotificationSeverity.Success, "Overridden", "Manager category saved.");
+            Notifications.Notify(NotificationSeverity.Success, "Override saved");
             _overrideLine = null;
-            await LoadDetailAsync(sid, force: true);
+            await LoadDetailAsync(_overrideSubmissionId.Value, force: true);
             await FetchSummaryAsync();
-            var reopened = _history.FirstOrDefault(x => x.SubmissionId == sid);
-            if (reopened is not null && _historyGrid is not null)
-                await _historyGrid.ExpandRow(reopened);
+            _groupLines.Clear();
         }
         catch (Exception ex)
         {
             Notifications.Notify(NotificationSeverity.Error, "Override failed", ex.Message);
         }
         finally { _busy = false; }
-    }
-
-    private string ResolveBuLabel(ForecastGroupSummaryDto g)
-    {
-        if (Guid.TryParse(g.GroupKey, out var id) && _buNames.TryGetValue(id, out var name))
-            return name;
-        if (!string.IsNullOrWhiteSpace(g.GroupLabel) && g.GroupLabel != g.GroupKey)
-            return g.GroupLabel;
-        return string.IsNullOrWhiteSpace(g.GroupKey) ? "Unassigned" : ShortGuid(g.GroupKey);
     }
 
     private static string OpportunityLabel(ForecastLineDetailDto line)
