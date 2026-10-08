@@ -42,7 +42,14 @@
                     <RadzenDataGridColumn TItem="SalesTerritoryDto"
                                           Property="TerritoryType" Title="Type" Width="130px">
                         <Template Context="t">
-                            <RadzenBadge BadgeStyle="BadgeStyle.Info" Text="@t.TerritoryType" />
+                            @if (string.IsNullOrWhiteSpace(t.TerritoryType))
+                            {
+                                <span class="rz-color-secondary">—</span>
+                            }
+                            else
+                            {
+                                <RadzenBadge BadgeStyle="BadgeStyle.Info" Text="@t.TerritoryType" />
+                            }
                         </Template>
                     </RadzenDataGridColumn>
                     <RadzenDataGridColumn TItem="SalesTerritoryDto"
@@ -70,7 +77,6 @@
         </RadzenCard>
     }
 
-    @* ── Create territory panel ────────────────────────────────────────────── *@
     @if (_showCreate)
     {
         <RadzenCard>
@@ -99,7 +105,6 @@
         </RadzenCard>
     }
 
-    @* ── Assign rep panel ─────────────────────────────────────────────────── *@
     @if (_showAssignRep && _selectedTerritory is not null)
     {
         <RadzenCard>
@@ -107,20 +112,31 @@
                 <RadzenText TextStyle="TextStyle.H6">
                     Assign Representative — @_selectedTerritory.Name
                 </RadzenText>
-                <RadzenRow>
-                    <RadzenColumn Size="6">
-                        <RadzenLabel Text="Full Name" />
-                        <RadzenTextBox @bind-Value="_repFullName" Style="width:100%" />
-                    </RadzenColumn>
-                    <RadzenColumn Size="6">
-                        <RadzenLabel Text="Email (optional)" />
-                        <RadzenTextBox @bind-Value="_repEmail" Style="width:100%"
-                                       InputType="InputType.Email" />
-                    </RadzenColumn>
-                </RadzenRow>
+                <RadzenText TextStyle="TextStyle.Caption" class="rz-color-secondary">
+                    Pick an existing user so the assignment maps to a real account (quotas / forecast ownership).
+                </RadzenText>
+                <RadzenStack Gap="0.25rem" Style="max-width:28rem">
+                    <RadzenLabel Text="User" />
+                    <RadzenDropDown TValue="Guid?"
+                                    @bind-Value="_selectedUserId"
+                                    Data="@_users"
+                                    TextProperty="DisplayLabel"
+                                    ValueProperty="UserId"
+                                    AllowFiltering="true"
+                                    AllowClear="true"
+                                    FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive"
+                                    Placeholder="Search by name or email…"
+                                    Style="width:100%" />
+                </RadzenStack>
+                @if (_users.Count == 0)
+                {
+                    <RadzenAlert AlertStyle="AlertStyle.Warning" Variant="Variant.Flat" AllowClose="false">
+                        No active users loaded. Check Security → Users and your permissions.
+                    </RadzenAlert>
+                }
                 <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem">
                     <RadzenButton Text="Assign" ButtonStyle="ButtonStyle.Primary"
-                                  Disabled="@string.IsNullOrWhiteSpace(_repFullName)"
+                                  Disabled="@(_selectedUserId is null || _selectedUserId == Guid.Empty || _busy)"
                                   Click="@AssignRepAsync" />
                     <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
                                   Click="@(() => _showAssignRep = false)" />
@@ -135,19 +151,20 @@
     [CascadingParameter(Name = "ActiveBusinessUnitId")]
     private Guid ActiveBusinessUnitId { get; set; }
 
-    private List<SalesTerritoryDto> _territories    = [];
-    private bool                    _loading        = false;
-    private string?                 _error          = null;
-    private Guid                    _loadedBuId;
+    private List<SalesTerritoryDto> _territories = [];
+    private bool _loading;
+    private string? _error;
+    private Guid _loadedBuId;
+    private bool _busy;
 
-    private bool                    _showCreate     = false;
-    private string?                 _createName;
-    private string?                 _createType;
+    private bool _showCreate;
+    private string? _createName;
+    private string? _createType;
 
-    private bool                    _showAssignRep  = false;
-    private SalesTerritoryDto?      _selectedTerritory;
-    private string?                 _repFullName;
-    private string?                 _repEmail;
+    private bool _showAssignRep;
+    private SalesTerritoryDto? _selectedTerritory;
+    private Guid? _selectedUserId;
+    private List<UserPickerItem> _users = [];
 
     private readonly List<string> _territoryTypes =
         ["Geographic", "Industry", "Account", "Product"];
@@ -172,7 +189,7 @@
     private async Task LoadAsync()
     {
         _loading = true;
-        _error   = null;
+        _error = null;
         try
         {
             var result = await Api.ListTerritoriesAsync(
@@ -189,11 +206,42 @@
         }
     }
 
+    private async Task LoadUsersAsync()
+    {
+        try
+        {
+            var page = await Api.ListUsersAsync(
+                UserContext.TenantId.Value,
+                isActiveFilter: true,
+                searchTerm: null,
+                page: 1,
+                pageSize: 200);
+            var items = page?.Items ?? Array.Empty<UserSummaryDto>();
+            _users = items
+                .Select(u => new UserPickerItem
+                {
+                    UserId = u.UserId,
+                    DisplayLabel = string.IsNullOrWhiteSpace(u.FullName)
+                        ? u.Email
+                        : $"{u.FullName} ({u.Email})",
+                    FullName = string.IsNullOrWhiteSpace(u.FullName) ? u.Email : u.FullName,
+                    Email = u.Email
+                })
+                .OrderBy(u => u.DisplayLabel)
+                .ToList();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Warning, "Users", ex.Message);
+            _users = [];
+        }
+    }
+
     private void OpenCreatePanel()
     {
-        _createName    = null;
-        _createType    = null;
-        _showCreate    = true;
+        _createName = null;
+        _createType = null;
+        _showCreate = true;
         _showAssignRep = false;
     }
 
@@ -202,7 +250,6 @@
         if (!IsCreateFormValid) return;
         try
         {
-            // CreateTerritoryRequest: TenantId, BusinessUnitId, Name, TerritoryType (4 args)
             await Api.CreateTerritoryAsync(new CreateTerritoryRequest(
                 UserContext.TenantId.Value, ActiveBusinessUnitId,
                 _createName!, _createType!));
@@ -216,32 +263,59 @@
         }
     }
 
-    private void OpenAssignRepPanel(SalesTerritoryDto territory)
+    private async Task OpenAssignRepPanel(SalesTerritoryDto territory)
     {
         _selectedTerritory = territory;
-        _repFullName       = null;
-        _repEmail          = null;
-        _showAssignRep     = true;
-        _showCreate        = false;
+        _selectedUserId = null;
+        _showAssignRep = true;
+        _showCreate = false;
+        if (_users.Count == 0)
+            await LoadUsersAsync();
     }
 
     private async Task AssignRepAsync()
     {
-        if (_selectedTerritory is null || string.IsNullOrWhiteSpace(_repFullName)) return;
+        if (_selectedTerritory is null || _selectedUserId is null || _selectedUserId == Guid.Empty)
+            return;
+
+        var user = _users.FirstOrDefault(u => u.UserId == _selectedUserId.Value);
+        if (user is null)
+        {
+            Notifications.Notify(NotificationSeverity.Warning, "User", "Select a user from the list.");
+            return;
+        }
+
+        _busy = true;
         try
         {
             await Api.AssignRepresentativeAsync(
                 _selectedTerritory.Id,
                 new AssignRepresentativeRequest(
-                    UserContext.TenantId.Value, ActiveBusinessUnitId,
-                    Guid.NewGuid(), _repFullName!, _repEmail));
+                    UserContext.TenantId.Value,
+                    ActiveBusinessUnitId,
+                    user.UserId,
+                    user.FullName,
+                    user.Email));
             _showAssignRep = false;
-            Notifications.Notify(NotificationSeverity.Success, "Representative assigned");
+            Notifications.Notify(NotificationSeverity.Success, "Representative assigned",
+                $"{user.DisplayLabel} → {_selectedTerritory.Name}");
             await LoadAsync();
         }
         catch (Exception ex)
         {
             Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message);
         }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private sealed class UserPickerItem
+    {
+        public Guid UserId { get; set; }
+        public string DisplayLabel { get; set; } = "";
+        public string FullName { get; set; } = "";
+        public string? Email { get; set; }
     }
 }
