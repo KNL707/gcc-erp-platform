@@ -29,9 +29,9 @@
       Web was incorrectly on 7.5.0 � downgraded to 5.4.0 to match.
       Mismatched versions cause OIDC discovery and token validation failures at runtime.
     -->
-		<PackageReference Include="OpenIddict.Client.SystemNetHttp" Version="7.6.0" />
-		<PackageReference Include="OpenIddict.EntityFrameworkCore" Version="7.6.0" />
-		<PackageReference Include="OpenIddict.EntityFrameworkCore.Models" Version="7.6.0" />
+		<PackageReference Include="OpenIddict.Client.SystemNetHttp" Version="7.7.0" />
+		<PackageReference Include="OpenIddict.EntityFrameworkCore" Version="7.7.0" />
+		<PackageReference Include="OpenIddict.EntityFrameworkCore.Models" Version="7.7.0" />
 		<PackageReference Include="Radzen.Blazor" Version="11.1.6" />
 		<PackageReference Include="Markdig" Version="1.1.3" />
 	</ItemGroup>

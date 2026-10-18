@@ -22,10 +22,10 @@
 			<IncludeAssets>runtime; build; native; contentfiles; analyzers</IncludeAssets>
 		</PackageReference>
 		<PackageReference Include="Microsoft.Extensions.ServiceDiscovery" Version="10.8.0" />
-		<PackageReference Include="OpenIddict.Client.AspNetCore" Version="7.6.0" />
-		<PackageReference Include="OpenIddict.Client.SystemNetHttp" Version="7.6.0" />
-		<PackageReference Include="OpenIddict.EntityFrameworkCore" Version="7.6.0" />
-		<PackageReference Include="OpenIddict.EntityFrameworkCore.Models" Version="7.6.0" />
+		<PackageReference Include="OpenIddict.Client.AspNetCore" Version="7.7.0" />
+		<PackageReference Include="OpenIddict.Client.SystemNetHttp" Version="7.7.0" />
+		<PackageReference Include="OpenIddict.EntityFrameworkCore" Version="7.7.0" />
+		<PackageReference Include="OpenIddict.EntityFrameworkCore.Models" Version="7.7.0" />
 		<PackageReference Include="Radzen.Blazor" Version="11.1.6" />
 	</ItemGroup>
 
@@ -37,12 +37,12 @@
     -->
 		<ProjectReference Include="..\IESEnterprise.ServiceDefaults\IESEnterprise.ServiceDefaults.csproj" />
 
-		<!-- Platform — src\Platform\ -->
+		<!-- Platform â€” src\Platform\ -->
 		<ProjectReference Include="..\..\Platform\IESEnterprise.Platform.SharedKernel\IESEnterprise.Platform.SharedKernel.csproj" />
 		<ProjectReference Include="..\..\Platform\IESEnterprise.Platform.Multitenancy\IESEnterprise.Platform.Multitenancy.csproj" />
 		<ProjectReference Include="..\..\Platform\IESEnterprise.Platform.Provisioning\IESEnterprise.Platform.Provisioning.csproj" />
 
-		<!-- Foundation — src\Foundation\ -->
+		<!-- Foundation â€” src\Foundation\ -->
 		<ProjectReference Include="..\..\Foundation\IESEnterprise.SecurityAndAccess\IESEnterprise.SecurityAndAccess.csproj" />
 	</ItemGroup>
 
