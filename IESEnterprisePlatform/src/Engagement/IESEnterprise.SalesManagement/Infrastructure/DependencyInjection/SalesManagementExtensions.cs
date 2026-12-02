@@ -91,6 +91,7 @@ public static class SalesManagementExtensions
     {
         configurator.AddConsumer<LeadConvertedConsumer>();
         configurator.AddConsumer<OpportunityWonConsumer>();
+        configurator.AddConsumer<OpportunityLostConsumer>(); // P2-05
         configurator.AddConsumer<OpportunityStageAdvancedConsumer>();
         return configurator;
     }
