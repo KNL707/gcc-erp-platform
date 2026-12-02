@@ -1,9 +1,8 @@
-﻿using IESEnterprise.AiOrchestration.Domain.Aggregates;
+using IESEnterprise.AiOrchestration.Domain.Aggregates;
 using IESEnterprise.AiOrchestration.Domain.Ports.Repositories;
 using IESEnterprise.AiOrchestration.Infrastructure.Persistence;
 using IESEnterprise.Platform.Provisioning.Infrastructure.Persistence.Outbox;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
-using Microsoft.Build.Framework;
 using Microsoft.EntityFrameworkCore;
 
 namespace IESEnterprise.AiOrchestration.Infrastructure.Persistence.Repositories;
@@ -25,14 +24,8 @@ public sealed class SqlServerAiWorkflowRunRepository(
     {
         await using var db = await dbResolver.CreateFor(tenantSlug, ct);
 
-        // ⚠️ RISK, per rule 5.35/5.36: Include() on an OwnsMany owned collection
-        // combined with EF.Property<Guid> predicates has repeatedly crashed with
-        // "Object must implement IConvertible" elsewhere in this codebase
-        // (Sales/AuditLog). Test this FIRST before building anything on top of
-        // it. If it throws: split into two queries — this LINQ call without
-        // .Include(), then a second FromSqlInterpolated against
-        // aiorch.AiWorkflowSteps WHERE AiWorkflowRunId = @id (same fix pattern
-        // as SqlServerAuditEntryRepository.GetByEntityAsync).
+        // RISK, per rule 5.35/5.36: Include() on an OwnsMany owned collection
+        // combined with EF.Property predicates has crashed elsewhere.
         return await db.AiWorkflowRuns
             .Include(r => r.Steps)
             .Where(r => EF.Property<AiWorkflowRunId>(r, "Id") == id
@@ -61,18 +54,11 @@ public sealed class SqlServerAiWorkflowRunRepository(
             .ToListAsync(ct);
     }
 
-        public async Task<IReadOnlyList<AiWorkflowRunSummaryRow>> GetPendingApprovalSummariesForUserAsync(
+    public async Task<IReadOnlyList<AiWorkflowRunSummaryRow>> GetPendingApprovalSummariesForUserAsync(
         Guid requestedByUserId, TenantId tenantId, string tenantSlug, CancellationToken ct = default)
     {
         await using var db = await dbResolver.CreateFor(tenantSlug, ct);
 
-        // Rule 5.35/5.36: OwnsMany (Steps) triggers EF's automatic owned-
-        // navigation include on ANY query against AiWorkflowRun, regardless
-        // of LINQ predicate shape — confirmed live crash (IConvertible/
-        // Sanitize) on GetPendingApprovalsForUserAsync. Sidestepped here by
-        // never materializing the aggregate at all — raw projection with a
-        // scalar subquery for step count, same "go straight to raw SQL"
-        // precedent as SqlServerAuditEntryRepository.GetByEntityAsync.
         return await db.Database
             .SqlQuery<AiWorkflowRunSummaryRow>($"""
                 SELECT r.Id AS RunId, r.Goal, r.Status, r.CreatedAt,
@@ -85,4 +71,21 @@ public sealed class SqlServerAiWorkflowRunRepository(
             .ToListAsync(ct);
     }
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<AiWorkflowRun>> FindStuckExecutingAsync(
+        TenantId tenantId, string tenantSlug, DateTimeOffset olderThan, CancellationToken ct = default)
+    {
+        await using var db = await dbResolver.CreateFor(tenantSlug, ct);
+
+        // Include Steps so MarkFailed can persist cleanly if the reaper loads a full aggregate.
+        // Clock: ApprovedAt (no ExecutionStartedAt column yet). Runs approved long ago and still
+        // Executing are treated as stuck.
+        return await db.AiWorkflowRuns
+            .Include(r => r.Steps)
+            .Where(r => EF.Property<TenantId>(r, "TenantId") == tenantId
+                     && r.Status == AiWorkflowRunStatus.Executing
+                     && r.ApprovedAt != null
+                     && r.ApprovedAt < olderThan)
+            .ToListAsync(ct);
+    }
 }

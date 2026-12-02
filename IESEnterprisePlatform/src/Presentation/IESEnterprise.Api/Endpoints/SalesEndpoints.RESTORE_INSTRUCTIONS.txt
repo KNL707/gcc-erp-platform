@@ -1,0 +1,12 @@
+SalesEndpoints.cs was corrupted during agent push (PLACEHOLDER).
+
+RESTORE steps (local machine with repo clone):
+1. git checkout main -- IESEnterprisePlatform/src/Presentation/IESEnterprise.Api/Endpoints/SalesEndpoints.cs
+2. Re-apply P2-06 by ensuring Program.cs calls app.MapSalesQuoteLifecycleEndpoints() after MapSalesEndpoints()
+3. Keep SalesQuoteLifecycleEndpoints.cs (reject/expire routes) from this branch
+
+Agent workspace has full restored content at:
+  /home/workdir/artifacts/SalesEndpoints.RESTORED.cs
+  /tmp/SalesEndpoints.part1.cs + part2.cs (partial split)
+
+Do NOT merge this branch until SalesEndpoints.cs is restored from main.

@@ -1,5 +1,6 @@
-﻿using IESEnterprise.AiOrchestration.Application.Services;
+using IESEnterprise.AiOrchestration.Application.Services;
 using IESEnterprise.AiOrchestration.Domain.Ports.Repositories;
+using IESEnterprise.AiOrchestration.Infrastructure.Hosting;
 using IESEnterprise.AiOrchestration.Infrastructure.Persistence;
 using IESEnterprise.AiOrchestration.Infrastructure.Persistence.Repositories;
 using Microsoft.Extensions.Configuration;
@@ -18,6 +19,11 @@ public static class AiOrchestrationExtensions
 
         services.AddMediatR(cfg =>
             cfg.RegisterServicesFromAssembly(typeof(AiOrchestrationExtensions).Assembly));
+
+        // P2-02: stuck-Executing reaper (option A — per active tenant via ITenantStore).
+        services.Configure<AiWorkflowReaperOptions>(
+            configuration.GetSection(AiWorkflowReaperOptions.SectionName));
+        services.AddHostedService<AiWorkflowRunReaper>();
 
         return services;
     }
