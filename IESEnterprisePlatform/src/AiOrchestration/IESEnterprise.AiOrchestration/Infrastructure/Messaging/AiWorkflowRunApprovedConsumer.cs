@@ -90,11 +90,19 @@ public sealed class AiWorkflowRunApprovedConsumer(
                 await mediator.Send(new RecordAuditEntryCommand(
                     TenantId: tenantContext.CurrentTenantId.Value, TenantSlug: tenantContext.CurrentTenantSlug,
                     BusinessUnitId: run.BusinessUnitId, SourceContext: "AiOrchestration",
-                    Action: "AiWorkflowStepExecuted", ActorUserId: run.ApprovedByUserId ?? run.RequestedByUserId,
-                    ActorDisplayName: "AI Workflow Executor", ActorEmail: string.Empty,
+                    Action: "AiWorkflowStepExecuted", ActorUserId: run.RequestedByUserId,
+                    ActorDisplayName: "AI Workflow Executor (acting as requester)", ActorEmail: string.Empty,
                     EntityType: "AiWorkflowStep", EntityId: step.Id.Value.ToString(),
                     EntityDescription: $"{step.ToolName} (run {run.Id.Value})",
-                    DetailsJson: JsonSerializer.Serialize(new { step.ToolName, step.ArgsJson, resultJson, latencyMs = sw.ElapsedMilliseconds })),
+                    DetailsJson: JsonSerializer.Serialize(new
+                    {
+                        step.ToolName,
+                        step.ArgsJson,
+                        resultJson,
+                        latencyMs = sw.ElapsedMilliseconds,
+                        requestedByUserId = run.RequestedByUserId,
+                        approvedByUserId = run.ApprovedByUserId
+                    })),
                     ct);
             }
             catch (Exception ex)
@@ -105,11 +113,19 @@ public sealed class AiWorkflowRunApprovedConsumer(
                 await mediator.Send(new RecordAuditEntryCommand(
                     TenantId: tenantContext.CurrentTenantId.Value, TenantSlug: tenantContext.CurrentTenantSlug,
                     BusinessUnitId: run.BusinessUnitId, SourceContext: "AiOrchestration",
-                    Action: "AiWorkflowStepFailed", ActorUserId: run.ApprovedByUserId ?? run.RequestedByUserId,
-                    ActorDisplayName: "AI Workflow Executor", ActorEmail: string.Empty,
+                    Action: "AiWorkflowStepFailed", ActorUserId: run.RequestedByUserId,
+                    ActorDisplayName: "AI Workflow Executor (acting as requester)", ActorEmail: string.Empty,
                     EntityType: "AiWorkflowStep", EntityId: step.Id.Value.ToString(),
                     EntityDescription: $"{step.ToolName} (run {run.Id.Value})",
-                    DetailsJson: JsonSerializer.Serialize(new { step.ToolName, step.ArgsJson, error = ex.Message, latencyMs = sw.ElapsedMilliseconds })),
+                    DetailsJson: JsonSerializer.Serialize(new
+                    {
+                        step.ToolName,
+                        step.ArgsJson,
+                        error = ex.Message,
+                        latencyMs = sw.ElapsedMilliseconds,
+                        requestedByUserId = run.RequestedByUserId,
+                        approvedByUserId = run.ApprovedByUserId
+                    })),
                     ct);
 
                 // Remaining steps stay Pending, per constraint — no

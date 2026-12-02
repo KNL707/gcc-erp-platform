@@ -590,6 +590,8 @@ app.MapSecurityEndpoints();
 app.MapWorkspaceLookupEndpoints();
 app.MapAccessRequestEndpoints();
 app.MapAiWorkflowEndpoints();
+app.MapAiStatusEndpoints();
+app.MapAiAuditEndpoints();
 app.MapWhatsAppUnmatchedEndpoints();
 app.MapReportEndpoints();
 

@@ -85,7 +85,8 @@ namespace IESEnterprise.Platform.AiFramework.Services.Ai
                         if (tc.Function?.Arguments is not null)
                         {
                             toolCallBuffer.Clear();
-                            toolCallBuffer.Append(JsonSerializer.Serialize(tc.Function.Arguments, JsonOpts));                                            }
+                            toolCallBuffer.Append(JsonSerializer.Serialize(tc.Function.Arguments, JsonOpts));
+                        }
                     }
                 }
 
@@ -150,7 +151,7 @@ namespace IESEnterprise.Platform.AiFramework.Services.Ai
                         new(new OllamaFunctionCall(m.ToolName, argsElement))
                     }));
                 }
-                else if (m.ToolName is not null && m.Role == "user")
+                else if (m.ToolName is not null && (m.Role == "user" || m.Role == "tool"))
                 {
                     messages.Add(new OllamaMessage("tool", m.Content ?? "", null));
                 }

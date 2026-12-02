@@ -62,66 +62,22 @@ public sealed class AiCallAuditSink(
     ILogger<AiCallAuditSink> logger) : IAiCallAuditSink
 {
     public async Task RecordAsync(
-        string featureKey,
-        AiFeatureContext context,
-        bool succeeded,
-        string modelUsed,
-        TimeSpan latency,
-        string? error,
-        CancellationToken ct = default)
+       string featureKey, AiFeatureContext context, bool succeeded, string modelUsed,
+       TimeSpan latency, string? error, CancellationToken ct = default)
     {
-        // Degraded-but-non-fatal attribution fallback. Callers SHOULD
-        // populate TenantSlug/ActorDisplayName/ActorEmail on AiFeatureContext
-        // (see the F2 additions to that record) — RecordAuditEntryCommand's
-        // TenantSlug/ActorDisplayName/ActorEmail are required, non-nullable
-        // strings, so something must be sent even when a caller hasn't
-        // wired those through yet. Falling back to the raw TenantId string
-        // and "Unknown" is a visible signal in the audit log that upstream
-        // wiring is incomplete — NOT a value judgement that this is fine
-        // long-term. Track A/W/AG feature sessions should always populate
-        // these properly; this fallback exists only so a missing value
-        // degrades the audit record's quality instead of throwing away the
-        // entire audit entry.
-        var tenantSlug = string.IsNullOrWhiteSpace(context.TenantSlug)
-            ? context.TenantId.ToString()
-            : context.TenantSlug;
-        var actorDisplayName = string.IsNullOrWhiteSpace(context.ActorDisplayName)
-            ? "Unknown"
-            : context.ActorDisplayName;
-        var actorEmail = context.ActorEmail ?? string.Empty;
-
-        if (tenantSlug == context.TenantId.ToString() || actorDisplayName == "Unknown")
-        {
-            logger.LogWarning(
-                "AiCallAuditSink: {FeatureKey} audit entry has degraded attribution " +
-                "(TenantSlug or ActorDisplayName missing from AiFeatureContext) — " +
-                "upstream caller should populate these.", featureKey);
-        }
-
         try
         {
-            // ── STUB — see file-level note above. Do not call this until
-            //    ApiClient.cs and the Api endpoint both exist for real. ──
-            await Api_RecordAiCallAuditAsync(
-                context.TenantId, tenantSlug, context.BusinessUnitId,
-                sourceContext: "AiAssist",
-                action: succeeded ? $"ai.{featureKey}.succeeded" : $"ai.{featureKey}.failed",
-                actorUserId: context.UserId, actorDisplayName, actorEmail,
-                entityType: "AiFeatureCall", entityId: featureKey,
-                entityDescription: $"model={modelUsed}, latencyMs={(int)latency.TotalMilliseconds}" +
-                                    (error is null ? "" : $", error={error}"),
-                ct);
+            await api.RecordAiCallAsync(new AiCallAuditRequest(
+                featureKey, context.BusinessUnitId, succeeded, modelUsed,
+                (int)Math.Min(latency.TotalMilliseconds, int.MaxValue), error), ct);
         }
         catch (Exception ex)
         {
-            // Never let an audit-write failure surface to the caller — see
-            // the class-level guarantee above.
             logger.LogError(ex,
-                "AiCallAuditSink: failed to record audit entry for {FeatureKey} " +
-                "(succeeded={Succeeded}, model={Model}) — the underlying AI call's " +
-                "own result is unaffected by this failure.",
-                featureKey, succeeded, modelUsed);
+                "AiCallAuditSink: failed to record audit entry for {FeatureKey} (succeeded={Succeeded}, model={Model}); " +
+                "the AI call's own result is unaffected.", featureKey, succeeded, modelUsed);
         }
+    
     }
 
     /// <summary>

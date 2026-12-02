@@ -58,6 +58,12 @@ public sealed class ApiClient
     public Task<IReadOnlyList<AiWorkflowRunSummaryDto>?> ListMyAiWorkflowRunsAsync(Guid tenantId, string tenantSlug, Guid userId, CancellationToken ct = default) =>
         GetAsync<IReadOnlyList<AiWorkflowRunSummaryDto>>($"/api/ai/workflows?tenantId={tenantId}&tenantSlug={Uri.EscapeDataString(tenantSlug)}&requestedByUserId={userId}", ct);
 
+    public Task<AiStatusDto?> GetAiStatusAsync(CancellationToken ct = default)
+    => GetAsync<AiStatusDto>("/api/ai/status");
+
+    public Task RecordAiCallAsync(AiCallAuditRequest request, CancellationToken ct = default)
+        => PostAsync("/api/auditlog/record-ai-call", request, ct);
+
     // ── Helpers ───────────────────────────────────────────────────────────────
 
     private void AddTenantHeader(HttpRequestMessage request)
@@ -1068,32 +1074,32 @@ public sealed class ApiClient
     }
 
     // Session F2 — AI Call Audit Logging
-    public async Task<Guid> RecordAiCallAuditAsync(
-        Guid tenantId, string tenantSlug, Guid? businessUnitId,
-        string sourceContext, string action, Guid actorUserId,
-        string actorDisplayName, string actorEmail,
-        string entityType, string entityId, string entityDescription,
-        CancellationToken ct = default)
-    {
-        var auditDto = new
-        {
-            TenantId = tenantId,
-            TenantSlug = tenantSlug,
-            BusinessUnitId = businessUnitId,
-            SourceContext = sourceContext,
-            Action = action,
-            ActorUserId = actorUserId,
-            ActorDisplayName = actorDisplayName,
-            ActorEmail = actorEmail,
-            EntityType = entityType,
-            EntityId = entityId,
-            EntityDescription = entityDescription,
-            DetailsJson = (string?)null
-        };
+    //public async Task<Guid> RecordAiCallAuditAsync(
+    //    Guid tenantId, string tenantSlug, Guid? businessUnitId,
+    //    string sourceContext, string action, Guid actorUserId,
+    //    string actorDisplayName, string actorEmail,
+    //    string entityType, string entityId, string entityDescription,
+    //    CancellationToken ct = default)
+    //{
+    //    var auditDto = new
+    //    {
+    //        TenantId = tenantId,
+    //        TenantSlug = tenantSlug,
+    //        BusinessUnitId = businessUnitId,
+    //        SourceContext = sourceContext,
+    //        Action = action,
+    //        ActorUserId = actorUserId,
+    //        ActorDisplayName = actorDisplayName,
+    //        ActorEmail = actorEmail,
+    //        EntityType = entityType,
+    //        EntityId = entityId,
+    //        EntityDescription = entityDescription,
+    //        DetailsJson = (string?)null
+    //    };
 
-        return await PostStructAsync<object, Guid>(
-            "/api/auditlog/record-ai-call", auditDto, ct);
-    }
+    //    return await PostStructAsync<object, Guid>(
+    //        "/api/auditlog/record-ai-call", auditDto, ct);
+    //}
 
     public Task ActivateProductAsync(
         Guid productId, ProductLifecycleRequest request, CancellationToken ct = default) =>

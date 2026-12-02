@@ -10,10 +10,21 @@ namespace IESEnterprise.Api.Endpoints;
 
 public static class CrmEndpoints
 {
+    /// <summary>Acting user id and display name taken from the authenticated principal only (null when unauthenticated).</summary>
+    private static (Guid? Id, string? Name) ActorOf(HttpContext http, IESEnterprise.SecurityAndAccess.Application.Ports.ICurrentUser currentUser)
+    {
+        if (!currentUser.IsAuthenticated) return (null, null);
+        var name = http.User.FindFirst("name")?.Value
+            ?? http.User.FindFirst(System.Security.Claims.ClaimTypes.Name)?.Value
+            ?? http.User.FindFirst("email")?.Value;
+        return (currentUser.Id.Value, name);
+    }
+
     public static IEndpointRouteBuilder MapCrmEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/crm")
             .WithTags("CRM")
+            .AddEndpointFilter<TenantIdConsistencyFilter>() // P1-11: body/query tenantId must equal the resolved tenant
             .AllowAnonymous(); // Phase 1 rule 5.23 — RequireAuthorization causes 401 on all CRM
                                // API calls because the Blazor circuit bearer token is not validated
                                // correctly in Phase 1. Consistent with all other endpoint groups.
@@ -289,14 +300,17 @@ public static class CrmEndpoints
         // QualifyLeadCommand(TenantId, BusinessUnitId, LeadId, AccountId, QualifiedByUserId)
         group.MapPut("/leads/{id:guid}/qualify", async (
             Guid id, [FromBody] QualifyLeadApiRequest req,
+            IESEnterprise.SecurityAndAccess.Application.Ports.ICurrentUser currentUser,
             IMediator mediator, CancellationToken ct) =>
         {
+            // P1-01/#52: attribution comes from the principal; req.UserId is ignored.
+            var actorId = currentUser.IsAuthenticated ? currentUser.Id.Value : Guid.Empty;
             await mediator.Send(new QualifyLeadCommand(
                 req.TenantId,
                 req.BusinessUnitId,
                 id,
                 req.AccountId ?? Guid.Empty,
-                req.UserId), ct);
+                actorId), ct);
             return Results.NoContent();
         }).WithName("QualifyLead");
 
@@ -461,11 +475,13 @@ public static class CrmEndpoints
         //     CloseReason, CloseNotes?, ClosedByUserId?)
         group.MapPut("/opportunities/{id:guid}/mark-won", async (
             Guid id, [FromBody] MarkWonApiRequest req,
+            HttpContext http, IESEnterprise.SecurityAndAccess.Application.Ports.ICurrentUser currentUser,
             IMediator mediator, CancellationToken ct) =>
         {
+            var (actorId, actorName) = ActorOf(http, currentUser);
             await mediator.Send(new MarkOpportunityWonCommand(
                 req.TenantId, req.BusinessUnitId, id,
-                req.CloseReason, req.CloseNotes, req.UserId, req.UserName), ct);
+                req.CloseReason, req.CloseNotes, actorId, actorName), ct);
             return Results.NoContent();
         }).WithName("MarkOpportunityWon");
 
@@ -473,22 +489,27 @@ public static class CrmEndpoints
         //     CloseReason, CloseNotes?, ClosedByUserId?)
         group.MapPut("/opportunities/{id:guid}/mark-lost", async (
             Guid id, [FromBody] MarkLostApiRequest req,
+            HttpContext http, IESEnterprise.SecurityAndAccess.Application.Ports.ICurrentUser currentUser,
             IMediator mediator, CancellationToken ct) =>
         {
+            var (actorId, actorName) = ActorOf(http, currentUser);
             await mediator.Send(new MarkOpportunityLostCommand(
                 req.TenantId, req.BusinessUnitId, id,
-                req.CloseReason, req.CloseNotes, req.UserId, req.UserName), ct);
+                req.CloseReason, req.CloseNotes, actorId, actorName), ct);
             return Results.NoContent();
         }).WithName("MarkOpportunityLost");
 
         group.MapPut("/opportunities/{id:guid}/assign", async (
             Guid id, [FromBody] AssignOpportunityApiRequest req,
+            HttpContext http, IESEnterprise.SecurityAndAccess.Application.Ports.ICurrentUser currentUser,
             IMediator mediator, CancellationToken ct) =>
         {
             try
             {
+                var (assignerId, _) = ActorOf(http, currentUser);
                 await mediator.Send(new AssignOpportunityCommand(
-                    req.TenantId, req.BusinessUnitId, id, req.AssignedToUserId, req.AssignedToUserName, req.AssignedByUserId), ct);
+                    req.TenantId, req.BusinessUnitId, id, req.AssignedToUserId, req.AssignedToUserName,
+                    assignerId ?? Guid.Empty), ct);
                 return Results.NoContent();
             }
             catch (CrmDomainException ex)
@@ -518,6 +539,7 @@ public static class CrmEndpoints
         group.MapPost("/opportunities/{id:guid}/attachments", async (
             Guid id,
             HttpRequest request,
+            IESEnterprise.SecurityAndAccess.Application.Ports.ICurrentUser currentUser,
             IMediator mediator,
             CancellationToken ct) =>
         {
@@ -545,9 +567,13 @@ public static class CrmEndpoints
             if (!Guid.TryParse(form["businessUnitId"], out var businessUnitId) || businessUnitId == Guid.Empty)
                 return Results.BadRequest(new { errors = new[] { "businessUnitId is required." } });
 
-            if (!Guid.TryParse(form["uploadedByUserId"], out var uploadedByUserId) || uploadedByUserId == Guid.Empty)
-                return Results.BadRequest(new { errors = new[] { "uploadedByUserId is required." } });
-            var uploadedByUserName = form["uploadedByUserName"].ToString();
+            // P1-01: uploader identity comes from the principal. The uploadedByUserId / uploadedByUserName form
+            // fields are ignored. Attribution on evidence documents is mandatory, so unauthenticated is a 401.
+            var (uploaderId, uploaderName) = ActorOf(request.HttpContext, currentUser);
+            if (uploaderId is null || uploaderId == Guid.Empty)
+                return Results.Unauthorized();
+            var uploadedByUserId = uploaderId.Value;
+            var uploadedByUserName = uploaderName ?? string.Empty;
             var stage = form["stage"].ToString();
             if (string.IsNullOrWhiteSpace(stage))
                 return Results.BadRequest(new { errors = new[] { "stage is required (e.g. Proposal, Negotiation)." } });

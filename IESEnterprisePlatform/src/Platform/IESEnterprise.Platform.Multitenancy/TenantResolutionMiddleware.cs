@@ -152,6 +152,25 @@ public sealed class TenantResolutionMiddleware
             return;
         }
 
+        // P1-11 / N7: an authenticated caller may only use the tenant their token was issued for.
+        // The slug can come from the subdomain or the X-Tenant-Slug header, both caller-controlled, so a token
+        // for tenant A must never resolve to tenant B. Unauthenticated callers and tokens with no tenant_id
+        // claim (platform operators) are not affected by this check.
+        var tokenTenantClaim = context.User?.FindFirst("tenant_id")?.Value;
+        if (context.User?.Identity?.IsAuthenticated == true
+            && Guid.TryParse(tokenTenantClaim, out var tokenTenantId)
+            && tokenTenantId != Guid.Empty
+            && tokenTenantId != tenant.TenantId.Value)
+        {
+            _logger.LogWarning(
+                "Tenant mismatch blocked — token tenant {TokenTenant} differs from resolved tenant '{Slug}' ({ResolvedTenant}).",
+                tokenTenantId, tenant.Slug, tenant.TenantId.Value);
+
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            await context.Response.WriteAsync("The access token does not belong to this tenant.");
+            return;
+        }
+
         // Session 7 — Suspended tenants ARE resolvable now (FindBySlugAsync was
         // widened to include them, see SqlServerTenantRepository.cs), specifically
         // so we can tell "doesn't exist" (404, above) apart from "exists but

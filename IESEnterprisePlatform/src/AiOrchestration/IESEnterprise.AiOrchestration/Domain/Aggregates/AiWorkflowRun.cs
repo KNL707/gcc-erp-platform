@@ -90,8 +90,8 @@ public sealed class AiWorkflowRun : AggregateRoot<AiWorkflowRunId>
         return step;
     }
 
-     /// <summary>Records a proposed step AG3's handler dropped for lacking permission. Draft-only.</summary>
-   public void RecordDroppedStepWarning(string warning)
+    /// <summary>Records a proposed step AG3's handler dropped for lacking permission. Draft-only.</summary>
+    public void RecordDroppedStepWarning(string warning)
     {
         if (Status != AiWorkflowRunStatus.Draft)
             throw new AiOrchestrationDomainException($"Cannot record a dropped-step warning on run '{Id}' — status is '{Status}', not Draft.");
@@ -128,6 +128,7 @@ public sealed class AiWorkflowRun : AggregateRoot<AiWorkflowRunId>
 
         Status = AiWorkflowRunStatus.Rejected;
         RejectionReason = reason.Trim();
+        RequesterBearerToken = null; // P1-02: never keep a live credential on a run that can no longer execute
     }
 
     /// <summary>Called only by the AG5 execution consumer after a real Approve(). Never a direct entry point.</summary>
@@ -144,6 +145,7 @@ public sealed class AiWorkflowRun : AggregateRoot<AiWorkflowRunId>
             throw new AiOrchestrationDomainException($"Cannot complete run '{Id}' — status is '{Status}', not Executing.");
         Status = AiWorkflowRunStatus.Completed;
         CompletedAt = DateTimeOffset.UtcNow;
+        RequesterBearerToken = null; // P1-02
         RaiseDomainEvent(new AiWorkflowRunCompleted(Id.Value, TenantId.Value, BusinessUnitId, DateTimeOffset.UtcNow));
     }
 
@@ -157,6 +159,7 @@ public sealed class AiWorkflowRun : AggregateRoot<AiWorkflowRunId>
         Status = AiWorkflowRunStatus.Failed;
         FailureReason = reason.Trim();
         CompletedAt = DateTimeOffset.UtcNow;
+        RequesterBearerToken = null; // P1-02
         RaiseDomainEvent(new AiWorkflowRunFailed(Id.Value, TenantId.Value, BusinessUnitId, reason, DateTimeOffset.UtcNow));
     }
 }

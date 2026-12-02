@@ -69,7 +69,7 @@ builder.Services.AddScoped<ICurrentUserContext>(sp =>
         sp.GetRequiredService<TenantSlugAccessor>()));
 
 builder.Services.AddScoped<IESEnterprise.Web.Services.EnterpriseContext>();
-
+builder.Services.AddScoped<ITenantAiSettingsProvider, ApiBackedTenantAiSettingsProvider>();
 
 // ── AI Tool Registry ───────────────────────────────────────────────────────────
 builder.Services.AddScoped<ActiveBusinessUnitAccessor>();
