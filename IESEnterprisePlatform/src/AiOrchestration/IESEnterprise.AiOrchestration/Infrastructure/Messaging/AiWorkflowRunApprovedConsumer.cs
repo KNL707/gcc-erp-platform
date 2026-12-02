@@ -281,9 +281,12 @@ public sealed class AiWorkflowRunApprovedConsumer(
             var request = new AdvanceStageRequest(
                 TenantId: tenantId,
                 BusinessUnitId: businessUnitId,
-                NewStage: args.GetProperty("nextStage").GetString()!,
-                ChangedByUserId: OptGuid(args, "changedByUserId"),
-                ChangedByUserName: OptStr(args, "changedByUserName"));
+                // Catalog/registry schema names this argument "newStage" (was wrongly read as "nextStage").
+                NewStage: args.GetProperty("newStage").GetString()!,
+                // Actor attribution is derived server-side from the bearer token (CrmEndpoints);
+                // model-generated args must never supply identity.
+                ChangedByUserId: null,
+                ChangedByUserName: null);
             await mcpApiClient.AdvanceOpportunityStageAsync(bearerToken, tenantSlug, opportunityId, request, ct);
             return "{}";
         }
@@ -359,14 +362,22 @@ public sealed class AiWorkflowRunApprovedConsumer(
         if (toolName == "sales_add_quote_line")
         {
             var quoteId = args.GetProperty("quoteId").GetGuid();
+            // P1-09: agents may only add catalogue-priced lines. A missing productId/priceBookId would create a
+            // manual line at a model-chosen price, which carries no list price and escapes the discount-approval band.
+            var lineProductId = OptGuid(args, "productId")
+                ?? throw new InvalidOperationException(
+                    "sales_add_quote_line requires productId; agents cannot create manual-price quote lines.");
+            var linePriceBookId = OptGuid(args, "priceBookId")
+                ?? throw new InvalidOperationException(
+                    "sales_add_quote_line requires priceBookId; agents cannot create unpriced quote lines.");
             var request = new AddQuoteLineRequest(
                 TenantId: tenantId,
                 BusinessUnitId: businessUnitId,
                 Description: OptStr(args, "description") ?? "Line item",
                 Quantity: (int)args.GetProperty("quantity").GetDecimal(),
                 UnitPrice: args.GetProperty("unitPrice").GetDecimal(),
-                ProductId: OptGuid(args, "productId"),
-                PriceBookId: OptGuid(args, "priceBookId"));
+                ProductId: lineProductId,
+                PriceBookId: linePriceBookId);
             await mcpApiClient.AddQuoteLineAsync(bearerToken, tenantSlug, quoteId, request, ct);
             return "{}";
         }

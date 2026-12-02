@@ -430,12 +430,25 @@ public static class CrmEndpoints
         // endpoints and bounded contexts. Tracked as follow-up issue.
         group.MapPut("/opportunities/{id:guid}/advance-stage", async (
             Guid id, [FromBody] AdvanceStageApiRequest req,
+            HttpContext http, IESEnterprise.SecurityAndAccess.Application.Ports.ICurrentUser currentUser,
             IMediator mediator, CancellationToken ct) =>
         {
             try
             {
+                // P1-07: stage-history attribution comes from the authenticated principal, never the body.
+                // (req.ChangedByUserId / req.ChangedByUserName are accepted for compatibility and ignored.)
+                Guid? actorId = null;
+                string? actorName = null;
+                if (currentUser.IsAuthenticated)
+                {
+                    actorId = currentUser.Id.Value;
+                    actorName = http.User.FindFirst("name")?.Value
+                        ?? http.User.FindFirst(System.Security.Claims.ClaimTypes.Name)?.Value
+                        ?? http.User.FindFirst("email")?.Value;
+                }
+
                 await mediator.Send(new AdvanceOpportunityStageCommand(
-                     req.TenantId, req.BusinessUnitId, id, req.NewStage, req.ChangedByUserId, req.ChangedByUserName), ct);
+                     req.TenantId, req.BusinessUnitId, id, req.NewStage, actorId, actorName), ct);
                 return Results.NoContent();
             }
             catch (CrmDomainException ex)

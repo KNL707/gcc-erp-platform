@@ -215,10 +215,16 @@ builder.Services.AddAiOrchestration(builder.Configuration);
 // handler both run under Api's MediatR/MassTransit host, not Web's Blazor
 // circuit — AiProviderFallbackChain was previously only wired in Web.
 builder.Services.AddScoped<IAiCompletionService, OllamaCompletionService>();
-if (!string.IsNullOrWhiteSpace(builder.Configuration["Ai:AnthropicApiKey"]))
+// P1-12 (Ollama-only decision): an external provider is registered ONLY when explicitly enabled.
+// A stray Ai:AnthropicApiKey must never activate Claude on its own. Default: off.
+if (builder.Configuration.GetValue<bool>("Ai:ExternalProvidersEnabled")
+    && !string.IsNullOrWhiteSpace(builder.Configuration["Ai:AnthropicApiKey"]))
 {
     builder.Services.AddScoped<IAiCompletionService, ClaudeCompletionService>();
 }
+// P1-03: authoritative tenant AI settings (kill switch) consulted by AiProviderFallbackChain on every call.
+builder.Services.AddScoped<IESEnterprise.Platform.AiFramework.Services.Ai.ITenantAiSettingsProvider,
+    IESEnterprise.Api.Ai.RepositoryTenantAiSettingsProvider>();
 builder.Services.AddScoped<IAiCallAuditSink, AiCallAuditSink>();
 builder.Services.AddScoped<AiProviderFallbackChain>();
 builder.Services.AddScoped<ILeadScoreNarrationService, LeadScoreNarrationService>();
@@ -573,6 +579,7 @@ app.MapProvisioningEndpoints();
 app.MapCampaignEndpoints();
 app.MapEmailTrackingEndpoints(); 
 app.MapCrmEndpoints();
+app.MapAiSettingsEndpoints();
 app.MapActivityEndpoints();
 app.MapWhatsAppWebhookEndpoints();
 app.MapWhatsAppConfigEndpoints();

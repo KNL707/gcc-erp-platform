@@ -66,7 +66,10 @@ public sealed record AiProviderChainResult(
 public sealed class AiProviderFallbackChain(
     IEnumerable<IAiCompletionService> providers,
     IAiCallAuditSink auditSink,
-    ILogger<AiProviderFallbackChain> logger)
+    ILogger<AiProviderFallbackChain> logger,
+    // Optional so hosts that cannot reach the tenant registry (Web) keep working unchanged.
+    // When registered (Api) it is authoritative and the chain fails closed.
+    ITenantAiSettingsProvider? settingsProvider = null)
 {
     private readonly IReadOnlyList<IAiCompletionService> _providers = providers.ToList();
 
@@ -83,6 +86,40 @@ public sealed class AiProviderFallbackChain(
         // if one is misconfigured to always succeed. Still audited, with a
         // distinct error string, so admins reviewing the audit log can tell
         // "AI was off for this tenant" apart from "every provider failed."
+        // P1-03: when a settings provider is registered it is authoritative. Fail CLOSED if the tenant's
+        // settings cannot be read, because "unknown" must never mean "enabled".
+        if (settingsProvider is not null)
+        {
+            TenantAiSettings? settings = null;
+            try
+            {
+                settings = await settingsProvider.GetAsync(ctx.TenantId, ct);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "{FeatureKey}: could not read tenant AI settings; failing closed.", featureKey);
+            }
+
+            if (settings is null)
+            {
+                const string unreadable = "AI is blocked: the tenant's AI settings could not be determined.";
+                await auditSink.RecordAsync(
+                    featureKey, ctx, succeeded: false, modelUsed: "none",
+                    latency: TimeSpan.Zero, error: unreadable, ct);
+                return new AiProviderChainResult(false, null, "none", unreadable);
+            }
+
+            ctx = ctx with
+            {
+                AiEnabled = ctx.AiEnabled && settings.AiEnabled,
+                PreferredProvider = ctx.PreferredProvider ?? settings.PreferredProvider
+            };
+        }
+
         if (!ctx.AiEnabled)
         {
             const string disabled = "AI is disabled for this tenant (Tenant.AiEnabled = false).";

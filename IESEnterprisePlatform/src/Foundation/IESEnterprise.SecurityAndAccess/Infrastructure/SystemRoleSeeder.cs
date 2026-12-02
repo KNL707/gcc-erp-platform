@@ -113,6 +113,7 @@ public static class SystemRoleSeeder
                 permissions: [
                     "Account:BulkImport", "Account:Create", "Account:Deactivate", "Account:Merge", "Account:Read", "Account:Update",
                     "Activity:Create", "Activity:Read", "Activity:Update",
+                    "AiSettings:Manage",
                     "AiWorkflow:Approve", "AiWorkflow:Create", "AiWorkflow:Reject",
                     "ApplicationRole:Assign", "ApplicationRole:Create", "ApplicationRole:Delete", "ApplicationRole:Read",
                     "BusinessUnit:Create", "BusinessUnit:Deactivate", "BusinessUnit:Read",

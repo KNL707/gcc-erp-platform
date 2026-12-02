@@ -388,18 +388,18 @@ public sealed class AiToolRegistry(
                 priceBookId: OptGuid(a, "priceBookId"), ct: ct));
 
         Register("sales_add_quote_line",
-            "Adds a line to an existing Quote. priceBookId is REQUIRED — omitting it produces an unpriced manual " +
-            "line, which is essentially never what's wanted. Always use the SAME priceBookId the quote was created with.",
+            "Adds a catalogue-priced line to an existing Quote. productId AND priceBookId are REQUIRED: the price " +
+            "is calculated server-side from the Price Book; manual-price lines are not allowed. Always use the SAME priceBookId the quote was created with.",
             isWrite: true,
             Schema(("quoteId", "string", true), ("description", "string", true), ("quantity", "integer", true),
-                   ("unitPrice", "number", true), ("priceBookId", "string", true), ("productId", "string", false)),
+                   ("unitPrice", "number", true), ("priceBookId", "string", true), ("productId", "string", true)),
             async (a, ct) =>
             {
                 await SalesTools.SalesAddQuoteLine(
                     context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(),
                     quoteId: a.GetProperty("quoteId").GetGuid(), description: a.GetProperty("description").GetString()!,
                     quantity: a.GetProperty("quantity").GetInt32(), unitPrice: a.GetProperty("unitPrice").GetDecimal(),
-                    priceBookId: a.GetProperty("priceBookId").GetGuid(), productId: OptGuid(a, "productId"), ct: ct);
+                    priceBookId: a.GetProperty("priceBookId").GetGuid(), productId: a.GetProperty("productId").GetGuid(), ct: ct);
                 return null;
             });
         Register("sales_set_quote_price_book",

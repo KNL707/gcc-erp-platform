@@ -47,6 +47,42 @@ internal static class DiscountAuthority
             <= 40m => RevenueOps,
             _ => Executive
         };
+
+    /// <summary>
+    /// Index of a role in <see cref="RoleHierarchy"/>, or -1 when the role is not a recognised approver role.
+    /// Comparison ignores case and spaces so the seeded "Sales Representative" matches "SalesRepresentative".
+    /// </summary>
+    internal static int IndexOfRole(string? role)
+    {
+        if (string.IsNullOrWhiteSpace(role)) return -1;
+        var wanted = role.Replace(" ", string.Empty);
+        for (var i = 0; i < RoleHierarchy.Length; i++)
+        {
+            if (string.Equals(RoleHierarchy[i].Replace(" ", string.Empty), wanted, StringComparison.OrdinalIgnoreCase))
+                return i;
+        }
+        return -1;
+    }
+}
+
+/// <summary>
+/// Resolves the caller's effective approver role from ALL of their role claims (a user can hold several),
+/// returning the highest recognised role in the discount-authority hierarchy, or an empty string when
+/// none of their roles is an approver role. Used by the API so the approval check never depends on
+/// which role claim happens to be listed first.
+/// </summary>
+public static class ApproverRoleResolver
+{
+    public static string ResolveHighestApproverRole(IEnumerable<string> roleClaims)
+    {
+        var best = -1;
+        foreach (var claim in roleClaims)
+        {
+            var index = DiscountAuthority.IndexOfRole(claim);
+            if (index > best) best = index;
+        }
+        return best >= 0 ? DiscountAuthority.RoleHierarchy[best] : string.Empty;
+    }
 }
 
 // ── CreateSalesMethodCommand ──────────────────────────────────────────────────
@@ -522,10 +558,16 @@ internal sealed class ApproveQuoteHandler(
         // not a caller-supplied number (the real fix this session delivers).
         var actualDiscountPercent = quote.TotalDiscountPercent;
         var requiredRole = DiscountAuthority.RequiredRoleForDiscount(actualDiscountPercent);
-        var approverIndex = Array.IndexOf(DiscountAuthority.RoleHierarchy, command.ApproverRole);
-        var requiredIndex = Array.IndexOf(DiscountAuthority.RoleHierarchy, requiredRole);
+        var approverIndex = DiscountAuthority.IndexOfRole(command.ApproverRole);
+        var requiredIndex = DiscountAuthority.IndexOfRole(requiredRole);
 
-        if (approverIndex >= 0 && approverIndex < requiredIndex)
+        // P1-08: fail closed. An unrecognised role used to slip through (index -1 skipped the check).
+        if (approverIndex < 0)
+            throw new SalesDomainException(
+                $"Approver role '{command.ApproverRole}' is not a recognised quote-approval role; " +
+                "the quote cannot be approved.");
+
+        if (approverIndex < requiredIndex)
             throw new SalesDomainException(
                 $"A discount of {actualDiscountPercent:0.##}% requires approval by " +
                 $"'{requiredRole}' or above. Approver role is '{command.ApproverRole}'.");
@@ -535,7 +577,7 @@ internal sealed class ApproveQuoteHandler(
         quote.Approve(
             command.ApproverId,
             command.ApproverName,
-            command.ApproverRole,
+            DiscountAuthority.RoleHierarchy[approverIndex], // canonical name for the audit record
             actualDiscountPercent,
             triggeredByThreshold,
             requiredRole);

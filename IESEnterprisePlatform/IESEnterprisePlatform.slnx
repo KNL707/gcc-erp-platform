@@ -50,6 +50,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="IESEnterprise.DataSecurity.Tests/IESEnterprise.DataSecurity.Tests.csproj" Id="0ffcd4d1-feba-4e12-aa72-97ed0fbe34e2" />
+    <Project Path="tests/IESEnterprise.AiOrchestration.Tests/IESEnterprise.AiOrchestration.Tests.csproj" />
     <Project Path="tests/IESEnterprise.CampaignManagement.Tests/IESEnterprise.CampaignManagement.Tests.csproj" />
     <Project Path="tests/IESEnterprise.CustomerRelationship.Tests/IESEnterprise.CustomerRelationship.Tests.csproj" />
     <Project Path="tests/IESEnterprise.EnterpriseStructure.Tests/IESEnterprise.EnterpriseStructure.Tests.csproj" />

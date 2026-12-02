@@ -105,6 +105,12 @@ public sealed class AiWorkflowRun : AggregateRoot<AiWorkflowRunId>
             throw new AiOrchestrationDomainException($"Cannot approve run '{Id}' — status is '{Status}', not Draft.");
         if (_steps.Count == 0)
             throw new AiOrchestrationDomainException($"Cannot approve run '{Id}' — it has no steps.");
+        if (approvedByUserId == Guid.Empty)
+            throw new AiOrchestrationDomainException($"Cannot approve run '{Id}' — the approver identity is missing.");
+        // Separation of duties (applies to every run): the person who asked for the work cannot sign it off.
+        if (approvedByUserId == RequestedByUserId)
+            throw new AiOrchestrationDomainException(
+                $"Cannot approve run '{Id}' — the approver must be a different person than the requester.");
 
         Status = AiWorkflowRunStatus.Approved;
         ApprovedByUserId = approvedByUserId;

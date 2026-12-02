@@ -43,6 +43,25 @@ jobs:
           IESEnterprisePlatform/tests/IESEnterprise.Architecture.Tests/IESEnterprise.Architecture.Tests.csproj
           -c Release --no-build --logger "console;verbosity=normal"
 
+      # P3-02 (partial): unit tests for AI orchestration and quote-approval authority.
+      - name: AI orchestration and sales unit tests
+        run: |
+          dotnet test IESEnterprisePlatform/tests/IESEnterprise.AiOrchestration.Tests/IESEnterprise.AiOrchestration.Tests.csproj -c Release --no-build --logger "console;verbosity=normal"
+          dotnet test IESEnterprisePlatform/tests/IESEnterprise.SalesManagement.Tests/IESEnterprise.SalesManagement.Tests.csproj -c Release --no-build --logger "console;verbosity=normal"
+
+  # P0-04: secret scanning. NON-BLOCKING until the committed credentials are rotated and purged from
+  # history (otherwise this job fails on day one). Remove `continue-on-error` once P0-01/P0-02 are done.
+  secret-scan:
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
   build:
     needs: test
     runs-on: ubuntu-24.04
