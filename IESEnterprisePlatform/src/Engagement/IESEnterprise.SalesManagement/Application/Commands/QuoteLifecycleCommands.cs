@@ -1,12 +1,14 @@
-using IESEnterprise.Platform.SharedKernel.Application;
+using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using IESEnterprise.SalesManagement.Domain.Exceptions;
 using IESEnterprise.SalesManagement.Domain.Ports.Repositories;
 using IESEnterprise.SalesManagement.Domain.ValueObjects;
+using MediatR;
 
 namespace IESEnterprise.SalesManagement.Application.Commands;
 
 // P2-06 — domain already has Quote.Reject / Quote.Expire; application commands were missing.
+// IssueQuoteCommand already lives in SalesCommands.cs.
 
 /// <summary>
 /// Rejects an Issued quote. Requires Quote:Reject.
@@ -23,7 +25,7 @@ public sealed record RejectQuoteCommand(
 internal sealed class RejectQuoteCommandHandler(
     IQuoteRepository quoteRepository) : ICommandHandler<RejectQuoteCommand>
 {
-    public async Task Handle(RejectQuoteCommand command, CancellationToken ct)
+    public async Task<Unit> Handle(RejectQuoteCommand command, CancellationToken ct)
     {
         var tenantId = new TenantId(command.TenantId);
         var quote = await quoteRepository.FindByIdAsync(new QuoteId(command.QuoteId), tenantId, ct)
@@ -34,6 +36,7 @@ internal sealed class RejectQuoteCommandHandler(
 
         quote.Reject(command.Reason);
         await quoteRepository.UpdateAsync(quote, ct);
+        return Unit.Value;
     }
 }
 
@@ -51,7 +54,7 @@ public sealed record ExpireQuoteCommand(
 internal sealed class ExpireQuoteCommandHandler(
     IQuoteRepository quoteRepository) : ICommandHandler<ExpireQuoteCommand>
 {
-    public async Task Handle(ExpireQuoteCommand command, CancellationToken ct)
+    public async Task<Unit> Handle(ExpireQuoteCommand command, CancellationToken ct)
     {
         var tenantId = new TenantId(command.TenantId);
         var quote = await quoteRepository.FindByIdAsync(new QuoteId(command.QuoteId), tenantId, ct)
@@ -62,5 +65,6 @@ internal sealed class ExpireQuoteCommandHandler(
 
         quote.Expire();
         await quoteRepository.UpdateAsync(quote, ct);
+        return Unit.Value;
     }
 }
