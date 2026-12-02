@@ -11,6 +11,10 @@
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
   </PropertyGroup>
 
+  <ItemGroup>
+    <PackageReference Include="System.Security.Cryptography.Xml" Version="11.0.0" />
+  </ItemGroup>
+
   <!--
     RPT-0 contract freeze.
     This project must remain free of EF Core, ASP.NET Core, MassTransit,

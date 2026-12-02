@@ -14,7 +14,7 @@
 	<!--
     SharedKernel has ONE allowed dependency: MediatR interfaces (IRequest, IRequestHandler).
     No EF Core. No SQL Server. No ASP.NET. No MassTransit.
-    If you find yourself adding a package here — STOP and reconsider.
+    If you find yourself adding a package here ï¿½ STOP and reconsider.
     ArchUnit CI rule: Domain_must_not_reference_EfCore enforces this.
   -->
 	<ItemGroup>
@@ -23,6 +23,7 @@
 		<PackageReference Include="OpenIddict.AspNetCore" Version="7.6.0" />
 		<PackageReference Include="OpenIddict.EntityFrameworkCore" Version="7.6.0" />
 		<PackageReference Include="OpenIddict.EntityFrameworkCore.Models" Version="7.6.0" />
+		<PackageReference Include="System.Security.Cryptography.Xml" Version="11.0.0" />
 	</ItemGroup>
 	<ItemGroup>
 	  <Folder Include="Messaging\" />

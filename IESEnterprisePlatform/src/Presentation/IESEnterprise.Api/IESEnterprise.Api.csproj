@@ -34,6 +34,7 @@
 		<PackageReference Include="OpenIddict.Server" Version="7.6.0" />
 		<PackageReference Include="OpenIddict.Server.AspNetCore" Version="7.6.0" />
 		<PackageReference Include="OpenIddict.Validation.AspNetCore" Version="7.6.0" />
+		<PackageReference Include="System.Security.Cryptography.Xml" Version="11.0.0" />
 	</ItemGroup>
 
 	<ItemGroup>		
@@ -59,8 +60,7 @@
 
 	<Target Name="DropMcpAppSettings" BeforeTargets="ComputeResolvedFilesToPublishList">
 		<ItemGroup>
-			<ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
-			  Condition="'%(ResolvedFileToPublish.RelativePath)' == 'appsettings.json' And $([System.String]::Copy('%(ResolvedFileToPublish.FullPath)').Contains('McpServer'))" />
+			<ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(ResolvedFileToPublish.RelativePath)' == 'appsettings.json' And $([System.String]::Copy('%(ResolvedFileToPublish.FullPath)').Contains('McpServer'))" />
 		</ItemGroup>
 	</Target>
 	

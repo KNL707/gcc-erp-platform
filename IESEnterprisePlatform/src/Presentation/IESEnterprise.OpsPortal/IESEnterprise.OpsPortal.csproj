@@ -27,6 +27,7 @@
 		<PackageReference Include="OpenIddict.EntityFrameworkCore" Version="7.6.0" />
 		<PackageReference Include="OpenIddict.EntityFrameworkCore.Models" Version="7.6.0" />
 		<PackageReference Include="Radzen.Blazor" Version="11.1.6" />
+		<PackageReference Include="System.Security.Cryptography.Xml" Version="11.0.0" />
 	</ItemGroup>
 
 	<ItemGroup>
@@ -37,12 +38,12 @@
     -->
 		<ProjectReference Include="..\IESEnterprise.ServiceDefaults\IESEnterprise.ServiceDefaults.csproj" />
 
-		<!-- Platform — src\Platform\ -->
+		<!-- Platform ï¿½ src\Platform\ -->
 		<ProjectReference Include="..\..\Platform\IESEnterprise.Platform.SharedKernel\IESEnterprise.Platform.SharedKernel.csproj" />
 		<ProjectReference Include="..\..\Platform\IESEnterprise.Platform.Multitenancy\IESEnterprise.Platform.Multitenancy.csproj" />
 		<ProjectReference Include="..\..\Platform\IESEnterprise.Platform.Provisioning\IESEnterprise.Platform.Provisioning.csproj" />
 
-		<!-- Foundation — src\Foundation\ -->
+		<!-- Foundation ï¿½ src\Foundation\ -->
 		<ProjectReference Include="..\..\Foundation\IESEnterprise.SecurityAndAccess\IESEnterprise.SecurityAndAccess.csproj" />
 	</ItemGroup>
 
