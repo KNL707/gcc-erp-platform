@@ -108,7 +108,7 @@ builder.Services.AddReport<CompositeAccountActivityDefinition, CompositeAccountA
 builder.Services.AddReport<SalesPriceBookEntriesDefinition, SalesPriceBookEntriesHandler>();
 builder.Services.AddReport<SalesTerritoryCoverageDefinition, SalesTerritoryCoverageHandler>();
 builder.Services.AddReport<CompositeTeamPerformanceDefinition, CompositeTeamPerformanceHandler>();
-builder.Services.AddHealthChecks();
+//builder.Services.AddHealthChecks();
 // ── MediatR ───────────────────────────────────────────────────────────────────
 builder.Services.AddMediatR(cfg =>
 {
@@ -607,7 +607,7 @@ app.MapGet("/connect/authorize", async (HttpContext ctx) =>
 });
 
 // Standard health endpoint for Docker Compose / K8s probes
-app.MapHealthChecks("/health");
+//app.MapHealthChecks("/health");
 
 // ══════════════════════════════════════════════════════════════════════════
 // COMBINED LOGIN FLOW — rebuilt this session
