@@ -82,14 +82,14 @@ public static class AiWorkflowEndpoints
         });
     }
 
-    private sealed record Caller(
+    internal sealed record Caller(
         Guid UserId, Guid TenantId, string TenantSlug, IReadOnlyList<string> Roles, string? BearerToken);
 
     /// <summary>
     /// Builds the caller identity from the authenticated principal. Fails closed:
     /// 401 when unauthenticated, 403 when the token's tenant differs from the resolved tenant.
     /// </summary>
-    private static bool TryResolveCaller(
+    internal static bool TryResolveCaller(
         HttpContext http, ICurrentUser currentUser, ITenantContext tenantContext,
         out Caller caller, out IResult? failure)
     {

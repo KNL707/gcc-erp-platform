@@ -5,6 +5,8 @@
 @inject AiToolRegistry ToolRegistry
 @inject IAiCompletionService Completion
 @inject IAiWriteConfirmationService Confirmation
+@inject ITenantAiSettingsProvider TenantAiSettings
+@inject ICurrentUserContext UserContext
 
 <div class="ai-slide-backdrop @(IsOpen ? "open" : "")" @onclick="Close"></div>
 
@@ -170,7 +172,8 @@
     
     protected override void OnInitialized()
     {
-        _orchestrator = new AiAssistOrchestrator(ToolRegistry, Completion, Confirmation, AllowedTools);
+        _orchestrator = new AiAssistOrchestrator(
+    ToolRegistry, Completion, Confirmation, TenantAiSettings, UserContext, AllowedTools);
     }
 
     /// <summary>
@@ -277,7 +280,8 @@
     /// </summary>
     public void ResetConversation()
     {
-        _orchestrator = new AiAssistOrchestrator(ToolRegistry, Completion, Confirmation, AllowedTools);
+        _orchestrator = new AiAssistOrchestrator(
+    ToolRegistry, Completion, Confirmation, TenantAiSettings, UserContext, AllowedTools);
         _primed = false;
         _error = null;
     }

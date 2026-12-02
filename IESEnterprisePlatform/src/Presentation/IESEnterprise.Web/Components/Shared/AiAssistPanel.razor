@@ -4,6 +4,8 @@
 @inject AiToolRegistry ToolRegistry
 @inject IAiCompletionService Completion
 @inject IAiWriteConfirmationService Confirmation
+@inject ITenantAiSettingsProvider TenantAiSettings
+@inject ICurrentUserContext UserContext
 
 <div style="display:flex;flex-direction:column;height:100%;min-height:480px;">
 
@@ -116,7 +118,9 @@
 
     protected override void OnInitialized()
     {
-        _orchestrator = new AiAssistOrchestrator(ToolRegistry, Completion, Confirmation, AllowedTools);
+        // _orchestrator = new AiAssistOrchestrator(ToolRegistry, Completion, Confirmation, AllowedTools);
+        _orchestrator = new AiAssistOrchestrator(
+    ToolRegistry, Completion, Confirmation, TenantAiSettings, UserContext, AllowedTools);
     }
 
     /// <summary>
