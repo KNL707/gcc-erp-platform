@@ -751,8 +751,9 @@ public static class SalesEndpoints
             return Results.Ok();
         });
 
-
+        app.MapSalesQuoteLifecycleEndpoints();
     }
+    
 }
 
 // ── Request records ───────────────────────────────────────────────────────────
