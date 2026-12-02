@@ -151,6 +151,10 @@ public sealed record OpportunityWon(
     Guid? ClosedByUserId,
     DateTimeOffset OccurredAt) : IDomainEvent, ITenantScopedMessage;
 
+/// <summary>
+/// P2-05: Lost deals must update the Sales pipeline projection.
+/// Implements ITenantScopedMessage so TenantContextConsumeFilter resolves tenant for the consumer.
+/// </summary>
 public sealed record OpportunityLost(
     Guid OpportunityId,
     Guid TenantId,
@@ -160,7 +164,7 @@ public sealed record OpportunityLost(
     string CloseReason,
     string? CloseNotes,
     Guid? ClosedByUserId,
-    DateTimeOffset OccurredAt) : IDomainEvent;
+    DateTimeOffset OccurredAt) : IDomainEvent, ITenantScopedMessage;
 
 /// <summary>
 /// Raised when an Account is deactivated.
