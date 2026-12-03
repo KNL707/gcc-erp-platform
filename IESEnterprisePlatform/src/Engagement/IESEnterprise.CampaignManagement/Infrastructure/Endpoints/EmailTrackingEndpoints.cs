@@ -1,4 +1,4 @@
-﻿// Anonymous, unauthenticated tracking-pixel endpoint. Hit by the recipient's
+// Anonymous, unauthenticated tracking-pixel endpoint. Hit by the recipient's
 // mail client (or Apple/Gmail's image proxy — see caveats in
 // CampaignSendAttempt.RecordOpen) when the email is rendered.
 //
@@ -21,6 +21,7 @@
 //   app.MapEmailTrackingEndpoints();
 
 using IESEnterprise.CampaignManagement.Domain.Aggregates;
+using IESEnterprise.CampaignManagement.Domain.Entities;
 using IESEnterprise.CampaignManagement.Domain.ValueObjects;
 using IESEnterprise.CampaignManagement.Infrastructure.Persistence;
 using IESEnterprise.Platform.Multitenancy;
@@ -51,12 +52,15 @@ public static class EmailTrackingEndpoints
     {
         app.MapGet("/track/open/{tenantSlug}/{attemptId:guid}", HandleOpenAsync)
             .WithName("EmailOpenTracking")
-            .ExcludeFromDescription(); // no need for this to show up in Swagger/OpenAPI
+            .ExcludeFromDescription();
 
         app.MapGet("/track/click/{tenantSlug}/{attemptId:guid}", HandleClickAsync)
             .WithName("EmailClickTracking")
             .ExcludeFromDescription();
-               
+
+        app.MapGet("/track/unsubscribe/{tenantSlug}", HandleUnsubscribeAsync)
+            .WithName("EmailUnsubscribe")
+            .ExcludeFromDescription();
         return app;
     }
 
@@ -69,10 +73,6 @@ public static class EmailTrackingEndpoints
         ILogger<object> logger,
         CancellationToken ct)
     {
-        // Always return the pixel, even on failure — a broken/missing image
-        // response can visibly show as a "broken image" icon in some mail
-        // clients, which looks unprofessional and, worse, is itself a signal
-        // to spam filters. Recording failures happens via logging only.
         try
         {
             var connString = connResolver.Resolve(tenantSlug, "marketing");
@@ -80,20 +80,6 @@ public static class EmailTrackingEndpoints
             var optionsBuilder = new DbContextOptionsBuilder<MarketingDbContext>();
             optionsBuilder.UseSqlServer(connString);
 
-            // tenantGuid isn't known yet from the slug alone at this point —
-            // ITenantStore resolution below fills it in. Using Guid.Empty as
-            // a placeholder for the interceptors' constructor is fine here:
-            // this is a read-then-single-write path (RecordOpen + SaveChanges),
-            // and TenantReadOnlySaveChangesInterceptor/PoolTenantConnectionInterceptor
-            // both key off CurrentTenantSlug for connection-level concerns,
-            // not CurrentTenantId, for this write path.
-            // NOTE: using the confirmed-existing GetAllActiveAsync + filter,
-            // rather than assuming a FindBySlugAsync method exists on
-            // ITenantStore — only GetAllActiveAsync has been directly
-            // confirmed in this codebase (CampaignSendWorker.ProcessAllTenantsAsync).
-            // If ITenantStore does have a more direct single-lookup method,
-            // swap this for it — this works either way, just less optimally
-            // for a high-tenant-count platform.
             var tenant = (await tenantStore.GetAllActiveAsync(ct))
                 .FirstOrDefault(t => string.Equals(t.Slug, tenantSlug, StringComparison.OrdinalIgnoreCase));
             if (tenant is null)
@@ -204,12 +190,87 @@ public static class EmailTrackingEndpoints
         return Results.Redirect(url);
     }
 
+    /// <summary>
+    /// P2-11: records the address on the tenant suppression list so future
+    /// campaign sends skip it. Query: ?email=user@example.com
+    /// </summary>
+    private static async Task<IResult> HandleUnsubscribeAsync(
+        string tenantSlug,
+        string? email,
+        ITenantConnectionResolver connResolver,
+        ITenantStore tenantStore,
+        ILoggerFactory loggerFactory,
+        ILogger<object> logger,
+        CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(email))
+        {
+            return Results.Content(
+                "<html><body><h1>Unsubscribe</h1><p>Missing email address.</p></body></html>",
+                "text/html");
+        }
+
+        try
+        {
+            var tenant = (await tenantStore.GetAllActiveAsync(ct))
+                .FirstOrDefault(t => string.Equals(t.Slug, tenantSlug, StringComparison.OrdinalIgnoreCase));
+            if (tenant is null)
+            {
+                logger.LogWarning(
+                    "EmailTrackingEndpoints: unknown tenant slug {TenantSlug} on unsubscribe for {Email}",
+                    tenantSlug, email);
+                return Results.Content(
+                    "<html><body><h1>Unsubscribe</h1><p>We could not process this request.</p></body></html>",
+                    "text/html");
+            }
+
+            var connString = connResolver.Resolve(tenantSlug, "marketing");
+            var optionsBuilder = new DbContextOptionsBuilder<MarketingDbContext>();
+            optionsBuilder.UseSqlServer(connString);
+
+            var fixedTenantContext = new FixedTenantContextForTracking(tenant.TenantId.Value, tenantSlug);
+            optionsBuilder.AddInterceptors(
+                new TenantReadOnlySaveChangesInterceptor(fixedTenantContext, tenantStore),
+                new PoolTenantConnectionInterceptor(
+                    fixedTenantContext, loggerFactory.CreateLogger<PoolTenantConnectionInterceptor>()));
+
+            await using var db = new MarketingDbContext(
+                optionsBuilder.Options,
+                new FixedSchemaResolverForTracking("marketing"),
+                fixedTenantContext);
+
+            var typedTenantId = new TenantId(tenant.TenantId.Value);
+            var normalized = EmailSuppression.Normalize(email);
+
+            var exists = await db.Set<EmailSuppression>()
+                .AnyAsync(s => s.TenantId == typedTenantId && s.EmailNormalized == normalized, ct);
+
+            if (!exists)
+            {
+                await db.Set<EmailSuppression>().AddAsync(
+                    EmailSuppression.Create(typedTenantId, email, "Unsubscribed", "link"), ct);
+                await db.SaveChangesAsync(ct);
+            }
+
+            return Results.Content(
+                "<html><body><h1>Unsubscribed</h1>" +
+                "<p>You will no longer receive marketing emails from this sender.</p>" +
+                "</body></html>",
+                "text/html");
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex,
+                "EmailTrackingEndpoints: failed unsubscribe for {Email}, tenant {TenantSlug}",
+                email, tenantSlug);
+            return Results.Content(
+                "<html><body><h1>Unsubscribe</h1><p>Something went wrong. Please try again later.</p></body></html>",
+                "text/html");
+        }
+    }
+
     private static IResult PixelResult() =>
         Results.File(TransparentPixelPng, "image/png");
-
-    // ── Minimal fixed resolvers — same pattern as CampaignSendWorker's
-    // FixedSchemaResolverForSendWorker/FixedTenantContextForSendWorker.
-    // Duplicated (not shared) since the originals are private nested classes.
 
     private sealed class FixedSchemaResolverForTracking(string schema) : ITenantSchemaResolver
     {
