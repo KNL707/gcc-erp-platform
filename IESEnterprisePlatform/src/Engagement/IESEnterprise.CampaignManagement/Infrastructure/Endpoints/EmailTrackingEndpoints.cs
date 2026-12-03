@@ -56,10 +56,7 @@ public static class EmailTrackingEndpoints
         app.MapGet("/track/click/{tenantSlug}/{attemptId:guid}", HandleClickAsync)
             .WithName("EmailClickTracking")
             .ExcludeFromDescription();
-
-        app.MapGet("/track/unsubscribe/{tenantSlug}", HandleUnsubscribeAsync)
-            .WithName("EmailUnsubscribe")
-            .ExcludeFromDescription();
+               
         return app;
     }
 
