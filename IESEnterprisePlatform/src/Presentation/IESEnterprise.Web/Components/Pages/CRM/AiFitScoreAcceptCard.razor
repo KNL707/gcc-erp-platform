@@ -1,0 +1,93 @@
+@* P2-08: labelled AI fit-score suggestion + accept path.
+   Drop into LeadQualify.razor in place of (or next to) the existing AI Fit Score card.
+   Parent must pass TenantId, BusinessUnitId, LeadId, and the score fields from LeadDetailDto. *@
+@inject CrmFitScoreApi FitScoreApi
+@inject ICurrentUserContext CurrentUser
+@inject NotificationService Notifications
+
+<RadzenCard class="lq-card rz-mb-4">
+    <div class="lq-card-title">AI Suggested Fit Score</div>
+    @if (Score.HasValue)
+    {
+        <div class="lq-ai-fit-row @(IsStale ? "lq-ai-fit-stale" : "")">
+            <div class="lq-ai-fit-score">@Score</div>
+            <div class="lq-ai-fit-details">
+                <div class="lq-card-secondary">@Rationale</div>
+                @if (IsStale)
+                {
+                    <div class="lq-ai-fit-stale-note">
+                        This lead has been updated since this score was generated —
+                        treat it as informational until it refreshes.
+                    </div>
+                }
+                else if (GeneratedAt.HasValue)
+                {
+                    <div class="lq-card-secondary">
+                        Generated @GeneratedAt.Value.ToString("dd MMM yy, HH:mm")
+                        @if (Confidence.HasValue)
+                        {
+                            <text> · @((Confidence.Value * 100).ToString("N0"))% confidence</text>
+                        }
+                    </div>
+                }
+                <RadzenButton Text="Accept as readiness score"
+                              Icon="check_circle"
+                              Size="ButtonSize.Small"
+                              ButtonStyle="ButtonStyle.Primary"
+                              class="rz-mt-2"
+                              Disabled="@(IsStale || _accepting)"
+                              IsBusy="@_accepting"
+                              BusyText="Applying…"
+                              Click="@AcceptAsync" />
+            </div>
+        </div>
+    }
+    else
+    {
+        <div class="lq-card-secondary">No AI score yet — recalculates automatically as this lead is updated.</div>
+    }
+</RadzenCard>
+
+@code {
+    [Parameter] public Guid TenantId { get; set; }
+    [Parameter] public Guid BusinessUnitId { get; set; }
+    [Parameter] public Guid LeadId { get; set; }
+    [Parameter] public int? Score { get; set; }
+    [Parameter] public string? Rationale { get; set; }
+    [Parameter] public bool IsStale { get; set; }
+    [Parameter] public DateTimeOffset? GeneratedAt { get; set; }
+    [Parameter] public decimal? Confidence { get; set; }
+    /// <summary>Raised after a successful accept so the parent can reload / update readiness.</summary>
+    [Parameter] public EventCallback OnAccepted { get; set; }
+
+    private bool _accepting;
+
+    private async Task AcceptAsync()
+    {
+        if (!Score.HasValue || IsStale) return;
+        _accepting = true;
+        try
+        {
+            if (CurrentUser is IESEnterprise.Web.Auth.BlazorCurrentUserContext ctx)
+                await ctx.InitialiseAsync();
+
+            await FitScoreApi.AcceptFitScoreSuggestionAsync(
+                TenantId, LeadId, BusinessUnitId,
+                CurrentUser.UserId,
+                CurrentUser.DisplayName,
+                CurrentUser.Email);
+
+            Notifications.Notify(NotificationSeverity.Success, "Accepted",
+                $"AI fit score {Score} applied as readiness score.");
+            await OnAccepted.InvokeAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Accept failed", ex.Message);
+        }
+        finally
+        {
+            _accepting = false;
+        }
+    }
+}
