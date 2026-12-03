@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 	<PropertyGroup>
 		<TargetFramework>net10.0</TargetFramework>
 		<Nullable>enable</Nullable>
@@ -44,4 +44,9 @@
 	  <Folder Include="Infrastructure\Services\" />
 	  <Folder Include="Infrastructure\Endpoints\" />
 	</ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="IESEnterprise.AiOrchestration.Tests" />
+  </ItemGroup>
+
 </Project>
