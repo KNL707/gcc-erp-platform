@@ -1,6 +1,7 @@
 @* P2-08: labelled AI fit-score suggestion + accept path.
-   Drop into LeadQualify.razor in place of (or next to) the existing AI Fit Score card.
-   Parent must pass TenantId, BusinessUnitId, LeadId, and the score fields from LeadDetailDto. *@
+   Drop into LeadQualify.razor in place of (or next to) the existing AI Fit Score card. *@
+@using IESEnterprise.Web.Auth
+@using IESEnterprise.Web.Services
 @inject CrmFitScoreApi FitScoreApi
 @inject ICurrentUserContext CurrentUser
 @inject NotificationService Notifications
@@ -57,7 +58,6 @@
     [Parameter] public bool IsStale { get; set; }
     [Parameter] public DateTimeOffset? GeneratedAt { get; set; }
     [Parameter] public decimal? Confidence { get; set; }
-    /// <summary>Raised after a successful accept so the parent can reload / update readiness.</summary>
     [Parameter] public EventCallback OnAccepted { get; set; }
 
     private bool _accepting;
@@ -68,7 +68,7 @@
         _accepting = true;
         try
         {
-            if (CurrentUser is IESEnterprise.Web.Auth.BlazorCurrentUserContext ctx)
+            if (CurrentUser is BlazorCurrentUserContext ctx)
                 await ctx.InitialiseAsync();
 
             await FitScoreApi.AcceptFitScoreSuggestionAsync(
