@@ -44,7 +44,6 @@ public sealed class OllamaCompletionService : IAiCompletionService, IDisposable
         var opts = new OllamaOptions();
         config.GetSection(OllamaOptions.SectionName).Bind(opts);
 
-        // Legacy flat keys still used in Program.cs / compose
         var legacyModel = config["Ai:OllamaModel"];
         if (!string.IsNullOrWhiteSpace(legacyModel))
             opts.Model = legacyModel;
@@ -93,6 +92,10 @@ public sealed class OllamaCompletionService : IAiCompletionService, IDisposable
         }
     }
 
+    /// <summary>
+    /// Streaming entry. Graceful-degrade is handled by catching MoveNext failures
+    /// outside any yield-containing try/catch (CS1626/CS1631).
+    /// </summary>
     public async IAsyncEnumerable<AiStreamChunk> StreamAsync(
         IReadOnlyList<AiChatMessage> history,
         IReadOnlyList<AiToolDefinition> availableTools,
@@ -101,8 +104,38 @@ public sealed class OllamaCompletionService : IAiCompletionService, IDisposable
         await _concurrency.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            await foreach (var chunk in StreamCoreAsync(history, availableTools, ct).ConfigureAwait(false))
-                yield return chunk;
+            await using var enumerator = StreamCoreAsync(history, availableTools, ct).GetAsyncEnumerator(ct);
+            while (true)
+            {
+                bool moved;
+                Exception? moveError = null;
+                try
+                {
+                    moved = await enumerator.MoveNextAsync();
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception ex) when (_options.GracefulDegradeWhenUnavailable)
+                {
+                    moveError = ex;
+                    moved = false;
+                }
+
+                if (moveError is not null)
+                {
+                    _logger.LogWarning(moveError,
+                        "Ollama stream failed (model={Model}) — graceful degrade.", _options.Model);
+                    yield return new AiStreamChunk(IsDone: true);
+                    yield break;
+                }
+
+                if (!moved)
+                    break;
+
+                yield return enumerator.Current;
+            }
         }
         finally
         {
@@ -110,116 +143,87 @@ public sealed class OllamaCompletionService : IAiCompletionService, IDisposable
         }
     }
 
+    /// <summary>No try/catch around yield — exceptions bubble to StreamAsync.</summary>
     private async IAsyncEnumerable<AiStreamChunk> StreamCoreAsync(
         IReadOnlyList<AiChatMessage> history,
         IReadOnlyList<AiToolDefinition> availableTools,
         [EnumeratorCancellation] CancellationToken ct)
     {
-        OllamaChatRequest request;
-        try
-        {
-            request = BuildRequest(history, availableTools, stream: true);
-        }
-        catch (Exception ex) when (_options.GracefulDegradeWhenUnavailable)
-        {
-            _logger.LogWarning(ex, "Ollama stream setup failed — graceful degrade.");
-            yield return new AiStreamChunk(IsDone: true);
-            yield break;
-        }
+        var request = BuildRequest(history, availableTools, stream: true);
 
-        HttpResponseMessage? response = null;
-        StreamReader? reader = null;
-        try
+        using var httpRequest = new HttpRequestMessage(HttpMethod.Post, ChatUrl)
         {
-            using var httpRequest = new HttpRequestMessage(HttpMethod.Post, ChatUrl)
+            Content = JsonContent.Create(request, options: JsonOpts)
+        };
+
+        using var response = await _http.SendAsync(httpRequest, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+
+        await using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+
+        var toolCallBuffer = new StringBuilder();
+        var hasToolCall = false;
+        string? pendingToolName = null;
+
+        while (true)
+        {
+            ct.ThrowIfCancellationRequested();
+            var line = await reader.ReadLineAsync(ct).ConfigureAwait(false);
+            if (line is null) break;
+            if (string.IsNullOrWhiteSpace(line)) continue;
+
+            OllamaStreamChunk? chunk;
+            try { chunk = JsonSerializer.Deserialize<OllamaStreamChunk>(line, JsonOpts); }
+            catch { continue; }
+            if (chunk is null) continue;
+
+            if (!string.IsNullOrEmpty(chunk.Message?.Content))
+                yield return new AiStreamChunk(TextDelta: chunk.Message.Content);
+
+            if (chunk.Message?.ToolCalls is { Count: > 0 })
             {
-                Content = JsonContent.Create(request, options: JsonOpts)
-            };
-
-            response = await _http.SendAsync(httpRequest, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
-            response.EnsureSuccessStatusCode();
-
-            var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-            reader = new StreamReader(stream, Encoding.UTF8);
-
-            var toolCallBuffer = new StringBuilder();
-            var hasToolCall = false;
-            string? pendingToolName = null;
-
-            while (true)
-            {
-                ct.ThrowIfCancellationRequested();
-                var line = await reader.ReadLineAsync(ct).ConfigureAwait(false);
-                if (line is null) break;
-                if (string.IsNullOrWhiteSpace(line)) continue;
-
-                OllamaStreamChunk? chunk;
-                try { chunk = JsonSerializer.Deserialize<OllamaStreamChunk>(line, JsonOpts); }
-                catch { continue; }
-                if (chunk is null) continue;
-
-                if (!string.IsNullOrEmpty(chunk.Message?.Content))
-                    yield return new AiStreamChunk(TextDelta: chunk.Message.Content);
-
-                if (chunk.Message?.ToolCalls is { Count: > 0 })
+                hasToolCall = true;
+                foreach (var tc in chunk.Message.ToolCalls)
                 {
-                    hasToolCall = true;
-                    foreach (var tc in chunk.Message.ToolCalls)
+                    pendingToolName ??= tc.Function?.Name;
+                    if (tc.Function?.Arguments is not null)
                     {
-                        pendingToolName ??= tc.Function?.Name;
-                        if (tc.Function?.Arguments is not null)
-                        {
-                            toolCallBuffer.Clear();
-                            toolCallBuffer.Append(JsonSerializer.Serialize(tc.Function.Arguments, JsonOpts));
-                        }
+                        toolCallBuffer.Clear();
+                        toolCallBuffer.Append(JsonSerializer.Serialize(tc.Function.Arguments, JsonOpts));
                     }
-                }
-
-                if (chunk.Done)
-                {
-                    if (hasToolCall && pendingToolName is not null)
-                    {
-                        yield return new AiStreamChunk(
-                            CompletedToolCall: new AiCompletionResult(
-                                TextResponse: null,
-                                RequestedToolName: pendingToolName,
-                                RequestedToolArgumentsJson: toolCallBuffer.ToString(),
-                                ToolUseId: Guid.NewGuid().ToString("N")),
-                            IsDone: true);
-                    }
-                    else
-                    {
-                        yield return new AiStreamChunk(IsDone: true);
-                    }
-                    yield break;
                 }
             }
 
-            if (hasToolCall && pendingToolName is not null)
+            if (chunk.Done)
             {
-                yield return new AiStreamChunk(
-                    CompletedToolCall: new AiCompletionResult(
-                        TextResponse: null,
-                        RequestedToolName: pendingToolName,
-                        RequestedToolArgumentsJson: toolCallBuffer.ToString(),
-                        ToolUseId: Guid.NewGuid().ToString("N")),
-                    IsDone: true);
+                if (hasToolCall && pendingToolName is not null)
+                {
+                    yield return new AiStreamChunk(
+                        CompletedToolCall: new AiCompletionResult(
+                            TextResponse: null,
+                            RequestedToolName: pendingToolName,
+                            RequestedToolArgumentsJson: toolCallBuffer.ToString(),
+                            ToolUseId: Guid.NewGuid().ToString("N")),
+                        IsDone: true);
+                }
+                else
+                {
+                    yield return new AiStreamChunk(IsDone: true);
+                }
+                yield break;
             }
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+
+        if (hasToolCall && pendingToolName is not null)
         {
-            throw;
-        }
-        catch (Exception ex) when (_options.GracefulDegradeWhenUnavailable)
-        {
-            _logger.LogWarning(ex,
-                "Ollama stream failed (model={Model}) — graceful degrade.", _options.Model);
-            yield return new AiStreamChunk(IsDone: true);
-        }
-        finally
-        {
-            reader?.Dispose();
-            response?.Dispose();
+            yield return new AiStreamChunk(
+                CompletedToolCall: new AiCompletionResult(
+                    TextResponse: null,
+                    RequestedToolName: pendingToolName,
+                    RequestedToolArgumentsJson: toolCallBuffer.ToString(),
+                    ToolUseId: Guid.NewGuid().ToString("N")),
+                IsDone: true);
         }
     }
 
