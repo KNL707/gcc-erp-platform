@@ -160,6 +160,7 @@ builder.Services.AddScoped(sp => new ReportApiClient(
     sp.GetRequiredService<BearerTokenAccessor>()));
 
 builder.Services.AddScoped<ApiClient>();
+builder.Services.AddScoped<CrmFitScoreApi>();
 
 // ── Cookie + OpenIddict Client authentication ─────────────────────────────────
 var serverStartTime = DateTimeOffset.UtcNow;

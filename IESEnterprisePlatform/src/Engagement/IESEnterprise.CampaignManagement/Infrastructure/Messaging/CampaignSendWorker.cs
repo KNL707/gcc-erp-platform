@@ -348,6 +348,16 @@ public sealed class CampaignSendWorker(
                     : EmailTrackingHtml.InjectOpenTrackingPixel(
                         resolved.HtmlBody!, trackingBaseUrl, tenantSlug, attempt.Id.Value);
 
+                var suppressed = await db.Set<EmailSuppression>().AsNoTracking()
+                    .AnyAsync(s => s.TenantId == tenantId
+                    && s.EmailNormalized == EmailSuppression.Normalize(member.Email!), ct);
+                if (suppressed)
+                {
+                    attempt.MarkFailed("Suppressed: recipient unsubscribed or blocked.");
+                    await db.SaveChangesAsync(ct);
+                    continue;
+                }
+
                 providerMessageId = await emailDispatcher.SendDirectAsync(
                     member.Email!, resolved.Subject!, htmlBody, tenantId.Value, ct,
                     sendAttemptId: attempt.Id.Value, tenantSlug: tenantSlug);

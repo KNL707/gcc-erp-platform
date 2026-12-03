@@ -186,39 +186,15 @@
                exclusively to the Contact/Account row above and must not be
                reused here; see the documented incident in this file's own
                <style> block). *@
-            <RadzenCard class="lq-card rz-mb-4">
-                <div class="lq-card-title">AI Suggested Fit Score</div>
-                @if (_lead.AiFitScore.HasValue)
-                {
-                    <div class="lq-ai-fit-row @(_lead.AiFitScoreIsStale ? "lq-ai-fit-stale" : "")">
-                        <div class="lq-ai-fit-score">@_lead.AiFitScore</div>
-                        <div class="lq-ai-fit-details">
-                            <div class="lq-card-secondary">@_lead.AiFitScoreRationale</div>
-                            @if (_lead.AiFitScoreIsStale)
-                            {
-                                <div class="lq-ai-fit-stale-note">
-                                    This lead has been updated since this score was generated —
-                                    treat it as informational until it refreshes.
-                                </div>
-                            }
-                            else if (_lead.AiFitScoreGeneratedAt.HasValue)
-                            {
-                                <div class="lq-card-secondary">
-                                    Generated @_lead.AiFitScoreGeneratedAt.Value.ToString("dd MMM yy, HH:mm")
-                                    @if (_lead.AiFitScoreConfidence.HasValue)
-                                    {
-                                        <text> · @((_lead.AiFitScoreConfidence.Value * 100).ToString("N0"))% confidence</text>
-                                    }
-                                </div>
-                            }
-                        </div>
-                    </div>
-                }
-                else
-                {
-                    <div class="lq-card-secondary">No AI score yet — recalculates automatically as this lead is updated.</div>
-                }
-            </RadzenCard>
+            <AiFitScoreAcceptCard TenantId="@TenantId"
+                                  BusinessUnitId="@BusinessUnitId"
+                                  LeadId="@LeadId"
+                                  Score="@_lead.AiFitScore"
+                                  Rationale="@_lead.AiFitScoreRationale"
+                                  IsStale="@_lead.AiFitScoreIsStale"
+                                  GeneratedAt="@_lead.AiFitScoreGeneratedAt"
+                                  Confidence="@_lead.AiFitScoreConfidence"
+                                  OnAccepted="@LoadAsync" />
 
             <RadzenCard class="lq-card rz-mb-4">
                 <div class="lq-card-title">Qualification Assessment</div>

@@ -35,7 +35,8 @@ public sealed class MarketingDbContext : DbContext
     public DbSet<CampaignSendAttempt> CampaignSendAttempts => Set<CampaignSendAttempt>();
     public DbSet<CampaignSendEvent> CampaignSendEvents => Set<CampaignSendEvent>();
     public DbSet<SdrNotification> SdrNotifications => Set<SdrNotification>();
-    public DbSet<SdrNotificationRead> SdrNotificationReads => Set<SdrNotificationRead>();   
+    public DbSet<SdrNotificationRead> SdrNotificationReads => Set<SdrNotificationRead>();
+    public DbSet<EmailSuppression> EmailSuppressions => Set<EmailSuppression>();
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         var schema = _schemaResolver.Resolve("marketing");

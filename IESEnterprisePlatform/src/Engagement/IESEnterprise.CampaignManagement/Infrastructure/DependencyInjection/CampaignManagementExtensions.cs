@@ -58,6 +58,7 @@ public static class CampaignManagementExtensions
         services.AddScoped<ISdrNotificationRepository, SqlServerSdrNotificationRepository>();
         services.AddScoped<IContactEmailResolver, ContactEmailResolver>();
         services.AddScoped<IEmailTemplateRenderer, EmailTemplateRenderer>();
+        services.AddScoped<IEmailSuppressionRepository, SqlServerEmailSuppressionRepository>();
         services.AddScoped<IContactTagService, StubContactTagService>();
 
         // TPL-2 — Redis cache-aside for WhatsApp templates/analytics (ADR-012)

@@ -1546,6 +1546,7 @@ internal sealed class AddBundleToQuoteHandler(
     IProductRepository productRepository,
     IPriceBookRepository priceBookRepository,
     IProductBundleRepository productBundleRepository,
+    IPriceRuleRepository priceRuleRepository,
     PricingEngine pricingEngine) : IRequestHandler<AddBundleToQuoteCommand, Unit>
 {
     public async Task<Unit> Handle(AddBundleToQuoteCommand command, CancellationToken ct)
@@ -1570,6 +1571,27 @@ internal sealed class AddBundleToQuoteHandler(
         var priceBook = await priceBookRepository.FindByIdAsync(priceBookId, tenantId, ct)
             ?? throw new SalesDomainException($"PriceBook '{command.PriceBookId}' was not found.");
 
+        var applicableRules = await priceRuleRepository.FindActiveByBusinessUnitAsync(
+    command.BusinessUnitId, tenantId, ct);
+
+        var context = new PricingLineContext(
+            quote.Lines.ToDictionary(l => l.ProductId ?? Guid.Empty, l => l.LineTotal));
+
+        Dictionary<string, string> RuleFieldsFor(Product product) => new()
+        {
+            ["Product.Id"] = product.Id.Value.ToString(),
+            ["Product.FamilyId"] = product.ProductFamilyId?.Value.ToString() ?? string.Empty,
+            ["Product.PricingMethod"] = product.PricingMethod.ToString(),
+            ["Quote.OpportunityId"] = quote.OpportunityId?.ToString() ?? string.Empty,
+        };
+
+        var parentResult = pricingEngine.Calculate(
+            parentProduct, parentEntry, command.Quantity, context, applicableRules, RuleFieldsFor(parentProduct));
+
+        // inside the component loop:
+        var childResult = pricingEngine.Calculate(
+            childProduct, childEntry, childQuantity, context, applicableRules, RuleFieldsFor(childProduct));
+
         // ── Parent line ──────────────────────────────────────────────────────
         var parentProduct = await productRepository.FindByIdAsync(bundle.ParentProductId, tenantId, ct)
             ?? throw new SalesDomainException(
@@ -1590,6 +1612,8 @@ internal sealed class AddBundleToQuoteHandler(
             parentProduct.Name, command.Quantity, parentResult.UnitPrice,
             bundle.ParentProductId.Value, parentResult.AppliedMethod.ToString(), parentEntry.Id.Value,
             parentResult.ListUnitPrice, parentQuoteLineId: null, quoteLineGroupId: groupId);
+
+
 
         // ── Child lines ──────────────────────────────────────────────────────
         var selected = command.SelectedOptionalComponentIds ?? [];
