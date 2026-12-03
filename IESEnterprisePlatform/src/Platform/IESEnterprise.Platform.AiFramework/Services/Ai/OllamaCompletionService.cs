@@ -3,13 +3,14 @@ using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 
 namespace IESEnterprise.Platform.AiFramework.Services.Ai;
 
 /// <summary>
 /// P2-10: Ollama completion with configurable model, num_ctx, timeout, concurrency, and graceful degrade.
+/// Binds from <c>Ai:Ollama</c> (and legacy <c>Ai:OllamaModel</c> / <c>Ai:OllamaBaseUrl</c>).
 /// </summary>
 public sealed class OllamaCompletionService : IAiCompletionService, IDisposable
 {
@@ -22,14 +23,13 @@ public sealed class OllamaCompletionService : IAiCompletionService, IDisposable
 
     public OllamaCompletionService(
         IHttpClientFactory factory,
-        IOptions<OllamaOptions> options,
+        IConfiguration config,
         ILogger<OllamaCompletionService> logger)
     {
-        _options = options.Value;
         _logger = logger;
+        _options = BindOptions(config);
         _http = factory.CreateClient("ollama");
 
-        // Align client timeout with options (HttpClient.Timeout is per-instance).
         var timeoutSeconds = Math.Clamp(_options.TimeoutSeconds, 10, 600);
         _http.Timeout = TimeSpan.FromSeconds(timeoutSeconds);
 
@@ -37,6 +37,28 @@ public sealed class OllamaCompletionService : IAiCompletionService, IDisposable
         _concurrency = max > 0
             ? new SemaphoreSlim(max, max)
             : new SemaphoreSlim(int.MaxValue, int.MaxValue);
+    }
+
+    private static OllamaOptions BindOptions(IConfiguration config)
+    {
+        var opts = new OllamaOptions();
+        config.GetSection(OllamaOptions.SectionName).Bind(opts);
+
+        // Legacy flat keys still used in Program.cs / compose
+        var legacyModel = config["Ai:OllamaModel"];
+        if (!string.IsNullOrWhiteSpace(legacyModel))
+            opts.Model = legacyModel;
+
+        var legacyBase = config["Ai:OllamaBaseUrl"];
+        if (!string.IsNullOrWhiteSpace(legacyBase))
+            opts.BaseUrl = legacyBase;
+
+        if (string.IsNullOrWhiteSpace(opts.Model))
+            opts.Model = "qwen3.5:9b";
+        if (string.IsNullOrWhiteSpace(opts.BaseUrl))
+            opts.BaseUrl = "http://localhost:11434";
+
+        return opts;
     }
 
     public async Task<AiCompletionResult> CompleteAsync(
@@ -205,9 +227,7 @@ public sealed class OllamaCompletionService : IAiCompletionService, IDisposable
     {
         get
         {
-            var baseUrl = string.IsNullOrWhiteSpace(_options.BaseUrl)
-                ? "http://localhost:11434"
-                : _options.BaseUrl.TrimEnd('/');
+            var baseUrl = _options.BaseUrl.TrimEnd('/');
             return $"{baseUrl}/api/chat";
         }
     }
@@ -217,14 +237,13 @@ public sealed class OllamaCompletionService : IAiCompletionService, IDisposable
         IReadOnlyList<AiToolDefinition> availableTools,
         bool stream)
     {
-        var model = string.IsNullOrWhiteSpace(_options.Model) ? "qwen3.5:9b" : _options.Model;
         var options = new Dictionary<string, object>
         {
             ["num_ctx"] = Math.Clamp(_options.NumCtx, 512, 131072)
         };
 
         return new OllamaChatRequest(
-            model,
+            _options.Model,
             BuildMessages(history),
             availableTools.Count > 0 ? BuildTools(availableTools) : null,
             stream,
