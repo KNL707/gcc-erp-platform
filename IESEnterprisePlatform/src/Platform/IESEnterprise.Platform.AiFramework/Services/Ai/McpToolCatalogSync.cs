@@ -43,6 +43,12 @@ public static class McpToolCatalogSync
         "campaign_create_email_template",
         "campaign_archive_email_template",
         "campaign_unarchive_email_template",
+        // P2-09 activity timestamps
+        "activity_create_task",
+        "activity_log_call",
+        "activity_schedule_call",
+        "activity_log_meeting",
+        "activity_create_note",
     };
 
     /// <summary>

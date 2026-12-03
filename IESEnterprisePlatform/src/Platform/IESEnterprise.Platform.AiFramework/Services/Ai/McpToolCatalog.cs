@@ -1,16 +1,10 @@
-﻿namespace IESEnterprise.Platform.AiFramework.Services.Ai;
+namespace IESEnterprise.Platform.AiFramework.Services.Ai;
 
 /// <summary>
 /// Tool catalog (name/description/schema only — no invoke delegates, which
 /// stay Web-side since they capture Blazor circuit accessors). Extracted
 /// from AiToolRegistry.Build() so Api-side handlers (GoalToWorkflowFeature,
-/// AG3) can see the same 18 tools without depending on Web.
-///
-/// AiToolDefinition's real declared shape was never directly confirmed in
-/// this thread (only its 3-arg construction site, ListDefinitions()) — kept
-/// to 3 args here for that reason. IsWrite is a SEPARATE lookup rather than
-/// a 4th constructor arg, so this compiles regardless of which is true.
-///
+/// AG3) can see the same tools without depending on Web.
 /// Keep in sync manually — AiToolRegistry.Build() remains the source of
 /// truth for invocation; this is truth for definition/scoping only.
 /// </summary>
@@ -98,8 +92,14 @@ public static class McpToolCatalog
             "Adds a catalogue-priced line to an existing Quote. productId AND priceBookId are REQUIRED: the price " +
             "is calculated server-side from the Price Book; manual-price lines are not allowed. Always use the SAME priceBookId the quote was created with.",
             Schema(("quoteId", "string", true), ("description", "string", true), ("quantity", "integer", true),
+<<<<<<< HEAD
                    ("unitPrice", "number", true), ("priceBookId", "string", true), ("productId", "string", true))),
                 new("sales_set_quote_price_book",
+=======
+                   ("unitPrice", "number", true), ("priceBookId", "string", true), ("productId", "string", false))),
+
+        new("sales_set_quote_price_book",
+>>>>>>> a918fdd80cb9a84ec4988cd705a8075b147d4a87
             "Sets or changes an existing Quote's Price Book. Do this BEFORE adding lines if you want them priced " +
             "against a specific book — do not assume a price book passed at quote creation is still in effect.",
             Schema(("quoteId", "string", true), ("priceBookId", "string", true))),
@@ -143,6 +143,41 @@ public static class McpToolCatalog
 
         new("campaign_get_workflow_campaign", "Gets full detail for a single workflow campaign, including its steps and transitions.",
             Schema(("campaignId", "string", true))),
+
+        // P2-09 — activity timestamps required on create tools
+        new("activity_create_task",
+            "Creates a Task linked to Lead/Account/Contact/Opportunity. dueAt is REQUIRED (ISO-8601).",
+            Schema(("relatedEntityType", "string", true), ("relatedEntityId", "string", true),
+                   ("subject", "string", true), ("dueAt", "string", true),
+                   ("assignedToUserId", "string", true), ("createdByUserId", "string", true),
+                   ("description", "string", false))),
+
+        new("activity_log_call",
+            "Logs a completed Call. occurredAt is REQUIRED (when the call happened).",
+            Schema(("relatedEntityType", "string", true), ("relatedEntityId", "string", true),
+                   ("subject", "string", true), ("occurredAt", "string", true),
+                   ("createdByUserId", "string", true),
+                   ("description", "string", false), ("durationMinutes", "integer", false))),
+
+        new("activity_schedule_call",
+            "Schedules a future Call. scheduledAt is REQUIRED (ISO-8601).",
+            Schema(("relatedEntityType", "string", true), ("relatedEntityId", "string", true),
+                   ("subject", "string", true), ("scheduledAt", "string", true),
+                   ("assignedToUserId", "string", true), ("createdByUserId", "string", true),
+                   ("description", "string", false))),
+
+        new("activity_log_meeting",
+            "Logs a completed Meeting. occurredAt is REQUIRED.",
+            Schema(("relatedEntityType", "string", true), ("relatedEntityId", "string", true),
+                   ("subject", "string", true), ("occurredAt", "string", true),
+                   ("createdByUserId", "string", true),
+                   ("description", "string", false), ("durationMinutes", "integer", false))),
+
+        new("activity_create_note",
+            "Creates a Note activity linked to an entity (no due/occurred timestamp).",
+            Schema(("relatedEntityType", "string", true), ("relatedEntityId", "string", true),
+                   ("subject", "string", true), ("createdByUserId", "string", true),
+                   ("description", "string", false))),
     ];
 
     /// <summary>Tool names that mutate data — mirrors AiToolRegistry.IsWriteTool's source list.</summary>
@@ -152,6 +187,8 @@ public static class McpToolCatalog
         "crm_advance_opportunity_stage", "crm_upload_opportunity_attachment",
         "sales_create_quote", "sales_add_quote_line", "sales_set_quote_price_book",
         "campaign_create_email_template", "campaign_archive_email_template", "campaign_unarchive_email_template",
+        "activity_create_task", "activity_log_call", "activity_schedule_call",
+        "activity_log_meeting", "activity_create_note",
     };
 
     private static string Schema(params (string Name, string Type, bool Required)[] props)
