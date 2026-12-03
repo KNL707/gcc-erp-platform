@@ -7,7 +7,8 @@ namespace IESEnterprise.AiOrchestration.Application.Queries;
 public sealed record AiWorkflowStepDto(int SequenceOrder, string ToolName, string ArgsJson, string Rationale, string Status);
 public sealed record AiWorkflowRunDto(
     Guid RunId, string Goal, string Status, Guid RequestedByUserId, DateTimeOffset CreatedAt,
-    IReadOnlyList<string> DroppedStepWarnings, IReadOnlyList<AiWorkflowStepDto> Steps);
+    IReadOnlyList<string> DroppedStepWarnings, IReadOnlyList<AiWorkflowStepDto> Steps,
+    Guid BusinessUnitId = default);
 
 public sealed record GetAiWorkflowRunQuery(Guid TenantId, string TenantSlug, Guid RunId) : IRequest<AiWorkflowRunDto?>;
 public sealed record AiWorkflowRunSummaryDto(Guid RunId, string Goal, string Status, DateTimeOffset CreatedAt, int StepCount);
@@ -29,7 +30,8 @@ internal sealed class GetAiWorkflowRunHandler(IAiWorkflowRunRepository runReposi
             run.Id.Value, run.Goal, run.Status.ToString(), run.RequestedByUserId, run.CreatedAt,
             run.DroppedStepWarnings,
             run.Steps.Select(s => new AiWorkflowStepDto(
-                s.SequenceOrder, s.ToolName, s.ArgsJson, s.Rationale, s.Status.ToString())).ToList());
+                s.SequenceOrder, s.ToolName, s.ArgsJson, s.Rationale, s.Status.ToString())).ToList(),
+            run.BusinessUnitId);
     }
 }
 

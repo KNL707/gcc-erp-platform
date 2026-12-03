@@ -1,4 +1,5 @@
-﻿using IESEnterprise.AiOrchestration.Application.Services;
+﻿using IESEnterprise.AiOrchestration.Application.Ports;
+using IESEnterprise.AiOrchestration.Application.Services;
 using IESEnterprise.AiOrchestration.Domain.Aggregates;
 using IESEnterprise.AiOrchestration.Domain.Exceptions;
 using IESEnterprise.AiOrchestration.Domain.Ports.Repositories;
@@ -22,12 +23,18 @@ public sealed record CreateAiWorkflowDraftCommand(
 
 internal sealed class CreateAiWorkflowDraftHandler(
     IAiWorkflowRunRepository runRepository,
-    GoalToWorkflowFeature feature) : ICommandHandler<CreateAiWorkflowDraftCommand, Guid>
+    GoalToWorkflowFeature feature,
+    IRunCredentialProtector credentialProtector) : ICommandHandler<CreateAiWorkflowDraftCommand, Guid>
 {
     public async Task<Guid> Handle(CreateAiWorkflowDraftCommand command, CancellationToken ct)
     {
         var tenantId = new TenantId(command.TenantId);
-        var run = AiWorkflowRun.CreateDraft(tenantId, command.BusinessUnitId, command.RequestedByUserId, command.Goal, command.BearerToken);
+        // P1-02: the token is stored encrypted and time-limited, never as plaintext. The plaintext copy on the
+        // command is only used for this request's own AI call below and is not persisted.
+        var storedCredential = string.IsNullOrWhiteSpace(command.BearerToken)
+            ? null
+            : credentialProtector.Protect(command.BearerToken);
+        var run = AiWorkflowRun.CreateDraft(tenantId, command.BusinessUnitId, command.RequestedByUserId, command.Goal, storedCredential);
 
         var allowedNames = AiToolScopeResolver.Resolve(
             command.RequestedByUserRoles, McpToolCatalog.All.Select(t => t.Name));

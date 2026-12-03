@@ -11,7 +11,7 @@ public static class SalesEndpoints
     {
         var group = app.MapGroup("/api/sales")
             .WithTags("Sales")
-            .AllowAnonymous(); // Phase 1 — rule 5.13
+            .AllowAnonymous().AddEndpointFilter<TenantIdConsistencyFilter>(); // Phase 1 — rule 5.13
 
         // ── Pipeline ──────────────────────────────────────────────────────────
 

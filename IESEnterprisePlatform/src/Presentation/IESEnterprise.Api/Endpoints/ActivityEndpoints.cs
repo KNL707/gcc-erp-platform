@@ -14,7 +14,7 @@ public static class ActivityEndpoints
     {
         var group = app.MapGroup("/api/activities")
             .WithTags("Activities")
-            .AllowAnonymous(); // Phase 1 rule 5.23 — consistent with every other endpoint group
+            .AllowAnonymous().AddEndpointFilter<TenantIdConsistencyFilter>(); // Phase 1 rule 5.23 — consistent with every other endpoint group
 
         // =====================================================================
         // CREATE

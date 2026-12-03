@@ -31,7 +31,10 @@ public sealed class AiWorkflowRunConfiguration : IEntityTypeConfiguration<AiWork
         builder.Property(x => x.CompletedAt);
         builder.Property(x => x.RejectionReason).HasMaxLength(1000);
         builder.Property(x => x.FailureReason).HasMaxLength(2000);
-        builder.Property(x => x.RequesterBearerToken).HasMaxLength(4000);
+        // Holds the PROTECTED (encrypted, time-limited) credential, which is longer than the raw token.
+        // No max length: matches the nvarchar(max) column created by the AddRequesterBearerToken migration
+        // and the model snapshot, so no schema change is needed.
+        builder.Property(x => x.RequesterBearerToken);
 
         builder.HasIndex(x => new { x.TenantId, x.RequestedByUserId, x.Status });
 

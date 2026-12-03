@@ -11,7 +11,7 @@ public static class ReportEndpoints
     {
         var group = app.MapGroup("/api/reports")
             .WithTags("Reports")
-            .RequireAuthorization();   // uses DefaultPolicy: Cookie + OpenIddict bearer, authenticated user required
+            .RequireAuthorization().AddEndpointFilter<TenantIdConsistencyFilter>();   // uses DefaultPolicy: Cookie + OpenIddict bearer, authenticated user required
 
         // GET /api/reports/catalog?tenantId=
         // GET /api/reports/catalog?tenantId=&businessUnitId=

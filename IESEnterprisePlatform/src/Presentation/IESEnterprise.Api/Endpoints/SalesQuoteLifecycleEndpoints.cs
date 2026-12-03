@@ -14,7 +14,8 @@ public static class SalesQuoteLifecycleEndpoints
     {
         var group = app.MapGroup("/api/sales")
             .WithTags("Sales")
-            .AllowAnonymous(); // matches MapSalesEndpoints Phase 1 rule 5.13
+            .AllowAnonymous() // matches MapSalesEndpoints Phase 1 rule 5.13
+            .AddEndpointFilter<TenantIdConsistencyFilter>();
 
         group.MapPut("/quotes/{quoteId:guid}/reject", async (
             Guid quoteId,

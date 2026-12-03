@@ -1,3 +1,4 @@
+using IESEnterprise.AiOrchestration.Application.Ports;
 using IESEnterprise.AiOrchestration.Domain.Aggregates;
 using IESEnterprise.AiOrchestration.Domain.Ports.Repositories;
 using IESEnterprise.AiOrchestration.Domain.DomainEvents;
@@ -35,6 +36,7 @@ public sealed class AiWorkflowRunApprovedConsumer(
     McpApiClient mcpApiClient,
     ITenantContext tenantContext,
     IMediator mediator,
+    IRunCredentialProtector credentialProtector,
     ILogger<AiWorkflowRunApprovedConsumer> logger)
     : IConsumer<AiWorkflowRunApproved>
 {
@@ -72,17 +74,24 @@ public sealed class AiWorkflowRunApprovedConsumer(
             return;
         }
 
-        if (string.IsNullOrWhiteSpace(run.RequesterBearerToken))
+        // P1-02: the stored credential is encrypted and time-limited. Null means missing, expired, tampered
+        // with, or protected by a key that no longer exists (e.g. a run drafted before encryption was added).
+        var bearerToken = string.IsNullOrWhiteSpace(run.RequesterBearerToken)
+            ? null
+            : credentialProtector.TryUnprotect(run.RequesterBearerToken);
+
+        if (string.IsNullOrWhiteSpace(bearerToken))
         {
             logger.LogError(
-                "AiWorkflowRunApprovedConsumer: run {RunId} has no stored bearer token — cannot execute " +
-                "without an elevated/service credential, which this executor deliberately never uses.", run.Id.Value);
+                "AiWorkflowRunApprovedConsumer: run {RunId} has no usable requester credential (missing, expired or " +
+                "unreadable) — cannot execute without an elevated/service credential, which this executor deliberately never uses.",
+                run.Id.Value);
 
             if (run.Status == AiWorkflowRunStatus.Approved)
                 run.MarkExecuting();
             if (run.Status == AiWorkflowRunStatus.Executing)
             {
-                run.MarkFailed("No requester bearer token available at execution time — cannot proceed without an elevated credential.");
+                run.MarkFailed("The requester's credential is missing, expired or unreadable. Please draft the workflow again.");
                 await runRepository.UpdateAsync(run, tenantContext.CurrentTenantSlug, ct);
             }
             return;
@@ -135,7 +144,7 @@ public sealed class AiWorkflowRunApprovedConsumer(
             try
             {
                 var resultJson = await InvokeToolAsync(
-                    step.ToolName, step.ArgsJson, run.RequesterBearerToken,
+                    step.ToolName, step.ArgsJson, bearerToken,
                     tenantContext.CurrentTenantSlug, tenantContext.CurrentTenantId.Value, run.BusinessUnitId, ct);
 
                 sw.Stop();

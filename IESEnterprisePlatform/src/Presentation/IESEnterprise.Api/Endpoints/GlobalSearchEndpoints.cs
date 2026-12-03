@@ -31,7 +31,7 @@ public static class GlobalSearchEndpoints
 {
     public static void MapGlobalSearchEndpoints(this IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/api/search").WithTags("GlobalSearch").AllowAnonymous(); // Phase 1 rule 5.23
+        var group = app.MapGroup("/api/search").WithTags("GlobalSearch").AllowAnonymous().AddEndpointFilter<TenantIdConsistencyFilter>(); // Phase 1 rule 5.23
 
         group.MapGet("", async (
             [FromQuery] Guid tenantId,

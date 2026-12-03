@@ -1,5 +1,6 @@
 ﻿using System.Text.Json;
 using System.Text.RegularExpressions;
+using IESEnterprise.Api.Ai;
 using IESEnterprise.AuditLog.Application.Commands;
 using IESEnterprise.Platform.Multitenancy;
 using IESEnterprise.SecurityAndAccess.Application.Ports;
@@ -19,12 +20,17 @@ public static class AiAuditEndpoints
     {
         app.MapPost("/api/auditlog/record-ai-call", async (
             AiCallAuditRequest req, HttpContext http, ICurrentUser currentUser, ITenantContext tenantContext,
-            IMediator mediator, CancellationToken ct) =>
+            AiAuditRateLimiter rateLimiter, IMediator mediator, CancellationToken ct) =>
         {
             if (!AiWorkflowEndpoints.TryResolveCaller(http, currentUser, tenantContext, out var caller, out var failure))
                 return failure!;
 
-            if (req is null || !FeatureKeyPattern.IsMatch(req.FeatureKey ?? string.Empty))
+            // Any signed-in user can reach this endpoint, so cap how many audit rows one user can write.
+            if (!rateLimiter.TryAcquire(caller.UserId))
+                return Results.StatusCode(StatusCodes.Status429TooManyRequests);
+
+            var featureKey = req?.FeatureKey ?? string.Empty;
+            if (req is null || !FeatureKeyPattern.IsMatch(featureKey))
                 return Results.BadRequest(new { errors = new[] { "featureKey is required (letters, digits, . _ -)." } });
 
             // A BU the caller does not hold must not be written into the audit trail under their name.
@@ -50,9 +56,9 @@ public static class AiAuditEndpoints
             var id = await mediator.Send(new RecordAuditEntryCommand(
                 TenantId: caller.TenantId, TenantSlug: caller.TenantSlug,
                 BusinessUnitId: buId, SourceContext: "AiAssist",
-                Action: req.Succeeded ? $"ai.{req.FeatureKey}.succeeded" : $"ai.{req.FeatureKey}.failed",
+                Action: req.Succeeded ? $"ai.{featureKey}.succeeded" : $"ai.{featureKey}.failed",
                 ActorUserId: caller.UserId, ActorDisplayName: displayName, ActorEmail: email,
-                EntityType: "AiFeatureCall", EntityId: req.FeatureKey,
+                EntityType: "AiFeatureCall", EntityId: featureKey,
                 EntityDescription: $"model={model}, latencyMs={latency}" + (error is null ? "" : $", error={error}"),
                 DetailsJson: JsonSerializer.Serialize(new { model, latencyMs = latency, req.Succeeded, error })), ct);
 

@@ -11,7 +11,7 @@ public static class WhatsAppUnmatchedEndpoints
     {
         var group = app.MapGroup("/api/whatsapp/unmatched")
             .WithTags("WhatsAppUnmatched")
-            .AllowAnonymous(); // Phase 1 rule 5.23, consistent with every other group
+            .AllowAnonymous().AddEndpointFilter<TenantIdConsistencyFilter>(); // Phase 1 rule 5.23, consistent with every other group
 
         group.MapGet("", async (
             [FromQuery] Guid tenantId, MediatR.IMediator mediator, CancellationToken ct) =>

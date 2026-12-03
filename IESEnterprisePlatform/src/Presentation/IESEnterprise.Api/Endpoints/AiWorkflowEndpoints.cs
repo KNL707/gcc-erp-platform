@@ -68,6 +68,30 @@ public static class AiWorkflowEndpoints
             return Results.NoContent();
         });
 
+        // A single run. Visible to its requester, or to someone who may approve workflows in the run's business
+        // unit (the reviewer needs to see the steps before approving). Anyone else gets 404, not 403, so run IDs
+        // cannot be probed. The route did not exist before although the Web client has always called it.
+        group.MapGet("/{runId:guid}", async (
+            Guid runId, HttpContext http, ICurrentUser currentUser, ITenantContext tenantContext,
+            IPermissionService permissions, IMediator mediator, CancellationToken ct) =>
+        {
+            if (!TryResolveCaller(http, currentUser, tenantContext, out var caller, out var failure))
+                return failure!;
+
+            var run = await mediator.Send(new GetAiWorkflowRunQuery(caller.TenantId, caller.TenantSlug, runId), ct);
+            if (run is null)
+                return Results.NotFound();
+
+            var canView = run.RequestedByUserId == caller.UserId
+                || await permissions.HasAsync(
+                    currentUser.Id, "AiWorkflow:Approve",
+                    run.BusinessUnitId == Guid.Empty ? null : run.BusinessUnitId, ct);
+            if (!canView)
+                return Results.NotFound();
+
+            return Results.Ok(run);
+        });
+
         // tenantId / tenantSlug / requestedByUserId query parameters from older clients are ignored:
         // the list is always scoped to the authenticated caller.
         group.MapGet("/", async (

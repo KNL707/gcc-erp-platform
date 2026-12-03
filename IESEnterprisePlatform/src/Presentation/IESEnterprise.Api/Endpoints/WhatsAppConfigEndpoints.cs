@@ -12,7 +12,7 @@ public static class WhatsAppConfigEndpoints
     public static void MapWhatsAppConfigEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/whatsapp-config")
-            .RequireAuthorization();
+            .RequireAuthorization().AddEndpointFilter<TenantIdConsistencyFilter>();
 
         group.MapGet("", async (Guid tenantId, ISender sender, CancellationToken ct) =>
         {

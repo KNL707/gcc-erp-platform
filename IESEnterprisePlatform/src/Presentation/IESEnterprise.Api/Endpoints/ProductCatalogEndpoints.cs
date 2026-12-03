@@ -14,7 +14,7 @@ public static class ProductCatalogEndpoints
 {
     public static void MapProductCatalogEndpoints(this IEndpointRouteBuilder app)
     {
-        var categories = app.MapGroup("/api/sales/product-categories").WithTags("ProductCategories").AllowAnonymous();
+        var categories = app.MapGroup("/api/sales/product-categories").WithTags("ProductCategories").AllowAnonymous().AddEndpointFilter<TenantIdConsistencyFilter>();
 
         categories.MapGet("", async ([FromQuery] Guid tenantId, IMediator mediator, CancellationToken ct) =>
         {
@@ -35,7 +35,7 @@ public static class ProductCatalogEndpoints
             return Results.NoContent();
         });
 
-        var tags = app.MapGroup("/api/sales/tags").WithTags("Tags").AllowAnonymous();
+        var tags = app.MapGroup("/api/sales/tags").WithTags("Tags").AllowAnonymous().AddEndpointFilter<TenantIdConsistencyFilter>();
 
         tags.MapGet("", async ([FromQuery] Guid tenantId, IMediator mediator, CancellationToken ct) =>
         {
@@ -49,7 +49,7 @@ public static class ProductCatalogEndpoints
             return Results.Created($"/api/sales/tags/{id}", id);
         });
 
-        var productTags = app.MapGroup("/api/sales/products").WithTags("ProductTags").AllowAnonymous();
+        var productTags = app.MapGroup("/api/sales/products").WithTags("ProductTags").AllowAnonymous().AddEndpointFilter<TenantIdConsistencyFilter>();
 
         productTags.MapPost("/{productId:guid}/tags", async (Guid productId, AddProductTagRequest req, IMediator mediator, CancellationToken ct) =>
         {
@@ -81,7 +81,7 @@ public static class ProductCatalogEndpoints
             return Results.Created($"/api/sales/products/bundle/components/{id}", id);
         });
 
-        var bundleComponents = app.MapGroup("/api/sales/products/bundle/components").WithTags("ProductBundleComponents").AllowAnonymous();
+        var bundleComponents = app.MapGroup("/api/sales/products/bundle/components").WithTags("ProductBundleComponents").AllowAnonymous().AddEndpointFilter<TenantIdConsistencyFilter>();
 
         bundleComponents.MapPut("/{componentId:guid}", async (Guid componentId, UpdateBundleComponentRequest req, IMediator mediator, CancellationToken ct) =>
         {
@@ -109,7 +109,7 @@ public static class ProductCatalogEndpoints
             return Results.NoContent();
         });
 
-        var unitsOfMeasure = app.MapGroup("/api/sales/units-of-measure").WithTags("UnitsOfMeasure").AllowAnonymous();
+        var unitsOfMeasure = app.MapGroup("/api/sales/units-of-measure").WithTags("UnitsOfMeasure").AllowAnonymous().AddEndpointFilter<TenantIdConsistencyFilter>();
 
         unitsOfMeasure.MapGet("", async ([FromQuery] Guid tenantId, IMediator mediator, CancellationToken ct) =>
         {
@@ -129,7 +129,7 @@ public static class ProductCatalogEndpoints
             return Results.NoContent();
         });
 
-        var exportGroup = app.MapGroup("/api/sales/products").WithTags("ProductsExport").AllowAnonymous();
+        var exportGroup = app.MapGroup("/api/sales/products").WithTags("ProductsExport").AllowAnonymous().AddEndpointFilter<TenantIdConsistencyFilter>();
 
         exportGroup.MapGet("/export", async (
             [FromQuery] Guid tenantId, [FromQuery] Guid businessUnitId, IMediator mediator, CancellationToken ct) =>

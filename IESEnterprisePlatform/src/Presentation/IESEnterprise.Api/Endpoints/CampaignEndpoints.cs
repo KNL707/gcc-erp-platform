@@ -12,7 +12,7 @@ public static class CampaignEndpoints
     {
         var group = app.MapGroup("/api/campaigns")
             .WithTags("Campaigns")
-            .AllowAnonymous(); // Consistent with EnterpriseEndpoints in current dev state
+            .AllowAnonymous().AddEndpointFilter<TenantIdConsistencyFilter>(); // Consistent with EnterpriseEndpoints in current dev state
 
         // =========================================================================
         // SEGMENTS

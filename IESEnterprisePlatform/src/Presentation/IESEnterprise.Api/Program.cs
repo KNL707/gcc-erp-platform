@@ -225,6 +225,11 @@ if (builder.Configuration.GetValue<bool>("Ai:ExternalProvidersEnabled")
 // P1-03: authoritative tenant AI settings (kill switch) consulted by AiProviderFallbackChain on every call.
 builder.Services.AddScoped<IESEnterprise.Platform.AiFramework.Services.Ai.ITenantAiSettingsProvider,
     IESEnterprise.Api.Ai.RepositoryTenantAiSettingsProvider>();
+// P1-02: stored requester credentials are encrypted and time-limited (Data Protection).
+builder.Services.AddSingleton<IESEnterprise.AiOrchestration.Application.Ports.IRunCredentialProtector,
+    IESEnterprise.Api.Ai.DataProtectionRunCredentialProtector>();
+// Per-user limit on the AI-call audit endpoint.
+builder.Services.AddSingleton<IESEnterprise.Api.Ai.AiAuditRateLimiter>();
 builder.Services.AddScoped<IAiCallAuditSink, AiCallAuditSink>();
 builder.Services.AddScoped<AiProviderFallbackChain>();
 builder.Services.AddScoped<ILeadScoreNarrationService, LeadScoreNarrationService>();

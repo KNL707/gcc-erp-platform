@@ -48,6 +48,7 @@ jobs:
         run: |
           dotnet test IESEnterprisePlatform/tests/IESEnterprise.AiOrchestration.Tests/IESEnterprise.AiOrchestration.Tests.csproj -c Release --no-build --logger "console;verbosity=normal"
           dotnet test IESEnterprisePlatform/tests/IESEnterprise.SalesManagement.Tests/IESEnterprise.SalesManagement.Tests.csproj -c Release --no-build --logger "console;verbosity=normal"
+          dotnet test IESEnterprisePlatform/tests/IESEnterprise.Api.Tests/IESEnterprise.Api.Tests.csproj -c Release --no-build --logger "console;verbosity=normal"
 
   # P0-04: secret scanning. NON-BLOCKING until the committed credentials are rotated and purged from
   # history (otherwise this job fails on day one). Remove `continue-on-error` once P0-01/P0-02 are done.

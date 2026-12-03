@@ -12,7 +12,7 @@ public static class EnterpriseEndpoints
     {
         var group = app.MapGroup("/api/enterprise")
                         .WithTags("Enterprise")
-                        .AllowAnonymous();
+                        .AllowAnonymous().AddEndpointFilter<TenantIdConsistencyFilter>();
 
         // ── Enterprise ────────────────────────────────────────────────────────
 
