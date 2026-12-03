@@ -463,6 +463,41 @@ namespace IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations
                     b.ToTable("CampaignSendEvents", "marketing");
                 });
 
+            modelBuilder.Entity("IESEnterprise.CampaignManagement.Domain.Entities.EmailSuppression", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("EmailNormalized")
+                        .IsRequired()
+                        .HasMaxLength(320)
+                        .HasColumnType("nvarchar(320)");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("Source")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTimeOffset>("SuppressedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "EmailNormalized")
+                        .IsUnique()
+                        .HasDatabaseName("IX_EmailSuppressions_Tenant_Email");
+
+                    b.ToTable("EmailSuppressions", "marketing");
+                });
+
             modelBuilder.Entity("IESEnterprise.CampaignManagement.Domain.Entities.SdrNotification", b =>
                 {
                     b.Property<Guid>("Id")

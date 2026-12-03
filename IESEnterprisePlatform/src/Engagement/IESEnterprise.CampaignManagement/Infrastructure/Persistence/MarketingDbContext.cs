@@ -55,6 +55,7 @@ public sealed class MarketingDbContext : DbContext
         modelBuilder.ApplyConfiguration(new EmailTemplateConfiguration());
         modelBuilder.ApplyConfiguration(new CampaignSendAttemptConfiguration());
         modelBuilder.ApplyConfiguration(new CampaignSendEventConfiguration());
+        modelBuilder.ApplyConfiguration(new EmailSuppressionConfiguration());
 
         // NOTE: MassTransit's AddOutboxMessageEntity()/AddOutboxStateEntity()/
         // AddInboxStateEntity() were REMOVED here. They are confirmed non-functional
@@ -79,6 +80,8 @@ public sealed class MarketingDbContext : DbContext
         modelBuilder.Entity<CampaignResponse>()
             .HasQueryFilter(x => x.TenantId == _tenantContext.CurrentTenantId);
         modelBuilder.Entity<EmailTemplate>()
+            .HasQueryFilter(x => x.TenantId == _tenantContext.CurrentTenantId);
+        modelBuilder.Entity<EmailSuppression>()
             .HasQueryFilter(x => x.TenantId == _tenantContext.CurrentTenantId);
     }
 
