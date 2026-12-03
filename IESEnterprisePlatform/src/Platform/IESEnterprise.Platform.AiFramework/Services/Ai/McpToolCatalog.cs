@@ -88,18 +88,13 @@ public static class McpToolCatalog
                    ("accountId", "string", false), ("contactId", "string", false), ("salesRepUserId", "string", false),
                    ("priceBookId", "string", false))),
 
-        new("sales_add_quote_line",
+         new("sales_add_quote_line",
             "Adds a catalogue-priced line to an existing Quote. productId AND priceBookId are REQUIRED: the price " +
             "is calculated server-side from the Price Book; manual-price lines are not allowed. Always use the SAME priceBookId the quote was created with.",
             Schema(("quoteId", "string", true), ("description", "string", true), ("quantity", "integer", true),
-<<<<<<< HEAD
                    ("unitPrice", "number", true), ("priceBookId", "string", true), ("productId", "string", true))),
-                new("sales_set_quote_price_book",
-=======
-                   ("unitPrice", "number", true), ("priceBookId", "string", true), ("productId", "string", false))),
 
         new("sales_set_quote_price_book",
->>>>>>> a918fdd80cb9a84ec4988cd705a8075b147d4a87
             "Sets or changes an existing Quote's Price Book. Do this BEFORE adding lines if you want them priced " +
             "against a specific book — do not assume a price book passed at quote creation is still in effect.",
             Schema(("quoteId", "string", true), ("priceBookId", "string", true))),

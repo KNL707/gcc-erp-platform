@@ -800,8 +800,3 @@ public sealed record CreateEmailTemplateRequest(
 // Mirrors ApiClient.cs's SimpleCampaignRequest — renamed here to avoid any
 // future ambiguity with other simple/action request shapes in this file.
 public sealed record EmailTemplateActionRequest(Guid TenantId, Guid BusinessUnitId);
-
-
-
-
-
