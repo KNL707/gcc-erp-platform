@@ -58,9 +58,11 @@ public static class EmailTrackingEndpoints
             .WithName("EmailClickTracking")
             .ExcludeFromDescription();
 
+        // P2-11: one-click / list-unsubscribe landing
         app.MapGet("/track/unsubscribe/{tenantSlug}", HandleUnsubscribeAsync)
             .WithName("EmailUnsubscribe")
             .ExcludeFromDescription();
+
         return app;
     }
 
