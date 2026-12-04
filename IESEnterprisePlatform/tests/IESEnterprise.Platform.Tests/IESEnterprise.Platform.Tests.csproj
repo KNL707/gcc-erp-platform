@@ -25,6 +25,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\Platform\IESEnterprise.Reporting.Abstractions\IESEnterprise.Reporting.Abstractions.csproj" />
+    <ProjectReference Include="..\..\src\Platform\IESEnterprise.Reporting\IESEnterprise.Reporting.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
 
