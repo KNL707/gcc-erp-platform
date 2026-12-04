@@ -618,6 +618,7 @@ Guid ProductCategoryId, string Name, Guid? ParentCategoryId, string Path, int De
 
 public sealed record TagDto(Guid TagId, string Name);
 
+[Permission("Sales:ManageProducts")]
 public sealed record ListProductCategoriesQuery(Guid TenantId) : IQuery<IReadOnlyList<ProductCategoryDto>>;
 
 
@@ -634,6 +635,7 @@ internal sealed class ListProductCategoriesHandler(IProductCategoryRepository re
     }
 }
 
+[Permission("Sales:ManageProducts")]
 public sealed record ListTagsQuery(Guid TenantId) : IQuery<IReadOnlyList<TagDto>>;
 
 internal sealed class ListTagsHandler(ITagRepository repository)
@@ -785,6 +787,7 @@ public sealed record ProductBundleComponentDto(
     decimal DefaultQuantity, decimal? MinQuantity, decimal? MaxQuantity,
     bool IsRequired, bool IsPriceRolledUp, int SortOrder);
 
+[Permission("Sales:ManageProducts")]
 public sealed record GetProductDetailQuery(Guid TenantId, Guid ProductId)
     : IQuery<ProductDetailDto?>;
 
@@ -877,6 +880,7 @@ internal sealed class GetProductDetailHandler(
 public sealed record ProductPriceBookEntryDto(
     Guid PriceBookId, string PriceBookName, Guid? BusinessUnitId, decimal UnitPrice, string CurrencyCode);
 
+[Permission("Sales:ManagePriceBooks")]
 public sealed record GetPriceBooksForProductQuery(Guid TenantId, Guid ProductId)
     : IQuery<IReadOnlyList<ProductPriceBookEntryDto>>;
 internal sealed class GetPriceBooksForProductHandler(SalesDbContext db)
@@ -919,6 +923,7 @@ public sealed record PriceBookEntryDto(
     Guid EntryId, Guid ProductId, string ProductName, string? ProductCode,
     decimal UnitPrice, string CurrencyCode);
 
+[Permission("Sales:ManagePriceBooks")]
 public sealed record GetPriceBookEntriesQuery(Guid TenantId, Guid PriceBookId)
     : IQuery<IReadOnlyList<PriceBookEntryDto>>;
 
@@ -973,6 +978,7 @@ internal sealed class GetPriceBookEntriesHandler(SalesDbContext db)
 public sealed record ProductPriceRuleDto(
     Guid PriceRuleId, string Name, Guid? BusinessUnitId, decimal DiscountPercent, int Priority, bool IsActive);
 
+[Permission("Sales:ManagePriceRules")]
 public sealed record GetPriceRulesForProductQuery(Guid TenantId, Guid ProductId)
     : IQuery<IReadOnlyList<ProductPriceRuleDto>>;
 

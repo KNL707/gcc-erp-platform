@@ -2359,7 +2359,11 @@ public sealed class TenantQuotaContext
 }
 
 // ── OpenIddict application seeder ─────────────────────────────────────────────
-public sealed class OpenIddictSeeder(IServiceProvider serviceProvider, IConfiguration configuration) : IHostedService
+public sealed class OpenIddictSeeder(
+    IServiceProvider serviceProvider,
+    IConfiguration configuration,
+    IHostEnvironment environment,
+    ILogger<OpenIddictSeeder> logger) : IHostedService
 {
     public async Task StartAsync(CancellationToken cancellationToken)
     {
@@ -2373,12 +2377,19 @@ public sealed class OpenIddictSeeder(IServiceProvider serviceProvider, IConfigur
         var opsRedirectUri = configuration["OpenIddict:Clients:OpsPortal:RedirectUri"] ?? "https://localhost:7016/signin-oidc";
         var opsPostLogoutUri = configuration["OpenIddict:Clients:OpsPortal:PostLogoutRedirectUri"] ?? "https://localhost:7016/signout-callback-oidc";
 
-        if (await manager.FindByClientIdAsync("ies-web", cancellationToken) is null)
+        // P0-03: client secrets come from configuration, never from source. In Development a local default is
+        // used so a fresh checkout still runs. Outside Development the Web secret is REQUIRED (the Web refuses to
+        // start without it too), and the Ops Portal client is only created/rotated when its secret is configured.
+        var webSecret = ResolveSecret("OpenIddict:Clients:Web:ClientSecret", "WebAppSecret-Change-In-Production", required: true)!;
+        var opsSecret = ResolveSecret("OpenIddict:Clients:OpsPortal:ClientSecret", "OpsPortalSecret-Change-In-Production", required: false);
+
+        var webApp = await manager.FindByClientIdAsync("ies-web", cancellationToken);
+        if (webApp is null)
         {
             await manager.CreateAsync(new OpenIddictApplicationDescriptor
             {
                 ClientId = "ies-web",
-                ClientSecret = "WebAppSecret-Change-In-Production",
+                ClientSecret = webSecret,
                 DisplayName = "IES Enterprise Web",
                 ClientType = OpenIddictConstants.ClientTypes.Confidential,
                 ConsentType = OpenIddictConstants.ConsentTypes.Implicit,
@@ -2400,13 +2411,32 @@ public sealed class OpenIddictSeeder(IServiceProvider serviceProvider, IConfigur
                 },
             }, cancellationToken);
         }
+        else
+        {
+            // Already seeded (possibly with the old published default): bring it in line with configuration.
+            await EnsureSecretAsync(manager, webApp, "ies-web", webSecret, cancellationToken);
+        }
 
-        if (await manager.FindByClientIdAsync("ies-opsportal", cancellationToken) is null)
+        var opsApp = await manager.FindByClientIdAsync("ies-opsportal", cancellationToken);
+        if (opsSecret is null)
+        {
+            logger.LogWarning(
+                "OpenIddict: OpenIddict:Clients:OpsPortal:ClientSecret is not configured, so the 'ies-opsportal' client " +
+                "was not created or rotated.");
+            if (opsApp is not null
+                && await manager.ValidateClientSecretAsync(opsApp, "OpsPortalSecret-Change-In-Production", cancellationToken))
+            {
+                logger.LogError(
+                    "OpenIddict: the existing 'ies-opsportal' client still uses the publicly known default secret. " +
+                    "Set OpenIddict__Clients__OpsPortal__ClientSecret to rotate it.");
+            }
+        }
+        else if (opsApp is null)
         {
             await manager.CreateAsync(new OpenIddictApplicationDescriptor
             {
                 ClientId = "ies-opsportal",
-                ClientSecret = "OpsPortalSecret-Change-In-Production",
+                ClientSecret = opsSecret,
                 DisplayName = "IES Enterprise Ops Portal",
                 ClientType = OpenIddictConstants.ClientTypes.Confidential,
                 ConsentType = OpenIddictConstants.ConsentTypes.Implicit,
@@ -2428,6 +2458,36 @@ public sealed class OpenIddictSeeder(IServiceProvider serviceProvider, IConfigur
                 },
             }, cancellationToken);
         }
+        else
+        {
+            await EnsureSecretAsync(manager, opsApp, "ies-opsportal", opsSecret, cancellationToken);
+        }
+    }
+
+    private string? ResolveSecret(string configKey, string developmentDefault, bool required)
+    {
+        var configured = configuration[configKey];
+        if (!string.IsNullOrWhiteSpace(configured))
+            return configured;
+        if (environment.IsDevelopment())
+            return developmentDefault;
+        if (required)
+            throw new InvalidOperationException($"{configKey} must be configured outside Development.");
+        return null;
+    }
+
+    /// <summary>Sets the client's secret to <paramref name="secret"/> unless it already validates against it.</summary>
+    private async Task EnsureSecretAsync(
+        IOpenIddictApplicationManager manager, object application, string clientId, string secret, CancellationToken ct)
+    {
+        if (await manager.ValidateClientSecretAsync(application, secret, ct))
+            return;
+
+        var descriptor = new OpenIddictApplicationDescriptor();
+        await manager.PopulateAsync(descriptor, application, ct);
+        descriptor.ClientSecret = secret;
+        await manager.UpdateAsync(application, descriptor, ct);
+        logger.LogWarning("OpenIddict: the secret of client '{ClientId}' was updated from configuration.", clientId);
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;

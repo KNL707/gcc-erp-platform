@@ -2,6 +2,7 @@
 using IESEnterprise.ActivityLog.Application.Queries;
 using IESEnterprise.ActivityLog.Domain.Exceptions;
 using IESEnterprise.SalesManagement.Application.Commands;
+using IESEnterprise.SecurityAndAccess.Application.Ports;
 using IESEnterprise.WhatsAppGateway.Domain;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
@@ -10,6 +11,20 @@ namespace IESEnterprise.Api.Endpoints;
 
 public static class ActivityEndpoints
 {
+    /// <summary>
+    /// P1-07 pattern: the acting user (creator, sender, completer, "my tasks" owner) is the authenticated
+    /// principal. The identity fields that remain on the request records and the userId query parameter are
+    /// accepted only for compatibility with existing clients and are ignored.
+    /// </summary>
+    private static bool TryGetActor(ICurrentUser currentUser, out Guid actorId)
+    {
+        actorId = Guid.Empty;
+        if (!currentUser.IsAuthenticated)
+            return false;
+        actorId = currentUser.Id.Value;
+        return true;
+    }
+
     public static IEndpointRouteBuilder MapActivityEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/activities")
@@ -22,14 +37,15 @@ public static class ActivityEndpoints
 
         group.MapPost("/tasks", async (
             [FromBody] CreateTaskApiRequest req,
-            IMediator mediator, CancellationToken ct) =>
+            ICurrentUser currentUser, IMediator mediator, CancellationToken ct) =>
         {
+            if (!TryGetActor(currentUser, out var actorId)) return Results.Unauthorized();
             try
             {
                 var id = await mediator.Send(new CreateTaskCommand(
                     req.TenantId, req.BusinessUnitId, req.RelatedEntityType, req.RelatedEntityId,
                     req.Subject, req.Description, req.DueAt,
-                    req.AssignedToUserId, req.CreatedByUserId), ct);
+                    req.AssignedToUserId, actorId), ct);
                 return Results.Created($"/api/activities/{id}", id);
             }
             catch (ActivityDomainException ex)
@@ -40,14 +56,15 @@ public static class ActivityEndpoints
 
         group.MapPost("/calls", async (
             [FromBody] LogCallApiRequest req,
-            IMediator mediator, CancellationToken ct) =>
+            ICurrentUser currentUser, IMediator mediator, CancellationToken ct) =>
         {
+            if (!TryGetActor(currentUser, out var actorId)) return Results.Unauthorized();
             try
             {
                 var id = await mediator.Send(new LogCallCommand(
                     req.TenantId, req.BusinessUnitId, req.RelatedEntityType, req.RelatedEntityId,
                     req.Subject, req.Description, req.OccurredAt, req.DurationMinutes,
-                    req.CreatedByUserId), ct);
+                    actorId), ct);
                 return Results.Created($"/api/activities/{id}", id);
             }
             catch (ActivityDomainException ex)
@@ -60,14 +77,15 @@ public static class ActivityEndpoints
         // ScheduleCallCommand (ACT-3 addition). Delete if that command was dropped.
         group.MapPost("/calls/schedule", async (
             [FromBody] ScheduleCallApiRequest req,
-            IMediator mediator, CancellationToken ct) =>
+            ICurrentUser currentUser, IMediator mediator, CancellationToken ct) =>
         {
+            if (!TryGetActor(currentUser, out var actorId)) return Results.Unauthorized();
             try
             {
                 var id = await mediator.Send(new ScheduleCallCommand(
                     req.TenantId, req.BusinessUnitId, req.RelatedEntityType, req.RelatedEntityId,
                     req.Subject, req.Description, req.ScheduledAt,
-                    req.AssignedToUserId, req.CreatedByUserId), ct);
+                    req.AssignedToUserId, actorId), ct);
                 return Results.Created($"/api/activities/{id}", id);
             }
             catch (ActivityDomainException ex)
@@ -78,14 +96,15 @@ public static class ActivityEndpoints
 
         group.MapPost("/meetings", async (
             [FromBody] LogMeetingApiRequest req,
-            IMediator mediator, CancellationToken ct) =>
+            ICurrentUser currentUser, IMediator mediator, CancellationToken ct) =>
         {
+            if (!TryGetActor(currentUser, out var actorId)) return Results.Unauthorized();
             try
             {
                 var id = await mediator.Send(new LogMeetingCommand(
                     req.TenantId, req.BusinessUnitId, req.RelatedEntityType, req.RelatedEntityId,
                     req.Subject, req.Description, req.OccurredAt, req.DurationMinutes,
-                    req.CreatedByUserId), ct);
+                    actorId), ct);
                 return Results.Created($"/api/activities/{id}", id);
             }
             catch (ActivityDomainException ex)
@@ -96,13 +115,14 @@ public static class ActivityEndpoints
 
         group.MapPost("/notes", async (
             [FromBody] CreateNoteApiRequest req,
-            IMediator mediator, CancellationToken ct) =>
+            ICurrentUser currentUser, IMediator mediator, CancellationToken ct) =>
         {
+            if (!TryGetActor(currentUser, out var actorId)) return Results.Unauthorized();
             try
             {
                 var id = await mediator.Send(new CreateNoteCommand(
                     req.TenantId, req.BusinessUnitId, req.RelatedEntityType, req.RelatedEntityId,
-                    req.Subject, req.Description, req.CreatedByUserId), ct);
+                    req.Subject, req.Description, actorId), ct);
                 return Results.Created($"/api/activities/{id}", id);
             }
             catch (ActivityDomainException ex)
@@ -117,13 +137,14 @@ public static class ActivityEndpoints
 
         group.MapPost("/whatsapp", async (
             [FromBody] SendWhatsAppMessageApiRequest req,
-            IMediator mediator, CancellationToken ct) =>
+            ICurrentUser currentUser, IMediator mediator, CancellationToken ct) =>
         {
+            if (!TryGetActor(currentUser, out var actorId)) return Results.Unauthorized();
             try
             {
                 var id = await mediator.Send(new SendWhatsAppMessageCommand(
                     req.TenantId, req.BusinessUnitId, req.RelatedEntityType, req.RelatedEntityId,
-                    req.ToPhoneE164, req.Body, req.SentByUserId), ct);
+                    req.ToPhoneE164, req.Body, actorId), ct);
                 return Results.Created($"/api/activities/{id}", id);
             }
             catch (WhatsAppTenantNotConfiguredException ex)
@@ -150,12 +171,13 @@ public static class ActivityEndpoints
 
         group.MapPost("/{id:guid}/complete", async (
             Guid id, [FromBody] CompleteActivityApiRequest req,
-            IMediator mediator, CancellationToken ct) =>
+            ICurrentUser currentUser, IMediator mediator, CancellationToken ct) =>
         {
+            if (!TryGetActor(currentUser, out var actorId)) return Results.Unauthorized();
             try
             {
                 await mediator.Send(new CompleteActivityCommand(
-                    req.TenantId, req.BusinessUnitId, id, req.CompletedByUserId), ct);
+                    req.TenantId, req.BusinessUnitId, id, actorId), ct);
                 return Results.NoContent();
             }
             catch (ActivityDomainException ex)
@@ -166,8 +188,9 @@ public static class ActivityEndpoints
 
         group.MapPost("/{id:guid}/reschedule", async (
             Guid id, [FromBody] RescheduleActivityApiRequest req,
-            IMediator mediator, CancellationToken ct) =>
+            ICurrentUser currentUser, IMediator mediator, CancellationToken ct) =>
         {
+            if (!TryGetActor(currentUser, out var actorId)) return Results.Unauthorized();
             try
             {
                 await mediator.Send(new RescheduleTaskCommand(
@@ -184,8 +207,9 @@ public static class ActivityEndpoints
         // CancelActivityCommand (ACT-3 addition). Delete if that command was dropped.
         group.MapPost("/{id:guid}/cancel", async (
             Guid id, [FromBody] CancelActivityApiRequest req,
-            IMediator mediator, CancellationToken ct) =>
+            ICurrentUser currentUser, IMediator mediator, CancellationToken ct) =>
         {
+            if (!TryGetActor(currentUser, out var actorId)) return Results.Unauthorized();
             try
             {
                 await mediator.Send(new CancelActivityCommand(
@@ -206,8 +230,9 @@ public static class ActivityEndpoints
             [FromQuery] Guid tenantId,
             [FromQuery] string relatedEntityType,
             [FromQuery] Guid relatedEntityId,
-            IMediator mediator, CancellationToken ct) =>
+            ICurrentUser currentUser, IMediator mediator, CancellationToken ct) =>
         {
+            if (!TryGetActor(currentUser, out var actorId)) return Results.Unauthorized();
             if (tenantId == Guid.Empty)
                 return Results.BadRequest(new { errors = new[] { "tenantId is required." } });
             if (string.IsNullOrWhiteSpace(relatedEntityType))
@@ -231,12 +256,13 @@ public static class ActivityEndpoints
         [FromQuery] Guid tenantId,
         [FromQuery] Guid businessUnitId,
         [FromQuery] Guid userId,
-        IMediator mediator, CancellationToken ct) =>
+        ICurrentUser currentUser, IMediator mediator, CancellationToken ct) =>
         {
+            if (!TryGetActor(currentUser, out var actorId)) return Results.Unauthorized();
             if (tenantId == Guid.Empty || businessUnitId == Guid.Empty)
                 return Results.BadRequest("tenantId and businessUnitId are required.");
 
-            var result = await mediator.Send(new GetMyOpenTasksQuery(tenantId, businessUnitId, userId), ct);
+            var result = await mediator.Send(new GetMyOpenTasksQuery(tenantId, businessUnitId, actorId), ct);
             return Results.Ok(result);
         });
 

@@ -147,12 +147,25 @@ app.MapPost("/account/login", async (HttpContext ctx) =>
         ?? "https://localhost:7262";
 
     // ── POST resource-owner password grant to API /connect/token ──────────────
-    using var httpClient = new HttpClient(new HttpClientHandler
-    {
-        ServerCertificateCustomValidationCallback =
-            HttpClientHandler.DangerousAcceptAnyServerCertificateValidator
-    });
+    // Certificate validation is relaxed ONLY in Development (self-signed localhost certificates).
+    var tokenHandler = new HttpClientHandler();
+    if (app.Environment.IsDevelopment())
+        tokenHandler.ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
+    using var httpClient = new HttpClient(tokenHandler);
     httpClient.BaseAddress = new Uri(apiBase);
+
+    // P0-03: no hard-coded fallback outside Development.
+    var opsClientSecret = config["OpenIddict:Client:ClientSecret"];
+    if (string.IsNullOrWhiteSpace(opsClientSecret))
+    {
+        if (!app.Environment.IsDevelopment())
+        {
+            logger.LogError("OpenIddict:Client:ClientSecret is not configured; operator login is disabled.");
+            return Results.Redirect("/account/login?error=" +
+                Uri.EscapeDataString("Operator login is not configured."));
+        }
+        opsClientSecret = "OpsPortalSecret-Change-In-Production"; // Development default (see appsettings.Development.json)
+    }
 
     var tokenRequest = new FormUrlEncodedContent(new Dictionary<string, string>
     {
@@ -161,8 +174,7 @@ app.MapPost("/account/login", async (HttpContext ctx) =>
         ["password"] = password,
         ["scope"] = "openid profile email roles offline_access",
         ["client_id"] = config["OpenIddict:Client:ClientId"] ?? "ies-opsportal",
-        ["client_secret"] = config["OpenIddict:Client:ClientSecret"]
-                         ?? "OpsPortalSecret-Change-In-Production",
+        ["client_secret"] = opsClientSecret,
     });
 
     HttpResponseMessage tokenResponse;

@@ -19,6 +19,7 @@ public sealed record GetDivisionsByEnterpriseQuery(
     Guid TenantId,
     Guid EnterpriseId) : IQuery<IReadOnlyList<DivisionDto>>;
 
+[Permission("BusinessUnit:Read")]
 public sealed record GetBusinessUnitsByDivisionQuery(
     Guid TenantId,
     Guid DivisionId) : IQuery<IReadOnlyList<BusinessUnitDto>>;
@@ -32,6 +33,7 @@ public sealed record GetBusinessUnitsByDivisionQuery(
 public sealed record GetBusinessUnitsByTenantQuery(
     Guid TenantId) : IQuery<IReadOnlyList<BusinessUnitDto>>;
 
+[Permission("LegalEntity:Read")]
 public sealed record GetLegalEntitiesByEnterpriseQuery(
     Guid TenantId,
     Guid EnterpriseId) : IQuery<IReadOnlyList<LegalEntityDto>>;
@@ -45,6 +47,7 @@ public sealed record GetLegalEntitiesByEnterpriseQuery(
 public sealed record GetLegalEntitiesByTenantQuery(
     Guid TenantId) : IQuery<IReadOnlyList<LegalEntityDto>>;
 
+[Permission("LegalEntity:Read")]
 public sealed record GetLegalReportingUnitsByLegalEntityQuery(
     Guid TenantId,
     Guid LegalEntityId) : IQuery<IReadOnlyList<LegalReportingUnitDto>>;
@@ -54,6 +57,7 @@ public sealed record GetDepartmentsByEnterpriseQuery(
     Guid EnterpriseId,
     string? ScopeTypeFilter = null) : IQuery<IReadOnlyList<DepartmentDto>>;
 
+[Permission("BusinessUnit:Read")]
 public sealed record GetDepartmentsByBusinessUnitQuery(
     Guid TenantId,
     Guid BusinessUnitId) : IQuery<IReadOnlyList<DepartmentDto>>;

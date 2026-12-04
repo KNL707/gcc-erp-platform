@@ -88,6 +88,8 @@ services:
       ConnectionStrings__rabbitmq: "${RABBITMQ_CONN}"
       ConnectionStrings__redis: "${REDIS_CONN:-redis:6379}"
       OpenIddict__Issuer: "https://${PUBLIC_HOST}"
+      # The Api sets/rotates the "ies-web" OAuth client to this value; it MUST equal the Web's secret below.
+      OpenIddict__Clients__Web__ClientSecret: "${WEB_CLIENT_SECRET}"
       Tenancy__PublicBaseUrl: "https://${PUBLIC_HOST}"
       # Shared DP key ring — set BOTH keys for API (DP_KEYS_PATH) and Web (DataProtection__KeysPath)
       DataProtection__KeysPath: /home/app/.aspnet/DataProtection-Keys
