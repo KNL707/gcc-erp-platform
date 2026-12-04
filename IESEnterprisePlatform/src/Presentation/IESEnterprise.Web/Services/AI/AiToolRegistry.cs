@@ -31,6 +31,7 @@ public sealed class AiToolRegistry(
             ("sales", "sales_"),
             ("campaign", "campaign_"),
             ("marketing", "marketing_"),
+            ("activity", "activity_"),
       ];
     /// <summary>
     /// Resolves the tool names the CURRENT user's roles allow, by prefix
@@ -573,6 +574,88 @@ public sealed class AiToolRegistry(
             async (a, ct) => await CampaignTools.CampaignGetWorkflowCampaign(
                 context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(),
                 campaignId: a.GetProperty("campaignId").GetGuid(), ct: ct));
+
+        // ── Activity — write (P2-09) ───────────────────────────────────────
+
+        Register("activity_create_task",
+            "Creates a Task linked to Lead/Account/Contact/Opportunity. dueAt is REQUIRED (ISO-8601).",
+            isWrite: true,
+            Schema(("relatedEntityType", "string", true), ("relatedEntityId", "string", true),
+                   ("subject", "string", true), ("dueAt", "string", true),
+                   ("assignedToUserId", "string", true), ("createdByUserId", "string", true),
+                   ("description", "string", false)),
+            async (a, ct) => await ActivityTools.ActivityCreateTask(
+                context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(),
+                relatedEntityType: a.GetProperty("relatedEntityType").GetString()!,
+                relatedEntityId: a.GetProperty("relatedEntityId").GetGuid(),
+                subject: a.GetProperty("subject").GetString()!,
+                dueAt: a.GetProperty("dueAt").GetDateTimeOffset(),
+                assignedToUserId: a.GetProperty("assignedToUserId").GetGuid(),
+                createdByUserId: a.GetProperty("createdByUserId").GetGuid(),
+                description: OptStr(a, "description"), ct: ct));
+
+        Register("activity_log_call",
+            "Logs a completed Call. occurredAt is REQUIRED (when the call happened).",
+            isWrite: true,
+            Schema(("relatedEntityType", "string", true), ("relatedEntityId", "string", true),
+                   ("subject", "string", true), ("occurredAt", "string", true),
+                   ("createdByUserId", "string", true),
+                   ("description", "string", false), ("durationMinutes", "integer", false)),
+            async (a, ct) => await ActivityTools.ActivityLogCall(
+                context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(),
+                relatedEntityType: a.GetProperty("relatedEntityType").GetString()!,
+                relatedEntityId: a.GetProperty("relatedEntityId").GetGuid(),
+                subject: a.GetProperty("subject").GetString()!,
+                occurredAt: a.GetProperty("occurredAt").GetDateTimeOffset(),
+                createdByUserId: a.GetProperty("createdByUserId").GetGuid(),
+                description: OptStr(a, "description"), durationMinutes: OptInt(a, "durationMinutes"), ct: ct));
+
+        Register("activity_schedule_call",
+            "Schedules a future Call. scheduledAt is REQUIRED (ISO-8601).",
+            isWrite: true,
+            Schema(("relatedEntityType", "string", true), ("relatedEntityId", "string", true),
+                   ("subject", "string", true), ("scheduledAt", "string", true),
+                   ("assignedToUserId", "string", true), ("createdByUserId", "string", true),
+                   ("description", "string", false)),
+            async (a, ct) => await ActivityTools.ActivityScheduleCall(
+                context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(),
+                relatedEntityType: a.GetProperty("relatedEntityType").GetString()!,
+                relatedEntityId: a.GetProperty("relatedEntityId").GetGuid(),
+                subject: a.GetProperty("subject").GetString()!,
+                scheduledAt: a.GetProperty("scheduledAt").GetDateTimeOffset(),
+                assignedToUserId: a.GetProperty("assignedToUserId").GetGuid(),
+                createdByUserId: a.GetProperty("createdByUserId").GetGuid(),
+                description: OptStr(a, "description"), ct: ct));
+
+        Register("activity_log_meeting",
+            "Logs a completed Meeting. occurredAt is REQUIRED.",
+            isWrite: true,
+            Schema(("relatedEntityType", "string", true), ("relatedEntityId", "string", true),
+                   ("subject", "string", true), ("occurredAt", "string", true),
+                   ("createdByUserId", "string", true),
+                   ("description", "string", false), ("durationMinutes", "integer", false)),
+            async (a, ct) => await ActivityTools.ActivityLogMeeting(
+                context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(),
+                relatedEntityType: a.GetProperty("relatedEntityType").GetString()!,
+                relatedEntityId: a.GetProperty("relatedEntityId").GetGuid(),
+                subject: a.GetProperty("subject").GetString()!,
+                occurredAt: a.GetProperty("occurredAt").GetDateTimeOffset(),
+                createdByUserId: a.GetProperty("createdByUserId").GetGuid(),
+                description: OptStr(a, "description"), durationMinutes: OptInt(a, "durationMinutes"), ct: ct));
+
+        Register("activity_create_note",
+            "Creates a Note activity linked to an entity (no due/occurred timestamp).",
+            isWrite: true,
+            Schema(("relatedEntityType", "string", true), ("relatedEntityId", "string", true),
+                   ("subject", "string", true), ("createdByUserId", "string", true),
+                   ("description", "string", false)),
+            async (a, ct) => await ActivityTools.ActivityCreateNote(
+                context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(),
+                relatedEntityType: a.GetProperty("relatedEntityType").GetString()!,
+                relatedEntityId: a.GetProperty("relatedEntityId").GetGuid(),
+                subject: a.GetProperty("subject").GetString()!,
+                createdByUserId: a.GetProperty("createdByUserId").GetGuid(),
+                description: OptStr(a, "description"), ct: ct));
 
         return this;
     }
