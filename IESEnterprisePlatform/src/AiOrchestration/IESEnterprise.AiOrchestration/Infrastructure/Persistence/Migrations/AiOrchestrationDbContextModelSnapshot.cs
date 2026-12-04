@@ -202,6 +202,78 @@ namespace IESEnterprise.AiOrchestration.Infrastructure.Persistence.Migrations
 
                     b.Navigation("Steps");
                 });
+
+            modelBuilder.Entity("IESEnterprise.AiOrchestration.Domain.Aggregates.AiTelemetryEvent", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid?>("BusinessUnitId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<int?>("CompletionTokens")
+                    .HasColumnType("int");
+
+                b.Property<string>("Error")
+                    .HasMaxLength(2000)
+                    .HasColumnType("nvarchar(2000)");
+
+                b.Property<string>("FeatureKey")
+                    .IsRequired()
+                    .HasMaxLength(128)
+                    .HasColumnType("nvarchar(128)");
+
+                b.Property<int>("Feedback")
+                    .HasColumnType("int");
+
+                b.Property<DateTimeOffset?>("FeedbackAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("FeedbackNotes")
+                    .HasMaxLength(1000)
+                    .HasColumnType("nvarchar(1000)");
+
+                b.Property<int>("LatencyMs")
+                    .HasColumnType("int");
+
+                b.Property<string>("Model")
+                    .IsRequired()
+                    .HasMaxLength(128)
+                    .HasColumnType("nvarchar(128)");
+
+                b.Property<DateTimeOffset>("OccurredAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<int?>("PromptTokens")
+                    .HasColumnType("int");
+
+                b.Property<string>("Provider")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("nvarchar(64)");
+
+                b.Property<bool>("Succeeded")
+                    .HasColumnType("bit");
+
+                b.Property<Guid>("TenantId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<int?>("TotalTokens")
+                    .HasColumnType("int");
+
+                b.Property<Guid?>("UserId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.HasKey("Id");
+
+                b.HasIndex("OccurredAtUtc");
+
+                b.HasIndex("TenantId", "FeatureKey", "OccurredAtUtc");
+
+                b.HasIndex("TenantId", "Feedback");
+
+                b.ToTable("AiTelemetryEvents", "aiorch");
+            });
 #pragma warning restore 612, 618
         }
     }
