@@ -3,6 +3,8 @@ using IESEnterprise.AiOrchestration.Domain.Ports.Repositories;
 using IESEnterprise.AiOrchestration.Infrastructure.Hosting;
 using IESEnterprise.AiOrchestration.Infrastructure.Persistence;
 using IESEnterprise.AiOrchestration.Infrastructure.Persistence.Repositories;
+using IESEnterprise.AiOrchestration.Infrastructure.Telemetry;
+using IESEnterprise.Platform.AiFramework.Services.Ai;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -16,6 +18,10 @@ public static class AiOrchestrationExtensions
         services.AddScoped<IAiOrchestrationDbContextResolver, AiOrchestrationDbContextResolver>();
         services.AddScoped<IAiWorkflowRunRepository, SqlServerAiWorkflowRunRepository>();
         services.AddScoped<GoalToWorkflowFeature>();
+
+        // P3-04: structured AI telemetry (feature/provider/model/tokens/latency/feedback).
+        // Prefer this over NullAiTelemetrySink when the aiorch schema is available.
+        services.AddScoped<IAiTelemetrySink, EfAiTelemetrySink>();
 
         services.AddMediatR(cfg =>
             cfg.RegisterServicesFromAssembly(typeof(AiOrchestrationExtensions).Assembly));
