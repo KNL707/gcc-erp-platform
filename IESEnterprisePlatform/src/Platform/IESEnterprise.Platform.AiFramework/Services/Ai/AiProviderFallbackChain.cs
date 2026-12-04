@@ -69,7 +69,9 @@ public sealed class AiProviderFallbackChain(
     ILogger<AiProviderFallbackChain> logger,
     // Optional so hosts that cannot reach the tenant registry (Web) keep working unchanged.
     // When registered (Api) it is authoritative and the chain fails closed.
-    ITenantAiSettingsProvider? settingsProvider = null)
+    ITenantAiSettingsProvider? settingsProvider = null,
+    // P4-03: optional. When registered, enforces the per-tenant daily token cap and records usage.
+    IAiUsageLedger? usageLedger = null)
 {
     private readonly IReadOnlyList<IAiCompletionService> _providers = providers.ToList();
 
@@ -130,6 +132,30 @@ public sealed class AiProviderFallbackChain(
             return new AiProviderChainResult(false, null, "none", disabled);
         }
 
+        // P4-03: daily token cap. Runs after the kill switch (a disabled tenant never reaches the ledger) and
+        // before any provider. Fails OPEN if the ledger cannot be read: the cap protects cost, not security, so
+        // a database hiccup must not take every AI feature down. The failure is logged.
+        if (usageLedger is not null)
+        {
+            AiUsageStatus? usage = null;
+            try { usage = await usageLedger.GetStatusAsync(ctx.TenantId, ct); }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "{FeatureKey}: could not read AI usage; allowing the call (cap fails open).", featureKey);
+            }
+
+            if (usage is { IsOverCap: true })
+            {
+                var capped = $"AI daily token cap reached for this tenant ({usage.TokensUsedToday} of {usage.DailyCap} tokens used today). Try again tomorrow or ask an administrator to raise the cap.";
+                logger.LogInformation("{FeatureKey}: blocked - {Reason}", featureKey, capped);
+                await auditSink.RecordAsync(
+                    featureKey, ctx, succeeded: false, modelUsed: "none",
+                    latency: TimeSpan.Zero, error: capped, ct);
+                return new AiProviderChainResult(false, null, "none", capped);
+            }
+        }
+
         if (_providers.Count == 0)
         {
             const string noProviders = "No IAiCompletionService providers are registered in DI.";
@@ -163,6 +189,8 @@ public sealed class AiProviderFallbackChain(
                     featureKey, ctx, succeeded: true, modelUsed: providerName,
                     latency: sw.Elapsed, error: null, ct);
 
+                await RecordUsageAsync(featureKey, ctx, providerName, result, ct);
+
                 return new AiProviderChainResult(true, result, providerName, null);
             }
             catch (OperationCanceledException)
@@ -191,6 +219,23 @@ public sealed class AiProviderFallbackChain(
             $"All {ordered.Count} AI provider(s) failed. Last failure was '{lastFailedProvider}': {lastException?.Message}";
         logger.LogError(lastException, "{FeatureKey}: {Error}", featureKey, exhausted);
         return new AiProviderChainResult(false, null, "none", exhausted);
+    }
+
+    /// <summary>Best-effort: a failure to record usage must never fail an AI call that already succeeded.</summary>
+    private async Task RecordUsageAsync(
+        string featureKey, AiFeatureContext ctx, string provider, AiCompletionResult result, CancellationToken ct)
+    {
+        if (usageLedger is null || (result.PromptTokens is null && result.CompletionTokens is null)) return;
+        try
+        {
+            await usageLedger.RecordAsync(ctx.TenantId, ctx.BusinessUnitId, ctx.UserId, featureKey, provider,
+                result.PromptTokens ?? 0, result.CompletionTokens ?? 0, ct);
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "{FeatureKey}: could not record AI token usage.", featureKey);
+        }
     }
 
     /// <summary>

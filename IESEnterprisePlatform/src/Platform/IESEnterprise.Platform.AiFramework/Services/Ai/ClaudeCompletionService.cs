@@ -75,6 +75,13 @@ public sealed class ClaudeCompletionService : IAiCompletionService
             }
         }
 
-        return new AiCompletionResult(text, toolName, toolArgsJson, toolUseId);
+        int? inputTokens = null, outputTokens = null;
+        if (doc.RootElement.TryGetProperty("usage", out var usage))
+        {
+            if (usage.TryGetProperty("input_tokens", out var i) && i.TryGetInt32(out var iv)) inputTokens = iv;
+            if (usage.TryGetProperty("output_tokens", out var o) && o.TryGetInt32(out var ov)) outputTokens = ov;
+        }
+
+        return new AiCompletionResult(text, toolName, toolArgsJson, toolUseId, inputTokens, outputTokens);
     }
 }

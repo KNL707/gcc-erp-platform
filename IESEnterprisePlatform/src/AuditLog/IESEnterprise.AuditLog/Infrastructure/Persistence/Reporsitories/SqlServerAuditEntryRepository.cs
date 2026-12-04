@@ -73,4 +73,25 @@ public sealed class SqlServerAuditEntryRepository(
             .OrderByDescending(e => e.OccurredAt)
             .ToListAsync(ct);
     }
+
+    public async Task<long> SumAiTokensSinceAsync(
+        TenantId tenantId, string tenantSlug, DateTimeOffset since, CancellationToken ct = default)
+    {
+        await using var db = await dbResolver.CreateFor(tenantSlug, ct);
+
+        // Scalar projection, so Database.SqlQuery<long> is safe here (the AdHocMapper problem in
+        // GetByEntityAsync only affects entity types with HasConversion-mapped IDs). The column must be
+        // aliased "Value" for SqlQuery<primitive>.
+        var tenantGuid = tenantId.Value;
+
+        var rows = await db.Database.SqlQuery<long>($"""
+            SELECT ISNULL(SUM(TRY_CAST(JSON_VALUE(DetailsJson, '$.totalTokens') AS bigint)), 0) AS [Value]
+            FROM audit.AuditEntries
+            WHERE TenantId = {tenantGuid}
+              AND OccurredAt >= {since}
+              AND SourceContext = 'AiOrchestration'
+              AND Action = 'AiTokensUsed'
+            """).ToListAsync(ct);
+        return rows.FirstOrDefault();
+    }
 }

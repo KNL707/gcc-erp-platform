@@ -231,6 +231,8 @@ builder.Services.AddSingleton<IESEnterprise.AiOrchestration.Application.Ports.IR
 // Per-user limit on the AI-call audit endpoint.
 builder.Services.AddSingleton<IESEnterprise.Api.Ai.AiAuditRateLimiter>();
 builder.Services.AddScoped<IAiCallAuditSink, AiCallAuditSink>();
+// P4-03: per-tenant daily AI token cap + usage recording (config-driven; see AuditLogAiUsageLedger).
+builder.Services.AddScoped<IESEnterprise.Platform.AiFramework.Services.Ai.IAiUsageLedger, IESEnterprise.Api.Services.Ai.AuditLogAiUsageLedger>();
 builder.Services.AddScoped<AiProviderFallbackChain>();
 builder.Services.AddScoped<ILeadScoreNarrationService, LeadScoreNarrationService>();
 builder.Services.AddScoped<ILeadScoringService, LeadScoringService>();

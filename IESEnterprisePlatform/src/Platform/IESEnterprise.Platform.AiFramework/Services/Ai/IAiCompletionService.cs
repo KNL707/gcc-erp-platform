@@ -35,5 +35,6 @@ public sealed record AiStreamChunk(
 // Existing records unchanged:
 public sealed record AiChatMessage(string Role, string? Content, string? ToolUseId = null, string? ToolName = null);
 public sealed record AiCompletionResult(
-    string? TextResponse, string? RequestedToolName, string? RequestedToolArgumentsJson, string? ToolUseId);
+    string? TextResponse, string? RequestedToolName, string? RequestedToolArgumentsJson, string? ToolUseId,
+    int? PromptTokens = null, int? CompletionTokens = null);
 public sealed record AiToolDefinition(string Name, string Description, string JsonInputSchema);

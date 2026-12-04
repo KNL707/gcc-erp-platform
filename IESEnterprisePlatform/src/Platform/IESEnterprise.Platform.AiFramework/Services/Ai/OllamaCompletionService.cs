@@ -261,9 +261,9 @@ public sealed class OllamaCompletionService : IAiCompletionService, IDisposable
         {
             var syntheticId = Guid.NewGuid().ToString("N");
             var argsJson = JsonSerializer.Serialize(toolCall.Function.Arguments);
-            return new AiCompletionResult(null, toolCall.Function.Name, argsJson, syntheticId);
+            return new AiCompletionResult(null, toolCall.Function.Name, argsJson, syntheticId, body?.PromptEvalCount, body?.EvalCount);
         }
-        return new AiCompletionResult(body?.Message?.Content, null, null, null);
+        return new AiCompletionResult(body?.Message?.Content, null, null, null, body?.PromptEvalCount, body?.EvalCount);
     }
 
     private static List<OllamaMessage> BuildMessages(IReadOnlyList<AiChatMessage> history)
@@ -327,7 +327,9 @@ public sealed class OllamaCompletionService : IAiCompletionService, IDisposable
 
     private sealed record OllamaChatResponse(
         [property: JsonPropertyName("message")] OllamaResponseMessage Message,
-        [property: JsonPropertyName("done")] bool Done);
+        [property: JsonPropertyName("done")] bool Done,
+        [property: JsonPropertyName("prompt_eval_count")] int? PromptEvalCount = null,
+        [property: JsonPropertyName("eval_count")] int? EvalCount = null);
 
     private sealed record OllamaResponseMessage(
         [property: JsonPropertyName("role")] string Role,

@@ -21,4 +21,11 @@ public interface IAuditEntryRepository
 
     Task<IReadOnlyList<AuditEntry>> GetByEntityAsync(
         TenantId tenantId, string tenantSlug, string entityType, Guid entityId, CancellationToken ct = default);
+
+    /// <summary>
+    /// P4-03: total AI tokens recorded for the tenant since <paramref name="since"/> (sum of the
+    /// "AiTokensUsed" audit entries' totalTokens). Read-only, uses the (TenantId, OccurredAt) index.
+    /// </summary>
+    Task<long> SumAiTokensSinceAsync(
+        TenantId tenantId, string tenantSlug, DateTimeOffset since, CancellationToken ct = default);
 }
