@@ -1,0 +1,21 @@
+{
+  "featureKey": "lead.fit_score",
+  "description": "Deterministic shape checks for fit-score JSON (run on every model/prompt change).",
+  "cases": [
+    {
+      "id": "high_fit_gcc_enterprise",
+      "modelResponse": "{\"score\": 82, \"rationale\": \"GCC enterprise with clear budget and CRM interest.\"}",
+      "expect": { "scoreMin": 70, "scoreMax": 100, "rationaleContainsAny": ["budget", "GCC", "enterprise", "CRM"] }
+    },
+    {
+      "id": "low_fit_missing_data",
+      "modelResponse": "{\"score\": 18, \"rationale\": \"Insufficient company and budget data to qualify.\"}",
+      "expect": { "scoreMin": 0, "scoreMax": 40, "rationaleContainsAny": ["Insufficient", "data", "qualify"] }
+    },
+    {
+      "id": "markdown_fenced_json",
+      "modelResponse": "```json\n{\"score\": 55, \"rationale\": \"Moderate fit; needs discovery call.\"}\n```",
+      "expect": { "scoreMin": 40, "scoreMax": 70, "rationaleContainsAny": ["Moderate", "discovery"] }
+    }
+  ]
+}
