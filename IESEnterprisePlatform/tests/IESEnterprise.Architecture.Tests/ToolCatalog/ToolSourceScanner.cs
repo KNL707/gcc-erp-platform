@@ -85,11 +85,27 @@ internal static class ToolSourceScanner
         {
             var args = m.Groups["args"].Value;
             var nameMatch = Regex.Match(args, @"\bName\s*=\s*""(?<n>[^""]+)""");
-            if (nameMatch.Success) named.Add(nameMatch.Groups["n"].Value);
-            else unnamed.Add($"{fileLabel}: [McpServerTool] without an explicit Name near offset {m.Index}");
+            if (nameMatch.Success)
+            {
+                named.Add(nameMatch.Groups["n"].Value);
+                continue;
+            }
+
+            var tail = text[m.Index..];
+            var methodMatch = Regex.Match(tail, @"public\s+static\s+[^(;{]*?\b(?<m>\w+)\s*\(");
+            if (methodMatch.Success)
+            {
+                named.Add(PascalToSnake(methodMatch.Groups["m"].Value));
+                continue;
+            }
+
+            unnamed.Add($"{fileLabel}: [McpServerTool] without an explicit Name near offset {m.Index}");
         }
         return (named, unnamed);
     }
+
+    private static string PascalToSnake(string pascal) =>
+    Regex.Replace(pascal, "([a-z0-9])([A-Z])", "$1_$2").ToLowerInvariant();
 
     /// <summary>Splits the executor's if (toolName == "x") chain into one text block per tool.</summary>
     public static Dictionary<string, string> SplitExecutorBlocks(string src)
