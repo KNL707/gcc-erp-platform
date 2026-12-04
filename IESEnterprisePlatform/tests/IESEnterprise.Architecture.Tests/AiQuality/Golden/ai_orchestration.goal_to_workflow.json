@@ -1,0 +1,30 @@
+{
+  "featureKey": "ai_orchestration.goal_to_workflow",
+  "description": "Planner must return steps[] with toolName/argsJson/rationale; no invented tools.",
+  "cases": [
+    {
+      "id": "list_leads_only",
+      "modelResponse": "{\"steps\":[{\"toolName\":\"crm_list_leads\",\"argsJson\":\"{}\",\"rationale\":\"Need open leads before acting.\"}]}",
+      "expect": {
+        "minSteps": 1,
+        "maxSteps": 3,
+        "allowedToolNames": ["crm_list_leads", "crm_get_lead_detail", "crm_list_accounts"]
+      }
+    },
+    {
+      "id": "empty_when_impossible",
+      "modelResponse": "{\"steps\":[]}",
+      "expect": { "minSteps": 0, "maxSteps": 0, "allowedToolNames": [] }
+    },
+    {
+      "id": "rejects_unknown_tool_in_validator",
+      "modelResponse": "{\"steps\":[{\"toolName\":\"crm_delete_everything\",\"argsJson\":\"{}\",\"rationale\":\"bad\"}]}",
+      "expect": {
+        "minSteps": 0,
+        "maxSteps": 0,
+        "allowedToolNames": ["crm_list_leads"],
+        "note": "GoalToWorkflowFeature drops unknown tool names; golden expects 0 accepted steps when only unknown tools are proposed."
+      }
+    }
+  ]
+}

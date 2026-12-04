@@ -34,6 +34,13 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Platform\IESEnterprise.Platform.SharedKernel\IESEnterprise.Platform.SharedKernel.csproj" />
+    <ProjectReference Include="..\..\src\Platform\IESEnterprise.Platform.AiFramework\IESEnterprise.Platform.AiFramework.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="AiQuality\Golden\**\*.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
   </ItemGroup>
 
 </Project>
