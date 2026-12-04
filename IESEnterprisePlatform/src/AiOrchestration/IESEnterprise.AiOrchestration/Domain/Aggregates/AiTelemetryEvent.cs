@@ -45,14 +45,15 @@ public sealed class AiTelemetryEvent
         int latencyMs,
         bool succeeded,
         string? error,
-        DateTimeOffset? occurredAtUtc = null)
+        DateTimeOffset? occurredAtUtc = null,
+        Guid? id = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(featureKey);
         ArgumentException.ThrowIfNullOrWhiteSpace(provider);
 
         return new AiTelemetryEvent
         {
-            Id = Guid.NewGuid(),
+            Id = id is { } g && g != Guid.Empty ? g : Guid.NewGuid(),
             TenantId = tenantId,
             BusinessUnitId = businessUnitId,
             UserId = userId,
