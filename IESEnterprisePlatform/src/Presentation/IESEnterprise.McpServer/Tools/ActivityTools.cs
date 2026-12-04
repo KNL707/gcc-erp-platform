@@ -7,11 +7,12 @@ namespace IESEnterprise.McpServer.Tools;
 /// <summary>
 /// P2-09 (AI-10): activity create tools. dueAt / occurredAt / scheduledAt are REQUIRED
 /// so AI-scheduled work always carries explicit timestamps (domain already stores them).
+/// Each tool has an explicit Name so ToolCatalogSync / MCP scanners stay in sync.
 /// </summary>
 [McpServerToolType]
 public static class ActivityTools
 {
-    [McpServerTool, Description(
+    [McpServerTool(Name = "activity_create_task"), Description(
         "Creates a Task activity linked to a CRM/Sales entity. dueAt is REQUIRED (ISO-8601) — " +
         "never omit a due date when scheduling follow-up work. relatedEntityType is typically " +
         "Lead, Account, Contact, or Opportunity.")]
@@ -29,7 +30,7 @@ public static class ActivityTools
                 tenantId, businessUnitId, relatedEntityType, relatedEntityId,
                 subject, description, dueAt, assignedToUserId, createdByUserId), ct);
 
-    [McpServerTool, Description(
+    [McpServerTool(Name = "activity_log_call"), Description(
         "Logs a completed Call activity. occurredAt is REQUIRED (when the call happened). " +
         "Optional durationMinutes for length of the call.")]
     public static Task<Guid> ActivityLogCall(
@@ -45,7 +46,7 @@ public static class ActivityTools
                 tenantId, businessUnitId, relatedEntityType, relatedEntityId,
                 subject, description, occurredAt, durationMinutes, createdByUserId), ct);
 
-    [McpServerTool, Description(
+    [McpServerTool(Name = "activity_schedule_call"), Description(
         "Schedules a future Call activity. scheduledAt is REQUIRED (ISO-8601). " +
         "assignedToUserId is the rep who should make the call.")]
     public static Task<Guid> ActivityScheduleCall(
@@ -62,7 +63,7 @@ public static class ActivityTools
                 tenantId, businessUnitId, relatedEntityType, relatedEntityId,
                 subject, description, scheduledAt, assignedToUserId, createdByUserId), ct);
 
-    [McpServerTool, Description(
+    [McpServerTool(Name = "activity_log_meeting"), Description(
         "Logs a completed Meeting activity. occurredAt is REQUIRED (when the meeting happened). " +
         "Optional durationMinutes for length of the meeting.")]
     public static Task<Guid> ActivityLogMeeting(
@@ -78,7 +79,7 @@ public static class ActivityTools
                 tenantId, businessUnitId, relatedEntityType, relatedEntityId,
                 subject, description, occurredAt, durationMinutes, createdByUserId), ct);
 
-    [McpServerTool, Description(
+    [McpServerTool(Name = "activity_create_note"), Description(
         "Creates a Note activity linked to an entity. Notes have no due/occurred timestamp.")]
     public static Task<Guid> ActivityCreateNote(
         McpToolContext context, McpApiClient api,
