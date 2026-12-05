@@ -214,4 +214,13 @@ public static class CrmTools
             stage, fileName, fileData, uploadedByUserId, uploadedByUserName: null,
             description: description, ct: ct);
     }
+
+    [McpServerTool, Description(
+        "Gets a pipeline snapshot (open opportunities grouped by stage, with counts and total " +
+        "estimated value) derived directly from live Opportunity data - NOT the SalesPipelineEntry " +
+        "projection, which can be stale or missing for opportunities not created via lead conversion.")]
+    public static Task<PipelineSnapshot> CrmGetPipelineSnapshot(
+        McpToolContext context, McpApiClient api,
+        string tenantSlug, Guid tenantId, Guid businessUnitId, CancellationToken ct = default) =>
+        CrmResources.PipelineResource(context, api, tenantSlug, tenantId, businessUnitId, ct);
 }

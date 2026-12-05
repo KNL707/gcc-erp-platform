@@ -144,34 +144,32 @@ public static class McpToolCatalog
             "Creates a Task linked to Lead/Account/Contact/Opportunity. dueAt is REQUIRED (ISO-8601).",
             Schema(("relatedEntityType", "string", true), ("relatedEntityId", "string", true),
                    ("subject", "string", true), ("dueAt", "string", true),
-                   ("assignedToUserId", "string", true), ("createdByUserId", "string", true),
+                   ("assignedToUserId", "string", true), 
                    ("description", "string", false))),
 
         new("activity_log_call",
             "Logs a completed Call. occurredAt is REQUIRED (when the call happened).",
             Schema(("relatedEntityType", "string", true), ("relatedEntityId", "string", true),
                    ("subject", "string", true), ("occurredAt", "string", true),
-                   ("createdByUserId", "string", true),
                    ("description", "string", false), ("durationMinutes", "integer", false))),
 
         new("activity_schedule_call",
             "Schedules a future Call. scheduledAt is REQUIRED (ISO-8601).",
             Schema(("relatedEntityType", "string", true), ("relatedEntityId", "string", true),
                    ("subject", "string", true), ("scheduledAt", "string", true),
-                   ("assignedToUserId", "string", true), ("createdByUserId", "string", true),
+                   ("assignedToUserId", "string", true), 
                    ("description", "string", false))),
 
         new("activity_log_meeting",
             "Logs a completed Meeting. occurredAt is REQUIRED.",
             Schema(("relatedEntityType", "string", true), ("relatedEntityId", "string", true),
                    ("subject", "string", true), ("occurredAt", "string", true),
-                   ("createdByUserId", "string", true),
                    ("description", "string", false), ("durationMinutes", "integer", false))),
 
         new("activity_create_note",
             "Creates a Note activity linked to an entity (no due/occurred timestamp).",
             Schema(("relatedEntityType", "string", true), ("relatedEntityId", "string", true),
-                   ("subject", "string", true), ("createdByUserId", "string", true),
+                   ("subject", "string", true), 
                    ("description", "string", false))),
     ];
 

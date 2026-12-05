@@ -136,7 +136,8 @@ public sealed class AiWorkflowRunApprovedConsumer(
             {
                 var resultJson = await InvokeToolAsync(
                     step.ToolName, step.ArgsJson, run.RequesterBearerToken,
-                    tenantContext.CurrentTenantSlug, tenantContext.CurrentTenantId.Value, run.BusinessUnitId, ct);
+                    tenantContext.CurrentTenantSlug, tenantContext.CurrentTenantId.Value, run.BusinessUnitId,
+                    run.ApprovedByUserId ?? run.RequestedByUserId, ct);
 
                 sw.Stop();
                 step.MarkSucceeded(resultJson);
@@ -191,7 +192,7 @@ public sealed class AiWorkflowRunApprovedConsumer(
     /// </summary>
     private async Task<string?> InvokeToolAsync(
         string toolName, string argsJson, string bearerToken, string tenantSlug,
-        Guid tenantId, Guid businessUnitId, CancellationToken ct)
+        Guid tenantId, Guid businessUnitId, Guid actorUserId, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(argsJson) || argsJson == "{}")
         {
@@ -336,8 +337,8 @@ public sealed class AiWorkflowRunApprovedConsumer(
                 TenantId: tenantId,
                 BusinessUnitId: businessUnitId,
                 NewStage: args.GetProperty("newStage").GetString()!,
-                ChangedByUserId: OptGuid(args, "changedByUserId"),
-                ChangedByUserName: OptStr(args, "changedByUserName"));
+                ChangedByUserId: actorUserId,
+                ChangedByUserName: null);
             await mcpApiClient.AdvanceOpportunityStageAsync(bearerToken, tenantSlug, opportunityId, request, ct);
             return "{}";
         }
@@ -525,7 +526,7 @@ public sealed class AiWorkflowRunApprovedConsumer(
                     OptStr(args, "description"),
                     args.GetProperty("dueAt").GetDateTimeOffset(),
                     args.GetProperty("assignedToUserId").GetGuid(),
-                    args.GetProperty("createdByUserId").GetGuid()), ct);
+                    actorUserId), ct);
             return JsonSerializer.Serialize(new { activityId = id });
         }
         if (toolName == "activity_log_call")
@@ -539,7 +540,7 @@ public sealed class AiWorkflowRunApprovedConsumer(
                     OptStr(args, "description"),
                     args.GetProperty("occurredAt").GetDateTimeOffset(),
                     OptInt(args, "durationMinutes"),
-                    args.GetProperty("createdByUserId").GetGuid()), ct);
+                    actorUserId), ct);
             return JsonSerializer.Serialize(new { activityId = id });
         }
         if (toolName == "activity_schedule_call")
@@ -553,7 +554,7 @@ public sealed class AiWorkflowRunApprovedConsumer(
                     OptStr(args, "description"),
                     args.GetProperty("scheduledAt").GetDateTimeOffset(),
                     args.GetProperty("assignedToUserId").GetGuid(),
-                    args.GetProperty("createdByUserId").GetGuid()), ct);
+                    actorUserId), ct);
             return JsonSerializer.Serialize(new { activityId = id });
         }
         if (toolName == "activity_log_meeting")
@@ -567,7 +568,7 @@ public sealed class AiWorkflowRunApprovedConsumer(
                     OptStr(args, "description"),
                     args.GetProperty("occurredAt").GetDateTimeOffset(),
                     OptInt(args, "durationMinutes"),
-                    args.GetProperty("createdByUserId").GetGuid()), ct);
+                    actorUserId), ct);
             return JsonSerializer.Serialize(new { activityId = id });
         }
         if (toolName == "activity_create_note")
@@ -579,7 +580,7 @@ public sealed class AiWorkflowRunApprovedConsumer(
                     args.GetProperty("relatedEntityId").GetGuid(),
                     args.GetProperty("subject").GetString()!,
                     OptStr(args, "description"),
-                    args.GetProperty("createdByUserId").GetGuid()), ct);
+                    actorUserId), ct);
             return JsonSerializer.Serialize(new { activityId = id });
         }
 

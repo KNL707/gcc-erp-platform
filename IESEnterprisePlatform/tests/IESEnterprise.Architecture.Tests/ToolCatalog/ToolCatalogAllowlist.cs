@@ -9,18 +9,18 @@ internal static class ToolCatalogAllowlist
     public static ToolSyncAllowlist Current { get; } = new(
         NotExposedToAgents: new Dictionary<string, string>
         {
-            // Example: ["crm_some_admin_tool"] = "Human-only, deliberately not offered to the planner.",
+            ["crm_download_opportunity_attachment"] = "Binary file download, cannot be expressed as JSON args.",
         },
         CatalogNotExecutable: new Dictionary<string, string>
         {
-            // Example: ["crm_upload_opportunity_attachment"] = "Executor handler throws NotImplementedException (file upload " +
-            //     "cannot be expressed as JSON args). Remove from the planner catalog, then delete this entry.",
         },
         ExecutorOnly: new Dictionary<string, string>
         {
         },
         IdentityArgsAllowed: new Dictionary<(string Tool, string Arg), string>
         {
-            // Example: [("crm_assign_opportunity", "assignedToUserId")] = "Target of the assignment, not the actor.",
+            [("activity_create_task", "assignedToUserId")]   = "Assignee of the task, not the actor.",
+            [("activity_schedule_call", "assignedToUserId")] = "Assignee of the call, not the actor.",
+            [("sales_create_quote", "salesRepUserId")]       = "Sales rep named on the quote, not the actor.",
         });
 }
