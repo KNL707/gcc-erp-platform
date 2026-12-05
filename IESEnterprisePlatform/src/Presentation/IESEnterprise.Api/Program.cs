@@ -586,6 +586,7 @@ app.MapEmailTrackingEndpoints();
 app.MapCrmEndpoints();
 app.MapCrmAiEndpoints();
 app.MapAiSettingsEndpoints();
+app.MapAiTelemetryFeedbackEndpoints();
 app.MapActivityEndpoints();
 app.MapWhatsAppWebhookEndpoints();
 app.MapWhatsAppConfigEndpoints();
