@@ -26,21 +26,6 @@ public static class CustomerRelationshipExtensions
             var resolver = sp.GetRequiredService<ITenantConnectionResolver>();
             var tenantCtx = sp.GetRequiredService<ITenantContext>();
 
-            // Guard: MassTransit consumers run on background threads with no HTTP
-            // context — ITenantContext.IsResolved is false in that scope.
-            //
-            // FIXED (was silent fallback to ConnectionStrings:Platform): a silent
-            // fallback here meant EVERY consumer-triggered write, for EVERY tenant,
-            // landed in IES_Enterprise_Model regardless of which tenant the message
-            // actually belonged to — a real cross-tenant data-integrity risk, not a
-            // safe default. This was only "safe" back when every tenant shared one
-            // database; it stopped being safe the moment per-tenant Silo databases
-            // became real (RLS_Standard_Pool_Plan_Tenancy_v2.md, Session 1).
-            //
-            // Now fails loudly and immediately instead. Do not re-add a fallback
-            // here — the real fix is TenantContextConsumeFilter (Session 1.5),
-            // which populates ITenantContext from the message's TenantId BEFORE
-            // this DbContext is ever constructed.
             var connString = tenantCtx.IsResolved
                 ? resolver.Resolve(tenantCtx.CurrentTenantSlug, "crm")
                 : throw new InvalidOperationException(
@@ -77,7 +62,14 @@ public static class CustomerRelationshipExtensions
         services.AddScoped<CrmOutboxDispatcher>();
         services.AddScoped<IAiFieldValueRepository, SqlServerAiFieldValueRepository>();
         services.AddScoped<ICrmDbContextResolver, CrmDbContextResolver>();
-        services.AddScoped<IAiCallAuditSink, ApiSideAiCallAuditSink>();
+
+        // P3-04: audit + structured telemetry (CompositeAiCallAuditSink from AiFramework)
+        services.AddScoped<ApiSideAiCallAuditSink>();
+        services.AddScoped<IAiCallAuditSink>(sp =>
+            new CompositeAiCallAuditSink(
+                sp.GetRequiredService<ApiSideAiCallAuditSink>(),
+                sp.GetService<IAiTelemetrySink>() ?? new NullAiTelemetrySink()));
+
         services.AddScoped<LeadFitScoreFeature>();
         services.AddScoped<LeadFitScoreEnrichmentConsumer>();
         services.AddScoped<AiProviderFallbackChain>();
@@ -85,11 +77,6 @@ public static class CustomerRelationshipExtensions
         services.AddMediatR(cfg =>
             cfg.RegisterServicesFromAssemblyContaining<CreateAccountHandler>());
 
-        // ── Consumer registration ──────────────────────────────────────────────
-        // CampaignResponseRecordedConsumer is registered into the platform-level
-        // MassTransit bus configured in Api/Program.cs via AddConsumer<T>().
-        // Registered here as Scoped so the DI container can resolve its
-        // IMediator dependency correctly at consume time.
         services.AddScoped<CampaignResponseRecordedConsumer>();
 
         return services;
