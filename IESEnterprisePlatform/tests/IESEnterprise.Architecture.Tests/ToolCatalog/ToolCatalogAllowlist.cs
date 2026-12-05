@@ -12,11 +12,6 @@ internal static class ToolCatalogAllowlist
         },
         CatalogNotExecutable: new Dictionary<string, string>
         {
-            // Executor has a branch but throws NotImplementedException until P5-04 reference upload.
-            // Still listed in the catalog so the planner can name the capability; runtime fails closed.
-            ["crm_upload_opportunity_attachment"] =
-                "Executor throws NotImplementedException (file upload cannot be expressed safely as model JSON). " +
-                "P5-04 will replace base64 with attachmentUploadId; keep in catalog until then.",
         },
         ExecutorOnly: new Dictionary<string, string>
         {
