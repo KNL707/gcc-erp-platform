@@ -1,4 +1,5 @@
-﻿using Xunit;
+using System.Text.RegularExpressions;
+using Xunit;
 
 namespace IESEnterprise.Architecture.Tests.ToolCatalog;
 
@@ -14,6 +15,9 @@ namespace IESEnterprise.Architecture.Tests.ToolCatalog;
 /// </summary>
 public sealed class ToolCatalogSyncTests
 {
+    private static readonly string[] KnownToolPrefixes =
+        ["crm", "sales", "campaign", "activity", "marketing"];
+
     [Fact]
     public void Agent_tool_catalog_registry_executor_and_mcp_attributes_are_in_sync()
     {
@@ -32,10 +36,8 @@ public sealed class ToolCatalogSyncTests
         Assert.True(s.McpTools.Count > 0, "No [McpServerTool(Name = ...)] found. The attribute scan is not matching the code.");
         Assert.True(s.CatalogBlocks.Count > 0, "No tool names found in McpToolCatalog.cs.");
         Assert.True(s.RegistryBlocks.Count > 0, "No tool names found in AiToolRegistry.cs.");
-        Assert.True(s.ExecutorBlocks.Count > 0, "No `toolName == \"...\"` blocks found in the executor.");
+        Assert.True(s.ExecutorBlocks.Count > 0, "No toolName == blocks found in the executor.");
     }
-
-    // ── source discovery ──────────────────────────────────────────────────────
 
     private static ToolSources LoadRealSources()
     {
@@ -61,7 +63,12 @@ public sealed class ToolCatalogSyncTests
             unnamed.AddRange(u);
         }
 
-        var prefixes = ToolCatalogComparer.PrefixesOf(named);
+        // Always include known domain prefixes so catalog/registry tools are not dropped
+        // when MCP attribute scan is incomplete for a subset of tools.
+        var prefixes = new HashSet<string>(ToolCatalogComparer.PrefixesOf(named), StringComparer.Ordinal);
+        foreach (var p in KnownToolPrefixes)
+            prefixes.Add(p);
+
         return new ToolSources(
             named, unnamed,
             ToolSourceScanner.BlocksByToolLiteral(File.ReadAllText(catalogFile), prefixes),
@@ -93,8 +100,8 @@ public sealed class ToolCatalogSyncTests
         var hits = EnumerateSource(root).Where(p => Path.GetFileName(p) == fileName).ToList();
         Assert.True(hits.Count == 1,
             hits.Count == 0
-                ? $"{fileName} not found under {root}. If it was renamed, update this test."
-                : $"{fileName} found {hits.Count} times (ambiguous): " + string.Join("; ", hits));
+                ? fileName + " not found under " + root + ". If it was renamed, update this test."
+                : fileName + " found " + hits.Count + " times (ambiguous): " + string.Join("; ", hits));
         return hits[0];
     }
 }
