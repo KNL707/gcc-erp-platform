@@ -582,7 +582,7 @@ public sealed class AiToolRegistry(
             isWrite: true,
             Schema(("relatedEntityType", "string", true), ("relatedEntityId", "string", true),
                    ("subject", "string", true), ("dueAt", "string", true),
-                   ("assignedToUserId", "string", true), ("createdByUserId", "string", true),
+                   ("assignedToUserId", "string", true), 
                    ("description", "string", false)),
             async (a, ct) => await ActivityTools.ActivityCreateTask(
                 context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(),
@@ -591,15 +591,14 @@ public sealed class AiToolRegistry(
                 subject: a.GetProperty("subject").GetString()!,
                 dueAt: a.GetProperty("dueAt").GetDateTimeOffset(),
                 assignedToUserId: a.GetProperty("assignedToUserId").GetGuid(),
-                createdByUserId: a.GetProperty("createdByUserId").GetGuid(),
+                createdByUserId: currentUser.UserId,
                 description: OptStr(a, "description"), ct: ct));
 
         Register("activity_log_call",
             "Logs a completed Call. occurredAt is REQUIRED (when the call happened).",
             isWrite: true,
             Schema(("relatedEntityType", "string", true), ("relatedEntityId", "string", true),
-                   ("subject", "string", true), ("occurredAt", "string", true),
-                   ("createdByUserId", "string", true),
+                   ("subject", "string", true), ("occurredAt", "string", true),                   
                    ("description", "string", false), ("durationMinutes", "integer", false)),
             async (a, ct) => await ActivityTools.ActivityLogCall(
                 context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(),
@@ -607,7 +606,7 @@ public sealed class AiToolRegistry(
                 relatedEntityId: a.GetProperty("relatedEntityId").GetGuid(),
                 subject: a.GetProperty("subject").GetString()!,
                 occurredAt: a.GetProperty("occurredAt").GetDateTimeOffset(),
-                createdByUserId: a.GetProperty("createdByUserId").GetGuid(),
+                createdByUserId: currentUser.UserId,
                 description: OptStr(a, "description"), durationMinutes: OptInt(a, "durationMinutes"), ct: ct));
 
         Register("activity_schedule_call",
@@ -615,7 +614,7 @@ public sealed class AiToolRegistry(
             isWrite: true,
             Schema(("relatedEntityType", "string", true), ("relatedEntityId", "string", true),
                    ("subject", "string", true), ("scheduledAt", "string", true),
-                   ("assignedToUserId", "string", true), ("createdByUserId", "string", true),
+                   ("assignedToUserId", "string", true), 
                    ("description", "string", false)),
             async (a, ct) => await ActivityTools.ActivityScheduleCall(
                 context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(),
@@ -624,15 +623,14 @@ public sealed class AiToolRegistry(
                 subject: a.GetProperty("subject").GetString()!,
                 scheduledAt: a.GetProperty("scheduledAt").GetDateTimeOffset(),
                 assignedToUserId: a.GetProperty("assignedToUserId").GetGuid(),
-                createdByUserId: a.GetProperty("createdByUserId").GetGuid(),
+                createdByUserId: currentUser.UserId,
                 description: OptStr(a, "description"), ct: ct));
 
         Register("activity_log_meeting",
             "Logs a completed Meeting. occurredAt is REQUIRED.",
             isWrite: true,
             Schema(("relatedEntityType", "string", true), ("relatedEntityId", "string", true),
-                   ("subject", "string", true), ("occurredAt", "string", true),
-                   ("createdByUserId", "string", true),
+                   ("subject", "string", true), ("occurredAt", "string", true),                   
                    ("description", "string", false), ("durationMinutes", "integer", false)),
             async (a, ct) => await ActivityTools.ActivityLogMeeting(
                 context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(),
@@ -640,21 +638,21 @@ public sealed class AiToolRegistry(
                 relatedEntityId: a.GetProperty("relatedEntityId").GetGuid(),
                 subject: a.GetProperty("subject").GetString()!,
                 occurredAt: a.GetProperty("occurredAt").GetDateTimeOffset(),
-                createdByUserId: a.GetProperty("createdByUserId").GetGuid(),
+                createdByUserId: currentUser.UserId,
                 description: OptStr(a, "description"), durationMinutes: OptInt(a, "durationMinutes"), ct: ct));
 
         Register("activity_create_note",
             "Creates a Note activity linked to an entity (no due/occurred timestamp).",
             isWrite: true,
             Schema(("relatedEntityType", "string", true), ("relatedEntityId", "string", true),
-                   ("subject", "string", true), ("createdByUserId", "string", true),
+                   ("subject", "string", true), 
                    ("description", "string", false)),
             async (a, ct) => await ActivityTools.ActivityCreateNote(
                 context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(),
                 relatedEntityType: a.GetProperty("relatedEntityType").GetString()!,
                 relatedEntityId: a.GetProperty("relatedEntityId").GetGuid(),
                 subject: a.GetProperty("subject").GetString()!,
-                createdByUserId: a.GetProperty("createdByUserId").GetGuid(),
+                createdByUserId: currentUser.UserId,
                 description: OptStr(a, "description"), ct: ct));
 
         return this;
