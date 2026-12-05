@@ -1,9 +1,24 @@
-# Optional follow-ups status (2026-12-05)
+# Optional follow-ups (2026-12-05)
 
-See implementation on main for:
-1. Token usage (AiCompletionResult + AiCallTokenContext + providers)
-2. POST /api/ai/telemetry/{id}/feedback
-3. Activity tools in AiWorkflowRunApprovedConsumer (createdByUserId = requester)
-4. P2-03 WorkflowStepIdResolver (already live)
+## Done on main
 
-Still product-optional: List-Unsubscribe header on campaign MIME; WhatsApp body fence when an AI feature consumes inbound text.
+| Item | Notes |
+|------|--------|
+| Token usage | `AiCompletionResult.TokenUsage`; Ollama `prompt_eval_count`/`eval_count`; Claude `usage`; `AiCallTokenContext` → Composite telemetry |
+| Feedback API | `POST /api/ai/telemetry/{telemetryId}/feedback?tenantId=` body `{ feedback, notes }` |
+| P2-03 | `WorkflowStepIdResolver` already in consumer |
+| Activity executor | Local consumer patch: activity_* tools + `createdByUserId = run.RequestedByUserId` (apply from artifacts if not merged) |
+
+## Wire-up (Api Program.cs)
+
+```csharp
+app.MapAiTelemetryFeedbackEndpoints();
+```
+
+Also ensure `AiProviderFallbackChain` sets `AiCallTokenContext.Current = result.TokenUsage` around `auditSink.RecordAsync` on success (if not already on your branch).
+
+## Still optional product work
+
+1. **List-Unsubscribe** header on outbound campaign MIME pointing at existing unsubscribe endpoint.
+2. **WhatsApp → AI**: when a feature reads inbound WA text, `FenceAsUserContent(body, "WhatsAppInbound")` + optional `Scan`.
+3. **Fit-score UI**: pass `telemetryId` into Accept/Reject and call feedback API.

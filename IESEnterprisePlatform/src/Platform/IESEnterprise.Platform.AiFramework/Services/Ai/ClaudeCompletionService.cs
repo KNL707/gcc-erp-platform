@@ -1,9 +1,7 @@
-﻿using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Configuration;
-
 
 namespace IESEnterprise.Platform.AiFramework.Services.Ai;
 
@@ -71,10 +69,19 @@ public sealed class ClaudeCompletionService : IAiCompletionService
                 toolName = block.GetProperty("name").GetString();
                 toolArgsJson = block.GetProperty("input").GetRawText();
                 toolUseId = block.GetProperty("id").GetString();
-                break; // one tool call per turn — orchestrator loops for multi-step
+                break;
             }
         }
 
-        return new AiCompletionResult(text, toolName, toolArgsJson, toolUseId);
+        AiTokenUsage? usage = null;
+        if (doc.RootElement.TryGetProperty("usage", out var usageEl))
+        {
+            int? input = usageEl.TryGetProperty("input_tokens", out var it) ? it.GetInt32() : null;
+            int? output = usageEl.TryGetProperty("output_tokens", out var ot) ? ot.GetInt32() : null;
+            if (input is not null || output is not null)
+                usage = new AiTokenUsage(input, output, (input ?? 0) + (output ?? 0));
+        }
+
+        return new AiCompletionResult(text, toolName, toolArgsJson, toolUseId, usage);
     }
 }
