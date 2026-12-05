@@ -1,38 +1,47 @@
 # Phase 3 — AI quality, telemetry, prompt injection (P3-03 / P3-04 / P3-05)
 
-## Status (2026-12-04)
+## Status (2026-12-05)
 
 | ID | Item | Status |
 |----|------|--------|
-| **P3-03** | Golden sets per AI feature | **Done** — `tests/.../AiQuality/Golden/*.json` + `AiGoldenSetTests` |
-| **P3-04** | AI telemetry table | **Code done** — entity/config/sink; **migration apply local** |
-| **P3-05** | Prompt-injection suite | **Done** — `AiUntrustedTextGuard` + `AiUntrustedTextGuardTests` |
+| **P3-03** | Golden sets per AI feature | **Done** — offline fixture tests (no live model in CI) |
+| **P3-04** | AI telemetry table | **Code done** — entity/config/sink/composite DI; **apply migration locally if table missing** |
+| **P3-05** | Prompt-injection suite | **Done** — guard + tests; fit-score fences free-text fields |
 
-## P3-03 Golden sets
+## P3-03 Golden sets — model decision
 
-Location: `tests/IESEnterprise.Architecture.Tests/AiQuality/Golden/`
+**CI / default:** golden tests are **offline**. They validate that production parsers accept the expected JSON *shapes* stored under `tests/.../AiQuality/Golden/`. They do **not** call Ollama or Claude.
 
-- `lead.fit_score.json` — score bands + rationale tokens
-- `ai_orchestration.goal_to_workflow.json` — steps shape + tool allowlist
+**When to re-run:** after every system-prompt change or parser change for `lead.fit_score` / `ai_orchestration.goal_to_workflow`.
 
-Run on every **model** or **system-prompt** change (critical with a 9B local model):
+**Live model (optional, not CI):** if you want empirical checks against the local 9B stack, run a manual notebook or a `[Trait("LiveModel","true")]` test filtered out of CI, targeting:
+
+- Model: `Ai:Ollama:Model` / legacy `Ai:OllamaModel` (default `qwen3.5:9b`)
+- Base URL: `Ai:Ollama:BaseUrl` (default `http://localhost:11434`)
+
+Do **not** bind golden *assertions* to a live model’s free-form text — only shapes and allowlists stay in CI goldens.
 
 ```powershell
 dotnet test tests/IESEnterprise.Architecture.Tests --filter "FullyQualifiedName~AiQuality"
 ```
 
-Add a new golden file when you ship a new `FeatureKey`.
+## P3-04 Telemetry
 
-## P3-04 Telemetry table
+**Columns:** FeatureKey, Provider, Model, tokens, LatencyMs, Succeeded, Error, Feedback, TenantId, BU, UserId, OccurredAtUtc.
 
-**Columns:** FeatureKey, Provider, Model, Prompt/Completion/Total tokens, LatencyMs, Succeeded, Error, Feedback (None/Accepted/Edited/Rejected), FeedbackNotes, TenantId, BU, UserId, OccurredAtUtc.
+**Code:** `AiTelemetryEvent`, EF config, `DbSet`, `IAiTelemetrySink` / `EfAiTelemetrySink` / `NullAiTelemetrySink`, `CompositeAiCallAuditSink` (framework).
 
-**Code:**
-- `AiTelemetryEvent` + EF config + `DbSet` on `AiOrchestrationDbContext`
-- `IAiTelemetrySink` / `EfAiTelemetrySink` / `NullAiTelemetrySink`
-- `CompositeAiCallAuditSink` (Api) — mirrors each audit call into telemetry
+**DI:** `AddAiOrchestration` registers `IAiTelemetrySink` → `EfAiTelemetrySink`. CRM registers:
 
-### Local migration
+```csharp
+services.AddScoped<ApiSideAiCallAuditSink>();
+services.AddScoped<IAiCallAuditSink>(sp =>
+    new CompositeAiCallAuditSink(
+        sp.GetRequiredService<ApiSideAiCallAuditSink>(),
+        sp.GetService<IAiTelemetrySink>() ?? new NullAiTelemetrySink()));
+```
+
+### Local migration (if `aiorch.AiTelemetryEvents` not present)
 
 ```powershell
 cd IESEnterprisePlatform
@@ -46,47 +55,13 @@ dotnet ef database update --context AiOrchestrationDbContext `
   --startup-project src/Presentation/IESEnterprise.Api
 ```
 
-(Repeat per tenant aiorch schema if you use multi-DB tenancy.)
-
-### Program.cs wire-up (one-time)
-
-Replace direct `IAiCallAuditSink` → `AiCallAuditSink` with:
-
-```csharp
-builder.Services.AddScoped<AiCallAuditSink>();
-builder.Services.AddScoped<IAiCallAuditSink>(sp =>
-    new CompositeAiCallAuditSink(
-        sp.GetRequiredService<AiCallAuditSink>(),
-        sp.GetService<IAiTelemetrySink>() ?? new NullAiTelemetrySink()));
-```
-
-`AddAiOrchestration` already registers `IAiTelemetrySink` → `EfAiTelemetrySink`.
-
-### Feedback (accept / edit / reject)
-
-Call `IAiTelemetrySink.RecordFeedbackAsync(telemetryId, tenantId, AiUserFeedback.Accepted|Edited|Rejected, notes)` from accept-fit-score / reject UI when you have the correlation id. Optional: return `telemetryId` from AI feature responses later.
-
-### Tokens
-
-`AiTokenUsage` is on the framework contracts. Wire Ollama/Claude completion results to populate `PromptTokens`/`CompletionTokens` when the provider response includes usage; Composite sink currently writes null tokens until that is filled in providers.
+### Follow-ups (optional)
+1. Populate token counts from Ollama/Claude usage fields.
+2. Return `telemetryId` on fit-score API and call `RecordFeedbackAsync` from Accept/Edit/Reject UI.
 
 ## P3-05 Prompt injection
 
-`AiUntrustedTextGuard.Scan(text)` flags classic injection patterns.
-`FenceAsUserContent(text, sourceLabel)` wraps lead notes / WhatsApp bodies before prompt assembly.
+`AiUntrustedTextGuard.Scan` + `FenceAsUserContent`.
+Tests: `AiUntrustedTextGuardTests` (same AiQuality filter as goldens).
 
-**Recommended call sites (local):**
-- Lead notes / description fed into any AI feature → fence + optionally refuse if `IsSuspicious`
-- Inbound WhatsApp body before AI classification / reply → same
-
-```csharp
-var scan = AiUntrustedTextGuard.Scan(note);
-var userBlock = AiUntrustedTextGuard.FenceAsUserContent(note, "LeadNote");
-// include userBlock in the user message; log scan.MatchedRules if suspicious
-```
-
-## Still optional / follow-ups
-
-1. Populate token counts from Ollama/Claude responses into telemetry.
-2. Return `telemetryId` on fit-score API responses and record Accept/Edit/Reject from UI.
-3. Live (optional) golden run against Ollama 9B behind a `[Trait("LiveModel","true")]` filter — not required for CI.
+Lead fit-score free-text (`Description` when present) is fenced before prompt assembly.
