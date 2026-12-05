@@ -42,16 +42,18 @@ public sealed class WriteToolsMustHavePendingActionTests
         {
             var allowed = AllowedWithoutPendingAction.ContainsKey(name);
             if (!hasPending && !allowed)
-                problems.Add($"{name}: isWrite true but no buildPendingAction: (add one or allow-list with reason)");
+                problems.Add(name + ": isWrite true but no buildPendingAction: (add one or allow-list with reason)");
             if (hasPending && allowed)
-                problems.Add($"{name}: has buildPendingAction — remove stale AllowedWithoutPendingAction entry");
+                problems.Add(name + ": has buildPendingAction — remove stale AllowedWithoutPendingAction entry");
         }
 
         foreach (var key in AllowedWithoutPendingAction.Keys.Where(k => !writeTools.ContainsKey(k)).Order())
-            problems.Add($"AllowedWithoutPendingAction entry '{key}' is stale (tool not found as isWrite in registry)");
+            problems.Add("AllowedWithoutPendingAction entry '" + key + "' is stale (tool not found as isWrite in registry)");
 
         problems.Should().BeEmpty(
-            problems.Count == 0 ? "" : "P5-02 write-tool confirmation drift:\n  - " + string.Join("\n  - ", problems));
+            problems.Count == 0
+                ? ""
+                : "P5-02 write-tool confirmation drift:\n  - " + string.Join("\n  - ", problems));
     }
 
     [Fact]
@@ -67,12 +69,13 @@ public sealed class WriteToolsMustHavePendingActionTests
 
         foreach (var name in required)
             AllowedWithoutPendingAction.Should().NotContainKey(name,
-                $"{name} is a Phase 5 assisted-write tool and must not be exempt from confirmation");
+                name + " is a Phase 5 assisted-write tool and must not be exempt from confirmation");
     }
 
     private static Dictionary<string, bool> ParseWriteTools(string src)
     {
-        var marks = Regex.Matches(src, @"\bRegister\(\s*\"(?<n>\w+)\"");
+        // Verbatim string: double-quote chars are written as ""
+        var marks = Regex.Matches(src, @"\bRegister\(\s*""(?<n>\w+)""");
         var result = new Dictionary<string, bool>(StringComparer.Ordinal);
 
         for (var i = 0; i < marks.Count; i++)
