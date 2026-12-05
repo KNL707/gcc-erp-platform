@@ -1,4 +1,5 @@
 ﻿using IESEnterprise.AiOrchestration.Domain.Aggregates;
+using IESEnterprise.AiOrchestration.Application.Ports;
 using IESEnterprise.AiOrchestration.Domain.Ports.Repositories;
 using IESEnterprise.AiOrchestration.Domain.DomainEvents;
 using IESEnterprise.AuditLog.Application.Commands;
@@ -14,14 +15,14 @@ namespace IESEnterprise.AiOrchestration.Infrastructure.Messaging;
 
 /// <summary>
 /// Executes an APPROVED AiWorkflowRun's steps in order, stopping on first
-/// failure. Calls tools via McpApiClient directly ΓÇö NOT AiToolRegistry,
+/// failure. Calls tools via McpApiClient directly — NOT AiToolRegistry,
 /// which requires a live Blazor circuit and cannot run in this consumer.
 /// Uses the ORIGINAL REQUESTER's bearer token (stored on the run at draft
 /// time, AG5 addition to AiWorkflowRun.cs) so every tool call goes through
 /// the exact same AuthorisationBehaviour/[Permission] enforcement a human
-/// using the chat assistant would face ΓÇö no elevated/service credential.
+/// using the chat assistant would face — no elevated/service credential.
 ///
-/// Tenant context populated by TenantContextConsumeFilter ΓÇö AiWorkflowRunApproved
+/// Tenant context populated by TenantContextConsumeFilter — AiWorkflowRunApproved
 /// already implements ITenantScopedMessage (AG1), confirmed, no change needed
 /// (unlike LeadCreated/LeadQualified in A2, which needed retrofitting).
 ///
@@ -35,6 +36,7 @@ public sealed class AiWorkflowRunApprovedConsumer(
     McpApiClient mcpApiClient,
     ITenantContext tenantContext,
     IMediator mediator,
+    IRunCredentialProtector credentialProtector,
     ILogger<AiWorkflowRunApprovedConsumer> logger)
     : IConsumer<AiWorkflowRunApproved>
 {
@@ -45,7 +47,7 @@ public sealed class AiWorkflowRunApprovedConsumer(
         if (!tenantContext.IsResolved)
         {
             logger.LogError(
-                "AiWorkflowRunApprovedConsumer: tenant context unresolved for run {RunId} ΓÇö skipping.",
+                "AiWorkflowRunApprovedConsumer: tenant context unresolved for run {RunId} — skipping.",
                 context.Message.AiWorkflowRunId);
             return;
         }
@@ -56,67 +58,80 @@ public sealed class AiWorkflowRunApprovedConsumer(
 
         if (run is null)
         {
-            logger.LogError("AiWorkflowRunApprovedConsumer: run {RunId} not found ΓÇö skipping.",
+            logger.LogError("AiWorkflowRunApprovedConsumer: run {RunId} not found — skipping.",
                 context.Message.AiWorkflowRunId);
             return;
         }
 
-        // P2-01: terminal states are idempotent ΓÇö safe redelivery / race with reaper.
+        // P2-01: terminal states are idempotent — safe redelivery / race with reaper.
         if (run.Status is AiWorkflowRunStatus.Completed
             or AiWorkflowRunStatus.Failed
             or AiWorkflowRunStatus.Rejected)
         {
             logger.LogInformation(
-                "AiWorkflowRunApprovedConsumer: run {RunId} already terminal ({Status}) ΓÇö no-op.",
+                "AiWorkflowRunApprovedConsumer: run {RunId} already terminal ({Status}) — no-op.",
                 run.Id.Value, run.Status);
             return;
         }
 
-        if (string.IsNullOrWhiteSpace(run.RequesterBearerToken))
+        // P1-02: the stored credential is encrypted and time-limited (the draft handler protects it). Null means
+        // missing, expired, tampered with, or protected by a key that no longer exists. WITHOUT this decrypt the
+        // ciphertext would be sent as the bearer token and every tool call would fail with 401.
+        var bearerToken = string.IsNullOrWhiteSpace(run.RequesterBearerToken)
+            ? null
+            : credentialProtector.TryUnprotect(run.RequesterBearerToken);
+
+        if (string.IsNullOrWhiteSpace(bearerToken))
         {
             logger.LogError(
-                "AiWorkflowRunApprovedConsumer: run {RunId} has no stored bearer token ΓÇö cannot execute " +
-                "without an elevated/service credential, which this executor deliberately never uses.", run.Id.Value);
+                "AiWorkflowRunApprovedConsumer: run {RunId} has no usable requester credential (missing, expired or " +
+                "unreadable) — cannot execute without an elevated/service credential, which this executor deliberately never uses.",
+                run.Id.Value);
 
             if (run.Status == AiWorkflowRunStatus.Approved)
                 run.MarkExecuting();
             if (run.Status == AiWorkflowRunStatus.Executing)
             {
-                run.MarkFailed("No requester bearer token available at execution time ΓÇö cannot proceed without an elevated credential.");
+                run.MarkFailed("The requester's credential is missing, expired or unreadable. Please draft the workflow again.");
                 await runRepository.UpdateAsync(run, tenantContext.CurrentTenantSlug, ct);
             }
             return;
         }
 
-        // P2-01: Approved ΓåÆ Executing (first delivery). Executing ΓåÆ resume from first Pending step.
+        // P2-01: Approved → Executing (first delivery). Executing → resume from first Pending step.
         if (run.Status == AiWorkflowRunStatus.Approved)
         {
             run.MarkExecuting();
             await runRepository.UpdateAsync(run, tenantContext.CurrentTenantSlug, ct);
             logger.LogInformation(
-                "AiWorkflowRunApprovedConsumer: run {RunId} marked Executing ΓÇö starting steps.",
+                "AiWorkflowRunApprovedConsumer: run {RunId} marked Executing — starting steps.",
                 run.Id.Value);
         }
         else if (run.Status == AiWorkflowRunStatus.Executing)
         {
             logger.LogInformation(
-                "AiWorkflowRunApprovedConsumer: run {RunId} already Executing ΓÇö resuming from first Pending step (idempotent redelivery).",
+                "AiWorkflowRunApprovedConsumer: run {RunId} already Executing — resuming from first Pending step (idempotent redelivery).",
                 run.Id.Value);
         }
         else
         {
             logger.LogError(
-                "AiWorkflowRunApprovedConsumer: run {RunId} in unexpected status {Status} ΓÇö skipping.",
+                "AiWorkflowRunApprovedConsumer: run {RunId} in unexpected status {Status} — skipping.",
                 run.Id.Value, run.Status);
             return;
         }
+
+        // P2-03: IDs produced by earlier steps (e.g. a created quote's id) feed later steps' arguments.
+        var idBag = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var step in run.Steps.OrderBy(s => s.SequenceOrder))
         {
             if (step.Status is AiWorkflowStepStatus.Succeeded or AiWorkflowStepStatus.Skipped)
             {
+                // On resume, rebuild the ID bag from results that were already persisted.
+                WorkflowStepIdResolver.IngestResult(idBag, step.SequenceOrder, step.ResultJson);
                 logger.LogDebug(
-                    "AiWorkflowRunApprovedConsumer: run {RunId} step {Step} ({Tool}) already {Status} ΓÇö skipping.",
+                    "AiWorkflowRunApprovedConsumer: run {RunId} step {Step} ({Tool}) already {Status} — skipping.",
                     run.Id.Value, step.SequenceOrder, step.ToolName, step.Status);
                 continue;
             }
@@ -124,7 +139,7 @@ public sealed class AiWorkflowRunApprovedConsumer(
             if (step.Status == AiWorkflowStepStatus.Failed)
             {
                 logger.LogWarning(
-                    "AiWorkflowRunApprovedConsumer: run {RunId} has a Failed step {Step} while still Executing ΓÇö treating as failed run.",
+                    "AiWorkflowRunApprovedConsumer: run {RunId} has a Failed step {Step} while still Executing — treating as failed run.",
                     run.Id.Value, step.SequenceOrder);
                 run.MarkFailed($"Step {step.SequenceOrder} ('{step.ToolName}') previously failed: {step.ErrorMessage}");
                 await runRepository.UpdateAsync(run, tenantContext.CurrentTenantSlug, ct);
@@ -134,13 +149,15 @@ public sealed class AiWorkflowRunApprovedConsumer(
             var sw = System.Diagnostics.Stopwatch.StartNew();
             try
             {
+                var resolvedArgsJson = WorkflowStepIdResolver.ResolveArgs(step.ArgsJson, idBag);
                 var resultJson = await InvokeToolAsync(
-                    step.ToolName, step.ArgsJson, run.RequesterBearerToken,
+                    step.ToolName, resolvedArgsJson, bearerToken,
                     tenantContext.CurrentTenantSlug, tenantContext.CurrentTenantId.Value, run.BusinessUnitId,
                     run.ApprovedByUserId ?? run.RequestedByUserId, ct);
 
                 sw.Stop();
                 step.MarkSucceeded(resultJson);
+                WorkflowStepIdResolver.IngestResult(idBag, step.SequenceOrder, resultJson);
 
                 // P2-01: persist after EVERY successful step so a crash mid-run leaves accurate step state.
                 await runRepository.UpdateAsync(run, tenantContext.CurrentTenantSlug, ct);
@@ -174,7 +191,7 @@ public sealed class AiWorkflowRunApprovedConsumer(
                 await runRepository.UpdateAsync(run, tenantContext.CurrentTenantSlug, ct);
 
                 logger.LogWarning(ex,
-                    "AiWorkflowRunApprovedConsumer: run {RunId} stopped at step {Step} ({Tool}) ΓÇö remaining steps left Pending.",
+                    "AiWorkflowRunApprovedConsumer: run {RunId} stopped at step {Step} ({Tool}) — remaining steps left Pending.",
                     run.Id.Value, step.SequenceOrder, step.ToolName);
                 return;
             }
@@ -223,7 +240,7 @@ public sealed class AiWorkflowRunApprovedConsumer(
         static DateOnly? OptDateOnly(JsonElement e, string name) =>
             e.TryGetProperty(name, out var v) && v.ValueKind != JsonValueKind.Null ? DateOnly.FromDateTime(v.GetDateTime()) : null;
 
-        // CRM ΓÇö Reads
+        // CRM — Reads
         if (toolName == "crm_list_leads")
         {
             var result = await mcpApiClient.ListLeadsAsync(
@@ -270,7 +287,7 @@ public sealed class AiWorkflowRunApprovedConsumer(
             return JsonSerializer.Serialize(result);
         }
 
-        // CRM ΓÇö Writes
+        // CRM — Writes
         if (toolName == "crm_create_lead")
         {
             var request = new CreateLeadRequest(
@@ -349,7 +366,7 @@ public sealed class AiWorkflowRunApprovedConsumer(
                 $"Tool '{toolName}' requires file upload handling not yet implemented in the consumer.");
         }
 
-        // Sales ΓÇö Reads
+        // Sales — Reads
         if (toolName == "sales_list_products")
         {
             var result = await mcpApiClient.ListProductsAsync(
@@ -389,7 +406,7 @@ public sealed class AiWorkflowRunApprovedConsumer(
             return JsonSerializer.Serialize(result);
         }
 
-        // Sales ΓÇö Writes
+        // Sales — Writes
         if (toolName == "sales_create_quote")
         {
             var validUntil = OptDateOnly(args, "validUntil") ?? DateOnly.FromDateTime(DateTime.UtcNow.AddDays(30));
@@ -410,14 +427,22 @@ public sealed class AiWorkflowRunApprovedConsumer(
         if (toolName == "sales_add_quote_line")
         {
             var quoteId = args.GetProperty("quoteId").GetGuid();
+            // P1-09: agents may only add catalogue-priced lines. A missing productId/priceBookId would create a
+            // manual line at a model-chosen price, which carries no list price and escapes the discount-approval band.
+            var lineProductId = OptGuid(args, "productId")
+                ?? throw new InvalidOperationException(
+                    "sales_add_quote_line requires productId; agents cannot create manual-price quote lines.");
+            var linePriceBookId = OptGuid(args, "priceBookId")
+                ?? throw new InvalidOperationException(
+                    "sales_add_quote_line requires priceBookId; agents cannot create unpriced quote lines.");
             var request = new AddQuoteLineRequest(
                 TenantId: tenantId,
                 BusinessUnitId: businessUnitId,
                 Description: OptStr(args, "description") ?? "Line item",
                 Quantity: (int)args.GetProperty("quantity").GetDecimal(),
                 UnitPrice: args.GetProperty("unitPrice").GetDecimal(),
-                ProductId: OptGuid(args, "productId"),
-                PriceBookId: OptGuid(args, "priceBookId"));
+                ProductId: lineProductId,
+                PriceBookId: linePriceBookId);
             await mcpApiClient.AddQuoteLineAsync(bearerToken, tenantSlug, quoteId, request, ct);
             return "{}";
         }
@@ -431,7 +456,7 @@ public sealed class AiWorkflowRunApprovedConsumer(
             return "{}";
         }
 
-        // Campaign ΓÇö Reads
+        // Campaign — Reads
         if (toolName == "campaign_list_email_templates")
         {
             var result = await mcpApiClient.ListEmailTemplatesAsync(
@@ -486,7 +511,7 @@ public sealed class AiWorkflowRunApprovedConsumer(
             return JsonSerializer.Serialize(result);
         }
 
-        // Campaign ΓÇö Writes
+        // Campaign — Writes
         if (toolName == "campaign_create_email_template")
         {
             var request = new CreateEmailTemplateRequest(
