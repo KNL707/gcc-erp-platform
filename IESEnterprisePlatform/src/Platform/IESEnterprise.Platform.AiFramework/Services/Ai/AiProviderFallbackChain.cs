@@ -69,7 +69,9 @@ public sealed class AiProviderFallbackChain(
     ILogger<AiProviderFallbackChain> logger,
     // Optional so hosts that cannot reach the tenant registry (Web) keep working unchanged.
     // When registered (Api) it is authoritative and the chain fails closed.
-    ITenantAiSettingsProvider? settingsProvider = null)
+    ITenantAiSettingsProvider? settingsProvider = null,
+    // P4-03: optional. When registered (Api), enforces the per-tenant daily token cap.
+    IAiUsageLedger? usageLedger = null)
 {
     private readonly IReadOnlyList<IAiCompletionService> _providers = providers.ToList();
 
@@ -130,6 +132,30 @@ public sealed class AiProviderFallbackChain(
             return new AiProviderChainResult(false, null, "none", disabled);
         }
 
+        // P4-03: daily token cap. Runs after the kill switch (a disabled tenant never reaches the ledger) and
+        // before any provider. Fails OPEN if usage cannot be read: the cap protects cost, not security, so a
+        // database hiccup must not take every AI feature down. The failure is logged.
+        if (usageLedger is not null)
+        {
+            AiUsageStatus? usage = null;
+            try { usage = await usageLedger.GetStatusAsync(ctx.TenantId, ct); }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "{FeatureKey}: could not read AI usage; allowing the call (cap fails open).", featureKey);
+            }
+
+            if (usage is { IsOverCap: true })
+            {
+                var capped = $"AI daily token cap reached for this tenant ({usage.TokensUsedToday} of {usage.DailyCap} tokens used today). Try again tomorrow or ask an administrator to raise the cap.";
+                logger.LogInformation("{FeatureKey}: blocked - {Reason}", featureKey, capped);
+                await auditSink.RecordAsync(
+                    featureKey, ctx, succeeded: false, modelUsed: "none",
+                    latency: TimeSpan.Zero, error: capped, ct);
+                return new AiProviderChainResult(false, null, "none", capped);
+            }
+        }
+
         if (_providers.Count == 0)
         {
             const string noProviders = "No IAiCompletionService providers are registered in DI.";
@@ -154,14 +180,29 @@ public sealed class AiProviderFallbackChain(
             var providerName = provider.GetType().Name;
             var sw = System.Diagnostics.Stopwatch.StartNew();
 
+            // P4-03: make sure no token figures from an earlier attempt leak into this attempt's audit/telemetry row.
+            AiCallTokenContext.Current = null;
+
             try
             {
                 var result = await provider.CompleteAsync(messages, tools, ct);
                 sw.Stop();
 
-                await auditSink.RecordAsync(
-                    featureKey, ctx, succeeded: true, modelUsed: providerName,
-                    latency: sw.Elapsed, error: null, ct);
+                // P4-03: hand the provider's token usage to the audit/telemetry sink. Providers cannot do this
+                // themselves: an AsyncLocal set inside an awaited async method is discarded when it returns,
+                // so CompositeAiCallAuditSink would always have read null. It is set HERE, in the same async flow
+                // that calls the sink, and cleared straight afterwards.
+                AiCallTokenContext.Current = result.TokenUsage;
+                try
+                {
+                    await auditSink.RecordAsync(
+                        featureKey, ctx, succeeded: true, modelUsed: providerName,
+                        latency: sw.Elapsed, error: null, ct);
+                }
+                finally
+                {
+                    AiCallTokenContext.Current = null;
+                }
 
                 return new AiProviderChainResult(true, result, providerName, null);
             }

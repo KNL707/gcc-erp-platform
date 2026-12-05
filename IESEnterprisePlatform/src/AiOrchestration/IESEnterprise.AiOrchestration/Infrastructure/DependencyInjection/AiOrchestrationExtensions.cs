@@ -23,6 +23,9 @@ public static class AiOrchestrationExtensions
         // Prefer this over NullAiTelemetrySink when the aiorch schema is available.
         services.AddScoped<IAiTelemetrySink, EfAiTelemetrySink>();
 
+        // P4-03: per-tenant daily token cap, read from the telemetry table above.
+        services.AddScoped<IAiUsageLedger, EfAiUsageLedger>();
+
         services.AddMediatR(cfg =>
             cfg.RegisterServicesFromAssembly(typeof(AiOrchestrationExtensions).Assembly));
 
