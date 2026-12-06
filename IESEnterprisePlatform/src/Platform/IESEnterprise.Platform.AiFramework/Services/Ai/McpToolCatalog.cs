@@ -30,6 +30,14 @@ public static class McpToolCatalog
             "derived directly from live Opportunity data — NOT the SalesPipelineEntry projection, which can be stale " +
             "or missing for opportunities not created via lead conversion.", Schema()),
 
+        // P5-05 — read-only duplicate scan before convert/create
+        new("crm_find_duplicate_candidates",
+            "Finds possible duplicate Leads, Contacts, and Accounts by email, phone, company, or name. " +
+            "Call BEFORE crm_convert_lead or crm_create_lead when the person/company might already exist. " +
+            "Returns ranked candidates with match reasons — does not merge or convert.",
+            Schema(("email", "string", false), ("phone", "string", false), ("company", "string", false),
+                   ("firstName", "string", false), ("lastName", "string", false), ("excludeLeadId", "string", false))),
+
         new("crm_create_lead",
             "Creates a new CRM lead. Set firstName/lastName/etc. for a new person, OR set contactId to link an " +
             "existing Contact (server resolves accountId automatically from that Contact — do not also pass accountId then).",
@@ -43,7 +51,7 @@ public static class McpToolCatalog
         new("crm_convert_lead",
             "Converts a qualified lead into an Opportunity. If createContact is true, a Contact is auto-created " +
             "from the lead's own captured fields — even with no name data, producing a placeholder-named Contact. " +
-            "Tell the user this will happen before calling this tool, not after.",
+            "Tell the user this will happen before calling this tool, not after. Prefer calling crm_find_duplicate_candidates first.",
             Schema(("leadId", "string", true), ("opportunityTitle", "string", true), ("accountId", "string", false),
                    ("currency", "string", false), ("estimatedValue", "number", false), ("expectedCloseDate", "string", false),
                    ("createAccount", "boolean", false), ("newAccountName", "string", false), ("newAccountType", "string", false),
@@ -61,11 +69,13 @@ public static class McpToolCatalog
             "if the stage-gate requirement isn't met — read that message and call crm_upload_opportunity_attachment first.",
             Schema(("opportunityId", "string", true), ("newStage", "string", true))),
 
+        // P5-04 — fileReferenceId from POST /api/ai/staged-files (never base64 through the model)
         new("crm_upload_opportunity_attachment",
-            "Uploads a PDF/DOC/DOCX (max 10MB, base64-encoded) to an Opportunity, tagged to a stage. `stage` MUST " +
-            "match the opportunity's CURRENT stage exactly — the server rejects any other value.",
-            Schema(("opportunityId", "string", true), ("stage", "string", true), ("fileName", "string", true),
-                   ("fileDataBase64", "string", true), ("description", "string", false))),
+            "Attaches a previously staged file to an Opportunity, tagged to a stage. Stage the file first via the " +
+            "UI/API (POST /api/ai/staged-files) and pass the returned fileReferenceId — do NOT pass file bytes or base64. " +
+            "`stage` MUST match the opportunity's CURRENT stage exactly.",
+            Schema(("opportunityId", "string", true), ("stage", "string", true), ("fileReferenceId", "string", true),
+                   ("fileName", "string", false), ("description", "string", false))),
 
         new("sales_list_products", "Lists CPQ products for the current tenant/business unit, optionally filtered by status.",
             Schema(("statusFilter", "string", false))),
