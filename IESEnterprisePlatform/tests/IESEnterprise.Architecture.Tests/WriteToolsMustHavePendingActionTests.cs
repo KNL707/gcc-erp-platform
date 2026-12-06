@@ -15,8 +15,8 @@ public sealed class WriteToolsMustHavePendingActionTests
         "src/Presentation/IESEnterprise.Web/Services/AI/AiToolRegistry.cs";
 
     /// <summary>
-    /// Temporary exemptions. Each entry needs a reason a reviewer can check.
-    /// Remove when the tool gains buildPendingAction (Phase 5/6).
+    /// Tools that may omit buildPendingAction — each entry needs a short reason.
+    /// crm_upload_opportunity_attachment was removed after P5-04 (now has pending action).
     /// </summary>
     private static readonly Dictionary<string, string> AllowedWithoutPendingAction = new(StringComparer.Ordinal)
     {
@@ -75,40 +75,27 @@ public sealed class WriteToolsMustHavePendingActionTests
                 name + " is a Phase 5 assisted-write tool and must not be exempt from confirmation");
     }
 
-    private static Dictionary<string, bool> ParseWriteTools(string src)
+    private static Dictionary<string, bool> ParseWriteToolNames(string source)
     {
-        // Verbatim string: double-quote chars are written as ""
-        var marks = Regex.Matches(src, @"\bRegister\(\s*""(?<n>\w+)""");
-        var result = new Dictionary<string, bool>(StringComparer.Ordinal);
-
-        for (var i = 0; i < marks.Count; i++)
-        {
-            var start = marks[i].Index;
-            var end = i + 1 < marks.Count ? marks[i + 1].Index : src.Length;
-            var block = src[start..end];
-            var name = marks[i].Groups["n"].Value;
-
-            var writeMatch = Regex.Match(block, @"isWrite\s*:\s*(true|false)");
-            if (!writeMatch.Success || writeMatch.Groups[1].Value != "true")
-                continue;
-
-            var hasPending = Regex.IsMatch(block, @"\bbuildPendingAction\s*:");
-            result[name] = hasPending;
-        }
-
-        return result;
+        // Register("name", ..., isWrite: true|false, ...)
+        var result = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        var rx = new Regex(
+            @"Register\(\s*\""(?<name>[^\""]+)\""[^;]*?isWrite:\s*(?<w>true|false)",
+            RegexOptions.Singleline);
+        foreach (Match m in rx.Matches(source))
+            result[m.Groups["name"].Value] = m.Groups["w"].Value == "true";
+        return result.Where(kv => kv.Value).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase);
     }
 
-    private static string RepoRoot()
+    private static HashSet<string> ParseToolsWithPendingAction(string source)
     {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null)
-        {
-            if (Directory.Exists(Path.Combine(dir.FullName, "src")) &&
-                Directory.Exists(Path.Combine(dir.FullName, "tests")))
-                return dir.FullName;
-            dir = dir.Parent;
-        }
-        throw new InvalidOperationException("Could not locate solution root (src + tests).");
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // crude: Register("name" ... buildPendingAction:
+        var rx = new Regex(
+            @"Register\(\s*\""(?<name>[^\""]+)\""[\s\S]*?buildPendingAction\s*:",
+            RegexOptions.Multiline);
+        foreach (Match m in rx.Matches(source))
+            set.Add(m.Groups["name"].Value);
+        return set;
     }
 }
