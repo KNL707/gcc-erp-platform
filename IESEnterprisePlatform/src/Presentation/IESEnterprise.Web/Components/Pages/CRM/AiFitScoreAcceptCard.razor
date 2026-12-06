@@ -1,25 +1,46 @@
-@* P2-08: labelled AI fit-score suggestion + accept path.
-   Drop into LeadQualify.razor in place of (or next to) the existing AI Fit Score card. *@
+@* P5-06: labelled AI fit-score suggestion + accept path (polish).
+   Drop into LeadQualify.razor — single accept path for readiness. *@
 @using IESEnterprise.Web.Auth
 @using IESEnterprise.Web.Services
 @inject CrmFitScoreApi FitScoreApi
 @inject ICurrentUserContext CurrentUser
 @inject NotificationService Notifications
 
-<RadzenCard class="lq-card rz-mb-4">
+<RadzenCard class="lq-card rz-mb-4" id="ai-fit-score-card">
     <div class="lq-card-title">AI Suggested Fit Score</div>
+
     @if (Score.HasValue)
     {
         <div class="lq-ai-fit-row @(IsStale ? "lq-ai-fit-stale" : "")">
             <div class="lq-ai-fit-score">@Score</div>
             <div class="lq-ai-fit-details">
                 <div class="lq-card-secondary">@Rationale</div>
+
+                <div class="lq-ai-fit-diff rz-mt-2">
+                    <span class="lq-detail-label">Readiness</span>
+                    <span class="lq-detail-val">
+                        @(CurrentReadinessScore?.ToString() ?? "(not set)")
+                        <span class="lq-ai-arrow">→</span>
+                        <strong>@Score</strong>
+                    </span>
+                </div>
+
                 @if (IsStale)
                 {
                     <div class="lq-ai-fit-stale-note">
                         This lead has been updated since this score was generated —
                         treat it as informational until it refreshes.
                     </div>
+                    @if (OnRefresh.HasDelegate)
+                    {
+                        <RadzenButton Text="Refresh suggestion"
+                                      Icon="refresh"
+                                      Size="ButtonSize.Small"
+                                      ButtonStyle="ButtonStyle.Light"
+                                      class="rz-mt-2"
+                                      Disabled="@_accepting"
+                                      Click="@(() => OnRefresh.InvokeAsync())" />
+                    }
                 }
                 else if (GeneratedAt.HasValue)
                 {
@@ -31,21 +52,35 @@
                         }
                     </div>
                 }
-                <RadzenButton Text="Accept as readiness score"
-                              Icon="check_circle"
-                              Size="ButtonSize.Small"
-                              ButtonStyle="ButtonStyle.Primary"
-                              class="rz-mt-2"
-                              Disabled="@(IsStale || _accepting)"
-                              IsBusy="@_accepting"
-                              BusyText="Applying…"
-                              Click="@AcceptAsync" />
+
+                <div class="lq-ai-fit-actions rz-mt-2">
+                    <RadzenButton Text="Accept as readiness score"
+                                  Icon="check_circle"
+                                  Size="ButtonSize.Small"
+                                  ButtonStyle="ButtonStyle.Primary"
+                                  Disabled="@(IsStale || _accepting || !Score.HasValue)"
+                                  IsBusy="@_accepting"
+                                  BusyText="Applying…"
+                                  Click="@AcceptAsync" />
+                    <span class="lq-card-secondary" style="margin-left:.5rem;">
+                        AI never writes readiness until you accept.
+                    </span>
+                </div>
             </div>
         </div>
     }
     else
     {
         <div class="lq-card-secondary">No AI score yet — recalculates automatically as this lead is updated.</div>
+        @if (OnRefresh.HasDelegate)
+        {
+            <RadzenButton Text="Suggest a score"
+                          Icon="auto_awesome"
+                          Size="ButtonSize.Small"
+                          ButtonStyle="ButtonStyle.Light"
+                          class="rz-mt-2"
+                          Click="@(() => OnRefresh.InvokeAsync())" />
+        }
     }
 </RadzenCard>
 
@@ -58,7 +93,12 @@
     [Parameter] public bool IsStale { get; set; }
     [Parameter] public DateTimeOffset? GeneratedAt { get; set; }
     [Parameter] public decimal? Confidence { get; set; }
+    /// <summary>Current human readiness field (for before→after display).</summary>
+    [Parameter] public int? CurrentReadinessScore { get; set; }
     [Parameter] public EventCallback OnAccepted { get; set; }
+    /// <summary>Passes the accepted score so the parent can bind _readinessScore immediately.</summary>
+    [Parameter] public EventCallback<int> OnAcceptedScore { get; set; }
+    [Parameter] public EventCallback OnRefresh { get; set; }
 
     private bool _accepting;
 
@@ -79,6 +119,10 @@
 
             Notifications.Notify(NotificationSeverity.Success, "Accepted",
                 $"AI fit score {Score} applied as readiness score.");
+
+            if (OnAcceptedScore.HasDelegate)
+                await OnAcceptedScore.InvokeAsync(Score.Value);
+
             await OnAccepted.InvokeAsync();
         }
         catch (Exception ex)
