@@ -1,4 +1,4 @@
-﻿using IESEnterprise.McpServer;
+using IESEnterprise.McpServer;
 using IESEnterprise.McpServer.Services;
 using ModelContextProtocol.Server;
 using System.ComponentModel;
@@ -39,10 +39,6 @@ public static class CrmTools
         return result ?? [];
     }
 
-    // Calls the picker endpoint (GET /api/crm/contacts/picker), NOT the plain
-    // contact list — confirmed against CrmEndpoints.cs this is the same
-    // ListContactsForPickerQuery the Existing-Contact picker UI uses, and it's
-    // the only one of the two contact endpoints that includes AccountName.
     [McpServerTool, Description(
         "Lists CRM contacts for a tenant/business unit, with each contact's Account name included.")]
     public static async Task<IReadOnlyList<ContactPickerDto>> CrmListContacts(
@@ -76,14 +72,8 @@ public static class CrmTools
     }
 
     [McpServerTool, Description(
-        "Converts a qualified lead into an Opportunity. IMPORTANT: if createAccount " +
-        "is true and the lead has no Account yet, a new Account is created from " +
-        "newAccountName (or the lead's own Company field if not given). If " +
-        "createContact is true, a new Contact is ALSO created from the lead's own " +
-        "captured name/email/phone fields — including cases where the lead has no " +
-        "name data at all, which produces a Contact with a placeholder name. Tell " +
-        "the user this is happening if createContact is set and the lead's name " +
-        "fields look empty, rather than silently creating an unlabeled Contact.")]
+        "Converts a qualified lead into an Opportunity. Prefer calling crm_find_duplicate_candidates first. " +
+        "If createContact is true, a Contact may be auto-created from the lead's fields.")]
     public static async Task<Guid> CrmConvertLead(
         McpToolContext context, McpApiClient api,
         string tenantSlug, Guid tenantId, Guid businessUnitId, Guid leadId, string opportunityTitle,
@@ -101,16 +91,10 @@ public static class CrmTools
         return await api.ConvertLeadAsync(context.RequireBearerToken(), tenantSlug, leadId, request, ct);
     }
 
-    // CONFIRMED: SetLeadQualificationDetailsRequest has no UserId field — this
-    // command is unaffected by known issue #52 (that bug lives in the separate,
-    // out-of-scope QualifyLeadRequest/QualifyLeadAsync pair). No audit-trail
-    // gap to work around here.
     [McpServerTool, Description(
         "Sets a lead's Readiness Score (0-100) and Purchase Likelihood " +
         "(Low/Medium/High). If accountId is supplied and the lead has no Account " +
-        "linked yet, this also links it — which may auto-create a Contact from the " +
-        "lead's own data if it has none (same caveat as convert_lead: mention this " +
-        "to the user if the lead's name fields are empty).")]
+        "linked yet, this also links it.")]
     public static async Task CrmSetLeadQualification(
         McpToolContext context, McpApiClient api,
         string tenantSlug, Guid tenantId, Guid businessUnitId, Guid leadId,
@@ -123,20 +107,10 @@ public static class CrmTools
             context.RequireBearerToken(), tenantSlug, tenantId, leadId, request, ct);
     }
 
-    // changedByUserId is now an EXPLICIT parameter, not sourced from
-    // context.UserId. That client-side "sub" claim decode is confirmed
-    // unreliable this session — OpenIddict access tokens here are
-    // JWE-encrypted, which JwtSecurityTokenHandler cannot read at all, and
-    // there is no live /connect/userinfo endpoint to resolve it server-side
-    // either. Same reasoning as tenantSlug below: don't depend on a decode
-    // that's proven not to work, ask the caller directly instead.
     [McpServerTool, Description(
         "Advances an Opportunity to a new stage. Some stage transitions require a " +
-        "document already uploaded and tagged to the current stage (e.g. moving to " +
-        "'Negotiation' requires a document tagged 'Proposal') — if that requirement " +
-        "isn't met, this call fails with a specific message naming which document " +
-        "tag is missing. Use crm_upload_opportunity_attachment first if that happens, " +
-        "then retry. changedByUserId is optional but recommended for audit trail.")]
+        "document already uploaded and tagged to the current stage. Use " +
+        "crm_upload_opportunity_attachment first if that happens, then retry.")]
     public static async Task CrmAdvanceOpportunityStage(
         McpToolContext context, McpApiClient api,
         string tenantSlug, Guid tenantId, Guid businessUnitId, Guid opportunityId, string newStage,
@@ -149,9 +123,7 @@ public static class CrmTools
     }
 
     [McpServerTool, Description(
-        "Lists documents attached to an Opportunity's stages (metadata only — " +
-        "filename, size, uploader, upload date — never the file bytes). Optionally " +
-        "filter to a single stage tag.")]
+        "Lists documents attached to an Opportunity's stages (metadata only).")]
     public static async Task<IReadOnlyList<AttachmentSummaryDto>> CrmListOpportunityAttachments(
         McpToolContext context, McpApiClient api,
         string tenantSlug, Guid tenantId, Guid opportunityId, string? stage = null,
@@ -163,55 +135,27 @@ public static class CrmTools
     }
 
     [McpServerTool, Description(
-        "Downloads a specific opportunity attachment by its AttachmentId (from " +
-        "crm_list_opportunity_attachments). Returns the raw file bytes, filename, " +
-        "and content type.")]
+        "Downloads a specific opportunity attachment by its AttachmentId.")]
     public static async Task<AttachmentFileResult> CrmDownloadOpportunityAttachment(
         McpToolContext context, McpApiClient api,
         string tenantSlug, Guid tenantId, Guid attachmentId, CancellationToken ct = default) =>
         await api.DownloadOpportunityAttachmentAsync(
             context.RequireBearerToken(), tenantSlug, tenantId, attachmentId, ct);
 
-    // C2 CONFIRMED CLOSED (verified directly against the real
-    // UploadOpportunityStageAttachmentHandler): the current-stage guard is
-    // already enforced server-side, throwing a clear CrmDomainException when
-    // `stage` doesn't match the opportunity's actual current status. No
-    // client-side stage-match pre-check added here — that would duplicate
-    // logic the server now correctly owns.
-    //
-    // uploadedByUserId is now an EXPLICIT REQUIRED parameter — was
-    // context.RequireUserId(), removed for the same reason as
-    // changedByUserId above: the client-side "sub" decode this relied on is
-    // confirmed broken for this Api's (encrypted) token format, and there is
-    // no server-side resolution endpoint available to fall back on. This
-    // reopens a minor integrity note flagged earlier in this session (a
-    // caller COULD misattribute an upload to someone else) — the server
-    // doesn't independently verify this value either. Accepted as a known,
-    // documented tradeoff for now; tighten this once real, decodable auth is
-    // wired through end-to-end.
-    //
-    // fileDataBase64: file bytes MUST arrive as a base64-encoded string —
-    // MCP tool arguments are plain JSON, there is no native binary-argument
-    // convention being relied on here.
+    /// <summary>P5-04 — attach by fileReferenceId (no base64 through the model).</summary>
     [McpServerTool, Description(
-        "Uploads a PDF/DOC/DOCX document (max 10MB) and attaches it to an " +
-        "Opportunity, tagged to a pipeline stage. IMPORTANT: `stage` must exactly " +
-        "match the Opportunity's CURRENT stage (e.g. 'Proposal', 'Negotiation') — " +
-        "the server rejects uploads tagged to any other stage. Check the " +
-        "opportunity's current status first if unsure. fileDataBase64 must be the " +
-        "file's raw bytes, base64-encoded. uploadedByUserId should be the real " +
-        "calling user's id for audit purposes.")]
+        "Attaches a previously staged file to an Opportunity, tagged to a pipeline stage. " +
+        "Stage the file first via POST /api/ai/staged-files and pass fileReferenceId — " +
+        "do NOT pass file bytes or base64. `stage` must match the Opportunity's CURRENT stage. " +
+        "uploadedByUserId is optional; server uses the authenticated user when omitted.")]
     public static async Task<Guid> CrmUploadOpportunityAttachment(
         McpToolContext context, McpApiClient api,
         string tenantSlug, Guid tenantId, Guid businessUnitId, Guid opportunityId, string stage,
-        string fileName, string fileDataBase64, Guid uploadedByUserId,
+        Guid fileReferenceId, string? fileName = null, Guid uploadedByUserId = default,
         string? description = null, CancellationToken ct = default)
     {
-        var fileData = Convert.FromBase64String(fileDataBase64);
-
-        return await api.UploadOpportunityAttachmentAsync(
+        return await api.UploadOpportunityAttachmentByRefAsync(
             context.RequireBearerToken(), tenantSlug, opportunityId, tenantId, businessUnitId,
-            stage, fileName, fileData, uploadedByUserId, uploadedByUserName: null,
-            description: description, ct: ct);
+            fileReferenceId, stage, fileName, uploadedByUserId, description, ct);
     }
 }
