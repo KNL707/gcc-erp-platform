@@ -40,7 +40,8 @@ public static class CrmDedupTools
 
         foreach (var l in leads)
         {
-            if (excludeLeadId.HasValue && l.LeadId == excludeLeadId.Value)
+            // LeadSummaryDto property is Id (JSON: leadId), not LeadId.
+            if (excludeLeadId.HasValue && l.Id == excludeLeadId.Value)
                 continue;
 
             var reasons = new List<string>();
@@ -76,8 +77,8 @@ public static class CrmDedupTools
             {
                 results.Add(new DuplicateCandidateDto(
                     "Lead",
-                    l.LeadId,
-                    Display: leadName is { Length: > 0 } ? leadName : (leadCompany ?? l.LeadId.ToString()),
+                    l.Id,
+                    Display: leadName is { Length: > 0 } ? leadName : (leadCompany ?? l.Id.ToString()),
                     score,
                     reasons));
             }
