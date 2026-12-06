@@ -71,6 +71,7 @@ public static class CustomerRelationshipExtensions
                 sp.GetService<IAiTelemetrySink>() ?? new NullAiTelemetrySink()));
 
         services.AddScoped<LeadFitScoreFeature>();
+        services.AddScoped<OpportunityHealthNarrationFeature>();   // P4-04b
         services.AddScoped<LeadFitScoreEnrichmentConsumer>();
         services.AddScoped<AiProviderFallbackChain>();
         // ── MediatR ────────────────────────────────────────────────────────────

@@ -231,6 +231,7 @@ builder.Services.AddSingleton<IESEnterprise.AiOrchestration.Application.Ports.IR
 // Per-user limit on the AI-call audit endpoint.
 builder.Services.AddSingleton<IESEnterprise.Api.Ai.AiAuditRateLimiter>();
 builder.Services.AddScoped<IAiCallAuditSink, AiCallAuditSink>();
+builder.Services.AddScoped<IESEnterprise.Api.Services.Ai.OpportunityHealthService>();   // P4-04b
 builder.Services.AddScoped<AiProviderFallbackChain>();
 builder.Services.AddScoped<ILeadScoreNarrationService, LeadScoreNarrationService>();
 builder.Services.AddScoped<ILeadScoringService, LeadScoringService>();
@@ -585,6 +586,7 @@ app.MapCampaignEndpoints();
 app.MapEmailTrackingEndpoints(); 
 app.MapCrmEndpoints();
 app.MapCrmAiEndpoints();
+app.MapCrmOpportunityHealthEndpoints();   // P4-04b
 app.MapAiSettingsEndpoints();
 app.MapActivityEndpoints();
 app.MapWhatsAppWebhookEndpoints();
