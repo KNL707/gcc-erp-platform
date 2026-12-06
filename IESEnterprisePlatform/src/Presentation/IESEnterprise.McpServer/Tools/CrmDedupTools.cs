@@ -32,9 +32,10 @@ public static class CrmDedupTools
         var companyNorm = Normalize(company);
         var fullNameNorm = Normalize($"{firstName} {lastName}");
 
-        // Leads
+        // Parameter name is `status`, not statusFilter (McpApiClient.ListLeadsAsync).
         var leads = await api.ListLeadsAsync(
-            context.RequireBearerToken(), tenantSlug, tenantId, businessUnitId, statusFilter: null, ct)
+            context.RequireBearerToken(), tenantSlug, tenantId, businessUnitId,
+            status: null, ct: ct)
             ?? [];
 
         foreach (var l in leads)
@@ -45,7 +46,6 @@ public static class CrmDedupTools
             var reasons = new List<string>();
             var score = 0;
 
-            // LeadSummaryDto field names vary slightly across versions — use reflection-safe access via known props.
             var leadEmail = GetString(l, "Email", "ContactEmail");
             var leadPhone = GetString(l, "Phone", "ContactPhone");
             var leadCompany = GetString(l, "Company", "AccountName");
@@ -83,7 +83,6 @@ public static class CrmDedupTools
             }
         }
 
-        // Contacts (picker includes AccountName)
         var contacts = await api.ListContactsForPickerAsync(
             context.RequireBearerToken(), tenantSlug, tenantId, businessUnitId, ct)
             ?? [];
@@ -126,7 +125,6 @@ public static class CrmDedupTools
             }
         }
 
-        // Accounts by name
         if (companyNorm is not null)
         {
             var accounts = await api.ListAccountsAsync(
