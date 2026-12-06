@@ -1,12 +1,12 @@
 using IESEnterprise.Platform.AiFramework.Services.Ai;
 using IESEnterprise.SecurityAndAccess.Application.Ports;
-using Microsoft.AspNetCore.Mvc;
 
 namespace IESEnterprise.Api.Endpoints;
 
 /// <summary>
 /// P5-04 — stage a binary for AI tools without putting base64 into the model context.
 /// POST returns a short-lived fileReferenceId; crm_upload_opportunity_attachment consumes it.
+/// Uses the same ICurrentUser shape as the rest of Api (Id / TenantId value objects).
 /// </summary>
 public static class AiStagedFileEndpoints
 {
@@ -22,6 +22,9 @@ public static class AiStagedFileEndpoints
             ICurrentUser currentUser,
             CancellationToken ct) =>
         {
+            if (!currentUser.IsAuthenticated)
+                return Results.Unauthorized();
+
             if (!http.HasFormContentType)
                 return Results.BadRequest(new { error = "multipart/form-data required." });
 
@@ -36,8 +39,9 @@ public static class AiStagedFileEndpoints
             await using var ms = new MemoryStream();
             await file.CopyToAsync(ms, ct);
 
-            var tenantId = currentUser.TenantId;
-            var userId = currentUser.UserId;
+            // ICurrentUser: Id is UserId, TenantId is TenantId — both have .Value → Guid
+            var tenantId = currentUser.TenantId.Value;
+            var userId = currentUser.Id.Value;
             if (tenantId == Guid.Empty || userId == Guid.Empty)
                 return Results.Unauthorized();
 
@@ -63,7 +67,10 @@ public static class AiStagedFileEndpoints
             IAiStagedFileStore store,
             ICurrentUser currentUser) =>
         {
-            var tenantId = currentUser.TenantId;
+            if (!currentUser.IsAuthenticated)
+                return Results.Unauthorized();
+
+            var tenantId = currentUser.TenantId.Value;
             if (tenantId == Guid.Empty)
                 return Results.Unauthorized();
 
