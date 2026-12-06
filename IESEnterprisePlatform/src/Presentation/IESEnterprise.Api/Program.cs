@@ -230,6 +230,7 @@ builder.Services.AddSingleton<IESEnterprise.AiOrchestration.Application.Ports.IR
     IESEnterprise.Api.Ai.DataProtectionRunCredentialProtector>();
 // Per-user limit on the AI-call audit endpoint.
 builder.Services.AddSingleton<IESEnterprise.Api.Ai.AiAuditRateLimiter>();
+builder.Services.AddSingleton<IAiStagedFileStore, InMemoryAiStagedFileStore>();
 builder.Services.AddScoped<IAiCallAuditSink, AiCallAuditSink>();
 builder.Services.AddScoped<AiProviderFallbackChain>();
 builder.Services.AddScoped<ILeadScoreNarrationService, LeadScoreNarrationService>();
@@ -600,6 +601,8 @@ app.MapAiStatusEndpoints();
 app.MapAiAuditEndpoints();
 app.MapWhatsAppUnmatchedEndpoints();
 app.MapReportEndpoints();
+app.MapAiStagedFileEndpoints();
+app.MapCrmAttachmentByRefEndpoints();
 
 // ── GET /connect/authorize ────────────────────────────────────────────────────
 app.MapGet("/connect/authorize", async (HttpContext ctx) =>
