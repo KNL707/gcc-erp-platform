@@ -344,8 +344,17 @@ public sealed class AiWorkflowRunApprovedConsumer(
 
         if (toolName == "crm_upload_opportunity_attachment")
         {
-            throw new NotImplementedException(
-                $"Tool '{toolName}' requires file upload handling not yet implemented in the consumer.");
+            var opportunityId = args.GetProperty("opportunityId").GetGuid();
+            var stage = args.GetProperty("stage").GetString()
+                ?? throw new InvalidOperationException("stage is required.");
+            var fileReferenceId = args.GetProperty("fileReferenceId").GetGuid();
+            var fileName = OptStr(args, "fileName");
+            var description = OptStr(args, "description");
+            var uploadedBy = Guid.Empty;
+            var attachmentId = await mcpApiClient.UploadOpportunityAttachmentByRefAsync(
+                bearerToken, tenantSlug, opportunityId, tenantId, businessUnitId,
+                fileReferenceId, stage, fileName, uploadedBy, description, ct);
+            return JsonSerializer.Serialize(new { attachmentId });
         }
 
         // Sales ΓÇö Reads
@@ -512,6 +521,77 @@ public sealed class AiWorkflowRunApprovedConsumer(
             var request = new EmailTemplateActionRequest(TenantId: tenantId, BusinessUnitId: businessUnitId);
             await mcpApiClient.UnarchiveEmailTemplateAsync(bearerToken, tenantSlug, templateId, request, ct);
             return "{}";
+        }
+
+
+        // Activity writes (P2-09 / P5) — CreatedByUserId left empty; API resolves from principal when possible
+        if (toolName == "activity_create_task")
+        {
+            var request = new CreateActivityTaskRequest(
+                tenantId, businessUnitId,
+                args.GetProperty("relatedEntityType").GetString()!,
+                args.GetProperty("relatedEntityId").GetGuid(),
+                args.GetProperty("subject").GetString()!,
+                OptStr(args, "description"),
+                args.GetProperty("dueAt").GetDateTimeOffset(),
+                args.GetProperty("assignedToUserId").GetGuid(),
+                Guid.Empty);
+            var id = await mcpApiClient.CreateActivityTaskAsync(bearerToken, tenantSlug, request, ct);
+            return JsonSerializer.Serialize(id);
+        }
+        if (toolName == "activity_log_call")
+        {
+            var request = new LogActivityCallRequest(
+                tenantId, businessUnitId,
+                args.GetProperty("relatedEntityType").GetString()!,
+                args.GetProperty("relatedEntityId").GetGuid(),
+                args.GetProperty("subject").GetString()!,
+                OptStr(args, "description"),
+                args.GetProperty("occurredAt").GetDateTimeOffset(),
+                OptInt(args, "durationMinutes"),
+                Guid.Empty);
+            var id = await mcpApiClient.LogActivityCallAsync(bearerToken, tenantSlug, request, ct);
+            return JsonSerializer.Serialize(id);
+        }
+        if (toolName == "activity_schedule_call")
+        {
+            var request = new ScheduleActivityCallRequest(
+                tenantId, businessUnitId,
+                args.GetProperty("relatedEntityType").GetString()!,
+                args.GetProperty("relatedEntityId").GetGuid(),
+                args.GetProperty("subject").GetString()!,
+                OptStr(args, "description"),
+                args.GetProperty("scheduledAt").GetDateTimeOffset(),
+                args.GetProperty("assignedToUserId").GetGuid(),
+                Guid.Empty);
+            var id = await mcpApiClient.ScheduleActivityCallAsync(bearerToken, tenantSlug, request, ct);
+            return JsonSerializer.Serialize(id);
+        }
+        if (toolName == "activity_log_meeting")
+        {
+            var request = new LogActivityMeetingRequest(
+                tenantId, businessUnitId,
+                args.GetProperty("relatedEntityType").GetString()!,
+                args.GetProperty("relatedEntityId").GetGuid(),
+                args.GetProperty("subject").GetString()!,
+                OptStr(args, "description"),
+                args.GetProperty("occurredAt").GetDateTimeOffset(),
+                OptInt(args, "durationMinutes"),
+                Guid.Empty);
+            var id = await mcpApiClient.LogActivityMeetingAsync(bearerToken, tenantSlug, request, ct);
+            return JsonSerializer.Serialize(id);
+        }
+        if (toolName == "activity_create_note")
+        {
+            var request = new CreateActivityNoteRequest(
+                tenantId, businessUnitId,
+                args.GetProperty("relatedEntityType").GetString()!,
+                args.GetProperty("relatedEntityId").GetGuid(),
+                args.GetProperty("subject").GetString()!,
+                OptStr(args, "description"),
+                Guid.Empty);
+            var id = await mcpApiClient.CreateActivityNoteAsync(bearerToken, tenantSlug, request, ct);
+            return JsonSerializer.Serialize(id);
         }
 
         throw new InvalidOperationException($"Unknown or unsupported tool: '{toolName}'");

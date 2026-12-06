@@ -22,7 +22,7 @@ public sealed class AiToolCatalogSyncTests
     };
 
     // Tools the executor knowingly cannot run yet. Must still throw NotImplementedException.
-    private static readonly string[] KnownUnimplementedInExecutor = ["crm_upload_opportunity_attachment"];
+    private static readonly string[] KnownUnimplementedInExecutor = [];
 
     private sealed record Prop(string Type, bool Required);
 

@@ -151,6 +151,20 @@ public sealed class AiToolRegistry(
                 async (a, ct) => await CrmResources.PipelineResource(
         context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(), ct: ct));
 
+        // P5-05 — read-only duplicate scan
+        Register("crm_find_duplicate_candidates",
+            "Finds possible duplicate Leads, Contacts, and Accounts by email, phone, company, or name. " +
+            "Call BEFORE crm_convert_lead or crm_create_lead when the person/company might already exist. " +
+            "Returns ranked candidates with match reasons — does not merge or convert.",
+            isWrite: false,
+            Schema(("email", "string", false), ("phone", "string", false), ("company", "string", false),
+                   ("firstName", "string", false), ("lastName", "string", false), ("excludeLeadId", "string", false)),
+            async (a, ct) => await CrmDedupTools.CrmFindDuplicateCandidates(
+                context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(),
+                email: OptStr(a, "email"), phone: OptStr(a, "phone"), company: OptStr(a, "company"),
+                firstName: OptStr(a, "firstName"), lastName: OptStr(a, "lastName"),
+                excludeLeadId: OptGuid(a, "excludeLeadId"), ct: ct));
+
         // ── CRM — write ──────────────────────────────────────────────────
 
         Register("crm_create_lead",
@@ -366,16 +380,34 @@ public sealed class AiToolRegistry(
         });
 
         Register("crm_upload_opportunity_attachment",
-            "Uploads a PDF/DOC/DOCX (max 10MB, base64-encoded) to an Opportunity, tagged to a stage. `stage` MUST " +
-            "match the opportunity's CURRENT stage exactly — the server rejects any other value.",
+            "Attaches a previously staged file to an Opportunity, tagged to a stage. Stage the file first via " +
+            "POST /api/ai/staged-files and pass fileReferenceId — do NOT pass file bytes or base64. " +
+            "`stage` MUST match the opportunity's CURRENT stage exactly.",
             isWrite: true,
-            Schema(("opportunityId", "string", true), ("stage", "string", true), ("fileName", "string", true),
-                   ("fileDataBase64", "string", true), ("description", "string", false)),
+            Schema(("opportunityId", "string", true), ("stage", "string", true), ("fileReferenceId", "string", true),
+                   ("fileName", "string", false), ("description", "string", false)),
             async (a, ct) => await CrmTools.CrmUploadOpportunityAttachment(
                 context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(),
                 opportunityId: a.GetProperty("opportunityId").GetGuid(), stage: a.GetProperty("stage").GetString()!,
-                fileName: a.GetProperty("fileName").GetString()!, fileDataBase64: a.GetProperty("fileDataBase64").GetString()!,
-                uploadedByUserId: currentUser.UserId, description: OptStr(a, "description"), ct: ct));
+                fileReferenceId: a.GetProperty("fileReferenceId").GetGuid(),
+                fileName: OptStr(a, "fileName"), uploadedByUserId: currentUser.UserId,
+                description: OptStr(a, "description"), ct: ct),
+            buildPendingAction: async (a, ct) =>
+            {
+                var opportunityId = a.GetProperty("opportunityId").GetGuid();
+                var stage = a.GetProperty("stage").GetString()!;
+                var fileRef = a.GetProperty("fileReferenceId").GetGuid();
+                var fname = OptStr(a, "fileName") ?? "(from staged file)";
+                return new AiPendingAction(
+                    "crm_upload_opportunity_attachment",
+                    [new AiEntityDiffGroup("Opportunity Attachment", opportunityId, IsNewEntity: true,
+                    [
+                        new AiFieldDiff("Stage", null, stage),
+                        new AiFieldDiff("File", null, fname),
+                        new AiFieldDiff("FileReferenceId", null, fileRef.ToString()),
+                    ])],
+                    "Attaches a staged document to the opportunity at the current stage.");
+            });
 
         // ── Sales — read ─────────────────────────────────────────────────
 
@@ -610,6 +642,105 @@ public sealed class AiToolRegistry(
             async (a, ct) => await CampaignTools.CampaignGetWorkflowCampaign(
                 context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(),
                 campaignId: a.GetProperty("campaignId").GetGuid(), ct: ct));
+
+
+        // ── Activity (P2-09 / P5) — createdByUserId is server-injected ───────
+        Register("activity_create_task",
+            "Creates a Task linked to Lead/Account/Contact/Opportunity. dueAt is REQUIRED (ISO-8601).",
+            isWrite: true,
+            Schema(("relatedEntityType", "string", true), ("relatedEntityId", "string", true),
+                   ("subject", "string", true), ("dueAt", "string", true),
+                   ("assignedToUserId", "string", true), ("description", "string", false)),
+            async (a, ct) =>
+            {
+                var req = new CreateActivityTaskRequest(
+                    Tenant(), Bu(),
+                    a.GetProperty("relatedEntityType").GetString()!,
+                    a.GetProperty("relatedEntityId").GetGuid(),
+                    a.GetProperty("subject").GetString()!,
+                    OptStr(a, "description"),
+                    a.GetProperty("dueAt").GetDateTimeOffset(),
+                    a.GetProperty("assignedToUserId").GetGuid(),
+                    currentUser.UserId);
+                return await _api.CreateActivityTaskAsync(Ctx().RequireBearerToken(), Slug(), req, ct);
+            });
+
+        Register("activity_log_call",
+            "Logs a completed Call. occurredAt is REQUIRED (when the call happened).",
+            isWrite: true,
+            Schema(("relatedEntityType", "string", true), ("relatedEntityId", "string", true),
+                   ("subject", "string", true), ("occurredAt", "string", true),
+                   ("description", "string", false), ("durationMinutes", "integer", false)),
+            async (a, ct) =>
+            {
+                var req = new LogActivityCallRequest(
+                    Tenant(), Bu(),
+                    a.GetProperty("relatedEntityType").GetString()!,
+                    a.GetProperty("relatedEntityId").GetGuid(),
+                    a.GetProperty("subject").GetString()!,
+                    OptStr(a, "description"),
+                    a.GetProperty("occurredAt").GetDateTimeOffset(),
+                    OptInt(a, "durationMinutes"),
+                    currentUser.UserId);
+                return await _api.LogActivityCallAsync(Ctx().RequireBearerToken(), Slug(), req, ct);
+            });
+
+        Register("activity_schedule_call",
+            "Schedules a future Call. scheduledAt is REQUIRED (ISO-8601).",
+            isWrite: true,
+            Schema(("relatedEntityType", "string", true), ("relatedEntityId", "string", true),
+                   ("subject", "string", true), ("scheduledAt", "string", true),
+                   ("assignedToUserId", "string", true), ("description", "string", false)),
+            async (a, ct) =>
+            {
+                var req = new ScheduleActivityCallRequest(
+                    Tenant(), Bu(),
+                    a.GetProperty("relatedEntityType").GetString()!,
+                    a.GetProperty("relatedEntityId").GetGuid(),
+                    a.GetProperty("subject").GetString()!,
+                    OptStr(a, "description"),
+                    a.GetProperty("scheduledAt").GetDateTimeOffset(),
+                    a.GetProperty("assignedToUserId").GetGuid(),
+                    currentUser.UserId);
+                return await _api.ScheduleActivityCallAsync(Ctx().RequireBearerToken(), Slug(), req, ct);
+            });
+
+        Register("activity_log_meeting",
+            "Logs a completed Meeting. occurredAt is REQUIRED.",
+            isWrite: true,
+            Schema(("relatedEntityType", "string", true), ("relatedEntityId", "string", true),
+                   ("subject", "string", true), ("occurredAt", "string", true),
+                   ("description", "string", false), ("durationMinutes", "integer", false)),
+            async (a, ct) =>
+            {
+                var req = new LogActivityMeetingRequest(
+                    Tenant(), Bu(),
+                    a.GetProperty("relatedEntityType").GetString()!,
+                    a.GetProperty("relatedEntityId").GetGuid(),
+                    a.GetProperty("subject").GetString()!,
+                    OptStr(a, "description"),
+                    a.GetProperty("occurredAt").GetDateTimeOffset(),
+                    OptInt(a, "durationMinutes"),
+                    currentUser.UserId);
+                return await _api.LogActivityMeetingAsync(Ctx().RequireBearerToken(), Slug(), req, ct);
+            });
+
+        Register("activity_create_note",
+            "Creates a Note activity linked to an entity (no due/occurred timestamp).",
+            isWrite: true,
+            Schema(("relatedEntityType", "string", true), ("relatedEntityId", "string", true),
+                   ("subject", "string", true), ("description", "string", false)),
+            async (a, ct) =>
+            {
+                var req = new CreateActivityNoteRequest(
+                    Tenant(), Bu(),
+                    a.GetProperty("relatedEntityType").GetString()!,
+                    a.GetProperty("relatedEntityId").GetGuid(),
+                    a.GetProperty("subject").GetString()!,
+                    OptStr(a, "description"),
+                    currentUser.UserId);
+                return await _api.CreateActivityNoteAsync(Ctx().RequireBearerToken(), Slug(), req, ct);
+            });
 
         return this;
     }
