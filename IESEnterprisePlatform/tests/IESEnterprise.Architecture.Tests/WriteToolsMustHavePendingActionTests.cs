@@ -20,10 +20,6 @@ public sealed class WriteToolsMustHavePendingActionTests
     /// </summary>
     private static readonly Dictionary<string, string> AllowedWithoutPendingAction = new(StringComparer.Ordinal)
     {
-        ["sales_create_quote"] = "Phase 6 Quote Assistant will add confirmation diffs.",
-        ["sales_add_quote_line"] = "Phase 6 Quote Assistant will add confirmation diffs.",
-        ["sales_set_quote_price_book"] = "Phase 6 Quote Assistant will add confirmation diffs.",
-
         ["activity_create_task"] = "Activity pending-action polish deferred.",
         ["activity_log_call"] = "Activity pending-action polish deferred.",
         ["activity_schedule_call"] = "Activity pending-action polish deferred.",
@@ -68,11 +64,14 @@ public sealed class WriteToolsMustHavePendingActionTests
             "crm_set_lead_qualification",
             "crm_advance_opportunity_stage",
             "crm_create_lead",
+            "sales_create_quote",
+            "sales_add_quote_line",
+            "sales_set_quote_price_book",
         ];
 
         foreach (var name in required)
             AllowedWithoutPendingAction.Should().NotContainKey(name,
-                name + " is a Phase 5 assisted-write tool and must not be exempt from confirmation");
+                name + " is a Phase 5/6 assisted-write tool and must not be exempt from confirmation");
     }
 
     private static Dictionary<string, bool> ParseWriteTools(string src)

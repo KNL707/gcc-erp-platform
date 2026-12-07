@@ -663,7 +663,11 @@ else
 
     private static readonly IReadOnlySet<string> QuoteAssistantTools = new HashSet<string>
     {
-        "sales_get_quote_detail", "sales_list_products", "sales_get_product_detail", "sales_get_price_book_entries"
+        "sales_get_quote_detail", "sales_list_products", "sales_get_product_detail", "sales_get_price_book_entries",
+        "sales_list_price_books",
+        // Phase 6 Quote Assistant — drafting only. Each write pauses for human confirmation (buildPendingAction).
+        // Deliberately NO issue/approve/send tools: the assistant can build a draft, never release it.
+        "sales_add_quote_line", "sales_set_quote_price_book"
     };
 
     private bool _assistantOpen;
@@ -687,7 +691,12 @@ else
             "never pass the human-readable QuoteNumber where an ID is expected. " +
             "If the user asks you to add/suggest a product line, reply with ONLY raw JSON — no markdown fences — " +
             "shaped exactly as {\"productId\":\"<guid>\",\"quantity\":<int>,\"description\":\"<optional>\"}, or " +
-            "{\"error\":\"<why>\"} if you can't confidently match one. For anything else, reply in plain helpful prose.";
+            "{\"error\":\"<why>\"} if you can't confidently match one. " +
+            "If the user explicitly asks you to ADD a line, you may call sales_add_quote_line yourself: use this quote's own " +
+            "price book, a productId you found via sales_list_products or sales_get_price_book_entries, and never invent a price " +
+            "(the server prices the line from the Price Book). Every change is shown to the user for confirmation. " +
+            "You can only work on drafts: you cannot issue, approve or send a quote, and must never claim that you did. " +
+            "For anything else, reply in plain helpful prose.";
 
         _assistantQuickActions =
         [

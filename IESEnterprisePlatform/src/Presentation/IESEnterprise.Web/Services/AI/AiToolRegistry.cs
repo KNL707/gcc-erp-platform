@@ -471,7 +471,16 @@ public sealed class AiToolRegistry(
                 validUntil: DateOnly.Parse(a.GetProperty("validUntil").GetString()!),
                 opportunityId: OptGuid(a, "opportunityId"), notes: OptStr(a, "notes"), accountId: OptGuid(a, "accountId"),
                 contactId: OptGuid(a, "contactId"), salesRepUserId: OptGuid(a, "salesRepUserId"),
-                priceBookId: OptGuid(a, "priceBookId"), ct: ct));
+                priceBookId: OptGuid(a, "priceBookId"), ct: ct),
+            buildPendingAction: (a, ct) => Task.FromResult(new AiPendingAction(
+                "sales_create_quote",
+                [new("Quote", null, IsNewEntity: true,
+                [
+                    new AiFieldDiff("Valid until", null, a.GetProperty("validUntil").GetString()),
+                    new AiFieldDiff("Price book", null, OptGuid(a, "priceBookId")?.ToString() ?? "(none yet)"),
+                    new AiFieldDiff("Notes", null, OptStr(a, "notes")),
+                ])],
+                "Create a new DRAFT quote. It will not be issued or approved by this action.")));
 
         Register("sales_add_quote_line",
             "Adds a catalogue-priced line to an existing Quote. productId AND priceBookId are REQUIRED: the price " +
@@ -487,6 +496,22 @@ public sealed class AiToolRegistry(
                     quantity: a.GetProperty("quantity").GetInt32(), unitPrice: a.GetProperty("unitPrice").GetDecimal(),
                     priceBookId: a.GetProperty("priceBookId").GetGuid(), productId: a.GetProperty("productId").GetGuid(), ct: ct);
                 return null;
+            },
+            buildPendingAction: (a, ct) =>
+            {
+                var quoteId = a.GetProperty("quoteId").GetGuid();
+                // The unit price the model supplies is NOT shown as the price: the server prices catalogue lines
+                // from the Price Book and ignores it, so displaying it would mislead the approver.
+                return Task.FromResult(new AiPendingAction(
+                    "sales_add_quote_line",
+                    [new("Quote line", quoteId, IsNewEntity: true,
+                    [
+                        new AiFieldDiff("Product", null, a.GetProperty("productId").GetGuid().ToString()),
+                        new AiFieldDiff("Quantity", null, a.GetProperty("quantity").GetInt32().ToString()),
+                        new AiFieldDiff("Price book", null, a.GetProperty("priceBookId").GetGuid().ToString()),
+                        new AiFieldDiff("Unit price", null, "Calculated server-side from the Price Book"),
+                    ])],
+                    "Add a catalogue-priced line to this quote. Discount-approval rules still apply."));
             });
         Register("sales_set_quote_price_book",
     "Sets or changes an existing Quote's Price Book. Do this BEFORE adding lines if you want them " +
@@ -500,7 +525,14 @@ public sealed class AiToolRegistry(
             context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(),
             quoteId: a.GetProperty("quoteId").GetGuid(), priceBookId: a.GetProperty("priceBookId").GetGuid(), ct: ct);
         return null;
-    });
+    },
+    buildPendingAction: (a, ct) => Task.FromResult(new AiPendingAction(
+        "sales_set_quote_price_book",
+        [new("Quote", a.GetProperty("quoteId").GetGuid(), IsNewEntity: false,
+        [
+            new AiFieldDiff("Price book", "(current)", a.GetProperty("priceBookId").GetGuid().ToString()),
+        ])],
+        "Change the price book on this quote. Only allowed before any lines exist.")));
 
         Register("campaign_list_email_templates",
             "Lists email templates for the current tenant/business unit, including archived ones — check IsArchived on each result.",
