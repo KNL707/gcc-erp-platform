@@ -193,6 +193,22 @@ public sealed class WorkflowStepExecutor(
         db.CampaignSendAttempts.Add(attempt);
         await db.SaveChangesAsync(ct);
 
+        // P2-11: honour the suppression list on the workflow path too (same rule as CampaignSendWorker).
+        // A suppressed recipient is recorded as a failed attempt for audit and is never sent to.
+        var suppressionTenantId = new TenantId(evt.TenantId);
+        var normalizedEmail = EmailSuppression.Normalize(evt.ContactEmail!);
+        var isSuppressed = await db.Set<EmailSuppression>().AsNoTracking()
+            .AnyAsync(s => s.TenantId == suppressionTenantId && s.EmailNormalized == normalizedEmail, ct);
+        if (isSuppressed)
+        {
+            attempt.MarkFailed("Suppressed: recipient unsubscribed or blocked.");
+            await db.SaveChangesAsync(ct);
+            logger.LogInformation(
+                "WorkflowStepExecutor: recipient suppressed — not sending template {TemplateId} for enrollment " +
+                "{EnrollmentId}, step {StepId}", templateGuid, evt.EnrollmentId, evt.StepId);
+            return;
+        }
+
         try
         {
             var useProviderTracking = string.Equals(
