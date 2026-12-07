@@ -1,5 +1,7 @@
 @page "/campaigns/segments"
 @attribute [Authorize]
+@using IESEnterprise.Web.Services.Ai
+@using IESEnterprise.Web.Components.Shared
 @inject IESEnterprise.Web.Services.ApiClient Api
 @inject IESEnterprise.Web.Auth.ICurrentUserContext UserContext
 @inject NavigationManager Nav
@@ -11,8 +13,12 @@
     <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center"
                  JustifyContent="JustifyContent.SpaceBetween">
         <RadzenText TextStyle="TextStyle.H4">Campaign Segments</RadzenText>
-        <RadzenButton Text="New Segment" Icon="add" ButtonStyle="ButtonStyle.Primary"
-                      Size="ButtonSize.Small" Click="@(() => _showCreate = true)" />
+        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap=".5rem">
+            <RadzenButton Text="AI Draft Segment" Icon="auto_awesome" ButtonStyle="ButtonStyle.Light"
+                          Size="ButtonSize.Small" Click="@OpenAssistant" />
+            <RadzenButton Text="New Segment" Icon="add" ButtonStyle="ButtonStyle.Primary"
+                          Size="ButtonSize.Small" Click="@(() => _showCreate = true)" />
+        </RadzenStack>
     </RadzenStack>
 
     @* ── Create form ─────────────────────────────────────────────────────────── *@
@@ -252,11 +258,59 @@
     </RadzenCard>
 </RadzenStack>
 
+<AiAssistSlidePanel @bind-IsOpen="_assistantOpen"
+                    Title="Segment Drafting Assistant"
+                    AllowedTools="@AssistantTools"
+                    ContextPrimer="@_assistantPrimer"
+                    HiddenSystemInstructions="@_hiddenSystemInstructions"
+                    QuickActions="@_assistantQuickActions"
+                    OnAssistantReply="@HandleAssistantReplyAsync" />
+
 @code {
     [CascadingParameter(Name = "ActiveBusinessUnitId")]
     private Guid ActiveBusinessUnitId { get; set; }
 
     private Guid _loadedBuId;
+
+    // Phase 6 Campaign segment agent: drafts an EMPTY segment (name + description) only. No members are added and
+    // nothing is sent; every create pauses for human confirmation. Members are added with the Members button.
+    private static readonly IReadOnlySet<string> AssistantTools = new HashSet<string>
+    {
+        "campaign_list_segments", "campaign_create_segment"
+    };
+
+    private bool _assistantOpen;
+    private string? _assistantPrimer;
+    private List<AiQuickAction> _assistantQuickActions = [];
+
+    private const string _hiddenSystemInstructions =
+        "You help a marketer draft campaign audience segments. You can list existing segments and create a new DRAFT " +
+        "segment (a name and optional description). First call campaign_list_segments and do not create a segment whose " +
+        "name duplicates an existing one. Prefer sourceType 2 (static list). A new segment is empty: you cannot add " +
+        "members, build filters, create campaigns or send anything - tell the user to add members with the Members " +
+        "button on the segment row. Ask one short question if the name is unclear. Every create is shown to the user for " +
+        "confirmation before it happens; never claim a segment exists until the tool succeeds.";
+
+    private void OpenAssistant()
+    {
+        var existing = _segments.Count == 0
+            ? "none"
+            : string.Join(", ", _segments.Select(s => s.Name));
+        _assistantPrimer = $"Existing segments in this business unit: {existing}.";
+        _assistantQuickActions =
+        [
+            new("Draft a segment", "Help me draft a new campaign segment.", "group_add"),
+            new("List segments", "List the existing segments.", "list"),
+        ];
+        _assistantOpen = true;
+    }
+
+    private async Task HandleAssistantReplyAsync(string reply)
+    {
+        // A confirmed create may have happened during this turn - refresh so the grid shows it.
+        try { await LoadAsync(); } catch (Exception) { }
+        StateHasChanged();
+    }
     private IReadOnlyList<IESEnterprise.Web.Services.CampaignSegmentDto> _segments = [];
     private bool _loading;
     private bool _saving;

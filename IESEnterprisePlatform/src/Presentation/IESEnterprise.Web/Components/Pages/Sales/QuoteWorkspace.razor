@@ -666,8 +666,8 @@ else
         "sales_get_quote_detail", "sales_list_products", "sales_get_product_detail", "sales_get_price_book_entries",
         "sales_list_price_books",
         // Phase 6 Quote Assistant — drafting only. Each write pauses for human confirmation (buildPendingAction).
-        // Deliberately NO issue/approve/send tools: the assistant can build a draft, never release it.
-        "sales_add_quote_line", "sales_set_quote_price_book"
+        // Issue is allowed (Draft -> Issued, confirm-gated). There is deliberately NO approve tool: approval stays human-only.
+        "sales_add_quote_line", "sales_set_quote_price_book", "sales_add_bundle_to_quote", "sales_issue_quote"
     };
 
     private bool _assistantOpen;
@@ -695,7 +695,8 @@ else
             "If the user explicitly asks you to ADD a line, you may call sales_add_quote_line yourself: use this quote's own " +
             "price book, a productId you found via sales_list_products or sales_get_price_book_entries, and never invent a price " +
             "(the server prices the line from the Price Book). Every change is shown to the user for confirmation. " +
-            "You can only work on drafts: you cannot issue, approve or send a quote, and must never claim that you did. " +
+            "You may add a bundle with sales_add_bundle_to_quote when asked. You may issue a Draft quote with sales_issue_quote ONLY if the user explicitly asks you to issue it. "+
+            "You can NOT approve a quote or its discounts - that is a human-only step - and must never claim a quote is approved or that you sent it to the customer. " +
             "For anything else, reply in plain helpful prose.";
 
         _assistantQuickActions =
