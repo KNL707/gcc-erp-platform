@@ -76,15 +76,16 @@ internal static class ToolSourceScanner
     }
 
     /// <summary>
-    /// Names declared with [McpServerTool(Name = "...")].
-    /// When Name is omitted, derive snake_case from the following method name
-    /// (e.g. CrmListLeads → crm_list_leads) so legacy tools stay discoverable.
+    /// Names from [McpServerTool(Name = "...")]. When Name is omitted, derive snake_case
+    /// from the following method (CrmListLeads → crm_list_leads).
+    /// Handles: async, generics, nullable, and attributes between tool and method.
     /// </summary>
     public static (IReadOnlyList<string> Named, IReadOnlyList<string> Unnamed) ExtractMcpTools(string src, string fileLabel)
     {
         var text = StripComments(src);
         var named = new List<string>();
         var unnamed = new List<string>();
+
         foreach (Match m in Regex.Matches(text, @"\bMcpServerTool\b(?:\s*\((?<args>[^)]*)\))?"))
         {
             var args = m.Groups["args"].Value;
@@ -95,8 +96,13 @@ internal static class ToolSourceScanner
                 continue;
             }
 
-            var tail = text[m.Index..];
-            var methodMatch = Regex.Match(tail, @"public\s+static\s+\S+\s+(?<m>\w+)\s*\(");
+            // Skip attribute noise (Description, etc.) and find the next method signature.
+            // Must allow async + generic return types — previous \S+ matched "async" and broke.
+            var tail = text[(m.Index + m.Length)..];
+            var methodMatch = Regex.Match(
+                tail,
+                @"public\s+static\s+(?:async\s+)?[\w.<>\[\]?,\s]+\s+(?<m>[A-Z]\w*)\s*\(",
+                RegexOptions.Singleline);
             if (methodMatch.Success)
             {
                 named.Add(PascalToSnake(methodMatch.Groups["m"].Value));
@@ -105,6 +111,7 @@ internal static class ToolSourceScanner
 
             unnamed.Add($"{fileLabel}: [McpServerTool] without an explicit Name near offset {m.Index}");
         }
+
         return (named, unnamed);
     }
 
