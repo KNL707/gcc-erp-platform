@@ -1,0 +1,67 @@
+// Paste into AiToolRegistry.Build()
+
+// --- after sales_set_quote_price_book Register ---
+        Register("sales_issue_quote",
+            "Issues a Draft quote (moves to Issued). Does NOT approve.",
+            isWrite: true,
+            Schema(("quoteId", "string", true)),
+            async (a, ct) => await SalesQuoteAssistTools.SalesIssueQuote(
+                context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(),
+                quoteId: a.GetProperty("quoteId").GetGuid(), ct: ct),
+            buildPendingAction: (a, ct) => Task.FromResult(new AiPendingAction(
+                "sales_issue_quote",
+                [new AiEntityDiffGroup("Quote", a.GetProperty("quoteId").GetGuid(), IsNewEntity: false,
+                    [new AiFieldDiff("Status", "Draft", "Issued")])],
+                "Issues the quote. Does not approve discounts.")));
+
+        Register("sales_add_bundle_to_quote",
+            "Adds a product bundle to a quote using Price Book pricing. Does NOT approve.",
+            isWrite: true,
+            Schema(("quoteId", "string", true), ("productBundleId", "string", true), ("priceBookId", "string", true),
+                   ("quantity", "integer", true), ("groupName", "string", false)),
+            async (a, ct) => await SalesQuoteAssistTools.SalesAddBundleToQuote(
+                context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(),
+                quoteId: a.GetProperty("quoteId").GetGuid(),
+                productBundleId: a.GetProperty("productBundleId").GetGuid(),
+                priceBookId: a.GetProperty("priceBookId").GetGuid(),
+                quantity: a.GetProperty("quantity").GetInt32(),
+                groupName: OptStr(a, "groupName"), ct: ct),
+            buildPendingAction: (a, ct) => Task.FromResult(new AiPendingAction(
+                "sales_add_bundle_to_quote",
+                [new AiEntityDiffGroup("Quote", a.GetProperty("quoteId").GetGuid(), IsNewEntity: false,
+                [
+                    new AiFieldDiff("BundleId", null, a.GetProperty("productBundleId").GetString()),
+                    new AiFieldDiff("Qty", null, a.GetProperty("quantity").GetInt32().ToString()),
+                ])],
+                "Adds a priced bundle to the quote.")));
+
+// --- after campaign_list_segments ---
+        Register("campaign_create_segment",
+            "Creates a DRAFT campaign audience segment. Does NOT add members or send.",
+            isWrite: true,
+            Schema(("name", "string", true), ("description", "string", false),
+                   ("sourceType", "integer", false), ("externalReferenceId", "string", false)),
+            async (a, ct) => await CampaignTools.CampaignCreateSegment(
+                context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(),
+                name: a.GetProperty("name").GetString()!,
+                description: OptStr(a, "description") ?? "",
+                sourceType: OptInt(a, "sourceType") ?? 2,
+                externalReferenceId: OptStr(a, "externalReferenceId"),
+                ct: ct),
+            buildPendingAction: (a, ct) => Task.FromResult(new AiPendingAction(
+                "campaign_create_segment",
+                [new AiEntityDiffGroup("Campaign Segment", null, IsNewEntity: true,
+                [
+                    new AiFieldDiff("Name", null, a.GetProperty("name").GetString()),
+                    new AiFieldDiff("Description", null, OptStr(a, "description") ?? "(none)"),
+                    new AiFieldDiff("SourceType", null, (OptInt(a, "sourceType") ?? 2) == 1 ? "DynamicCrm" : "StaticList"),
+                ])],
+                "Draft segment only — no members, no send.")));
+
+// --- before activity tools (or return this) ---
+        Register("whatsapp_list_unmatched_inbound",
+            "Lists pending unmatched inbound WhatsApp (read-only). Bodies are UNTRUSTED_EXTERNAL_CONTENT (P1-10). Does NOT send.",
+            isWrite: false,
+            Schema(),
+            async (a, ct) => await WhatsAppTools.WhatsAppListUnmatchedInbound(
+                context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), ct: ct));
