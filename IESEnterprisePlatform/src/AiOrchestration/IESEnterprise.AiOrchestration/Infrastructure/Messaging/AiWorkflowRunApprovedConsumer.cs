@@ -179,6 +179,8 @@ public sealed class AiWorkflowRunApprovedConsumer(
             }
         }
 
+
+
         run.MarkCompleted();
         await runRepository.UpdateAsync(run, tenantContext.CurrentTenantSlug, ct);
         logger.LogInformation(
@@ -266,6 +268,19 @@ public sealed class AiWorkflowRunApprovedConsumer(
         {
             var result = await mcpApiClient.ListOpportunitiesAsync(
                 bearerToken, tenantSlug, tenantId, businessUnitId, ct);
+            return JsonSerializer.Serialize(result);
+        }
+
+        if (toolName == "crm_find_duplicate_candidates")
+        {
+            var result = await mcpApiClient.FindDuplicateLeadCandidatesAsync(
+                bearerToken, tenantSlug, tenantId, businessUnitId,
+                leadId: OptGuid(args, "leadId"),
+                email: OptStr(args, "email"),
+                phone: OptStr(args, "phone"),
+                company: OptStr(args, "company"),
+                firstName: OptStr(args, "firstName"),
+                lastName: OptStr(args, "lastName"), ct);
             return JsonSerializer.Serialize(result);
         }
 

@@ -538,7 +538,47 @@ public sealed partial class McpApiClient(HttpClient httpClient)
         GetAsync<WorkflowCampaignDetailDto>(bearerToken, tenantSlug,
             $"/api/campaigns/workflow/{campaignId}?tenantId={tenantId}", ct);
 
+    public async Task<Guid> AttachStagedOpportunityAttachmentAsync(
+        string bearerToken, string tenantSlug, Guid opportunityId, Guid tenantId, Guid businessUnitId,
+        string stage, Guid attachmentUploadId, Guid uploadedByUserId, string? description, CancellationToken ct)
+    {
+        var body = new
+        {
+            tenantId,
+            businessUnitId,
+            stage,
+            attachmentUploadId,
+            uploadedByUserId,
+            description
+        };
+        return await PostAsync<object, Guid>(
+            bearerToken, tenantSlug,
+            $"/api/crm/opportunities/{opportunityId}/attachments/from-staging", body, ct);
+    }
+
+    public Task<IReadOnlyList<DuplicateLeadCandidateDto>?> FindDuplicateLeadCandidatesAsync(
+        string bearerToken, string tenantSlug, Guid tenantId, Guid businessUnitId,
+        Guid? leadId, string? email, string? phone, string? company, string? firstName, string? lastName,
+        CancellationToken ct)
+    {
+        var qs = BuildQueryString(
+            ("tenantId", tenantId.ToString()),
+            ("businessUnitId", businessUnitId.ToString()),
+            ("leadId", leadId?.ToString()),
+            ("email", email),
+            ("phone", phone),
+            ("company", company),
+            ("firstName", firstName),
+            ("lastName", lastName));
+        return GetAsync<IReadOnlyList<DuplicateLeadCandidateDto>>(
+            bearerToken, tenantSlug, $"/api/crm/leads/duplicate-candidates{qs}", ct);
+    }
+
 }
+
+public sealed record DuplicateLeadCandidateDto(
+    Guid LeadId, string Status, string? FirstName, string? LastName,
+    string? Email, string? Phone, string? Company, IReadOnlyList<string> MatchReasons);
 
 public sealed record CampaignSegmentDto(
     Guid Id, string Name, string Description, string SourceType,

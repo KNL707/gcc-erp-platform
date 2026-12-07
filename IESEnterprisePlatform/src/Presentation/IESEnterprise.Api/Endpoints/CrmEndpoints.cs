@@ -536,6 +536,7 @@ public static class CrmEndpoints
         //   uploadedByUserId — Guid (required, sourced from JWT sub claim in the UI)
         //   stage            — string, e.g. "Proposal" or "Negotiation" (required)
         //   description      — string (optional)
+
         group.MapPost("/opportunities/{id:guid}/attachments", async (
             Guid id,
             HttpRequest request,

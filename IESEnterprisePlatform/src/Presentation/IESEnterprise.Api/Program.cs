@@ -80,6 +80,8 @@ builder.Services.AddScoped<ICurrentUser, HttpContextCurrentUser>();
 builder.Services.AddScoped<IOutboxDispatcher, MassTransitOutboxDispatcher>();
 builder.Services.AddMemoryCache();
 builder.Services.AddWhatsAppDistributedCache(builder.Configuration); // TPL-2
+// builder.Services.AddSingleton<IAttachmentStagingStore, AttachmentStagingStore>();
+
 // Reporting (RPT-C)
 builder.Services.AddReporting();
 builder.Services.AddReportingInfrastructure();
@@ -586,6 +588,7 @@ app.MapCampaignEndpoints();
 app.MapEmailTrackingEndpoints(); 
 app.MapCrmEndpoints();
 app.MapCrmAiEndpoints();
+app.MapCrmAttachmentStagingEndpoints();
 app.MapAiSettingsEndpoints();
 app.MapActivityEndpoints();
 app.MapWhatsAppWebhookEndpoints();

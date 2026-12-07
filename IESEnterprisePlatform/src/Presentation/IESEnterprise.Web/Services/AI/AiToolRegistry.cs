@@ -380,34 +380,51 @@ public sealed class AiToolRegistry(
         });
 
         Register("crm_upload_opportunity_attachment",
-            "Attaches a previously staged file to an Opportunity, tagged to a stage. Stage the file first via " +
-            "POST /api/ai/staged-files and pass fileReferenceId — do NOT pass file bytes or base64. " +
-            "`stage` MUST match the opportunity's CURRENT stage exactly.",
+            "Attaches a previously staged file to an Opportunity. attachmentUploadId comes from the staging upload UI/API — never invent one or pass base64.",
             isWrite: true,
-            Schema(("opportunityId", "string", true), ("stage", "string", true), ("fileReferenceId", "string", true),
-                   ("fileName", "string", false), ("description", "string", false)),
-            async (a, ct) => await CrmTools.CrmUploadOpportunityAttachment(
-                context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(),
-                opportunityId: a.GetProperty("opportunityId").GetGuid(), stage: a.GetProperty("stage").GetString()!,
-                fileReferenceId: a.GetProperty("fileReferenceId").GetGuid(),
-                fileName: OptStr(a, "fileName"), uploadedByUserId: currentUser.UserId,
-                description: OptStr(a, "description"), ct: ct),
+            Schema(("opportunityId", "string", true), ("stage", "string", true),
+                   ("attachmentUploadId", "string", true), ("description", "string", false)),
+            async (a, ct) =>
+            {
+                await CrmTools.CrmUploadOpportunityAttachmentByStagingId(
+                    context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(),
+                    opportunityId: a.GetProperty("opportunityId").GetGuid(),
+                    stage: a.GetProperty("stage").GetString()!,
+                    attachmentUploadId: a.GetProperty("attachmentUploadId").GetGuid(),
+                    uploadedByUserId: currentUser.UserId,
+                    description: OptStr(a, "description"), ct: ct);
+                return null;
+            },
             buildPendingAction: async (a, ct) =>
             {
                 var opportunityId = a.GetProperty("opportunityId").GetGuid();
                 var stage = a.GetProperty("stage").GetString()!;
-                var fileRef = a.GetProperty("fileReferenceId").GetGuid();
-                var fname = OptStr(a, "fileName") ?? "(from staged file)";
+                var uploadId = a.GetProperty("attachmentUploadId").GetGuid();
+                // Optional: call meta endpoint for fileName
+                var groups = new List<AiEntityDiffGroup>
+                {
+                    new("Opportunity", opportunityId, IsNewEntity: false,
+                    [
+                        new AiFieldDiff("Stage tag", null, stage),
+                        new AiFieldDiff("Staged upload", null, uploadId.ToString()),
+                    ])
+                };
                 return new AiPendingAction(
                     "crm_upload_opportunity_attachment",
-                    [new AiEntityDiffGroup("Opportunity Attachment", opportunityId, IsNewEntity: true,
-                    [
-                        new AiFieldDiff("Stage", null, stage),
-                        new AiFieldDiff("File", null, fname),
-                        new AiFieldDiff("FileReferenceId", null, fileRef.ToString()),
-                    ])],
-                    "Attaches a staged document to the opportunity at the current stage.");
+                    groups,
+                    "Attaches a staged file to this opportunity. Stage tag must match the current pipeline stage.");
             });
+
+        Register("crm_find_duplicate_candidates",
+            "Read-only: finds possible duplicate leads by email/phone/company/name before convert.",
+            isWrite: false,
+            Schema(("leadId", "string", false), ("email", "string", false), ("phone", "string", false),
+                   ("company", "string", false), ("firstName", "string", false), ("lastName", "string", false)),
+            async (a, ct) => await CrmTools.CrmFindDuplicateCandidates(
+                context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(),
+                leadId: OptGuid(a, "leadId"), email: OptStr(a, "email"), phone: OptStr(a, "phone"),
+                company: OptStr(a, "company"), firstName: OptStr(a, "firstName"), lastName: OptStr(a, "lastName"), ct: ct));
+
 
         // ── Sales — read ─────────────────────────────────────────────────
 

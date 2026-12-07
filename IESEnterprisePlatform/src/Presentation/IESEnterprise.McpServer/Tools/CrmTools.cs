@@ -153,9 +153,34 @@ public static class CrmTools
         string tenantSlug, Guid tenantId, Guid businessUnitId, Guid opportunityId, string stage,
         Guid fileReferenceId, string? fileName = null, Guid uploadedByUserId = default,
         string? description = null, CancellationToken ct = default)
+
     {
         return await api.UploadOpportunityAttachmentByRefAsync(
             context.RequireBearerToken(), tenantSlug, opportunityId, tenantId, businessUnitId,
             fileReferenceId, stage, fileName, uploadedByUserId, description, ct);
     }
+
+    [McpServerTool(Name = "crm_upload_opportunity_attachment"), Description(
+        "Attaches a staged file (attachmentUploadId from POST /api/crm/attachment-uploads) to an Opportunity stage.")]
+    public static async Task<Guid> CrmUploadOpportunityAttachmentByStagingId(
+        McpToolContext context, McpApiClient api,
+        string tenantSlug, Guid tenantId, Guid businessUnitId,
+        Guid opportunityId, string stage, Guid attachmentUploadId, Guid uploadedByUserId,
+        string? description = null, CancellationToken ct = default) =>
+        await api.AttachStagedOpportunityAttachmentAsync(
+            context.RequireBearerToken(), tenantSlug, opportunityId, tenantId, businessUnitId,
+            stage, attachmentUploadId, uploadedByUserId, description, ct);
+
+    [McpServerTool(Name = "crm_find_duplicate_candidates"), Description(
+        "Finds possible duplicate leads in the BU by email, phone, company, or name.")]
+    public static Task<IReadOnlyList<DuplicateLeadCandidateDto>> CrmFindDuplicateCandidates(
+        McpToolContext context, McpApiClient api,
+        string tenantSlug, Guid tenantId, Guid businessUnitId,
+        Guid? leadId = null, string? email = null, string? phone = null,
+        string? company = null, string? firstName = null, string? lastName = null,
+        CancellationToken ct = default) =>
+        api.FindDuplicateLeadCandidatesAsync(
+            context.RequireBearerToken(), tenantSlug, tenantId, businessUnitId,
+            leadId, email, phone, company, firstName, lastName, ct);
+
 }
