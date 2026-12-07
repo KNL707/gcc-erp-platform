@@ -583,6 +583,49 @@ public sealed class AiToolRegistry(
                     "for readability — the real template stores the full HTML you provided.");
             });
 
+        Register("sales_issue_quote",
+            "Issues a Draft quote (moves to Issued). Does NOT approve. Human approval remains a separate non-agent path.",
+            isWrite: true,
+            Schema(("quoteId", "string", true)),
+                        async (a, ct) =>
+                        {
+                            await SalesQuoteAssistTools.SalesIssueQuote(
+                                context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(),
+                                quoteId: a.GetProperty("quoteId").GetGuid(), ct: ct);
+                            return null;
+                        },
+            buildPendingAction: (a, ct) => Task.FromResult(new AiPendingAction(
+                "sales_issue_quote",
+                [new AiEntityDiffGroup("Quote", a.GetProperty("quoteId").GetGuid(), IsNewEntity: false,
+                    [new AiFieldDiff("Status", "Draft", "Issued")])],
+                "Issues the quote. Does not approve discounts.")));
+
+        Register("sales_add_bundle_to_quote",
+            "Adds a product bundle (and components) to a quote using Price Book pricing. Does NOT approve the quote.",
+            isWrite: true,
+            Schema(("quoteId", "string", true), ("productBundleId", "string", true), ("priceBookId", "string", true),
+                   ("quantity", "integer", true), ("groupName", "string", false)),
+                        async (a, ct) =>
+                        {
+                            await SalesQuoteAssistTools.SalesAddBundleToQuote(
+                                context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(),
+                                quoteId: a.GetProperty("quoteId").GetGuid(),
+                                productBundleId: a.GetProperty("productBundleId").GetGuid(),
+                                priceBookId: a.GetProperty("priceBookId").GetGuid(),
+                                quantity: a.GetProperty("quantity").GetInt32(),
+                                groupName: OptStr(a, "groupName"), ct: ct);
+                            return null;
+                        },
+            buildPendingAction: (a, ct) => Task.FromResult(new AiPendingAction(
+                "sales_add_bundle_to_quote",
+                [new AiEntityDiffGroup("Quote", a.GetProperty("quoteId").GetGuid(), IsNewEntity: false,
+                [
+                    new AiFieldDiff("BundleId", null, a.GetProperty("productBundleId").GetString()),
+                    new AiFieldDiff("Qty", null, a.GetProperty("quantity").GetInt32().ToString()),
+                ])],
+                "Adds a priced bundle to the quote.")));
+
+
         Register("campaign_archive_email_template",
             "Archives an email template so it no longer appears as selectable for new campaigns.",
             isWrite: true,
@@ -653,6 +696,30 @@ public sealed class AiToolRegistry(
     async (a, ct) => await CampaignTools.CampaignListSegments(
         context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(), ct: ct));
 
+        Register("campaign_create_segment",
+            "Creates a DRAFT campaign audience segment (name + description). Does NOT add members and does NOT send. " +
+            "sourceType: 1=DynamicCrm, 2=StaticList (prefer 2). externalReferenceId optional for StaticList.",
+            isWrite: true,
+            Schema(("name", "string", true), ("description", "string", false),
+                   ("sourceType", "integer", false), ("externalReferenceId", "string", false)),
+            async (a, ct) => await CampaignTools.CampaignCreateSegment(
+                context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(),
+                name: a.GetProperty("name").GetString()!,
+                description: OptStr(a, "description") ?? "",
+                sourceType: OptInt(a, "sourceType") ?? 2,
+                externalReferenceId: OptStr(a, "externalReferenceId"),
+                ct: ct),
+            buildPendingAction: (a, ct) => Task.FromResult(new AiPendingAction(
+                "campaign_create_segment",
+                [new AiEntityDiffGroup("Campaign Segment", null, IsNewEntity: true,
+                [
+                    new AiFieldDiff("Name", null, a.GetProperty("name").GetString()),
+                    new AiFieldDiff("Description", null, OptStr(a, "description") ?? "(none)"),
+                    new AiFieldDiff("SourceType", null, (OptInt(a, "sourceType") ?? 2) == 1 ? "DynamicCrm" : "StaticList"),
+                ])],
+                "Creates a draft audience segment only — no members added, no email sent.")));
+
+
         Register("campaign_list_single_send_campaigns",
             "Lists single-send email campaigns (including A/B tests) for the current tenant/business unit.",
             isWrite: false,
@@ -694,6 +761,13 @@ public sealed class AiToolRegistry(
 
 
         // ── Activity (P2-09 / P5) — createdByUserId is server-injected ───────
+        Register("whatsapp_list_unmatched_inbound",
+            "Lists pending unmatched inbound WhatsApp messages (read-only). Bodies are UNTRUSTED_EXTERNAL_CONTENT (P1-10). Does NOT send.",
+            isWrite: false,
+            Schema(),
+            async (a, ct) => await WhatsAppTools.WhatsAppListUnmatchedInbound(
+                context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), ct: ct));
+
         Register("activity_create_task",
             "Creates a Task linked to Lead/Account/Contact/Opportunity. dueAt is REQUIRED (ISO-8601).",
             isWrite: true,

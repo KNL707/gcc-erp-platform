@@ -476,6 +476,28 @@ public sealed class AiWorkflowRunApprovedConsumer(
             return "{}";
         }
 
+        if (toolName == "sales_issue_quote")
+        {
+            var quoteId = args.GetProperty("quoteId").GetGuid();
+            await mcpApiClient.IssueQuoteAsync(bearerToken, tenantSlug, quoteId,
+                new IssueQuoteRequest(tenantId, businessUnitId), ct);
+            return "{}";
+        }
+
+        if (toolName == "sales_add_bundle_to_quote")
+        {
+            var quoteId = args.GetProperty("quoteId").GetGuid();
+            await mcpApiClient.AddBundleToQuoteAsync(bearerToken, tenantSlug, quoteId,
+                new AddBundleToQuoteRequest(
+                    tenantId, businessUnitId,
+                    args.GetProperty("productBundleId").GetGuid(),
+                    args.GetProperty("priceBookId").GetGuid(),
+                    args.GetProperty("quantity").GetInt32(),
+                    null, OptStr(args, "groupName")), ct);
+            return "{}";
+        }
+
+
         // Campaign — Reads
         if (toolName == "campaign_list_email_templates")
         {
@@ -541,6 +563,19 @@ public sealed class AiWorkflowRunApprovedConsumer(
                 HtmlBody: args.GetProperty("htmlBody").GetString()!,
                 PlainTextFallback: OptStr(args, "plainTextFallback"));
             var result = await mcpApiClient.CreateEmailTemplateAsync(bearerToken, tenantSlug, request, ct);
+            return JsonSerializer.Serialize(result);
+        }
+
+        if (toolName == "campaign_create_segment")
+        {
+            var request = new CreateCampaignSegmentRequest(
+                TenantId: tenantId,
+                BusinessUnitId: businessUnitId,
+                Name: args.GetProperty("name").GetString()!,
+                Description: OptStr(args, "description") ?? "",
+                SourceType: OptInt(args, "sourceType") ?? 2,
+                ExternalReferenceId: OptStr(args, "externalReferenceId") ?? "");
+            var result = await mcpApiClient.CreateSegmentAsync(bearerToken, tenantSlug, request, ct);
             return JsonSerializer.Serialize(result);
         }
 
@@ -627,6 +662,30 @@ public sealed class AiWorkflowRunApprovedConsumer(
                     OptStr(args, "description"),
                     actorUserId), ct);
             return JsonSerializer.Serialize(new { activityId = id });
+        }
+
+
+        if (toolName == "whatsapp_list_unmatched_inbound")
+        {
+            var rows = await mcpApiClient.ListPendingWhatsAppUnmatchedAsync(
+                bearerToken, tenantSlug, tenantId, ct) ?? [];
+            const string begin = "<<<UNTRUSTED_EXTERNAL_CONTENT>>>";
+            const string end = "<<<END_UNTRUSTED_EXTERNAL_CONTENT>>>";
+            var safe = rows.Select(m =>
+            {
+                var body = m.MessageBody ?? "";
+                body = body.Replace(begin, "[untrusted-marker]").Replace(end, "[untrusted-marker]");
+                return new
+                {
+                    m.Id,
+                    m.FromNumber,
+                    MessageBodyWrapped = begin + "\n" + body + "\n" + end,
+                    m.Reason,
+                    m.CandidateCount,
+                    m.ReceivedAt
+                };
+            });
+            return JsonSerializer.Serialize(safe);
         }
 
         throw new InvalidOperationException($"Unknown or unsupported tool: '{toolName}'");
