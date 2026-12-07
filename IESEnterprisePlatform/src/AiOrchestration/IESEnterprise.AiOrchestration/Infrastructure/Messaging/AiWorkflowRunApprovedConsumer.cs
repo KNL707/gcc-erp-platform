@@ -378,12 +378,11 @@ public sealed class AiWorkflowRunApprovedConsumer(
             var opportunityId = args.GetProperty("opportunityId").GetGuid();
             var stage = args.GetProperty("stage").GetString()
                 ?? throw new InvalidOperationException("stage is required.");
-            var fileReferenceId = args.GetProperty("fileReferenceId").GetGuid();
-            // Uploader is the acting identity resolved server-side, never a model-supplied value.
-            var attachmentId = await mcpApiClient.UploadOpportunityAttachmentByRefAsync(
+            var attachmentUploadId = args.GetProperty("attachmentUploadId").GetGuid();
+            // Uploader is the acting identity, never a model-supplied value.
+            var attachmentId = await mcpApiClient.AttachStagedOpportunityAttachmentAsync(
                 bearerToken, tenantSlug, opportunityId, tenantId, businessUnitId,
-                fileReferenceId, stage, OptStr(args, "fileName"), actorUserId,
-                OptStr(args, "description"), ct);
+                stage, attachmentUploadId, actorUserId, OptStr(args, "description"), ct);
             return JsonSerializer.Serialize(new { attachmentId });
         }
 

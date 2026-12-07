@@ -13,12 +13,7 @@ internal static class ToolCatalogAllowlist
             ["crm_download_opportunity_attachment"] =
                 "Returns file bytes; agents use list metadata only. Keep as MCP helper, not planner catalog.",
         },
-        CatalogNotExecutable: new Dictionary<string, string>
-        {
-            // Local/WIP P5-05 until executor + registry are wired.
-            ["crm_find_duplicate_candidates"] =
-                "P5-05 dedup assist — catalog entry may land before executor/registry; remove this when fully wired.",
-        },
+        CatalogNotExecutable: new Dictionary<string, string>(),
         ExecutorOnly: new Dictionary<string, string>
         {
             // Implemented as McpServerResource (CrmResources.PipelineResource), not McpServerTool.
@@ -28,10 +23,6 @@ internal static class ToolCatalogAllowlist
         },
         IdentityArgsAllowed: new Dictionary<(string Tool, string Arg), string>
         {
-            [("crm_advance_opportunity_stage", "changedByUserId")] =
-                "Server-injected from the requester token / circuit user; never supplied by the model.",
-            [("crm_advance_opportunity_stage", "changedByUserName")] =
-                "Server-injected display name; never supplied by the model.",
             [("sales_create_quote", "salesRepUserId")] =
                 "Assignment target (sales rep on the quote), not the acting principal.",
             [("activity_create_task", "assignedToUserId")] =
