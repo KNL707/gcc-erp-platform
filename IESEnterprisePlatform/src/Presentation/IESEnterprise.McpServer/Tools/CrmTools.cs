@@ -173,14 +173,17 @@ public static class CrmTools
 
     [McpServerTool(Name = "crm_find_duplicate_candidates"), Description(
         "Finds possible duplicate leads in the BU by email, phone, company, or name.")]
-    public static Task<IReadOnlyList<DuplicateLeadCandidateDto>> CrmFindDuplicateCandidates(
+    public static async Task<IReadOnlyList<DuplicateLeadCandidateDto>> CrmFindDuplicateCandidates(
         McpToolContext context, McpApiClient api,
         string tenantSlug, Guid tenantId, Guid businessUnitId,
         Guid? leadId = null, string? email = null, string? phone = null,
         string? company = null, string? firstName = null, string? lastName = null,
-        CancellationToken ct = default) =>
-        api.FindDuplicateLeadCandidatesAsync(
+        CancellationToken ct = default)
+    {
+        var result = await api.FindDuplicateLeadCandidatesAsync(
             context.RequireBearerToken(), tenantSlug, tenantId, businessUnitId,
             leadId, email, phone, company, firstName, lastName, ct);
+        return result ?? [];
+    }
 
 }
