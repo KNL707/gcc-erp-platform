@@ -23,9 +23,9 @@ public static class CrmAttachmentByRefEndpoints
         group.MapPost("/opportunities/{opportunityId:guid}/attachments/by-ref", async (
             Guid opportunityId,
             [FromBody] AttachByRefRequest body,
-            IAiStagedFileStore store,
-            ICurrentUser currentUser,
-            IMediator mediator,
+            [FromServices] IAiStagedFileStore store,
+            [FromServices] ICurrentUser currentUser,
+            [FromServices] IMediator mediator,
             CancellationToken ct) =>
         {
             if (body is null || body.FileReferenceId == Guid.Empty)
@@ -34,11 +34,6 @@ public static class CrmAttachmentByRefEndpoints
                 return Results.BadRequest(new { errors = new[] { "stage is required." } });
             if (body.TenantId == Guid.Empty || body.BusinessUnitId == Guid.Empty)
                 return Results.BadRequest(new { errors = new[] { "tenantId and businessUnitId are required." } });
-
-            var tenantId = currentUser.IsAuthenticated ? currentUser.Id.Value : Guid.Empty;
-            // Tenant comes from resolution middleware; body.TenantId must match filter.
-            // Prefer currentUser tenant when available — TenantId on ICurrentUser may be Id vs TenantId.
-            // Staging store is keyed by resolved tenant from the request body for Phase 1 consistency.
 
             if (!store.TryTake(body.TenantId, body.FileReferenceId, out var staged))
                 return Results.NotFound(new { errors = new[] { "Unknown, expired, or already consumed fileReferenceId." } });

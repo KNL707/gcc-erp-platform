@@ -1,5 +1,6 @@
 using IESEnterprise.Platform.AiFramework.Services.Ai;
 using IESEnterprise.SecurityAndAccess.Application.Ports;
+using Microsoft.AspNetCore.Mvc;
 
 namespace IESEnterprise.Api.Endpoints;
 
@@ -18,8 +19,8 @@ public static class AiStagedFileEndpoints
 
         group.MapPost("/", async (
             HttpRequest http,
-            IAiStagedFileStore store,
-            ICurrentUser currentUser,
+            [FromServices] IAiStagedFileStore store,
+            [FromServices] ICurrentUser currentUser,
             CancellationToken ct) =>
         {
             if (!currentUser.IsAuthenticated)
@@ -39,7 +40,6 @@ public static class AiStagedFileEndpoints
             await using var ms = new MemoryStream();
             await file.CopyToAsync(ms, ct);
 
-            // ICurrentUser: Id is UserId, TenantId is TenantId — both have .Value → Guid
             var tenantId = currentUser.TenantId.Value;
             var userId = currentUser.Id.Value;
             if (tenantId == Guid.Empty || userId == Guid.Empty)
@@ -64,8 +64,8 @@ public static class AiStagedFileEndpoints
 
         group.MapGet("/{fileReferenceId:guid}", (
             Guid fileReferenceId,
-            IAiStagedFileStore store,
-            ICurrentUser currentUser) =>
+            [FromServices] IAiStagedFileStore store,
+            [FromServices] ICurrentUser currentUser) =>
         {
             if (!currentUser.IsAuthenticated)
                 return Results.Unauthorized();
@@ -79,6 +79,24 @@ public static class AiStagedFileEndpoints
 
             return Results.Ok(meta);
         }).WithName("PeekAiStagedFile");
+
+        // Optional cleanup (same binding rules as GET)
+        group.MapDelete("/{uploadId:guid}", (
+            Guid uploadId,
+            [FromServices] IAiStagedFileStore store,
+            [FromServices] ICurrentUser currentUser) =>
+        {
+            if (!currentUser.IsAuthenticated)
+                return Results.Unauthorized();
+
+            var tenantId = currentUser.TenantId.Value;
+            if (tenantId == Guid.Empty)
+                return Results.Unauthorized();
+
+            // Consume/discard if present; idempotent 204
+            _ = store.TryTake(tenantId, uploadId, out _);
+            return Results.NoContent();
+        }).WithName("DiscardAiStagedFile");
 
         return app;
     }
