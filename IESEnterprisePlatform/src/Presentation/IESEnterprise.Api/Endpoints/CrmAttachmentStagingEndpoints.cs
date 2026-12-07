@@ -1,4 +1,5 @@
 ﻿using IESEnterprise.CustomerRelationship.Infrastructure.Attachments;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -61,7 +62,7 @@ public static class CrmAttachmentStagingEndpoints
                 uploadId, file.FileName, bytes.Length, contentType));
         });
 
-        group.MapGet("/{uploadId:guid}", (Guid uploadId, IAttachmentStagingStore store) =>
+        group.MapGet("/{uploadId:guid}", (Guid uploadId, [FromServices] IAttachmentStagingStore store) =>
         {
             var entry = store.TryGet(uploadId);
             if (entry is null)

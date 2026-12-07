@@ -16,6 +16,7 @@ using IESEnterprise.CampaignManagement.Infrastructure.Messaging;
 using IESEnterprise.CustomerRelationship.Application.Services;
 using IESEnterprise.CustomerRelationship.Infrastructure.DependencyInjection;
 using IESEnterprise.CustomerRelationship.Infrastructure.Messaging;
+using IESEnterprise.CustomerRelationship.Infrastructure.Attachments;
 using IESEnterprise.EnterpriseStructure.Infrastructure.Extensions;
 using IESEnterprise.FinancialLedger.Infrastructure.DependencyInjection;
 using IESEnterprise.Platform.AiFramework.Services.Ai;
@@ -80,7 +81,7 @@ builder.Services.AddScoped<ICurrentUser, HttpContextCurrentUser>();
 builder.Services.AddScoped<IOutboxDispatcher, MassTransitOutboxDispatcher>();
 builder.Services.AddMemoryCache();
 builder.Services.AddWhatsAppDistributedCache(builder.Configuration); // TPL-2
-// builder.Services.AddSingleton<IAttachmentStagingStore, AttachmentStagingStore>();
+builder.Services.AddSingleton<IAttachmentStagingStore, AttachmentStagingStore>();
 
 // Reporting (RPT-C)
 builder.Services.AddReporting();

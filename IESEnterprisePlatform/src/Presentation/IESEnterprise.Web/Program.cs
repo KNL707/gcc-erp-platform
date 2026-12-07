@@ -97,6 +97,7 @@ builder.Services.AddHttpClient("ollama", c =>
     c.Timeout = TimeSpan.FromMinutes(10);
 })
 #pragma warning disable EXTEXP0001 
+    .RemoveAllResilienceHandlers()
 #pragma warning restore EXTEXP0001
 .AddResilienceHandler("ollama-isolated-pipeline", pipelineBuilder =>
 {
