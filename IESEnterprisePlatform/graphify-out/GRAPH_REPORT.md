@@ -1,16 +1,16 @@
-# Graph Report - IESEnterprisePlatform  (2026-08-30)
+# Graph Report - IESEnterprisePlatform  (2026-12-07)
 
 ## Corpus Check
-- 634 files · ~483,982 words
+- 957 files · ~667,629 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
-- 8558 nodes · 13587 edges · 608 communities (552 shown, 56 thin omitted)
-- Extraction: 99% EXTRACTED · 1% INFERRED · 0% AMBIGUOUS · INFERRED: 92 edges (avg confidence: 0.8)
+- 12057 nodes · 18901 edges · 890 communities (795 shown, 95 thin omitted)
+- Extraction: 99% EXTRACTED · 1% INFERRED · 0% AMBIGUOUS · INFERRED: 108 edges (avg confidence: 0.8)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `dcd585b6`
+- Built from commit: `e88e524c`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -591,39 +591,304 @@
 - [[_COMMUNITY_Community 602|Community 602]]
 - [[_COMMUNITY_Community 603|Community 603]]
 - [[_COMMUNITY_Community 604|Community 604]]
+- [[_COMMUNITY_Community 608|Community 608]]
+- [[_COMMUNITY_Community 609|Community 609]]
+- [[_COMMUNITY_Community 610|Community 610]]
+- [[_COMMUNITY_Community 611|Community 611]]
+- [[_COMMUNITY_Community 612|Community 612]]
+- [[_COMMUNITY_Community 613|Community 613]]
+- [[_COMMUNITY_Community 614|Community 614]]
+- [[_COMMUNITY_Community 615|Community 615]]
+- [[_COMMUNITY_Community 616|Community 616]]
+- [[_COMMUNITY_Community 617|Community 617]]
+- [[_COMMUNITY_Community 618|Community 618]]
+- [[_COMMUNITY_Community 619|Community 619]]
+- [[_COMMUNITY_Community 620|Community 620]]
+- [[_COMMUNITY_Community 621|Community 621]]
+- [[_COMMUNITY_Community 622|Community 622]]
+- [[_COMMUNITY_Community 623|Community 623]]
+- [[_COMMUNITY_Community 624|Community 624]]
+- [[_COMMUNITY_Community 625|Community 625]]
+- [[_COMMUNITY_Community 626|Community 626]]
+- [[_COMMUNITY_Community 627|Community 627]]
+- [[_COMMUNITY_Community 628|Community 628]]
+- [[_COMMUNITY_Community 629|Community 629]]
+- [[_COMMUNITY_Community 630|Community 630]]
+- [[_COMMUNITY_Community 631|Community 631]]
+- [[_COMMUNITY_Community 632|Community 632]]
+- [[_COMMUNITY_Community 633|Community 633]]
+- [[_COMMUNITY_Community 634|Community 634]]
+- [[_COMMUNITY_Community 635|Community 635]]
+- [[_COMMUNITY_Community 636|Community 636]]
+- [[_COMMUNITY_Community 637|Community 637]]
+- [[_COMMUNITY_Community 638|Community 638]]
+- [[_COMMUNITY_Community 639|Community 639]]
+- [[_COMMUNITY_Community 640|Community 640]]
+- [[_COMMUNITY_Community 641|Community 641]]
+- [[_COMMUNITY_Community 642|Community 642]]
+- [[_COMMUNITY_Community 643|Community 643]]
+- [[_COMMUNITY_Community 644|Community 644]]
+- [[_COMMUNITY_Community 645|Community 645]]
+- [[_COMMUNITY_Community 646|Community 646]]
+- [[_COMMUNITY_Community 647|Community 647]]
+- [[_COMMUNITY_Community 648|Community 648]]
+- [[_COMMUNITY_Community 649|Community 649]]
+- [[_COMMUNITY_Community 650|Community 650]]
+- [[_COMMUNITY_Community 651|Community 651]]
+- [[_COMMUNITY_Community 652|Community 652]]
+- [[_COMMUNITY_Community 653|Community 653]]
+- [[_COMMUNITY_Community 654|Community 654]]
+- [[_COMMUNITY_Community 655|Community 655]]
+- [[_COMMUNITY_Community 656|Community 656]]
+- [[_COMMUNITY_Community 657|Community 657]]
+- [[_COMMUNITY_Community 658|Community 658]]
+- [[_COMMUNITY_Community 659|Community 659]]
+- [[_COMMUNITY_Community 660|Community 660]]
+- [[_COMMUNITY_Community 661|Community 661]]
+- [[_COMMUNITY_Community 662|Community 662]]
+- [[_COMMUNITY_Community 663|Community 663]]
+- [[_COMMUNITY_Community 664|Community 664]]
+- [[_COMMUNITY_Community 665|Community 665]]
+- [[_COMMUNITY_Community 666|Community 666]]
+- [[_COMMUNITY_Community 667|Community 667]]
+- [[_COMMUNITY_Community 668|Community 668]]
+- [[_COMMUNITY_Community 669|Community 669]]
+- [[_COMMUNITY_Community 670|Community 670]]
+- [[_COMMUNITY_Community 671|Community 671]]
+- [[_COMMUNITY_Community 672|Community 672]]
+- [[_COMMUNITY_Community 673|Community 673]]
+- [[_COMMUNITY_Community 674|Community 674]]
+- [[_COMMUNITY_Community 675|Community 675]]
+- [[_COMMUNITY_Community 676|Community 676]]
+- [[_COMMUNITY_Community 677|Community 677]]
+- [[_COMMUNITY_Community 678|Community 678]]
+- [[_COMMUNITY_Community 679|Community 679]]
+- [[_COMMUNITY_Community 680|Community 680]]
+- [[_COMMUNITY_Community 681|Community 681]]
+- [[_COMMUNITY_Community 682|Community 682]]
+- [[_COMMUNITY_Community 683|Community 683]]
+- [[_COMMUNITY_Community 684|Community 684]]
+- [[_COMMUNITY_Community 685|Community 685]]
+- [[_COMMUNITY_Community 686|Community 686]]
+- [[_COMMUNITY_Community 687|Community 687]]
+- [[_COMMUNITY_Community 688|Community 688]]
+- [[_COMMUNITY_Community 689|Community 689]]
+- [[_COMMUNITY_Community 690|Community 690]]
+- [[_COMMUNITY_Community 691|Community 691]]
+- [[_COMMUNITY_Community 692|Community 692]]
+- [[_COMMUNITY_Community 693|Community 693]]
+- [[_COMMUNITY_Community 694|Community 694]]
+- [[_COMMUNITY_Community 695|Community 695]]
+- [[_COMMUNITY_Community 696|Community 696]]
+- [[_COMMUNITY_Community 697|Community 697]]
+- [[_COMMUNITY_Community 698|Community 698]]
+- [[_COMMUNITY_Community 699|Community 699]]
+- [[_COMMUNITY_Community 700|Community 700]]
+- [[_COMMUNITY_Community 701|Community 701]]
+- [[_COMMUNITY_Community 702|Community 702]]
+- [[_COMMUNITY_Community 703|Community 703]]
+- [[_COMMUNITY_Community 704|Community 704]]
+- [[_COMMUNITY_Community 705|Community 705]]
+- [[_COMMUNITY_Community 706|Community 706]]
+- [[_COMMUNITY_Community 707|Community 707]]
+- [[_COMMUNITY_Community 708|Community 708]]
+- [[_COMMUNITY_Community 709|Community 709]]
+- [[_COMMUNITY_Community 710|Community 710]]
+- [[_COMMUNITY_Community 711|Community 711]]
+- [[_COMMUNITY_Community 712|Community 712]]
+- [[_COMMUNITY_Community 713|Community 713]]
+- [[_COMMUNITY_Community 714|Community 714]]
+- [[_COMMUNITY_Community 715|Community 715]]
+- [[_COMMUNITY_Community 716|Community 716]]
+- [[_COMMUNITY_Community 717|Community 717]]
+- [[_COMMUNITY_Community 718|Community 718]]
+- [[_COMMUNITY_Community 719|Community 719]]
+- [[_COMMUNITY_Community 720|Community 720]]
+- [[_COMMUNITY_Community 721|Community 721]]
+- [[_COMMUNITY_Community 722|Community 722]]
+- [[_COMMUNITY_Community 723|Community 723]]
+- [[_COMMUNITY_Community 724|Community 724]]
+- [[_COMMUNITY_Community 725|Community 725]]
+- [[_COMMUNITY_Community 726|Community 726]]
+- [[_COMMUNITY_Community 727|Community 727]]
+- [[_COMMUNITY_Community 728|Community 728]]
+- [[_COMMUNITY_Community 729|Community 729]]
+- [[_COMMUNITY_Community 730|Community 730]]
+- [[_COMMUNITY_Community 731|Community 731]]
+- [[_COMMUNITY_Community 732|Community 732]]
+- [[_COMMUNITY_Community 733|Community 733]]
+- [[_COMMUNITY_Community 734|Community 734]]
+- [[_COMMUNITY_Community 735|Community 735]]
+- [[_COMMUNITY_Community 736|Community 736]]
+- [[_COMMUNITY_Community 737|Community 737]]
+- [[_COMMUNITY_Community 738|Community 738]]
+- [[_COMMUNITY_Community 739|Community 739]]
+- [[_COMMUNITY_Community 740|Community 740]]
+- [[_COMMUNITY_Community 741|Community 741]]
+- [[_COMMUNITY_Community 742|Community 742]]
+- [[_COMMUNITY_Community 743|Community 743]]
+- [[_COMMUNITY_Community 744|Community 744]]
+- [[_COMMUNITY_Community 745|Community 745]]
+- [[_COMMUNITY_Community 746|Community 746]]
+- [[_COMMUNITY_Community 747|Community 747]]
+- [[_COMMUNITY_Community 748|Community 748]]
+- [[_COMMUNITY_Community 749|Community 749]]
+- [[_COMMUNITY_Community 750|Community 750]]
+- [[_COMMUNITY_Community 751|Community 751]]
+- [[_COMMUNITY_Community 752|Community 752]]
+- [[_COMMUNITY_Community 753|Community 753]]
+- [[_COMMUNITY_Community 754|Community 754]]
+- [[_COMMUNITY_Community 755|Community 755]]
+- [[_COMMUNITY_Community 756|Community 756]]
+- [[_COMMUNITY_Community 757|Community 757]]
+- [[_COMMUNITY_Community 758|Community 758]]
+- [[_COMMUNITY_Community 759|Community 759]]
+- [[_COMMUNITY_Community 760|Community 760]]
+- [[_COMMUNITY_Community 761|Community 761]]
+- [[_COMMUNITY_Community 762|Community 762]]
+- [[_COMMUNITY_Community 763|Community 763]]
+- [[_COMMUNITY_Community 764|Community 764]]
+- [[_COMMUNITY_Community 765|Community 765]]
+- [[_COMMUNITY_Community 766|Community 766]]
+- [[_COMMUNITY_Community 767|Community 767]]
+- [[_COMMUNITY_Community 768|Community 768]]
+- [[_COMMUNITY_Community 769|Community 769]]
+- [[_COMMUNITY_Community 770|Community 770]]
+- [[_COMMUNITY_Community 771|Community 771]]
+- [[_COMMUNITY_Community 772|Community 772]]
+- [[_COMMUNITY_Community 773|Community 773]]
+- [[_COMMUNITY_Community 774|Community 774]]
+- [[_COMMUNITY_Community 775|Community 775]]
+- [[_COMMUNITY_Community 776|Community 776]]
+- [[_COMMUNITY_Community 777|Community 777]]
+- [[_COMMUNITY_Community 778|Community 778]]
+- [[_COMMUNITY_Community 779|Community 779]]
+- [[_COMMUNITY_Community 780|Community 780]]
+- [[_COMMUNITY_Community 781|Community 781]]
+- [[_COMMUNITY_Community 782|Community 782]]
+- [[_COMMUNITY_Community 783|Community 783]]
+- [[_COMMUNITY_Community 784|Community 784]]
+- [[_COMMUNITY_Community 785|Community 785]]
+- [[_COMMUNITY_Community 786|Community 786]]
+- [[_COMMUNITY_Community 787|Community 787]]
+- [[_COMMUNITY_Community 788|Community 788]]
+- [[_COMMUNITY_Community 789|Community 789]]
+- [[_COMMUNITY_Community 790|Community 790]]
+- [[_COMMUNITY_Community 791|Community 791]]
+- [[_COMMUNITY_Community 792|Community 792]]
+- [[_COMMUNITY_Community 793|Community 793]]
+- [[_COMMUNITY_Community 794|Community 794]]
+- [[_COMMUNITY_Community 795|Community 795]]
+- [[_COMMUNITY_Community 796|Community 796]]
+- [[_COMMUNITY_Community 797|Community 797]]
+- [[_COMMUNITY_Community 798|Community 798]]
+- [[_COMMUNITY_Community 799|Community 799]]
+- [[_COMMUNITY_Community 800|Community 800]]
+- [[_COMMUNITY_Community 801|Community 801]]
+- [[_COMMUNITY_Community 802|Community 802]]
+- [[_COMMUNITY_Community 803|Community 803]]
+- [[_COMMUNITY_Community 804|Community 804]]
+- [[_COMMUNITY_Community 805|Community 805]]
+- [[_COMMUNITY_Community 806|Community 806]]
+- [[_COMMUNITY_Community 807|Community 807]]
+- [[_COMMUNITY_Community 808|Community 808]]
+- [[_COMMUNITY_Community 809|Community 809]]
+- [[_COMMUNITY_Community 810|Community 810]]
+- [[_COMMUNITY_Community 811|Community 811]]
+- [[_COMMUNITY_Community 812|Community 812]]
+- [[_COMMUNITY_Community 813|Community 813]]
+- [[_COMMUNITY_Community 814|Community 814]]
+- [[_COMMUNITY_Community 815|Community 815]]
+- [[_COMMUNITY_Community 816|Community 816]]
+- [[_COMMUNITY_Community 817|Community 817]]
+- [[_COMMUNITY_Community 818|Community 818]]
+- [[_COMMUNITY_Community 819|Community 819]]
+- [[_COMMUNITY_Community 820|Community 820]]
+- [[_COMMUNITY_Community 821|Community 821]]
+- [[_COMMUNITY_Community 822|Community 822]]
+- [[_COMMUNITY_Community 823|Community 823]]
+- [[_COMMUNITY_Community 824|Community 824]]
+- [[_COMMUNITY_Community 825|Community 825]]
+- [[_COMMUNITY_Community 826|Community 826]]
+- [[_COMMUNITY_Community 827|Community 827]]
+- [[_COMMUNITY_Community 828|Community 828]]
+- [[_COMMUNITY_Community 829|Community 829]]
+- [[_COMMUNITY_Community 830|Community 830]]
+- [[_COMMUNITY_Community 831|Community 831]]
+- [[_COMMUNITY_Community 832|Community 832]]
+- [[_COMMUNITY_Community 833|Community 833]]
+- [[_COMMUNITY_Community 834|Community 834]]
+- [[_COMMUNITY_Community 835|Community 835]]
+- [[_COMMUNITY_Community 836|Community 836]]
+- [[_COMMUNITY_Community 837|Community 837]]
+- [[_COMMUNITY_Community 838|Community 838]]
+- [[_COMMUNITY_Community 839|Community 839]]
+- [[_COMMUNITY_Community 840|Community 840]]
+- [[_COMMUNITY_Community 841|Community 841]]
+- [[_COMMUNITY_Community 842|Community 842]]
+- [[_COMMUNITY_Community 843|Community 843]]
+- [[_COMMUNITY_Community 844|Community 844]]
+- [[_COMMUNITY_Community 845|Community 845]]
+- [[_COMMUNITY_Community 846|Community 846]]
+- [[_COMMUNITY_Community 847|Community 847]]
+- [[_COMMUNITY_Community 848|Community 848]]
+- [[_COMMUNITY_Community 849|Community 849]]
+- [[_COMMUNITY_Community 850|Community 850]]
+- [[_COMMUNITY_Community 851|Community 851]]
+- [[_COMMUNITY_Community 852|Community 852]]
+- [[_COMMUNITY_Community 853|Community 853]]
+- [[_COMMUNITY_Community 854|Community 854]]
+- [[_COMMUNITY_Community 855|Community 855]]
+- [[_COMMUNITY_Community 856|Community 856]]
+- [[_COMMUNITY_Community 857|Community 857]]
+- [[_COMMUNITY_Community 858|Community 858]]
+- [[_COMMUNITY_Community 859|Community 859]]
+- [[_COMMUNITY_Community 860|Community 860]]
+- [[_COMMUNITY_Community 861|Community 861]]
+- [[_COMMUNITY_Community 862|Community 862]]
+- [[_COMMUNITY_Community 863|Community 863]]
+- [[_COMMUNITY_Community 864|Community 864]]
+- [[_COMMUNITY_Community 865|Community 865]]
+- [[_COMMUNITY_Community 866|Community 866]]
+- [[_COMMUNITY_Community 867|Community 867]]
+- [[_COMMUNITY_Community 868|Community 868]]
+- [[_COMMUNITY_Community 869|Community 869]]
+- [[_COMMUNITY_Community 870|Community 870]]
+- [[_COMMUNITY_Community 871|Community 871]]
+- [[_COMMUNITY_Community 872|Community 872]]
 
 ## God Nodes (most connected - your core abstractions)
-1. `ApiClient` - 220 edges
-2. `Task` - 212 edges
-3. `CancellationToken` - 201 edges
-4. `Guid` - 181 edges
-5. `AggregateRoot` - 51 edges
-6. `IReadOnlyList` - 50 edges
-7. `CancellationToken` - 48 edges
-8. `Task` - 48 edges
-9. `Unit` - 44 edges
-10. `IReadOnlyList` - 42 edges
+1. `ApiClient` - 260 edges
+2. `Task` - 252 edges
+3. `CancellationToken` - 232 edges
+4. `Guid` - 210 edges
+5. `IReadOnlyList` - 62 edges
+6. `AggregateRoot` - 55 edges
+7. `ICommandHandler` - 50 edges
+8. `Unit` - 48 edges
+9. `CancellationToken` - 48 edges
+10. `Task` - 48 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `AuditLogDbContext` --inherits--> `DbContext`  [EXTRACTED]
-  src/AuditLog/IESEnterprise.AuditLog/Infrastructure/Persistence/AuditLogDbContext.cs → src/Platform/IESEnterprise.Platform.Multitenancy/TenantReadOnlySaveChangesInterceptor.cs
-- `SdrNotificationService` --implements--> `ISdrNotificationService`  [EXTRACTED]
-  src/Engagement/IESEnterprise.CampaignManagement/Infrastructure/Services/SdrNotificationService.cs → src/Engagement/IESEnterprise.CampaignManagement/Application/Services/Iworkflowactionservices.cs
-- `CampaignSegment` --inherits--> `AggregateRoot`  [EXTRACTED]
-  src/Engagement/IESEnterprise.CampaignManagement/Domain/Aggregates/CampaignAggregates.cs → src/Platform/IESEnterprise.Platform.SharedKernel/Domain/Primitives/AggregateRoot.cs
-- `SingleSendCampaign` --inherits--> `AggregateRoot`  [EXTRACTED]
-  src/Engagement/IESEnterprise.CampaignManagement/Domain/Aggregates/CampaignAggregates.cs → src/Platform/IESEnterprise.Platform.SharedKernel/Domain/Primitives/AggregateRoot.cs
-- `WorkflowCampaign` --inherits--> `AggregateRoot`  [EXTRACTED]
-  src/Engagement/IESEnterprise.CampaignManagement/Domain/Aggregates/CampaignAggregates.cs → src/Platform/IESEnterprise.Platform.SharedKernel/Domain/Primitives/AggregateRoot.cs
+- `NullSink` --implements--> `IAiCallAuditSink`  [EXTRACTED]
+  tests/IESEnterprise.CustomerRelationship.Tests/OpportunityHealthNarrationFeatureTests.cs → src/Platform/IESEnterprise.Platform.AiFramework/Services/Ai/IAiFeature.cs
+- `FakeSink` --implements--> `IAiCallAuditSink`  [EXTRACTED]
+  tests/IESEnterprise.Platform.Tests/AiUsageCapTests.cs → src/Platform/IESEnterprise.Platform.AiFramework/Services/Ai/IAiFeature.cs
+- `FakeLedger` --implements--> `IAiUsageLedger`  [EXTRACTED]
+  tests/IESEnterprise.Platform.Tests/AiUsageCapTests.cs → src/Platform/IESEnterprise.Platform.AiFramework/Services/Ai/IAiUsageLedger.cs
+- `CreateAiWorkflowDraftHandler` --implements--> `ICommandHandler`  [EXTRACTED]
+  src/AiOrchestration/IESEnterprise.AiOrchestration/Application/Commands/AiOrchestrationCommands.cs → src/Platform/IESEnterprise.Platform.SharedKernel/Domain/Primitives/ICommandHandler.cs
+- `ApproveAiWorkflowRunHandler` --implements--> `ICommandHandler`  [EXTRACTED]
+  src/AiOrchestration/IESEnterprise.AiOrchestration/Application/Commands/AiOrchestrationCommands.cs → src/Platform/IESEnterprise.Platform.SharedKernel/Domain/Primitives/ICommandHandler.cs
 
 ## Import Cycles
 - None detected.
 
-## Communities (608 total, 56 thin omitted)
+## Communities (890 total, 95 thin omitted)
 
 ### Community 0 - "Community 0"
 Cohesion: 0.14
-Nodes (18): SqlServerBusinessUnitRepository, SqlServerDivisionRepository, SqlServerEnterpriseRepository, SqlServerLegalEntityRepository, SqlServerLegalReportingUnitRepository, BusinessUnit, BusinessUnitId, CancellationToken (+10 more)
+Nodes (18): SqlServerBusinessUnitRepository, SqlServerDepartmentRepository, SqlServerDivisionRepository, SqlServerLegalEntityRepository, SqlServerLegalReportingUnitRepository, BusinessUnit, BusinessUnitId, CancellationToken (+10 more)
 
 ### Community 1 - "Community 1"
 Cohesion: 0.05
@@ -634,8 +899,8 @@ Cohesion: 0.11
 Nodes (25): IDiscountScheduleRepository, IPriceBookRepository, IPriceListRepository, IQuoteRepository, ISalesMethodRepository, ISalesPipelineRepository, ISalesTerritoryRepository, CancellationToken (+17 more)
 
 ### Community 3 - "Community 3"
-Cohesion: 0.22
-Nodes (12): AttachmentSummaryResponse, ContactPickerResponse, GetAccountQuery, ListAccountsQuery, ListContactsForPickerQuery, ListOpportunityAttachmentsQuery, GetAccountQueryHandler, ListAccountsQueryHandler (+4 more)
+Cohesion: 0.13
+Nodes (23): AttachmentFileResponse, AttachmentSummaryResponse, ContactPickerResponse, DownloadOpportunityAttachmentQuery, GetAccountQuery, GetLeadFitScoreSuggestionQuery, GetOpportunityStageHistoryQuery, ListAccountsQuery (+15 more)
 
 ### Community 4 - "Community 4"
 Cohesion: 0.05
@@ -651,35 +916,35 @@ Nodes (57): AssignDataAccessPolicyToUserCommand, AssignRoleToUserCommand, Change
 
 ### Community 7 - "Community 7"
 Cohesion: 0.03
-Nodes (50): AccountSegmentDto, ContactSummaryDto, DocumentNumberingConfigDto, LeadSummaryDto, OpportunitySummaryDto, PagedResultDto, SalesMethodDto, SalesTerritoryDto (+42 more)
+Nodes (45): ContactSummaryDto, LeadSummaryDto, OpportunitySummaryDto, PagedWhatsAppTemplatesDto, SalesMethodDto, SalesTerritoryDto, AccountResponse, ActivityDto (+37 more)
 
 ### Community 8 - "Community 8"
 Cohesion: 0.03
 Nodes (61): route:/security/users/{UserId:guid}, AssignRole, BuName, CloseResetPasswordDialog, ConfirmAssignPolicyAsync, ConfirmAssignRoleAsync, ConfirmResetPasswordAsync, DeactivateAsync (+53 more)
 
 ### Community 9 - "Community 9"
-Cohesion: 0.03
-Nodes (57): AttentionRow, FunnelRow, MonthlyOpportunityRow, AttentionRow, FormatAed, FunnelRow, LoadDashboardDataAsync, LoadTileLayoutAsync (+49 more)
+Cohesion: 0.02
+Nodes (91): AttentionRow, CampaignRevenueRow, ChannelMixRow, EngagementTrendRow, FunnelRow, MonthlyOpportunityRow, AiFitBadgeText, ApplyTileMaxColSpanConstraints (+83 more)
 
 ### Community 10 - "Community 10"
 Cohesion: 0.03
-Nodes (40): AdvanceStageRequest, ApproveQuoteRequest, ArchiveCampaignSegmentRequest, AssignOpportunityRequest, DeactivateProductCategoryRequest, DisqualifyLeadRequest, ExitEnrollmentRequest, IssueQuoteRequest (+32 more)
+Nodes (39): ActivateWorkflowCampaignRequest, AdvanceStageRequest, ApproveQuoteRequest, ArchiveCampaignSegmentRequest, AssignOpportunityRequest, DeactivateProductCategoryRequest, DisqualifyLeadRequest, ExitEnrollmentRequest (+31 more)
 
 ### Community 11 - "Community 11"
 Cohesion: 0.04
 Nodes (46): ApplyTabFilter, AssignAsync, CreateAsync, DeactivateAsync, IsCostCenterValid, IsCreateFormValid, LoadAsync, OnCostCenterInput (+38 more)
 
 ### Community 12 - "Community 12"
-Cohesion: 0.09
-Nodes (34): EmailTemplateActionRequest, McpApiClient, AccountResponse, AddQuoteLineRequest, AdvanceStageRequest, AttachmentFileResult, AttachmentSummaryDto, CancellationToken (+26 more)
+Cohesion: 0.07
+Nodes (41): EmailTemplateActionRequest, McpApiClient, AccountResponse, AddQuoteLineRequest, AdvanceStageRequest, AttachmentFileResult, AttachmentSummaryDto, CampaignSegmentDto (+33 more)
 
 ### Community 13 - "Community 13"
-Cohesion: 0.07
-Nodes (41): IAccountRepository, IContactRepository, ILeadRepository, IOpportunityRepository, SqlServerAccountRepository, SqlServerContactRepository, SqlServerLeadRepository, SqlServerOpportunityRepository (+33 more)
+Cohesion: 0.09
+Nodes (30): IOpportunityStageAttachmentRepository, SqlServerAccountRepository, SqlServerContactRepository, SqlServerLeadRepository, SqlServerOpportunityRepository, SqlServerOpportunityStageAttachmentRepository, CancellationToken, IReadOnlyList (+22 more)
 
 ### Community 14 - "Community 14"
-Cohesion: 0.12
-Nodes (28): ActivateDivisionHandler, AssignDepartmentToBusinessUnitHandler, CreateBusinessUnitHandler, CreateDepartmentHandler, CreateDivisionHandler, CreateEnterpriseHandler, CreateLegalEntityHandler, CreateLegalReportingUnitHandler (+20 more)
+Cohesion: 0.11
+Nodes (30): ActivateDivisionHandler, AssignDepartmentToBusinessUnitHandler, CreateBusinessUnitHandler, CreateDepartmentHandler, CreateDivisionHandler, CreateEnterpriseHandler, CreateLegalEntityHandler, CreateLegalReportingUnitHandler (+22 more)
 
 ### Community 15 - "Community 15"
 Cohesion: 0.12
@@ -691,31 +956,31 @@ Nodes (20): IChartOfAccountsRepository, IPrimaryLedgerRepository, SqlServerChart
 
 ### Community 17 - "Community 17"
 Cohesion: 0.05
-Nodes (66): ActivateWorkflowCampaignCommand, AddSegmentMembersCommand, ArchiveEmailTemplateCommand, CancelSingleSendCampaignCommand, CompleteSingleSendCampaignCommand, CompleteWorkflowCampaignCommand, CreateEmailTemplateCommand, DeleteSingleSendCampaignCommand (+58 more)
+Nodes (72): ActivateWorkflowCampaignCommand, AddSegmentMembersCommand, ArchiveEmailTemplateCommand, CancelSingleSendCampaignCommand, CompleteSingleSendCampaignCommand, CompleteWorkflowCampaignCommand, CreateEmailTemplateCommand, DeleteSingleSendCampaignCommand (+64 more)
 
 ### Community 18 - "Community 18"
 Cohesion: 0.05
 Nodes (36): CreateLeAsync, CreateLruAsync, LoadAsync, LruFormValid, OnInitializedAsync, OpenCreateLePanel, OpenCreateLruPanel, UpdateTrnHint (+28 more)
 
 ### Community 19 - "Community 19"
-Cohesion: 0.21
-Nodes (5): BulkImportResultDto, HttpRequestMessage, T, TCommand, TResult
+Cohesion: 0.23
+Nodes (6): BulkImportResultDto, HttpRequestMessage, HttpResponseMessage, T, TCommand, TResult
 
 ### Community 20 - "Community 20"
 Cohesion: 0.15
 Nodes (18): IApplicationRoleRepository, IDataAccessPolicyRepository, IUserRepository, SqlServerApplicationRoleRepository, SqlServerDataAccessPolicyRepository, SqlServerUserRepository, ApplicationRole, ApplicationRoleId (+10 more)
 
 ### Community 21 - "Community 21"
-Cohesion: 0.05
-Nodes (25): AuditLogDbContextModelSnapshot, IESEnterprise.AuditLog.Infrastructure.Persistence.Migrations, CrmDbContextModelSnapshot, IESEnterprise.CustomerRelationship.Infrastructure.Persistence.Migrations, EnterpriseDbContextModelSnapshot, IESEnterprise.EnterpriseStructure.Infrastructure.Persistence.Migrations, IESEnterprise.FinancialLedger.Infrastructure.Persistence.Migrations, LedgerDbContextModelSnapshot (+17 more)
+Cohesion: 0.40
+Nodes (3): AuditLogDbContextModelSnapshot, IESEnterprise.AuditLog.Infrastructure.Persistence.Migrations, ModelBuilder
 
 ### Community 22 - "Community 22"
-Cohesion: 0.13
-Nodes (11): User, HashedCredential, ApplicationRoleId, DataAccessPolicyId, Guid, List, TenantId, UserDataAccessPolicy (+3 more)
+Cohesion: 0.04
+Nodes (54): KpiTile, RadzenGridLines, BuildKpis, BuildRequest, ExportAsync, FormatCell, IsAccountLookup, KpiTile (+46 more)
 
 ### Community 23 - "Community 23"
-Cohesion: 0.04
-Nodes (28): AddDiscountScheduleTierRequest, AddPriceBookEntryRequest, AddPriceRuleConditionRequest, CloneQuoteRequest, CreateAccountApiRequest, CreateApplicationRoleRequest, CreateCampaignSegmentRequest, CreateContactApiRequest (+20 more)
+Cohesion: 0.02
+Nodes (41): ActivateDivisionRequest, AddAccountSegmentRequest, AddDiscountScheduleTierRequest, AddPriceBookEntryRequest, AiCallAuditRequest, AiStatusDto, CreateAccountApiRequest, CreateApplicationRoleRequest (+33 more)
 
 ### Community 24 - "Community 24"
 Cohesion: 0.06
@@ -726,7 +991,7 @@ Cohesion: 0.05
 Nodes (46): DbContextOptions, FixedSchemaResolver, RuntimeTenantContext, SqlMigrationRunner, SqlMigrationRunnerFactory, Failed(), IMigrationRunner, IMigrationRunnerFactory (+38 more)
 
 ### Community 26 - "Community 26"
-Cohesion: 0.14
+Cohesion: 0.17
 Nodes (15): EnrollmentStepAdvanced, MarketingDbContext, FixedSchemaResolver, FixedTenantContext, WorkflowStepExecutor, CancellationToken, ConsumeContext, DomainEventEnvelope (+7 more)
 
 ### Community 27 - "Community 27"
@@ -738,28 +1003,28 @@ Cohesion: 0.06
 Nodes (30): route:/security/users, ChangePage, ClearFilters, LoadAsync, OnFilterChanged, OnInitializedAsync, StatusOption, ApiClient (+22 more)
 
 ### Community 29 - "Community 29"
-Cohesion: 0.06
-Nodes (22): ActivateDivisionRequest, ActivateWorkflowCampaignRequest, AddBundleToQuoteRequest, AddProductTagRequest, AddQuoteLineRequest, AddSegmentMembersRequest, AddWorkflowStepRequest, AddWorkflowTransitionRequest (+14 more)
+Cohesion: 0.05
+Nodes (25): AddBundleToQuoteRequest, AddProductTagRequest, AddQuoteLineRequest, AddSegmentMembersRequest, AddWorkflowStepRequest, AddWorkflowTransitionRequest, AdvanceEnrollmentStepRequest, AssignRepresentativeRequest (+17 more)
 
 ### Community 30 - "Community 30"
 Cohesion: 0.03
-Nodes (61): ConvertLead, CreateLead, DisqualifyLead, LeadItem, LoadAccountsAsync, LoadAsync, LoadContactsAsync, OnAfterRenderAsync (+53 more)
+Nodes (63): AskAiAboutLead, ConvertLead, CreateLead, DisqualifyLead, LeadItem, LoadAccountsAsync, LoadAsync, LoadContactsAsync (+55 more)
 
 ### Community 31 - "Community 31"
 Cohesion: 0.05
-Nodes (41): DialogService, Radzen.NotificationService, RejectionReasonDialog, route:/tenants/{TenantId:guid}, CreateAdminUserDialog, DialogService, IESEnterprise.OpsPortal.Services.OpsApiClient, IMediator (+33 more)
+Nodes (42): DialogService, Radzen.NotificationService, RejectionReasonDialog, route:/tenants/{TenantId:guid}, CreateAdminUserDialog, DialogService, IESEnterprise.OpsPortal.Services.OpsApiClient, IMediator (+34 more)
 
 ### Community 32 - "Community 32"
-Cohesion: 0.05
-Nodes (67): ActivateProductCommand, AddBundleToQuoteCommand, AddDiscountScheduleTierCommand, AddPriceBookEntryCommand, AddPriceRuleConditionCommand, AddQuoteLineCommand, ApproveQuoteCommand, AssignRepresentativeCommand (+59 more)
+Cohesion: 0.04
+Nodes (76): ActivateProductCommand, AddBundleToQuoteCommand, AddDiscountScheduleTierCommand, AddPriceBookEntryCommand, AddPriceRuleConditionCommand, AddQuoteLineCommand, ApproveQuoteCommand, AssignRepresentativeCommand (+68 more)
 
 ### Community 33 - "Community 33"
 Cohesion: 0.05
 Nodes (37): AdvanceStage, CloseAdvance, FileSizeDisplay, FileTypeIcon, LoadAsync, LoadAttachmentsForGate, MarkLost, MarkWon (+29 more)
 
 ### Community 34 - "Community 34"
-Cohesion: 0.05
-Nodes (41): BuItem, ChildContent, IESEnterprise.Web.Auth.ActiveBusinessUnitAccessor, BuItem, OnBusinessUnitChanged, OnInitializedAsync, OnProfileMenuItemClick, ToggleAll (+33 more)
+Cohesion: 0.03
+Nodes (61): BuItem, ChildContent, IESEnterprise.Web.Auth.ActiveBusinessUnitAccessor, IESEnterprise.Web.Services.Ai.AiToolRegistry, BuItem, Dispose, HandleGlobalAssistantOpenRequest, LoadPendingWhatsAppUnmatchedCountAsync (+53 more)
 
 ### Community 35 - "Community 35"
 Cohesion: 0.06
@@ -786,20 +1051,20 @@ Cohesion: 0.07
 Nodes (26): IESEnterprise.OpsPortal.Services.OpsApiClient, route:/tenants, Columns, IESEnterprise.OpsPortal.Services.OpsApiClient, NavigationManager, NotificationService, PageTitle, RadzenBadge (+18 more)
 
 ### Community 41 - "Community 41"
-Cohesion: 0.08
-Nodes (33): IProductBundleComponentRepository, IProductBundleLookupRepository, IProductBundleRepository, IProductCategoryRepository, IProductCostRepository, IProductFamilyRepository, IProductRepository, IProductTagRepository (+25 more)
+Cohesion: 0.11
+Nodes (24): IProductBundleComponentRepository, IProductBundleLookupRepository, IProductBundleRepository, IProductCategoryRepository, IProductRepository, IProductTagRepository, ITagRepository, CancellationToken (+16 more)
 
 ### Community 42 - "Community 42"
 Cohesion: 0.04
-Nodes (44): CampaignPickerItem, CloseRecordPanel, LoadAsync, LoadCampaignsAsync, LoadContactsAsync, LoadResponsesAsync, OnInitializedAsync, OnRecordCampaignChanged (+36 more)
+Nodes (46): CampaignPickerItem, CloseRecordPanel, LoadAsync, LoadCampaignsAsync, LoadContactsAsync, LoadResponsesAsync, OnInitializedAsync, OnRecordCampaignChanged (+38 more)
 
 ### Community 43 - "Community 43"
 Cohesion: 0.08
 Nodes (23): AddContact, ConfirmDeactivate, LoadAsync, OnInitializedAsync, SaveEdit, route:/crm/accounts/{AccountId:guid}, Columns, ICurrentUserContext (+15 more)
 
 ### Community 44 - "Community 44"
-Cohesion: 0.09
-Nodes (36): GetCampaignSendStatusQuery, GetEmailTemplateQuery, GetSegmentMembersQuery, GetSingleSendCampaignQuery, GetWorkflowCampaignQuery, GetCampaignSendStatusHandler, GetEmailTemplateHandler, GetSegmentMembersHandler (+28 more)
+Cohesion: 0.06
+Nodes (48): FindWhatsAppMatchCandidatesQuery, GetCampaignSendStatusQuery, GetEmailTemplateQuery, GetSegmentMembersQuery, GetSingleSendCampaignQuery, GetWorkflowCampaignQuery, GetCampaignSendStatusHandler, GetEmailTemplateHandler (+40 more)
 
 ### Community 45 - "Community 45"
 Cohesion: 0.07
@@ -826,12 +1091,12 @@ Cohesion: 0.08
 Nodes (24): BulkImportAccountsDialog, ApplyFilter, CreateAccount, LoadAsync, OnInitializedAsync, OnParametersSetAsync, OnSearch, route:/crm/accounts (+16 more)
 
 ### Community 51 - "Community 51"
-Cohesion: 0.11
-Nodes (25): SqlServerProductBundleLookupRepository, SqlServerProductBundleRepository, SqlServerProductCategoryRepository, SqlServerProductFamilyRepository, SqlServerProductRepository, SqlServerProductTagRepository, SqlServerTagRepository, CancellationToken (+17 more)
+Cohesion: 0.12
+Nodes (22): SqlServerProductBundleLookupRepository, SqlServerProductBundleRepository, SqlServerProductCategoryRepository, SqlServerProductRepository, SqlServerProductTagRepository, SqlServerTagRepository, CancellationToken, Guid (+14 more)
 
 ### Community 52 - "Community 52"
-Cohesion: 0.14
-Nodes (23): AdvanceOpportunityStageCommand, AssignOpportunityCommand, AdvanceOpportunityStageHandler, AssignOpportunityHandler, DeactivateAccountHandler, MarkOpportunityLostHandler, MarkOpportunityWonHandler, UpdateAccountHandler (+15 more)
+Cohesion: 0.12
+Nodes (23): AdvanceOpportunityStageCommand, AssignOpportunityCommand, BulkImportAccountsCommand, AdvanceOpportunityStageHandler, AssignOpportunityHandler, BulkImportAccountsHandler, DeactivateAccountHandler, MarkOpportunityLostHandler (+15 more)
 
 ### Community 53 - "Community 53"
 Cohesion: 0.18
@@ -854,12 +1119,12 @@ Cohesion: 0.09
 Nodes (21): route:/security/policies, LoadAsync, OnInitializedAsync, ApiClient, Columns, DataAccessPolicyDto, ICurrentUserContext, IESEnterprise.Web.Auth (+13 more)
 
 ### Community 58 - "Community 58"
-Cohesion: 0.09
-Nodes (21): route:/security/roles, LoadAsync, OnInitializedAsync, ApiClient, ApplicationRoleDto, Columns, ICurrentUserContext, IESEnterprise.Web.Auth (+13 more)
+Cohesion: 0.08
+Nodes (24): RoleRow, route:/security/roles, LoadAsync, OnInitializedAsync, OnRowClick, RoleRow, ApiClient, ApplicationRoleDto (+16 more)
 
 ### Community 59 - "Community 59"
-Cohesion: 0.07
-Nodes (26): LoadSegmentsAsync, LoadTemplatesAsync, OnAbTestToggled, OnInitializedAsync, OnSegmentChangedAsync, SaveAsync, RadzenFieldset, RadzenNumeric (+18 more)
+Cohesion: 0.06
+Nodes (32): LoadSegmentsAsync, LoadTemplatesAsync, OnAbTestToggled, OnChannelChanged, OnInitializedAsync, OnSegmentChangedAsync, SaveAsync, RadzenFieldset (+24 more)
 
 ### Community 60 - "Community 60"
 Cohesion: 0.10
@@ -867,7 +1132,7 @@ Nodes (14): HybridTenantConnectionResolver, ITenantConnectionResolver, SiloTenan
 
 ### Community 61 - "Community 61"
 Cohesion: 0.06
-Nodes (27): CampaignEnrollment, CampaignResponse, CampaignSegment, CampaignSendAttempt, WorkflowCampaign, CampaignBudget, Email, EmailVariant (+19 more)
+Nodes (29): CampaignEnrollment, CampaignResponse, CampaignSegment, WhatsAppTemplateVariant, WorkflowCampaign, CampaignBudget, CampaignChannel, Email (+21 more)
 
 ### Community 62 - "Community 62"
 Cohesion: 0.20
@@ -875,7 +1140,7 @@ Nodes (6): Assembly, CleanArchitectureTests, TestResult, Fact, string, Type
 
 ### Community 63 - "Community 63"
 Cohesion: 0.06
-Nodes (33): CloseEdit, LoadAsync, OnInitializedAsync, OnTenantLoadAsync, OpenEdit, SaveEdit, SaveEditAsync, IESEnterprise.CustomerRelationship.Application.Commands (+25 more)
+Nodes (34): CloseEdit, LoadAsync, OnInitializedAsync, OnTenantLoadAsync, OpenEdit, SaveEdit, SaveEditAsync, IESEnterprise.CustomerRelationship.Application.Commands (+26 more)
 
 ### Community 64 - "Community 64"
 Cohesion: 0.10
@@ -890,32 +1155,32 @@ Cohesion: 0.13
 Nodes (19): ASPIRE_DASHBOARD_MCP_ENDPOINT_URL, ASPIRE_DASHBOARD_OTLP_ENDPOINT_URL, ASPIRE_RESOURCE_SERVICE_ENDPOINT_URL, DOTNET_ENVIRONMENT, ASPNETCORE_ENVIRONMENT, applicationUrl, commandName, dotnetRunMessages (+11 more)
 
 ### Community 67 - "Community 67"
-Cohesion: 0.10
-Nodes (16): ICurrentUser, IHttpContextAccessor, ICurrentUser, IPermissionService, HttpContextCurrentUser, SqlServerPermissionService, CancellationToken, Guid (+8 more)
+Cohesion: 0.09
+Nodes (17): ICurrentUser, IHttpContextAccessor, IPermissionService, ICurrentUser, IPermissionService, HttpContextCurrentUser, SqlServerPermissionService, CancellationToken (+9 more)
 
 ### Community 68 - "Community 68"
-Cohesion: 0.10
+Cohesion: 0.09
 Nodes (14): ICurrentUserContext, ICurrentUserContext, BlazorCurrentUserContext, AuthenticationStateProvider, ClaimsPrincipal, string, Task, BlazorCurrentUserContext (+6 more)
 
 ### Community 69 - "Community 69"
-Cohesion: 0.05
-Nodes (39): BuiltStep, BuiltTransition, ActionDataHint, ActionDataLabel, ActionDataPlaceholder, ActivateAsync, AddStepAsync, AddTransitionAsync (+31 more)
+Cohesion: 0.04
+Nodes (45): BuiltStep, BuiltTransition, ActionDataHint, ActionDataLabel, ActionDataPlaceholder, ActionTypeDescription, ActivateAsync, AddStepAsync (+37 more)
 
 ### Community 70 - "Community 70"
-Cohesion: 0.11
-Nodes (18): MassTransit.RabbitMQ (8.4.1), Microsoft.AspNetCore.OpenApi (10.0.10), OpenIddict.Server (7.6.0), OpenIddict.Server.AspNetCore (7.6.0), OpenIddict.Validation.AspNetCore (7.6.0), net10.0, MassTransit (8.4.1), MassTransit.EntityFrameworkCore (8.4.1) (+10 more)
+Cohesion: 0.07
+Nodes (26): MassTransit.RabbitMQ (8.4.1), Microsoft.AspNetCore.OpenApi (10.0.10), Microsoft.Extensions.Caching.StackExchangeRedis (10.0.0), OpenIddict.Server (7.6.0), OpenIddict.Server.AspNetCore (7.6.0), OpenIddict.Validation.AspNetCore (7.6.0), net10.0, MassTransit (8.4.1) (+18 more)
 
 ### Community 71 - "Community 71"
 Cohesion: 0.11
-Nodes (17): Aspire.Microsoft.Data.SqlClient (13.2.4), Aspire.StackExchange.Redis (13.3.0), OpenIddict.Client.AspNetCore (7.5.0), net10.0, FluentValidation (12.1.1), FluentValidation.DependencyInjectionExtensions (12.1.1), MassTransit (8.4.1), MassTransit.EntityFrameworkCore (8.4.1) (+9 more)
+Nodes (18): Aspire.Microsoft.Data.SqlClient (13.4.6), Aspire.StackExchange.Redis (13.4.6), OpenIddict.Client.AspNetCore (7.6.0), net10.0, FluentValidation (12.1.1), FluentValidation.DependencyInjectionExtensions (12.1.1), MassTransit (8.4.1), MassTransit.EntityFrameworkCore (8.4.1) (+10 more)
 
 ### Community 72 - "Community 72"
-Cohesion: 0.17
+Cohesion: 0.16
 Nodes (10): Opportunity, CloseReason, AccountId, ContactId, DateTimeOffset, Guid, LeadId, OpportunityId (+2 more)
 
 ### Community 73 - "Community 73"
-Cohesion: 0.11
-Nodes (19): CampaignOutboxMessage, CampaignEnrollmentConfiguration, CampaignOutboxMessageConfiguration, CampaignResponseConfiguration, CampaignSegmentConfiguration, CampaignSendAttemptConfiguration, EmailTemplateConfiguration, SdrNotificationConfiguration (+11 more)
+Cohesion: 0.09
+Nodes (23): CampaignOutboxMessage, CampaignSendEvent, CampaignEnrollmentConfiguration, CampaignOutboxMessageConfiguration, CampaignResponseConfiguration, CampaignSegmentConfiguration, CampaignSendAttemptConfiguration, CampaignSendEventConfiguration (+15 more)
 
 ### Community 74 - "Community 74"
 Cohesion: 0.11
@@ -926,24 +1191,24 @@ Cohesion: 0.13
 Nodes (16): ApplicationRoleConfiguration, DataAccessPolicyConfiguration, SecurityValueConverters, UserConfiguration, UserDataAccessPolicyConfiguration, UserPreferencesRowConfiguration, UserRoleAssignmentConfiguration, ApplicationRole (+8 more)
 
 ### Community 76 - "Community 76"
-Cohesion: 0.22
-Nodes (16): Exception, ApplicationRoleNotFoundDomainException, ApplicationRoleNotFoundException, CannotDeactivateSelfDomainException, DataAccessPolicyAlreadyAssignedDomainException, DataAccessPolicyNotFoundDomainException, InsufficientPermissionException, InvalidPasswordDomainException (+8 more)
+Cohesion: 0.12
+Nodes (15): ApplicationRoleNotFoundDomainException, ApplicationRoleNotFoundException, CannotDeactivateSelfDomainException, DataAccessPolicyAlreadyAssignedDomainException, DataAccessPolicyNotFoundDomainException, InsufficientPermissionException, InvalidPasswordDomainException, RoleAlreadyAssignedDomainException (+7 more)
 
 ### Community 77 - "Community 77"
 Cohesion: 0.16
 Nodes (10): Department, DepartmentAssignment, CostCenterCode, DepartmentScopeType, BusinessUnitId, DepartmentAssignmentId, DepartmentId, EnterpriseId (+2 more)
 
 ### Community 78 - "Community 78"
-Cohesion: 0.07
-Nodes (19): AuditEntry, ProductFamily, ProductTag, Tag, UnitOfMeasure, AggregateRoot, AuditEntryId, Guid (+11 more)
+Cohesion: 0.04
+Nodes (34): AuditEntry, Division, Enterprise, LegalEntity, LegalReportingUnit, ProductCategory, ProductFamily, ProductTag (+26 more)
 
 ### Community 79 - "Community 79"
-Cohesion: 0.12
-Nodes (15): BusinessUnitAlreadyExistsDomainException, BusinessUnitNotFoundException, DepartmentAlreadyAssignedToBusinessUnitDomainException, DepartmentNotFoundException, DepartmentScopeViolationDomainException, DivisionAlreadyActiveDomainException, DivisionAlreadyInactiveDomainException, DivisionCircularReferenceDomainException (+7 more)
+Cohesion: 0.22
+Nodes (16): Exception, BusinessUnitAlreadyExistsDomainException, BusinessUnitNotFoundException, DepartmentAlreadyAssignedToBusinessUnitDomainException, DepartmentNotFoundException, DepartmentScopeViolationDomainException, DivisionAlreadyActiveDomainException, DivisionAlreadyInactiveDomainException (+8 more)
 
 ### Community 80 - "Community 80"
 Cohesion: 0.06
-Nodes (32): ActionBadgeStyle, ActionTypeIcon, ActivateAsync, ConditionBadge, LoadAsync, OnInitializedAsync, ResolveStepLabel, ResolveStepOrder (+24 more)
+Nodes (33): ActionBadgeStyle, ActionTypeIcon, ActivateAsync, ConditionBadge, LoadAsync, OnInitializedAsync, ResolveStepLabel, ResolveStepOrder (+25 more)
 
 ### Community 81 - "Community 81"
 Cohesion: 0.13
@@ -971,15 +1236,15 @@ Nodes (9): Quote, QuoteApprovalAudit, QuoteLine, QuoteLineGroup, DateOnly, Guid,
 
 ### Community 87 - "Community 87"
 Cohesion: 0.20
-Nodes (7): DbContext, CrmDbContext, EnterpriseStructureDbContext, ModelBuilder, string, ModelBuilder, DbContext
+Nodes (6): DbContext, CrmDbContext, EnterpriseStructureDbContext, ModelBuilder, string, ModelBuilder
 
 ### Community 88 - "Community 88"
-Cohesion: 0.19
-Nodes (8): StepTransition, WorkflowStep, Entity, ConditionType, StepActionType, StepId, TransitionId, TId
+Cohesion: 0.06
+Nodes (26): SalesRepresentative, SalesTerritory, CampaignOutboxMessageId, CampaignOutboxMessage, New(), New(), SdrNotificationRead, StepTransition (+18 more)
 
 ### Community 89 - "Community 89"
 Cohesion: 0.23
-Nodes (14): FluentAssertions (8.9.0), NetArchTest.Rules (1.3.2), NSubstitute (5.3.0), net10.0, coverlet.collector (10.0.0), Microsoft.Build.Tasks.Core (18.4.0), Microsoft.NET.Test.Sdk (18.4.0), OpenIddict.AspNetCore (7.5.0) (+6 more)
+Nodes (14): FluentAssertions (8.9.0), NetArchTest.Rules (1.3.2), NSubstitute (5.3.0), net10.0, coverlet.collector (10.0.0), Microsoft.Build.Tasks.Core (18.8.2), Microsoft.NET.Test.Sdk (18.8.1), OpenIddict.AspNetCore (7.6.0) (+6 more)
 
 ### Community 90 - "Community 90"
 Cohesion: 0.15
@@ -990,28 +1255,28 @@ Cohesion: 0.15
 Nodes (8): AccountType, Account, Industry, AccountId, EmailAddress, Guid, PhoneNumber, TenantId
 
 ### Community 92 - "Community 92"
-Cohesion: 0.19
-Nodes (8): SalesRepresentative, SalesTerritory, Guid, List, SalesRepresentativeId, SalesTerritoryId, TenantId, TerritoryType
+Cohesion: 0.09
+Nodes (28): ActivityType, Activity, New(), WhatsAppWebhookEndpoints, HttpRequest, ActivityId, DateTimeOffset, Guid (+20 more)
 
 ### Community 93 - "Community 93"
-Cohesion: 0.17
-Nodes (14): AccountConfiguration, ContactConfiguration, CrmOutboxMessageConfiguration, LeadConfiguration, OpportunityConfiguration, OpportunityStageAttachmentConfiguration, CrmOutboxMessage, IEntityTypeConfiguration (+6 more)
+Cohesion: 0.16
+Nodes (13): AccountConfiguration, ContactConfiguration, CrmOutboxMessageConfiguration, LeadConfiguration, OpportunityConfiguration, OpportunityStageAttachmentConfiguration, CrmOutboxMessage, Account (+5 more)
 
 ### Community 94 - "Community 94"
 Cohesion: 0.11
 Nodes (14): BrandPanel, LoginCss, OpenIddictSeeder, TenantQuotaContext, IHostedService, DevTenantSeeder, PlatformOperatorSeeder, CancellationToken (+6 more)
 
 ### Community 95 - "Community 95"
-Cohesion: 0.13
-Nodes (14): Microsoft.Extensions.Http.Resilience (10.8.0), Microsoft.Extensions.ServiceDiscovery (10.8.0), OpenTelemetry.Exporter.OpenTelemetryProtocol (1.17.0), OpenTelemetry.Extensions.Hosting (1.17.0), OpenTelemetry.Instrumentation.AspNetCore (1.17.0), OpenTelemetry.Instrumentation.Http (1.17.0), OpenTelemetry.Instrumentation.Runtime (1.17.0), net10.0 (+6 more)
+Cohesion: 0.12
+Nodes (15): Microsoft.Extensions.Http.Resilience (10.8.0), Microsoft.Extensions.ServiceDiscovery (10.8.0), OpenTelemetry.Exporter.OpenTelemetryProtocol (1.17.0), OpenTelemetry.Extensions.Hosting (1.17.0), OpenTelemetry.Instrumentation.AspNetCore (1.17.0), OpenTelemetry.Instrumentation.Http (1.17.0), OpenTelemetry.Instrumentation.Runtime (1.17.0), net10.0 (+7 more)
 
 ### Community 96 - "Community 96"
 Cohesion: 0.12
 Nodes (16): NavMenu, CascadingValue, ICurrentUserContext, OnInitializedAsync, LayoutComponentBase, NavigationManager, RadzenBody, RadzenButton (+8 more)
 
 ### Community 97 - "Community 97"
-Cohesion: 0.17
-Nodes (7): PageModel, LoginPageModel, WorkspaceModel, Regex, HashSet, IActionResult, IActionResult
+Cohesion: 0.10
+Nodes (13): ActivityItem, DashboardModel, KpiCard, OrderItem, TrafficSource, PageModel, LoginPageModel, WorkspaceModel (+5 more)
 
 ### Community 98 - "Community 98"
 Cohesion: 0.13
@@ -1026,8 +1291,8 @@ Cohesion: 0.17
 Nodes (10): ApplicationRole, UserRoleAssignment, ApplicationRoleId, DataAccessPolicyId, Guid, IEnumerable, List, TenantId (+2 more)
 
 ### Community 101 - "Community 101"
-Cohesion: 0.13
-Nodes (9): CrmDbContext, TenantSchemaResolver, ITenantSchemaResolver, CrmDbContextFactory, FixedSchemaResolver, DesignTimeTenantContext, FixedSchemaResolver, MarketingDbContextFactory (+1 more)
+Cohesion: 0.07
+Nodes (20): FakeTenantContext, TenantSchemaResolver, ITenantContext, ITenantSchemaResolver, FixedSchemaResolverForSendWorker, FixedTenantContextForSendWorker, FixedSchemaResolver, DesignTimeTenantContext (+12 more)
 
 ### Community 102 - "Community 102"
 Cohesion: 0.15
@@ -1042,12 +1307,12 @@ Cohesion: 0.15
 Nodes (12): AllowedHosts, ClientId, ClientSecret, Issuer, ConnectionStrings, Platform, Logging, LogLevel (+4 more)
 
 ### Community 105 - "Community 105"
-Cohesion: 0.15
-Nodes (12): net10.0, FluentValidation (12.1.1), MassTransit (8.4.1), MassTransit.EntityFrameworkCore (8.4.1), MediatR (14.1.0), Microsoft.EntityFrameworkCore.Design (10.0.10), Microsoft.EntityFrameworkCore.SqlServer (10.0.10), Microsoft.EntityFrameworkCore.Tools (10.0.10) (+4 more)
+Cohesion: 0.08
+Nodes (24): net10.0, FluentValidation (12.1.1), MassTransit (8.4.1), MassTransit.EntityFrameworkCore (8.4.1), MediatR (14.1.0), Microsoft.EntityFrameworkCore.Design (10.0.10), Microsoft.EntityFrameworkCore.SqlServer (10.0.10), Microsoft.EntityFrameworkCore.Tools (10.0.10) (+16 more)
 
 ### Community 106 - "Community 106"
-Cohesion: 0.14
-Nodes (13): net10.0, FluentValidation (12.1.1), FluentValidation.DependencyInjectionExtensions (12.1.1), MassTransit (8.4.1), MediatR (14.1.0), Microsoft.Build.Tasks.Core (18.8.2), Microsoft.EntityFrameworkCore.Design (10.0.10), Microsoft.EntityFrameworkCore.SqlServer (10.0.10) (+5 more)
+Cohesion: 0.13
+Nodes (14): net10.0, FluentValidation (12.1.1), FluentValidation.DependencyInjectionExtensions (12.1.1), MassTransit (8.4.1), MediatR (14.1.0), Microsoft.Build.Tasks.Core (18.8.2), Microsoft.EntityFrameworkCore.Design (10.0.10), Microsoft.EntityFrameworkCore.SqlServer (10.0.10) (+6 more)
 
 ### Community 107 - "Community 107"
 Cohesion: 0.15
@@ -1066,24 +1331,24 @@ Cohesion: 0.24
 Nodes (6): AccountSegment, ChartOfAccounts, SegmentLabel, ChartOfAccountsId, List, TenantId
 
 ### Community 111 - "Community 111"
-Cohesion: 0.14
-Nodes (9): Lead, LeadPriority, LeadPurchaseLikelihood, LeadSource, AccountId, ContactId, Guid, LeadId (+1 more)
+Cohesion: 0.13
+Nodes (10): Lead, LeadPriority, LeadPurchaseLikelihood, LeadSource, AccountId, ContactId, Guid, LeadId (+2 more)
 
 ### Community 112 - "Community 112"
-Cohesion: 0.11
-Nodes (11): EnterpriseStructureDbContext, IDesignTimeDbContextFactory, LedgerDbContext, AuditLogDbContextFactory, FixedSchemaResolver, EnterpriseStructureDbContextFactory, FixedSchemaResolver, LedgerDbContextFactory (+3 more)
+Cohesion: 0.08
+Nodes (16): ActivityLogDbContext, EnterpriseStructureDbContext, IDesignTimeDbContextFactory, LedgerDbContext, ActivityLogDbContextFactory, AiOrchestrationDbContextFactory, FixedSchemaResolver, AuditLogDbContextFactory (+8 more)
 
 ### Community 113 - "Community 113"
 Cohesion: 0.20
 Nodes (6): EntityTrackedEventArgs, PlatformDbContext, PropertyInfo, CancellationToken, ModelBuilder, Task
 
 ### Community 114 - "Community 114"
-Cohesion: 0.15
-Nodes (14): BackgroundService, IBus, CampaignOutboxPublisher, FixedSchemaResolverForWorker, FixedTenantContextForWorker, CancellationToken, Guid, IBus (+6 more)
+Cohesion: 0.16
+Nodes (13): IBus, CampaignOutboxPublisher, FixedSchemaResolverForWorker, FixedTenantContextForWorker, CancellationToken, Guid, IBus, ILoggerFactory (+5 more)
 
 ### Community 115 - "Community 115"
-Cohesion: 0.16
-Nodes (12): ISecurityQueryContext, ITenantContext, DesignTimeTenantContext, FixedSchemaResolver, PasswordResetTokenConfiguration, SecurityDbContext, SecurityDbContextFactory, EntityTypeBuilder (+4 more)
+Cohesion: 0.17
+Nodes (11): ISecurityQueryContext, DesignTimeTenantContext, FixedSchemaResolver, PasswordResetTokenConfiguration, SecurityDbContext, SecurityDbContextFactory, EntityTypeBuilder, ITenantContext (+3 more)
 
 ### Community 116 - "Community 116"
 Cohesion: 0.19
@@ -1091,43 +1356,43 @@ Nodes (10): HashSet, HttpContext, TenantResolutionMiddleware, RequestDelegate, H
 
 ### Community 117 - "Community 117"
 Cohesion: 0.17
-Nodes (11): net10.0, coverlet.collector (10.0.1), Microsoft.Build.Tasks.Core (18.8.2), Microsoft.NET.Test.Sdk (18.8.1), OpenIddict.AspNetCore (7.5.0), OpenIddict.EntityFrameworkCore (7.6.0), OpenIddict.EntityFrameworkCore.Models (7.6.0), System.Security.Cryptography.Xml (10.0.10) (+3 more)
+Nodes (11): net10.0, coverlet.collector (10.0.1), Microsoft.Build.Tasks.Core (18.8.2), Microsoft.NET.Test.Sdk (18.8.1), OpenIddict.AspNetCore (7.5.0), OpenIddict.EntityFrameworkCore (7.6.0), OpenIddict.EntityFrameworkCore.Models (7.6.0), System.Security.Cryptography.Xml (11.0.0) (+3 more)
 
 ### Community 118 - "Community 118"
 Cohesion: 0.17
-Nodes (11): net10.0, coverlet.collector (10.0.1), Microsoft.Build.Tasks.Core (18.8.2), Microsoft.NET.Test.Sdk (18.8.1), OpenIddict.AspNetCore (7.5.0), OpenIddict.EntityFrameworkCore (7.6.0), OpenIddict.EntityFrameworkCore.Models (7.6.0), System.Security.Cryptography.Xml (10.0.10) (+3 more)
+Nodes (11): net10.0, coverlet.collector (10.0.1), Microsoft.Build.Tasks.Core (18.8.2), Microsoft.NET.Test.Sdk (18.8.1), OpenIddict.AspNetCore (7.5.0), OpenIddict.EntityFrameworkCore (7.6.0), OpenIddict.EntityFrameworkCore.Models (7.6.0), System.Security.Cryptography.Xml (11.0.0) (+3 more)
 
 ### Community 119 - "Community 119"
-Cohesion: 0.15
-Nodes (12): net10.0, FluentValidation (12.1.1), FluentValidation.DependencyInjectionExtensions (12.1.1), MediatR (14.1.0), Microsoft.Build.Tasks.Core (18.8.2), Microsoft.EntityFrameworkCore.Design (10.0.10), Microsoft.EntityFrameworkCore.SqlServer (10.0.10), Microsoft.EntityFrameworkCore.Tools (10.0.10) (+4 more)
+Cohesion: 0.14
+Nodes (13): net10.0, FluentValidation (12.1.1), FluentValidation.DependencyInjectionExtensions (12.1.1), MediatR (14.1.0), Microsoft.Build.Tasks.Core (18.8.2), Microsoft.EntityFrameworkCore.Design (10.0.10), Microsoft.EntityFrameworkCore.SqlServer (10.0.10), Microsoft.EntityFrameworkCore.Tools (10.0.10) (+5 more)
 
 ### Community 120 - "Community 120"
 Cohesion: 0.17
-Nodes (11): net10.0, coverlet.collector (10.0.1), Microsoft.Build.Tasks.Core (18.8.2), Microsoft.NET.Test.Sdk (18.8.1), OpenIddict.AspNetCore (7.5.0), OpenIddict.EntityFrameworkCore (7.6.0), OpenIddict.EntityFrameworkCore.Models (7.6.0), System.Security.Cryptography.Xml (10.0.10) (+3 more)
+Nodes (11): net10.0, coverlet.collector (10.0.1), Microsoft.Build.Tasks.Core (18.8.2), Microsoft.NET.Test.Sdk (18.8.1), OpenIddict.AspNetCore (7.5.0), OpenIddict.EntityFrameworkCore (7.6.0), OpenIddict.EntityFrameworkCore.Models (7.6.0), System.Security.Cryptography.Xml (11.0.0) (+3 more)
 
 ### Community 121 - "Community 121"
 Cohesion: 0.17
-Nodes (11): net10.0, coverlet.collector (10.0.1), Microsoft.Build.Tasks.Core (18.8.2), Microsoft.NET.Test.Sdk (18.8.1), OpenIddict.AspNetCore (7.5.0), OpenIddict.EntityFrameworkCore (7.6.0), OpenIddict.EntityFrameworkCore.Models (7.6.0), System.Security.Cryptography.Xml (10.0.10) (+3 more)
+Nodes (11): net10.0, coverlet.collector (10.0.1), Microsoft.Build.Tasks.Core (18.8.2), Microsoft.NET.Test.Sdk (18.8.1), OpenIddict.AspNetCore (7.5.0), OpenIddict.EntityFrameworkCore (7.6.0), OpenIddict.EntityFrameworkCore.Models (7.6.0), System.Security.Cryptography.Xml (11.0.0) (+3 more)
 
 ### Community 122 - "Community 122"
 Cohesion: 0.15
 Nodes (12): net10.0, MassTransit (8.4.1), MassTransit.EntityFrameworkCore (8.4.1), MassTransit.RabbitMQ (8.4.1), MediatR (14.1.0), Microsoft.Build.Tasks.Core (18.8.2), Microsoft.EntityFrameworkCore.SqlServer (10.0.10), Microsoft.EntityFrameworkCore.Tools (10.0.10) (+4 more)
 
 ### Community 123 - "Community 123"
-Cohesion: 0.06
-Nodes (20): SingleSendCampaign, PlatformOperator, Tenant, BillingInfo, CustomDomain, DateTimeOffset, ExternalIdentityProvider, DateTimeOffset (+12 more)
+Cohesion: 0.04
+Nodes (34): SingleSendCampaign, PlatformOperator, Create(), Tenant, User, BillingInfo, ComplianceCheckResult, ComplianceCheckStatus (+26 more)
 
 ### Community 124 - "Community 124"
-Cohesion: 0.17
-Nodes (11): net10.0, coverlet.collector (10.0.1), Microsoft.Build.Tasks.Core (18.8.2), Microsoft.NET.Test.Sdk (18.8.1), OpenIddict.AspNetCore (7.5.0), OpenIddict.EntityFrameworkCore (7.6.0), OpenIddict.EntityFrameworkCore.Models (7.6.0), System.Security.Cryptography.Xml (10.0.10) (+3 more)
+Cohesion: 0.10
+Nodes (19): net10.0, System.Security.Cryptography.Xml (11.0.0), Microsoft.NET.Sdk, net10.0, Microsoft.Extensions.DependencyInjection.Abstractions (10.0.10), Microsoft.Extensions.Logging.Abstractions (10.0.10), System.Security.Cryptography.Xml (11.0.0), Microsoft.NET.Sdk (+11 more)
 
 ### Community 125 - "Community 125"
-Cohesion: 0.17
-Nodes (11): net10.0, coverlet.collector (10.0.1), Microsoft.Build.Tasks.Core (18.8.2), Microsoft.NET.Test.Sdk (18.8.1), OpenIddict.AspNetCore (7.5.0), OpenIddict.EntityFrameworkCore (7.6.0), OpenIddict.EntityFrameworkCore.Models (7.6.0), System.Security.Cryptography.Xml (10.0.10) (+3 more)
+Cohesion: 0.15
+Nodes (19): IAccountRepository, IContactRepository, ILeadRepository, IOpportunityRepository, Account, AccountId, CancellationToken, Contact (+11 more)
 
 ### Community 126 - "Community 126"
 Cohesion: 0.17
-Nodes (11): net10.0, coverlet.collector (10.0.1), Microsoft.Build.Tasks.Core (18.8.2), Microsoft.NET.Test.Sdk (18.8.1), OpenIddict.AspNetCore (7.5.0), OpenIddict.EntityFrameworkCore (7.6.0), OpenIddict.EntityFrameworkCore.Models (7.6.0), System.Security.Cryptography.Xml (10.0.10) (+3 more)
+Nodes (11): net10.0, coverlet.collector (10.0.1), Microsoft.Build.Tasks.Core (18.8.2), Microsoft.NET.Test.Sdk (18.8.1), OpenIddict.AspNetCore (7.5.0), OpenIddict.EntityFrameworkCore (7.6.0), OpenIddict.EntityFrameworkCore.Models (7.6.0), System.Security.Cryptography.Xml (11.0.0) (+3 more)
 
 ### Community 127 - "Community 127"
 Cohesion: 0.13
@@ -1142,7 +1407,7 @@ Cohesion: 0.28
 Nodes (11): ICurrentUserContext, NavigationManager, PageTitle, RadzenButton, RadzenCard, RadzenColumn, RadzenIcon, RadzenRow (+3 more)
 
 ### Community 130 - "Community 130"
-Cohesion: 0.18
+Cohesion: 0.16
 Nodes (8): Contact, AccountId, ContactId, EmailAddress, Guid, List, PhoneNumber, TenantId
 
 ### Community 131 - "Community 131"
@@ -1151,51 +1416,51 @@ Nodes (9): DataAccessPolicy, UserDataAccessPolicy, DataAccessPolicyId, Guid, IEn
 
 ### Community 132 - "Community 132"
 Cohesion: 0.05
-Nodes (71): GetAuditEntriesForEntityQuery, GetForecastQuery, GetPipelineQuery, GetPriceBookEntriesQuery, GetPriceBooksForProductQuery, GetPriceRulesForProductQuery, GetProductDetailQuery, GetQuoteDetailQuery (+63 more)
+Nodes (68): GetAuditEntriesForEntityQuery, GetForecastQuery, GetPipelineQuery, GetPriceBookEntriesQuery, GetPriceBooksForProductQuery, GetPriceRulesForProductQuery, GetProductDetailQuery, GetQuoteDetailQuery (+60 more)
 
 ### Community 133 - "Community 133"
 Cohesion: 0.20
 Nodes (7): BlazorCurrentUserContext, ICurrentUserContext, AuthenticationStateProvider, BearerTokenAccessor, ClaimsPrincipal, Task, TenantSlugAccessor
 
 ### Community 134 - "Community 134"
-Cohesion: 0.12
-Nodes (15): MailKit (4.17.0), net10.0, FluentValidation (12.1.1), FluentValidation.DependencyInjectionExtensions (12.1.1), MassTransit (8.4.1), MassTransit.EntityFrameworkCore (8.4.1), MediatR (14.1.0), Microsoft.Build.Tasks.Core (18.8.2) (+7 more)
+Cohesion: 0.06
+Nodes (29): MailKit (4.17.0), Microsoft.Extensions.Caching.Abstractions (10.0.10), net10.0, MassTransit (8.4.1), MassTransit.EntityFrameworkCore (8.4.1), MediatR (14.1.0), Microsoft.EntityFrameworkCore.Design (10.0.10), Microsoft.EntityFrameworkCore.SqlServer (10.0.10) (+21 more)
 
 ### Community 135 - "Community 135"
-Cohesion: 0.17
-Nodes (11): net10.0, MassTransit (8.4.1), MassTransit.EntityFrameworkCore (8.4.1), MediatR (14.1.0), Microsoft.Build.Tasks.Core (18.8.2), Microsoft.EntityFrameworkCore.Design (10.0.10), Microsoft.EntityFrameworkCore.SqlServer (10.0.10), Microsoft.EntityFrameworkCore.Tools (10.0.10) (+3 more)
+Cohesion: 0.15
+Nodes (12): net10.0, MassTransit (8.4.1), MassTransit.EntityFrameworkCore (8.4.1), MediatR (14.1.0), Microsoft.Build.Tasks.Core (18.8.2), Microsoft.EntityFrameworkCore.Design (10.0.10), Microsoft.EntityFrameworkCore.SqlServer (10.0.10), Microsoft.EntityFrameworkCore.Tools (10.0.10) (+4 more)
 
 ### Community 136 - "Community 136"
-Cohesion: 0.15
-Nodes (12): FluentValidation.AspNetCore (11.3.1), OpenIddict.Client.SystemNetHttp (7.6.0), Radzen.Blazor (11.1.6), net10.0, MediatR (14.1.0), Microsoft.Extensions.ServiceDiscovery (10.8.0), OpenIddict.AspNetCore (7.5.0), OpenIddict.Client.SystemNetHttp (7.5.0) (+4 more)
+Cohesion: 0.09
+Nodes (20): FluentValidation.AspNetCore (11.3.1), Markdig (1.1.3), Microsoft.Extensions.Configuration.Abstractions (10.0.0), Microsoft.Extensions.Http (10.0.0), OpenIddict.Client.SystemNetHttp (7.6.0), Radzen.Blazor (11.1.6), net10.0, Microsoft.Extensions.Logging.Abstractions (10.0.0) (+12 more)
 
 ### Community 137 - "Community 137"
 Cohesion: 0.03
-Nodes (62): AdvanceStage, CloseDialogs, DaysInCurrentStage, DeleteAttachment, FileSizeDisplay, FileTypeIcon, HandleAssistantReplyAsync, IsClosed (+54 more)
+Nodes (63): AdvanceStage, CloseDialogs, DaysInCurrentStage, DeleteAttachment, FileSizeDisplay, FileTypeIcon, HandleAssistantReplyAsync, IsClosed (+55 more)
 
 ### Community 138 - "Community 138"
 Cohesion: 0.27
 Nodes (7): DesignTimeTenantContext, FixedSchemaResolver, MarketingDbContext, MarketingDbContextFactory, ITenantContext, ITenantSchemaResolver, ModelBuilder
 
 ### Community 139 - "Community 139"
-Cohesion: 0.14
-Nodes (5): BusinessUnitDto, DepartmentDto, DivisionDto, LegalReportingUnitDto, List
+Cohesion: 0.11
+Nodes (6): BusinessUnitDto, DepartmentDto, DivisionDto, LegalEntityDto, LegalReportingUnitDto, List
 
 ### Community 140 - "Community 140"
 Cohesion: 0.22
 Nodes (6): SalesMethod, SalesStage, Guid, List, SalesMethodId, TenantId
 
 ### Community 141 - "Community 141"
-Cohesion: 0.09
-Nodes (22): ConnectionStrings, Platform, Pool, rabbitmq, Logging, LogLevel, Default, Microsoft.AspNetCore (+14 more)
+Cohesion: 0.07
+Nodes (26): ConnectionStrings, Platform, Pool, rabbitmq, Email, Provider, Logging, LogLevel (+18 more)
 
 ### Community 142 - "Community 142"
-Cohesion: 0.12
-Nodes (15): ClosedXML (0.105.0), CsvHelper (33.1.0), net10.0, FluentValidation (12.1.1), FluentValidation.DependencyInjectionExtensions (12.1.1), MassTransit (8.4.1), MediatR (14.1.0), Microsoft.Build.Tasks.Core (18.8.2) (+7 more)
+Cohesion: 0.11
+Nodes (18): ClosedXML (0.105.0), CsvHelper (33.1.0), net10.0, ClosedXML (0.105.0), CsvHelper (33.1.0), FluentValidation (12.1.1), FluentValidation.DependencyInjectionExtensions (12.1.1), MassTransit (8.4.1) (+10 more)
 
 ### Community 143 - "Community 143"
-Cohesion: 0.18
-Nodes (10): net10.0, MediatR (14.1.0), Microsoft.Build.Tasks.Core (18.8.2), Microsoft.EntityFrameworkCore.Design (10.0.10), Microsoft.EntityFrameworkCore.SqlServer (10.0.10), Microsoft.EntityFrameworkCore.Tools (10.0.10), OpenIddict.AspNetCore (7.5.0), OpenIddict.EntityFrameworkCore (7.6.0) (+2 more)
+Cohesion: 0.10
+Nodes (19): net10.0, MediatR (14.1.0), Microsoft.Build.Tasks.Core (18.8.2), Microsoft.EntityFrameworkCore.Design (10.0.10), Microsoft.EntityFrameworkCore.SqlServer (10.0.10), Microsoft.EntityFrameworkCore.Tools (10.0.10), OpenIddict.AspNetCore (7.5.0), OpenIddict.EntityFrameworkCore (7.6.0) (+11 more)
 
 ### Community 144 - "Community 144"
 Cohesion: 0.20
@@ -1214,8 +1479,8 @@ Cohesion: 0.22
 Nodes (8): DelegatingHandler, HttpResponseMessage, TenantHeaderHandler, TenantSlugAccessor, CancellationToken, HttpRequestMessage, HttpResponseMessage, Task
 
 ### Community 148 - "Community 148"
-Cohesion: 0.12
-Nodes (15): Aspire.Hosting.RabbitMQ (13.4.6), Aspire.Hosting.Redis (13.4.6), ModelContextProtocol (1.0.0), ModelContextProtocol.AspNetCore (1.0.0), System.IdentityModel.Tokens.Jwt (8.2.1), Aspire.AppHost.Sdk/13.2.4, Aspire.AppHost.Sdk/13.4.6, net10.0 (+7 more)
+Cohesion: 0.11
+Nodes (16): Aspire.Hosting.RabbitMQ (13.4.6), Aspire.Hosting.Redis (13.4.6), ModelContextProtocol (1.0.0), ModelContextProtocol.AspNetCore (1.0.0), System.IdentityModel.Tokens.Jwt (8.2.1), Aspire.AppHost.Sdk/13.2.4, Aspire.AppHost.Sdk/13.4.6, net10.0 (+8 more)
 
 ### Community 149 - "Community 149"
 Cohesion: 0.28
@@ -1230,15 +1495,15 @@ Cohesion: 0.29
 Nodes (9): AdminUserSeeder, DataAccessPolicy, ILogger, IServiceProvider, SecurityDbContext, string, Task, TenantId (+1 more)
 
 ### Community 152 - "Community 152"
-Cohesion: 0.05
-Nodes (41): IContactTagService, IEmailDispatcher, ISdrNotificationService, MailKitClient, ContactEmailResolver, EmailTemplateRenderer, IContactTagService, IEmailDispatcher (+33 more)
+Cohesion: 0.22
+Nodes (11): IContactTagService, IEmailDispatcher, ISdrNotificationService, StubContactTagService, StubEmailDispatcher, StubSdrNotificationService, CancellationToken, Guid (+3 more)
 
 ### Community 153 - "Community 153"
 Cohesion: 0.25
 Nodes (6): EnterpriseContext, ApiClient, bool, EnterpriseDto, Guid, Task
 
 ### Community 154 - "Community 154"
-Cohesion: 0.25
+Cohesion: 0.22
 Nodes (5): BusinessUnit, BusinessUnitId, DivisionId, LegalReportingUnitId, TenantId
 
 ### Community 155 - "Community 155"
@@ -1259,23 +1524,23 @@ Nodes (7): AccountNotFoundException, ContactNotFoundException, CrmDomainExceptio
 
 ### Community 159 - "Community 159"
 Cohesion: 0.25
-Nodes (7): net10.0, Microsoft.Build.Tasks.Core (18.8.2), OpenIddict.AspNetCore (7.5.0), OpenIddict.EntityFrameworkCore (7.6.0), OpenIddict.EntityFrameworkCore.Models (7.6.0), System.Security.Cryptography.Xml (10.0.10), Microsoft.NET.Sdk
+Nodes (7): net10.0, Microsoft.Build.Tasks.Core (18.8.2), OpenIddict.AspNetCore (7.5.0), OpenIddict.EntityFrameworkCore (7.6.0), OpenIddict.EntityFrameworkCore.Models (7.6.0), System.Security.Cryptography.Xml (11.0.0), Microsoft.NET.Sdk
 
 ### Community 160 - "Community 160"
 Cohesion: 0.25
-Nodes (7): net10.0, Microsoft.Build.Tasks.Core (18.8.2), OpenIddict.AspNetCore (7.5.0), OpenIddict.EntityFrameworkCore (7.6.0), OpenIddict.EntityFrameworkCore.Models (7.6.0), System.Security.Cryptography.Xml (10.0.10), Microsoft.NET.Sdk
+Nodes (7): net10.0, Microsoft.Build.Tasks.Core (18.8.2), OpenIddict.AspNetCore (7.5.0), OpenIddict.EntityFrameworkCore (7.6.0), OpenIddict.EntityFrameworkCore.Models (7.6.0), System.Security.Cryptography.Xml (11.0.0), Microsoft.NET.Sdk
 
 ### Community 161 - "Community 161"
 Cohesion: 0.25
-Nodes (7): net10.0, Microsoft.Build.Tasks.Core (18.8.2), OpenIddict.AspNetCore (7.5.0), OpenIddict.EntityFrameworkCore (7.6.0), OpenIddict.EntityFrameworkCore.Models (7.6.0), System.Security.Cryptography.Xml (10.0.10), Microsoft.NET.Sdk
+Nodes (7): net10.0, Microsoft.Build.Tasks.Core (18.8.2), OpenIddict.AspNetCore (7.5.0), OpenIddict.EntityFrameworkCore (7.6.0), OpenIddict.EntityFrameworkCore.Models (7.6.0), System.Security.Cryptography.Xml (11.0.0), Microsoft.NET.Sdk
 
 ### Community 162 - "Community 162"
 Cohesion: 0.46
 Nodes (6): Money, Add(), EnsureSameCurrency(), Multiply(), Subtract(), Zero()
 
 ### Community 163 - "Community 163"
-Cohesion: 0.29
-Nodes (5): DesignTimeTenantContext, FixedSchemaResolver, SalesDbContextFactory, SalesDbContext, TenantId
+Cohesion: 0.05
+Nodes (22): CampaignPerformanceDefinition, CampaignResponseToLeadDefinition, CampaignSendAttemptLogDefinition, CompositeAccountActivityDefinition, CompositeMyTasksDefinition, CompositeRepActivityDefinition, CompositeTeamPerformanceDefinition, CrmLeadConversionDefinition (+14 more)
 
 ### Community 164 - "Community 164"
 Cohesion: 0.20
@@ -1295,7 +1560,7 @@ Nodes (7): applicationUrl, commandName, environmentVariables, launchBrowser, IES
 
 ### Community 168 - "Community 168"
 Cohesion: 0.03
-Nodes (63): AddQuoteLineForm, IESEnterprise.Web.Components.Pages.Sales, KpiCard, AddBundleAsync, AddLineAsync, ApprovalStatusText, CloneAsync, DeleteLineAsync (+55 more)
+Nodes (65): AddQuoteLineForm, IESEnterprise.Web.Components.Pages.Sales, KpiCard, AddBundleAsync, AddLineAsync, ApprovalStatusText, CloneAsync, DeleteLineAsync (+57 more)
 
 ### Community 169 - "Community 169"
 Cohesion: 0.25
@@ -1306,8 +1571,8 @@ Cohesion: 0.05
 Nodes (39): route:/sales/quotes, ApproveQuoteAsync, CloneQuoteAsync, CreateAsync, IssueQuoteAsync, LoadAsync, OnInitializedAsync, OnParametersSetAsync (+31 more)
 
 ### Community 171 - "Community 171"
-Cohesion: 0.40
-Nodes (4): char, TenantConfiguration, EntityTypeBuilder, Tenant
+Cohesion: 0.20
+Nodes (8): char, TenantConfiguration, TenantUserDirectoryEntryConfiguration, IEntityTypeConfiguration, EntityTypeBuilder, Tenant, EntityTypeBuilder, TenantUserDirectoryEntry
 
 ### Community 172 - "Community 172"
 Cohesion: 0.24
@@ -1331,27 +1596,27 @@ Nodes (6): ChartOfAccountsLockedDomainException, DuplicateSegmentLabelException,
 
 ### Community 177 - "Community 177"
 Cohesion: 0.29
-Nodes (6): net10.0, Microsoft.Build.Tasks.Core (18.8.2), OpenIddict.EntityFrameworkCore (7.6.0), OpenIddict.EntityFrameworkCore.Models (7.6.0), System.Security.Cryptography.Xml (10.0.10), Microsoft.NET.Sdk
+Nodes (6): net10.0, Microsoft.Build.Tasks.Core (18.8.2), OpenIddict.EntityFrameworkCore (7.6.0), OpenIddict.EntityFrameworkCore.Models (7.6.0), System.Security.Cryptography.Xml (11.0.0), Microsoft.NET.Sdk
 
 ### Community 178 - "Community 178"
 Cohesion: 0.29
-Nodes (6): net10.0, Microsoft.Build.Tasks.Core (18.8.2), OpenIddict.EntityFrameworkCore (7.6.0), OpenIddict.EntityFrameworkCore.Models (7.6.0), System.Security.Cryptography.Xml (10.0.10), Microsoft.NET.Sdk
+Nodes (6): net10.0, Microsoft.Build.Tasks.Core (18.8.2), OpenIddict.EntityFrameworkCore (7.6.0), OpenIddict.EntityFrameworkCore.Models (7.6.0), System.Security.Cryptography.Xml (11.0.0), Microsoft.NET.Sdk
 
 ### Community 179 - "Community 179"
-Cohesion: 0.33
-Nodes (4): DesignTimeTenantContext, FixedSchemaResolver, SecurityDbContextFactory, SecurityDbContext
+Cohesion: 0.12
+Nodes (21): Feature, FakeProvider, NullSink, OpportunityHealthNarrationFeatureTests, OpportunityHealthNarrationFeature, Provider, AiChatMessage, AiCompletionResult (+13 more)
 
 ### Community 180 - "Community 180"
-Cohesion: 0.29
-Nodes (6): net10.0, MediatR (14.1.0), OpenIddict.AspNetCore (7.5.0), OpenIddict.EntityFrameworkCore (7.5.0), OpenIddict.EntityFrameworkCore.Models (7.5.0), Microsoft.NET.Sdk
+Cohesion: 0.22
+Nodes (8): net10.0, MediatR (14.1.0), Microsoft.Build.Tasks.Core (18.8.2), OpenIddict.AspNetCore (7.6.0), OpenIddict.EntityFrameworkCore (7.6.0), OpenIddict.EntityFrameworkCore.Models (7.6.0), System.Security.Cryptography.Xml (11.0.0), Microsoft.NET.Sdk
 
 ### Community 181 - "Community 181"
 Cohesion: 0.29
-Nodes (6): net10.0, Microsoft.Build.Tasks.Core (18.8.2), OpenIddict.EntityFrameworkCore (7.6.0), OpenIddict.EntityFrameworkCore.Models (7.6.0), System.Security.Cryptography.Xml (10.0.10), Microsoft.NET.Sdk
+Nodes (6): net10.0, Microsoft.Build.Tasks.Core (18.8.2), OpenIddict.EntityFrameworkCore (7.6.0), OpenIddict.EntityFrameworkCore.Models (7.6.0), System.Security.Cryptography.Xml (11.0.0), Microsoft.NET.Sdk
 
 ### Community 182 - "Community 182"
 Cohesion: 0.20
-Nodes (6): Migration, IESEnterprise.SecurityAndAccess.Infrastructure.Persistence.Migrations, InitialSecuritySchema, UpdateSecuritySchemaForGlobalRoles, MigrationBuilder, MigrationBuilder
+Nodes (6): Migration, IESEnterprise.Platform.Provisioning.Infrastructure.Persistence.Migrations, InitialPlatformSchema, UpdateSecuritySchemaForGlobalRoles, MigrationBuilder, MigrationBuilder
 
 ### Community 183 - "Community 183"
 Cohesion: 0.18
@@ -1382,8 +1647,8 @@ Cohesion: 0.33
 Nodes (5): Logging, LogLevel, Aspire.Hosting.Dcp, Default, Microsoft.AspNetCore
 
 ### Community 190 - "Community 190"
-Cohesion: 0.12
-Nodes (15): net10.0, MassTransit (8.4.1), MassTransit.EntityFrameworkCore (8.4.1), MediatR (14.1.0), Microsoft.EntityFrameworkCore.Design (10.0.10), Microsoft.EntityFrameworkCore.SqlServer (10.0.10), Microsoft.EntityFrameworkCore.Tools (10.0.10), Microsoft.NET.Sdk (+7 more)
+Cohesion: 0.11
+Nodes (17): QuestPDF (2024.10.3), net10.0, MassTransit (8.4.1), MassTransit.EntityFrameworkCore (8.4.1), MediatR (14.1.0), Microsoft.EntityFrameworkCore.Design (10.0.10), Microsoft.EntityFrameworkCore.SqlServer (10.0.10), Microsoft.EntityFrameworkCore.Tools (10.0.10) (+9 more)
 
 ### Community 191 - "Community 191"
 Cohesion: 0.06
@@ -1394,8 +1659,8 @@ Cohesion: 0.24
 Nodes (8): IRequest, ICommand, IQuery, ISystemCommand, TResult, Unit, TResult, Unit
 
 ### Community 193 - "Community 193"
-Cohesion: 0.40
-Nodes (3): IESEnterprise.Platform.Provisioning.Infrastructure.Persistence.Migrations, InitialPlatformSchema, MigrationBuilder
+Cohesion: 0.06
+Nodes (35): LoadContactsAsync, OnContactPicked, OnCreateLeadSubmit, OnInitializedAsync, OnModeChanged, OnTenantLoadAsync, SubmitLeadAsync, route:/crm/leads/create (+27 more)
 
 ### Community 194 - "Community 194"
 Cohesion: 0.40
@@ -1475,7 +1740,7 @@ Nodes (3): SecurityExtensions, IConfiguration, IServiceCollection
 
 ### Community 213 - "Community 213"
 Cohesion: 0.06
-Nodes (31): CancelCampaignAsync, CancelEdit, DeleteAsync, HasSendStarted, LoadAsync, LoadSendStatusAsync, OnInitializedAsync, OnParametersSetAsync (+23 more)
+Nodes (32): CancelCampaignAsync, CancelEdit, DeleteAsync, HasSendStarted, LoadAsync, LoadSendStatusAsync, OnInitializedAsync, OnParametersSetAsync (+24 more)
 
 ### Community 214 - "Community 214"
 Cohesion: 0.33
@@ -1483,7 +1748,7 @@ Nodes (3): ContextRegistry, IReadOnlyDictionary, IReadOnlyDictionary
 
 ### Community 215 - "Community 215"
 Cohesion: 0.05
-Nodes (36): AvatarColor, HandleAssistantReplyAsync, LoadAccountsAsync, LoadAsync, OnInitializedAsync, OnSaveSubmit, OnTenantLoadAsync, OpenAssistantAsync (+28 more)
+Nodes (40): AiFitScoreAcceptCard, AcceptSuggestedScore, AvatarColor, HandleAssistantReplyAsync, LoadAccountsAsync, LoadAsync, LoadScoreSuggestionAsync, OnInitializedAsync (+32 more)
 
 ### Community 216 - "Community 216"
 Cohesion: 0.07
@@ -1537,6 +1802,10 @@ Nodes (3): IESEnterprise.SecurityAndAccess.Infrastructure.Persistence.Migrations
 Cohesion: 0.40
 Nodes (4): DomainEventEnvelope, Create(), DomainEventEnvelope, TEvent
 
+### Community 231 - "Community 231"
+Cohesion: 0.22
+Nodes (7): CrmEndpoints, Guid, HttpContext, ICurrentUser, Id, IEndpointRouteBuilder, Name
+
 ### Community 235 - "Community 235"
 Cohesion: 0.07
 Nodes (28): PriceListSummaryDto, route:/sales/price-lists, CreateAsync, LoadAsync, OnInitializedAsync, OnParametersSetAsync, OpenCreatePanel, Columns (+20 more)
@@ -1558,8 +1827,8 @@ Cohesion: 0.20
 Nodes (7): PriceList, PriceListItem, DateOnly, Guid, List, PriceListId, TenantId
 
 ### Community 250 - "Community 250"
-Cohesion: 0.15
-Nodes (12): OpenIddict, Issuer, Smtp, FromAddress, FromDisplayName, Host, Password, Port (+4 more)
+Cohesion: 0.07
+Nodes (27): Email, Provider, OpenIddict, Issuer, Resend, FromDisplayName, FromEmail, MaxRequestsPerSecond (+19 more)
 
 ### Community 253 - "Community 253"
 Cohesion: 0.36
@@ -1576,6 +1845,10 @@ Nodes (21): route:/approvals, DialogService, IESEnterprise.OpsPortal.Services.Op
 ### Community 262 - "Community 262"
 Cohesion: 0.21
 Nodes (14): ConvertLeadHandler, CreateOpportunityHandler, MarkOpportunityWonHandler, SystemCreatePipelineEntryHandler, SystemMarkPipelineEntryWonHandler, CancellationToken, ConvertLeadCommand, CreateOpportunityCommand (+6 more)
+
+### Community 263 - "Community 263"
+Cohesion: 0.06
+Nodes (34): ActivityRow, EmptyTemplate, LogActivityDialog, ActivityRow, AvatarColor, CompleteAsync, KindIcon, LoadAsync (+26 more)
 
 ### Community 267 - "Community 267"
 Cohesion: 0.50
@@ -1595,7 +1868,7 @@ Nodes (3): AddMissingColumnsToDataAccessPolicies, IESEnterprise.SecurityAndAcces
 
 ### Community 291 - "Community 291"
 Cohesion: 0.12
-Nodes (21): IBusinessUnitRepository, IDivisionRepository, IDocumentNumberingConfigRepository, IEnterpriseRepository, ILegalReportingUnitRepository, BusinessUnit, BusinessUnitId, CancellationToken (+13 more)
+Nodes (21): IBusinessUnitRepository, IDivisionRepository, IDocumentNumberingConfigRepository, ILegalEntityRepository, ILegalReportingUnitRepository, BusinessUnit, BusinessUnitId, CancellationToken (+13 more)
 
 ### Community 292 - "Community 292"
 Cohesion: 0.40
@@ -1618,12 +1891,12 @@ Cohesion: 0.11
 Nodes (18): route:/sales/forecast, LoadAsync, OnInitializedAsync, OnParametersSetAsync, Columns, ForecastDto, IESEnterprise.Web.Auth.ICurrentUserContext, IESEnterprise.Web.Services (+10 more)
 
 ### Community 297 - "Community 297"
-Cohesion: 0.25
-Nodes (10): SystemConvertLeadHandler, SystemCreateLeadHandler, SystemFindLeadByCampaignResponseIdHandler, SystemFindLeadByResponseMarkerHandler, CancellationToken, Guid, SystemConvertLeadCommand, SystemCreateLeadCommand (+2 more)
+Cohesion: 0.13
+Nodes (20): IMediator, CampaignResponseRecordedConsumer, SystemConvertLeadHandler, SystemCreateLeadHandler, SystemFindLeadByCampaignResponseIdHandler, SystemFindLeadByResponseMarkerHandler, SystemGetContactHandler, CampaignResponseRecorded (+12 more)
 
 ### Community 298 - "Community 298"
-Cohesion: 0.28
-Nodes (5): CampaignOutboxMessageId, CampaignOutboxMessage, New(), DateTimeOffset, Guid
+Cohesion: 0.19
+Nodes (20): CompositeTeamPerformanceHandler, UserRow, decimal, bool, CancellationToken, DateTime, Dictionary, Guid (+12 more)
 
 ### Community 299 - "Community 299"
 Cohesion: 0.07
@@ -1642,16 +1915,16 @@ Cohesion: 0.19
 Nodes (9): IUserPreferencesStore, NoOpUserPreferencesStore, SqlServerUserPreferencesStore, CancellationToken, Guid, Task, CancellationToken, Guid (+1 more)
 
 ### Community 303 - "Community 303"
-Cohesion: 0.09
-Nodes (38): AddBundleComponentCommand, AddProductTagCommand, AddBundleComponentHandler, AddProductTagHandler, CreateProductCategoryHandler, CreateProductFamilyHandler, CreateTagHandler, CreateUnitOfMeasureHandler (+30 more)
+Cohesion: 0.10
+Nodes (36): AddBundleComponentCommand, AddProductTagCommand, AddBundleComponentHandler, AddProductTagHandler, CreateProductCategoryHandler, CreateProductFamilyHandler, CreateTagHandler, CreateUnitOfMeasureHandler (+28 more)
 
 ### Community 304 - "Community 304"
-Cohesion: 0.21
-Nodes (6): Division, Enterprise, DivisionId, EnterpriseId, int, TenantId
+Cohesion: 0.20
+Nodes (10): WhatsAppTenantConfigResolver, PhoneNumberId, BusinessUnitId, CancellationToken, Guid, IReadOnlyList, Task, TenantSlug (+2 more)
 
 ### Community 305 - "Community 305"
-Cohesion: 0.10
-Nodes (17): Ciphertext, ConcurrentDictionary, Lazy, Nonce, IESEnterprise.Platform.Provisioning.Application.Ports, IKeyVaultService, SecretRef, NullKeyVaultService (+9 more)
+Cohesion: 0.08
+Nodes (21): Ciphertext, ConcurrentDictionary, Lazy, Nonce, IESEnterprise.Platform.Provisioning.Application.Ports, IKeyVaultService, SecretRef, NullKeyVaultService (+13 more)
 
 ### Community 306 - "Community 306"
 Cohesion: 0.24
@@ -1659,15 +1932,15 @@ Nodes (8): New(), OpportunityStageAttachment, AttachmentFileType, long, Guid, Op
 
 ### Community 307 - "Community 307"
 Cohesion: 0.06
-Nodes (34): ArchiveAsync, CancelGeneration, CloseForm, Dispose, GenerateWithAiAsync, LoadAsync, OnInitializedAsync, OnParametersSetAsync (+26 more)
+Nodes (35): ArchiveAsync, CancelGeneration, CloseForm, Dispose, GenerateWithAiAsync, LoadAsync, OnInitializedAsync, OnParametersSetAsync (+27 more)
 
 ### Community 308 - "Community 308"
-Cohesion: 0.25
-Nodes (6): FixedSchemaResolver, FixedTenantContext, SdrNotificationService, CancellationToken, Guid, Task
+Cohesion: 0.20
+Nodes (8): ISdrNotificationService, FixedSchemaResolver, FixedTenantContext, SdrNotificationService, CancellationToken, Guid, IReadOnlyList, Task
 
 ### Community 309 - "Community 309"
-Cohesion: 0.14
-Nodes (17): CampaignSendWorker, FixedSchemaResolverForSendWorker, FixedTenantContextForSendWorker, ResolvedVariant, CancellationToken, EmailVariant, Guid, IConfiguration (+9 more)
+Cohesion: 0.16
+Nodes (21): CampaignSendWorker, ResolvedVariant, SegmentMember, CampaignSendAttempt, CancellationToken, Dictionary, EmailVariant, Guid (+13 more)
 
 ### Community 310 - "Community 310"
 Cohesion: 0.19
@@ -1746,8 +2019,8 @@ Cohesion: 0.10
 Nodes (18): CostScheduleId, CpuSpecificationId, CurrencyCode, HardwareTypeId, PricingTableId, ProductAttributeId, ProductBundleComponentId, ProductBundleId (+10 more)
 
 ### Community 331 - "Community 331"
-Cohesion: 0.25
-Nodes (6): TenantAwareClientService, OpenIddictClientRegistration, OpenIddictClientService, CancellationToken, string, ValueTask
+Cohesion: 0.22
+Nodes (7): TenantAwareClientService, OpenIddictClientRegistration, OpenIddictClientService, CancellationToken, IServiceProvider, string, ValueTask
 
 ### Community 332 - "Community 332"
 Cohesion: 0.16
@@ -1810,8 +2083,8 @@ Cohesion: 0.38
 Nodes (5): DnsVerificationResult, VerifyCustomDomainDnsHandler, CancellationToken, Task, VerifyCustomDomainDnsQuery
 
 ### Community 347 - "Community 347"
-Cohesion: 0.12
-Nodes (16): AssetAmendmentBehavior, AssetConversionBehavior, BillingType, BlockPricingDimension, ChargeType, PercentOfTotalBase, CostScheduleId, CpuSpecificationId (+8 more)
+Cohesion: 0.05
+Nodes (36): Product, ProductAttribute, ProductCost, AssetAmendmentBehavior, AssetConversionBehavior, BillingType, BlockPricingDimension, ChargeType (+28 more)
 
 ### Community 348 - "Community 348"
 Cohesion: 0.38
@@ -1842,8 +2115,8 @@ Cohesion: 0.38
 Nodes (5): ResolveTenantIdByEmailHandler, ResolveTenantIdByEmailQuery, CancellationToken, Task, TenantId
 
 ### Community 355 - "Community 355"
-Cohesion: 0.47
-Nodes (4): Create(), ComplianceCheckResult, ComplianceCheckStatus, ComplianceCheckType
+Cohesion: 0.13
+Nodes (20): IAiWorkflowRunRepository, SqlServerAiWorkflowRunRepository, AiWorkflowRun, AiWorkflowRunId, AiWorkflowRunSummaryRow, CancellationToken, DateTimeOffset, Guid (+12 more)
 
 ### Community 356 - "Community 356"
 Cohesion: 0.33
@@ -1942,8 +2215,8 @@ Cohesion: 0.50
 Nodes (3): PlatformOperatorConfiguration, EntityTypeBuilder, PlatformOperator
 
 ### Community 380 - "Community 380"
-Cohesion: 0.50
-Nodes (3): TenantUserDirectoryEntryConfiguration, EntityTypeBuilder, TenantUserDirectoryEntry
+Cohesion: 0.06
+Nodes (23): IReportExporter, CsvReportExporter, PdfReportExporter, XlsxReportExporter, IXLCell, CancellationToken, IReportDefinition, ReportResult (+15 more)
 
 ### Community 381 - "Community 381"
 Cohesion: 0.40
@@ -2019,7 +2292,7 @@ Nodes (3): InvalidTenantOperationException, TenantNotFoundException, TenantSlugA
 
 ### Community 406 - "Community 406"
 Cohesion: 0.03
-Nodes (30): AddAccountSegmentRequest, CloneProductRequest, CreateAbTestCampaignRequest, CreateBusinessUnitRequest, CreateDataAccessPolicyRequest, CreateDepartmentRequest, CreateDiscountScheduleRequest, CreateDivisionRequest (+22 more)
+Nodes (41): AddPriceRuleConditionRequest, AssignDepartmentToBusinessUnitRequest, CancelSingleSendCampaignRequest, CloneProductRequest, CreateAbTestCampaignRequest, CreateAiWorkflowDraftRequest, CreateBusinessUnitRequest, CreateContactApiRequest (+33 more)
 
 ### Community 408 - "Community 408"
 Cohesion: 0.50
@@ -2054,28 +2327,28 @@ Cohesion: 0.22
 Nodes (7): TenantAdminSetupEndpoints, TenantAdminSetupEndpointsMarker, CancellationToken, IEndpointRouteBuilder, SeededSecurityDbContextFactory, Task, TenantId
 
 ### Community 425 - "Community 425"
-Cohesion: 0.29
-Nodes (6): Fact, HashSet, List, SqlConnection, RowLevelSecurityTests, SqlConnection
+Cohesion: 0.31
+Nodes (5): RowLevelSecurityTests, Fact, HashSet, List, SqlConnection
 
 ### Community 426 - "Community 426"
 Cohesion: 0.22
 Nodes (5): EmailTemplate, New(), EmailTemplateId, Guid, TenantId
 
 ### Community 427 - "Community 427"
-Cohesion: 0.20
-Nodes (5): ProductAttribute, ProductCost, IEnumerable, ProductAttributeId, ProductCostId
+Cohesion: 0.14
+Nodes (23): CancelActivityCommand, CancelActivityHandler, CompleteActivityHandler, CreateNoteHandler, CreateTaskHandler, LogCallHandler, LogMeetingHandler, RescheduleTaskHandler (+15 more)
 
 ### Community 428 - "Community 428"
-Cohesion: 0.18
-Nodes (4): Product, DiscountType, ProductLifecycleStatus, List
+Cohesion: 0.14
+Nodes (20): CompositeAccountActivityHandler, RelatedKey, RelKeyComparer, IEqualityComparer, CancellationToken, DateTime, Dictionary, Guid (+12 more)
 
 ### Community 429 - "Community 429"
-Cohesion: 0.29
-Nodes (5): ProductAttributeType, DateTimeOffset, ProductAttribute, ProductCost, ProductId
+Cohesion: 0.23
+Nodes (8): OpportunityHealthScorerTests, DateTimeOffset, Fact, InlineData, OpportunityHealthInput, OpportunityHealthResult, OpportunityStatus, Theory
 
 ### Community 430 - "Community 430"
-Cohesion: 0.24
-Nodes (7): TenantContextConsumeFilter, IFilter, IPipe, ProbeContext, ConsumeContext, T, Task
+Cohesion: 0.08
+Nodes (34): TenantContextConsumeFilter, IFilter, MetaAnalyticsBlock, MetaAnalyticsPoint, MetaCursors, MetaPaging, MetaQualityScore, MetaTemplateAnalyticsEnvelope (+26 more)
 
 ### Community 431 - "Community 431"
 Cohesion: 0.29
@@ -2086,28 +2359,28 @@ Cohesion: 0.28
 Nodes (5): CrmOutboxMessageId, CrmOutboxMessage, New(), DateTimeOffset, Guid
 
 ### Community 433 - "Community 433"
-Cohesion: 0.25
-Nodes (4): ProductCategory, int, ProductCategoryId, TenantId
+Cohesion: 0.07
+Nodes (27): ApplyFilter, CsvEscape, ExportCsvAsync, OnTenantLoadAsync, RowBadgeStyle, RowDisplayStatus, Columns, IESEnterprise.Web.Components.TenantAwareComponentBase (+19 more)
 
 ### Community 434 - "Community 434"
 Cohesion: 0.36
 Nodes (5): ProductBundleComponentConfiguration, ProductBundleConfiguration, EntityTypeBuilder, ProductBundle, ProductBundleComponent
 
 ### Community 435 - "Community 435"
-Cohesion: 0.08
-Nodes (28): ClaudeCompletionService, OllamaCompletionService, IAiCompletionService, OllamaChatResponse, OllamaMessage, OllamaToolSpec, AiChatMessage, AiCompletionResult (+20 more)
+Cohesion: 0.13
+Nodes (21): OllamaCompletionService, IDisposable, OllamaChatRequest, OllamaChatResponse, OllamaMessage, OllamaOptions, OllamaToolSpec, AiChatMessage (+13 more)
 
 ### Community 436 - "Community 436"
-Cohesion: 0.29
-Nodes (6): net10.0, Microsoft.NET.Test.Sdk (18.8.1), xunit (2.9.3), xunit.runner.visualstudio (3.1.5), Microsoft.NET.Sdk, Microsoft.Data.SqlClient (7.0.2)
+Cohesion: 0.25
+Nodes (7): Microsoft.Data.SqlClient (7.0.2), net10.0, Microsoft.NET.Test.Sdk (18.8.1), System.Security.Cryptography.Xml (11.0.0), xunit (2.9.3), xunit.runner.visualstudio (3.1.5), Microsoft.NET.Sdk
 
 ### Community 437 - "Community 437"
 Cohesion: 0.48
 Nodes (5): SystemDisqualifyLeadHandler, SystemQualifyLeadHandler, Unit, SystemDisqualifyLeadCommand, SystemQualifyLeadCommand
 
 ### Community 438 - "Community 438"
-Cohesion: 0.29
-Nodes (6): IConsumer, OpportunityStageAdvancedConsumer, OpportunityStageAdvanced, ConsumeContext, Dictionary, Task
+Cohesion: 0.16
+Nodes (10): IConsumer, LeadConverted, LeadConvertedConsumer, OpportunityStageAdvancedConsumer, OpportunityStageAdvanced, ConsumeContext, Task, ConsumeContext (+2 more)
 
 ### Community 439 - "Community 439"
 Cohesion: 0.38
@@ -2118,16 +2391,16 @@ Cohesion: 0.06
 Nodes (35): LoadingTemplate, route:/sales/price-books/{PriceBookId:guid}, AddEntryAsync, Dispose, LoadAsync, OnEntryProductChangedAsync, OnEntryUpdateAsync, OnInitializedAsync (+27 more)
 
 ### Community 441 - "Community 441"
-Cohesion: 0.25
-Nodes (6): PricingMethod, CurrencyCode, Guid, ProductCategoryId, ProductFamilyId, UnitOfMeasureId
+Cohesion: 0.16
+Nodes (16): IAiFieldValueRepository, SqlServerAiFieldValueRepository, AiFieldValue, CancellationToken, Guid, IReadOnlyCollection, IReadOnlyDictionary, Task (+8 more)
 
 ### Community 442 - "Community 442"
 Cohesion: 0.40
 Nodes (4): New(), SegmentMember, SegmentMemberId, Guid
 
 ### Community 443 - "Community 443"
-Cohesion: 0.40
-Nodes (4): LeadConverted, LeadConvertedConsumer, ConsumeContext, Task
+Cohesion: 0.11
+Nodes (19): BridgeEvent, BridgeEvent, FetchEventsResponse, FixedSchemaResolverForTrackingSync, FixedTenantContextForTrackingSync, TrackingSyncOptions, TrackingSyncWorker, ParsedEvent (+11 more)
 
 ### Community 444 - "Community 444"
 Cohesion: 0.40
@@ -2234,8 +2507,8 @@ Cohesion: 0.40
 Nodes (3): AddQuotePriceBookId, IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations, MigrationBuilder
 
 ### Community 470 - "Community 470"
-Cohesion: 0.40
-Nodes (3): AuditLogDbContext, ModelBuilder, string
+Cohesion: 0.18
+Nodes (7): ActivityLogDbContext, AuditLogDbContext, ModelBuilder, string, ITenantSchemaResolver, ModelBuilder, DbContext
 
 ### Community 471 - "Community 471"
 Cohesion: 0.33
@@ -2246,8 +2519,8 @@ Cohesion: 0.06
 Nodes (33): BundleLineDraft, route:/sales/products/create, AddCategoryAsync, AddFamilyAsync, AddTagAsync, AddUomAsync, CreateAsync, LoadAsync (+25 more)
 
 ### Community 473 - "Community 473"
-Cohesion: 0.14
-Nodes (22): ConvertLeadHandler, CreateAccountHandler, CreateContactHandler, CreateLeadHandler, CreateOpportunityHandler, DisqualifyLeadHandler, QualifyLeadHandler, SetLeadQualificationDetailsHandler (+14 more)
+Cohesion: 0.12
+Nodes (25): ConvertLeadHandler, CreateAccountHandler, CreateContactHandler, CreateLeadHandler, CreateOpportunityHandler, DisqualifyLeadHandler, GetLeadScoreSuggestionHandler, QualifyLeadHandler (+17 more)
 
 ### Community 474 - "Community 474"
 Cohesion: 0.47
@@ -2362,8 +2635,8 @@ Cohesion: 0.40
 Nodes (3): AddQuotePriceBookId, IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations, ModelBuilder
 
 ### Community 502 - "Community 502"
-Cohesion: 0.26
-Nodes (16): AccountResponse, AttachmentFileResult, AttachmentSummaryDto, CancellationToken, ContactPickerDto, DateTimeOffset, Description, Guid (+8 more)
+Cohesion: 0.25
+Nodes (17): AccountResponse, AttachmentFileResult, AttachmentSummaryDto, CancellationToken, ContactPickerDto, DateTimeOffset, Description, DuplicateLeadCandidateDto (+9 more)
 
 ### Community 503 - "Community 503"
 Cohesion: 0.40
@@ -2381,9 +2654,17 @@ Nodes (3): route:/sales/quotes/{QuoteId:guid}, PageTitle, QuoteWorkspace
 Cohesion: 0.50
 Nodes (3): Radzen.Blazor, RadzenStack, RadzenText
 
+### Community 509 - "Community 509"
+Cohesion: 0.14
+Nodes (19): Bytes, ContentType, FileName, ReportExecutionService, CancellationToken, Guid, ICurrentUser, IEnumerable (+11 more)
+
 ### Community 510 - "Community 510"
 Cohesion: 0.27
 Nodes (15): CancellationToken, DateOnly, Description, Guid, IReadOnlyList, McpApiClient, McpServerTool, McpToolContext (+7 more)
+
+### Community 511 - "Community 511"
+Cohesion: 0.18
+Nodes (10): CatalogData, AiToolCatalogSyncTests, Prop, RegistryData, Dictionary, Fact, HashSet, List (+2 more)
 
 ### Community 516 - "Community 516"
 Cohesion: 0.09
@@ -2398,8 +2679,8 @@ Cohesion: 0.10
 Nodes (19): ActionedAsync, ConfirmActionedAsync, ConfirmDismissAsync, DismissAsync, LoadAsync, OnInitializedAsync, ReviewedAsync, StatusBadge (+11 more)
 
 ### Community 519 - "Community 519"
-Cohesion: 0.13
-Nodes (13): byte, EmailTrackingEndpoints, FixedSchemaResolverForTracking, FixedTenantContextForTracking, IResult, CancellationToken, Guid, IEndpointRouteBuilder (+5 more)
+Cohesion: 0.20
+Nodes (14): byte, EmailTrackingEndpoints, FixedSchemaResolverForTracking, FixedTenantContextForTracking, IResult, CancellationToken, Guid, IEndpointRouteBuilder (+6 more)
 
 ### Community 520 - "Community 520"
 Cohesion: 0.14
@@ -2410,24 +2691,24 @@ Cohesion: 0.19
 Nodes (10): IESEnterprise.SecurityAndAccess.Domain.Ports.Repositories, IPasswordResetTokenRepository, IESEnterprise.SecurityAndAccess.Infrastructure.Persistence.Repositories, SqlServerPasswordResetTokenRepository, CancellationToken, PasswordResetToken, Task, CancellationToken (+2 more)
 
 ### Community 522 - "Community 522"
-Cohesion: 0.11
-Nodes (17): BubbleStyle, Dispose, OnInitialized, OnKeyDown, SendAsync, AiChatMessage, AiQuickAction, AiToolRegistry (+9 more)
+Cohesion: 0.10
+Nodes (20): BubbleStyle, Dispose, OnInitialized, OnKeyDown, SendAsync, AiChatMessage, AiQuickAction, AiToolRegistry (+12 more)
 
 ### Community 523 - "Community 523"
-Cohesion: 0.11
-Nodes (17): BubbleStyle, Close, Dispose, OnInitialized, OnKeyDown, SendAsync, AiChatMessage, AiQuickAction (+9 more)
+Cohesion: 0.08
+Nodes (23): Markdig, BubbleStyle, Close, Dispose, OnInitialized, OnKeyDown, RenderMarkdown, ResetConversation (+15 more)
 
 ### Community 524 - "Community 524"
 Cohesion: 0.21
 Nodes (12): DismissAccessRequestHandler, ListAccessRequestsHandler, MarkAccessRequestActionedHandler, MarkAccessRequestReviewedHandler, DismissAccessRequestCommand, ListAccessRequestsQuery, MarkAccessRequestActionedCommand, MarkAccessRequestReviewedCommand (+4 more)
 
 ### Community 525 - "Community 525"
-Cohesion: 0.32
-Nodes (11): CancellationToken, Description, EmailTemplateDetailDto, EmailTemplateDto, Guid, IReadOnlyList, McpApiClient, McpServerTool (+3 more)
+Cohesion: 0.25
+Nodes (17): CampaignSegmentDto, CampaignSendStatusDto, CancellationToken, Description, EmailTemplateDetailDto, EmailTemplateDto, Guid, IReadOnlyList (+9 more)
 
 ### Community 526 - "Community 526"
-Cohesion: 0.17
-Nodes (9): AiToolRegistry, AiToolDefinition, CancellationToken, Dictionary, Func, IReadOnlyList, JsonElement, McpApiClient (+1 more)
+Cohesion: 0.15
+Nodes (12): AiToolRegistry, AiPendingAction, AiToolDefinition, CancellationToken, Dictionary, Func, IReadOnlyList, IReadOnlySet (+4 more)
 
 ### Community 527 - "Community 527"
 Cohesion: 0.13
@@ -2442,12 +2723,12 @@ Cohesion: 0.27
 Nodes (11): McpServerResource, PipelineSnapshot, AccountResponse, CancellationToken, Description, Guid, LeadDetailDto, McpApiClient (+3 more)
 
 ### Community 530 - "Community 530"
-Cohesion: 0.32
-Nodes (8): IOpportunityStageAttachmentRepository, CancellationToken, IReadOnlyList, OpportunityId, OpportunityStageAttachment, OpportunityStageAttachmentId, Task, TenantId
+Cohesion: 0.07
+Nodes (26): route:/settings/whatsapp, EnsureApiAuthHeadersAsync, LoadAsync, OnTenantLoadAsync, OpenEditor, RemoveAsync, AuthenticationStateProvider, BearerTokenAccessor (+18 more)
 
 ### Community 531 - "Community 531"
-Cohesion: 0.23
-Nodes (10): AttachmentFileResponse, DownloadOpportunityAttachmentQuery, GetLeadDetailQuery, GetOpportunityStageHistoryQuery, LeadDetailResponse, DownloadOpportunityAttachmentQueryHandler, GetLeadDetailQueryHandler, GetOpportunityStageHistoryQueryHandler (+2 more)
+Cohesion: 0.08
+Nodes (25): ApplySurvivorDefaults, CloseMerge, ConfirmMerge, LoadAsync, OnInitializedAsync, OnParametersSetAsync, OnSurvivorChanged, OpenMerge (+17 more)
 
 ### Community 532 - "Community 532"
 Cohesion: 0.23
@@ -2462,28 +2743,28 @@ Cohesion: 0.21
 Nodes (7): McpToolContext, JwtSecurityToken, bool, Guid, IHttpContextAccessor, IReadOnlyList, string
 
 ### Community 535 - "Community 535"
-Cohesion: 0.21
-Nodes (10): IMediator, CampaignResponseRecordedConsumer, SystemGetContactHandler, CampaignResponseRecorded, ConsumeContext, ContactResponse, HashSet, IMediator (+2 more)
+Cohesion: 0.16
+Nodes (17): CompositeMyTasksHandler, CancellationToken, Dictionary, Guid, Id, int, IReadOnlyList, List (+9 more)
 
 ### Community 536 - "Community 536"
-Cohesion: 0.21
-Nodes (6): IDepartmentRepository, SqlServerDepartmentRepository, Department, DepartmentId, Department, DepartmentId
+Cohesion: 0.47
+Nodes (3): IDepartmentRepository, Department, DepartmentId
 
 ### Community 537 - "Community 537"
 Cohesion: 0.33
 Nodes (7): McpAuthOptions, McpTokenService, CancellationToken, DateTimeOffset, Dictionary, string, Task
 
 ### Community 538 - "Community 538"
-Cohesion: 0.22
-Nodes (8): LegalEntity, LegalReportingUnit, EnterpriseId, GccJurisdiction, LegalEntityId, LegalReportingUnitId, TenantId, TaxRegistrationNumber
+Cohesion: 0.34
+Nodes (11): GlobalSearchComposer, GlobalSearchEndpoints, GlobalSearchResult, CancellationToken, Func, Guid, IEndpointRouteBuilder, IMediator (+3 more)
 
 ### Community 539 - "Community 539"
-Cohesion: 0.24
-Nodes (7): AiAssistOrchestrator, CancellationToken, IAsyncEnumerable, int, JsonElement, List, Task
+Cohesion: 0.16
+Nodes (10): AiAssistOrchestrator, AiChatMessage, CancellationToken, IAsyncEnumerable, int, IReadOnlyList, JsonElement, List (+2 more)
 
 ### Community 540 - "Community 540"
-Cohesion: 0.33
-Nodes (7): GetLeadQuery, LeadResponse, ListLeadsQuery, GetLeadQueryHandler, ListLeadsQueryHandler, CancellationToken, Lead
+Cohesion: 0.18
+Nodes (13): GetLeadDetailQuery, GetLeadQuery, LeadDetailResponse, LeadResponse, ListLeadsQuery, AiFitScoreParsing, GetLeadDetailQueryHandler, GetLeadQueryHandler (+5 more)
 
 ### Community 541 - "Community 541"
 Cohesion: 0.31
@@ -2522,8 +2803,8 @@ Cohesion: 0.25
 Nodes (5): ProductTag, ProductId, ProductTagId, TagId, TenantId
 
 ### Community 550 - "Community 550"
-Cohesion: 0.25
-Nodes (7): FriendlyToolName, IESEnterprise.Web.Services.Ai, Radzen.DialogService, RadzenButton, RadzenCard, RadzenStack, RadzenText
+Cohesion: 0.22
+Nodes (8): FriendlyToolName, IESEnterprise.Platform.AiFramework.Services.Ai, IESEnterprise.Web.Services.Ai, Radzen.DialogService, RadzenButton, RadzenCard, RadzenStack, RadzenText
 
 ### Community 551 - "Community 551"
 Cohesion: 0.39
@@ -2550,8 +2831,8 @@ Cohesion: 0.33
 Nodes (5): SuspendTenantHandler, CancellationToken, Task, Unit, SuspendTenantCommand
 
 ### Community 557 - "Community 557"
-Cohesion: 0.33
-Nodes (4): New(), SdrNotification, SdrNotificationId, Guid
+Cohesion: 0.32
+Nodes (5): New(), SdrNotification, SdrNotificationId, Guid, SdrNotificationId
 
 ### Community 558 - "Community 558"
 Cohesion: 0.38
@@ -2570,8 +2851,8 @@ Cohesion: 0.38
 Nodes (5): GetTenantStatusQuery, GetTenantStatusHandler, CancellationToken, Task, TenantStatusDto
 
 ### Community 562 - "Community 562"
-Cohesion: 0.33
-Nodes (5): BundlePriceBookRecalculator, IMediator, IPriceBookRepository, ProductBundle, TenantId
+Cohesion: 0.08
+Nodes (23): ApplySurvivorDefaults, CloseMerge, ConfirmMerge, LoadAsync, OnSurvivorChanged, OnTenantLoadAsync, OpenMerge, Columns (+15 more)
 
 ### Community 563 - "Community 563"
 Cohesion: 0.40
@@ -2626,8 +2907,8 @@ Cohesion: 0.40
 Nodes (3): AddAccessRequests, IESEnterprise.Platform.Provisioning.Infrastructure.Persistence.Migrations, MigrationBuilder
 
 ### Community 576 - "Community 576"
-Cohesion: 0.47
-Nodes (3): ILegalEntityRepository, LegalEntity, LegalEntityId
+Cohesion: 0.14
+Nodes (17): HttpContent, HttpMethod, ReportExportResult, ReportResultDto, ReportRunRequestDto, ReportApiClient, BearerTokenAccessor, CancellationToken (+9 more)
 
 ### Community 577 - "Community 577"
 Cohesion: 0.40
@@ -2698,28 +2979,916 @@ Cohesion: 0.40
 Nodes (3): LedgerDbContext, ModelBuilder, string
 
 ### Community 595 - "Community 595"
-Cohesion: 0.83
-Nodes (3): BulkImportAccountsCommand, BulkImportAccountsHandler, BulkImportResultDto
+Cohesion: 0.15
+Nodes (16): CompositeRepActivityHandler, CancellationToken, DateTime, Dictionary, Email, Guid, int, IReadOnlyDictionary (+8 more)
+
+### Community 601 - "Community 601"
+Cohesion: 0.22
+Nodes (12): IActivityRepository, IWhatsAppUnmatchedMessageRepository, Activity, ActivityId, CancellationToken, Guid, IReadOnlyList, RelatedEntityType (+4 more)
+
+### Community 608 - "Community 608"
+Cohesion: 0.09
+Nodes (22): route:/settings/whatsapp-templates, CategoryBadgeStyle, GoBack, GoNext, LoadAsync, OnTenantLoadAsync, StatusBadgeStyle, ApiClient (+14 more)
+
+### Community 609 - "Community 609"
+Cohesion: 0.20
+Nodes (8): WhatsAppTemplateCacheService, CancellationToken, Guid, IEnumerable, JsonSerializerOptions, T, Task, TimeSpan
+
+### Community 610 - "Community 610"
+Cohesion: 0.09
+Nodes (22): EnableAsync, LoadAsync, OnInitializedAsync, Pct, ApiClient, Columns, DialogService, IESEnterprise.Web.Services (+14 more)
+
+### Community 611 - "Community 611"
+Cohesion: 0.12
+Nodes (9): AiWorkflowRun, AiWorkflowStep, New(), AiWorkflowStep, AiWorkflowStepId, AiWorkflowRunId, Guid, List (+1 more)
+
+### Community 612 - "Community 612"
+Cohesion: 0.09
+Nodes (21): ConfirmApproveAsync, LoadAsync, OnInitializedAsync, RejectAsync, StepBadge, DialogService, IESEnterprise.Web.Auth.ActiveBusinessUnitAccessor, IESEnterprise.Web.Auth.ICurrentUserContext (+13 more)
+
+### Community 613 - "Community 613"
+Cohesion: 0.10
+Nodes (17): IReportHandler, SecurityUserDirectoryHandler, CancellationToken, Guid, IReadOnlyList, ReportRequest, ReportResult, Task (+9 more)
+
+### Community 614 - "Community 614"
+Cohesion: 0.13
+Nodes (14): IEmailSuppressionRepository, SqlServerEmailSuppressionRepository, CancellationToken, EmailSuppression, IReadOnlyCollection, IReadOnlyList, Task, TenantId (+6 more)
+
+### Community 615 - "Community 615"
+Cohesion: 0.15
+Nodes (13): IAiTelemetrySink, NullAiTelemetrySink, AiTelemetryCallRecord, AiUserFeedback, CancellationToken, Guid, Task, AiTelemetryCallRecord (+5 more)
+
+### Community 616 - "Community 616"
+Cohesion: 0.10
+Nodes (20): OnInitializedAsync, OnSubmit, OnTenantLoadAsync, ICurrentUserContext, IESEnterprise.Web.Auth, IESEnterprise.Web.Components.TenantAwareComponentBase, IESEnterprise.Web.Services, IESEnterprise.Web.Services.ApiClient (+12 more)
+
+### Community 617 - "Community 617"
+Cohesion: 0.26
+Nodes (8): AiTokenUsage, AiUsageCapTests, AiFeatureContext, AiProviderChainResult, Fact, InlineData, Task, Theory
+
+### Community 618 - "Community 618"
+Cohesion: 0.15
+Nodes (14): CampaignSendAttemptLogHandler, CancellationToken, DateTime, Dictionary, Guid, int, IReadOnlyDictionary, IReadOnlyList (+6 more)
+
+### Community 619 - "Community 619"
+Cohesion: 0.18
+Nodes (12): ISdrNotificationRepository, SqlServerSdrNotificationRepository, CancellationToken, Guid, IReadOnlyList, SdrNotificationListItem, Task, CancellationToken (+4 more)
+
+### Community 620 - "Community 620"
+Cohesion: 0.12
+Nodes (14): ApiBackedTenantAiSettingsProvider, RepositoryTenantAiSettingsProvider, ITenantAiSettingsProvider, CancellationToken, Guid, Task, TenantAiSettings, TimeSpan (+6 more)
+
+### Community 621 - "Community 621"
+Cohesion: 0.13
+Nodes (14): CampaignPerformanceHandler, CancellationToken, DateTime, Dictionary, Guid, int, IReadOnlyDictionary, IReadOnlyList (+6 more)
+
+### Community 622 - "Community 622"
+Cohesion: 0.11
+Nodes (18): LoadAsync, MarkReadAsync, OnInitializedAsync, OnParametersSetAsync, route:/campaigns/sdr-alerts, Columns, IESEnterprise.Web.Auth.ICurrentUserContext, IESEnterprise.Web.Services.ApiClient (+10 more)
+
+### Community 623 - "Community 623"
+Cohesion: 0.13
+Nodes (14): CrmLeadPipelineHandler, CancellationToken, DateTime, Dictionary, Guid, int, IReadOnlyDictionary, IReadOnlyList (+6 more)
+
+### Community 624 - "Community 624"
+Cohesion: 0.13
+Nodes (14): CrmOpportunityPipelineHandler, CancellationToken, DateTime, Dictionary, Guid, int, IReadOnlyDictionary, IReadOnlyList (+6 more)
+
+### Community 625 - "Community 625"
+Cohesion: 0.11
+Nodes (17): Microsoft.Extensions.Hosting.Abstractions (10.0.10), Microsoft.Extensions.Options.ConfigurationExtensions (10.0.10), net10.0, MassTransit (8.4.1), MassTransit.EntityFrameworkCore (8.4.1), MediatR (14.1.0), Microsoft.EntityFrameworkCore.Design (10.0.10), Microsoft.EntityFrameworkCore.SqlServer (10.0.10) (+9 more)
+
+### Community 626 - "Community 626"
+Cohesion: 0.11
+Nodes (18): LoadAsync, OnTenantLoadAsync, Open, route:/reports, IESEnterprise.Web.Models, IESEnterprise.Web.Services, NavigationManager, PageTitle (+10 more)
+
+### Community 627 - "Community 627"
+Cohesion: 0.13
+Nodes (14): SalesQuoteRegisterHandler, CancellationToken, DateTime, Dictionary, Guid, int, IReadOnlyDictionary, IReadOnlyList (+6 more)
+
+### Community 628 - "Community 628"
+Cohesion: 0.12
+Nodes (12): ILeadScoringService, LeadScoringService, DateTimeOffset, IReadOnlyList, Lead, LeadScoreResult, DateTimeOffset, int (+4 more)
+
+### Community 629 - "Community 629"
+Cohesion: 0.11
+Nodes (18): DismissAsync, LoadAsync, OnTenantLoadAsync, OpenResolveDialog, ICurrentUserContext, IESEnterprise.Web.Components.TenantAwareComponentBase, IESEnterprise.Web.Services, IESEnterprise.Web.Services.ApiClient (+10 more)
+
+### Community 630 - "Community 630"
+Cohesion: 0.20
+Nodes (13): AbstractAiFeature, AiChatMessage, AiCompletionResult, AiFeatureContext, AiFeatureResult, AiToolDefinition, CancellationToken, Confidence (+5 more)
+
+### Community 631 - "Community 631"
+Cohesion: 0.14
+Nodes (13): CampaignResponseToLeadHandler, CancellationToken, DateTime, Guid, int, IReadOnlyDictionary, IReadOnlyList, List (+5 more)
+
+### Community 632 - "Community 632"
+Cohesion: 0.20
+Nodes (12): GetWhatsAppTemplateAnalyticsQuery, GetWhatsAppTemplateAnalyticsResult, GetWhatsAppTemplateAnalyticsHandler, CancellationToken, GetWhatsAppInsightsStatusQuery, IReadOnlyList, GetWhatsAppInsightsStatusHandler, Task (+4 more)
+
+### Community 633 - "Community 633"
+Cohesion: 0.22
+Nodes (12): IAiCompletionService, FakeProvider, FakeSink, ThrowingProvider, AiChatMessage, AiCompletionResult, AiStreamChunk, AiToolDefinition (+4 more)
+
+### Community 634 - "Community 634"
+Cohesion: 0.11
+Nodes (14): ILeadScoreNarrationService, LeadScoreNarrationService, CancellationToken, DateTimeOffset, IReadOnlyList, Lead, LeadScoreSuggestion, Task (+6 more)
+
+### Community 635 - "Community 635"
+Cohesion: 0.11
+Nodes (17): name, OnSubmit, DialogService, ICurrentUserContext, IESEnterprise.Web.Services.ApiClient, NotificationService, RadzenButton, RadzenCheckBox (+9 more)
+
+### Community 636 - "Community 636"
+Cohesion: 0.22
+Nodes (6): Fact, IEnumerable, IReadOnlyList, string, ToolSources, ToolCatalogParserTests
+
+### Community 637 - "Community 637"
+Cohesion: 0.19
+Nodes (9): IAiStagedFileStore, InMemoryAiStagedFileStore, AiStagedFileEntry, AiStagedFileMeta, AiStagedFileReceipt, ConcurrentDictionary<Guid, AiStagedFileEntry>, Guid, int (+1 more)
+
+### Community 638 - "Community 638"
+Cohesion: 0.15
+Nodes (14): From(), OpportunityHealthNarrationFeature, OpportunityHealthNarration, AiChatMessage, AiCompletionResult, AiFeatureContext, Confidence, int (+6 more)
+
+### Community 639 - "Community 639"
+Cohesion: 0.15
+Nodes (12): CrmOpportunityWonLostHandler, CancellationToken, DateTime, Guid, int, IReadOnlyDictionary, IReadOnlyList, List (+4 more)
+
+### Community 640 - "Community 640"
+Cohesion: 0.19
+Nodes (9): DataProtectionRunCredentialProtector, IDataProtectionProvider, DataProtectionRunCredentialProtectorTests, Fact, InlineData, string, Task, Theory (+1 more)
+
+### Community 641 - "Community 641"
+Cohesion: 0.26
+Nodes (10): IActivityRepository, SqlServerActivityRepository, Activity, ActivityId, CancellationToken, Guid, IReadOnlyList, RelatedEntityType (+2 more)
+
+### Community 642 - "Community 642"
+Cohesion: 0.15
+Nodes (12): OpsAuditActivityHandler, CancellationToken, DateTime, Guid, int, IReadOnlyDictionary, IReadOnlyList, List (+4 more)
+
+### Community 643 - "Community 643"
+Cohesion: 0.23
+Nodes (10): IWhatsAppProvider, CancellationToken, DateTimeOffset, Guid, IReadOnlyList, Task, WhatsAppDeliveryStatus, WhatsAppTemplateAnalyticsResult (+2 more)
+
+### Community 644 - "Community 644"
+Cohesion: 0.16
+Nodes (11): CrmLeadConversionHandler, CancellationToken, DateTime, Guid, IReadOnlyDictionary, IReadOnlyList, List, ReportRequest (+3 more)
+
+### Community 645 - "Community 645"
+Cohesion: 0.17
+Nodes (10): DuplicateCandidateDto, CancellationToken, Description, Guid, IReadOnlyList, McpApiClient, McpServerTool, McpToolContext (+2 more)
+
+### Community 646 - "Community 646"
+Cohesion: 0.18
+Nodes (10): GoalToWorkflowInput, JsonValueKind, ProposedWorkflowSteps, GoalToWorkflowFeature, AiChatMessage, AiCompletionResult, AiFeatureContext, Confidence (+2 more)
+
+### Community 647 - "Community 647"
+Cohesion: 0.21
+Nodes (9): JsonObject, JsonValue, WorkflowStepIdResolver, Dictionary, GeneratedRegex, Guid, HashSet, JsonElement (+1 more)
+
+### Community 648 - "Community 648"
+Cohesion: 0.16
+Nodes (11): SalesQuoteWinRateHandler, CancellationToken, DateTime, Guid, IReadOnlyDictionary, IReadOnlyList, List, ReportRequest (+3 more)
+
+### Community 649 - "Community 649"
+Cohesion: 0.19
+Nodes (11): ResendEmailDispatcher, ResendOptions, ResendRateLimiter, ResendSendResponse, CancellationToken, DateTimeOffset, Dictionary, Guid (+3 more)
+
+### Community 650 - "Community 650"
+Cohesion: 0.12
+Nodes (15): OnInitialized, Submit, BusinessUnitDto, DialogService, IESEnterprise.Web.Services, RadzenAlert, RadzenButton, RadzenDropDown (+7 more)
+
+### Community 651 - "Community 651"
+Cohesion: 0.25
+Nodes (5): AiUntrustedTextGuard, ScanResult, GeneratedRegex, Regex, string
+
+### Community 652 - "Community 652"
+Cohesion: 0.13
+Nodes (14): OnInitializedAsync, AiWorkflowRunSummaryDto, ApiClient, IESEnterprise.Web.Auth.ICurrentUserContext, IESEnterprise.Web.Services, NavigationManager, NotificationService, PageTitle (+6 more)
+
+### Community 653 - "Community 653"
+Cohesion: 0.13
+Nodes (14): CreateDraftAsync, IESEnterprise.Web.Auth.BearerTokenAccessor, ApiClient, IESEnterprise.Web.Auth.ActiveBusinessUnitAccessor, IESEnterprise.Web.Auth.ICurrentUserContext, IESEnterprise.Web.Services, NavigationManager, NotificationService (+6 more)
+
+### Community 654 - "Community 654"
+Cohesion: 0.25
+Nodes (9): CreateActivityNoteRequest, CreateActivityTaskRequest, LogActivityCallRequest, LogActivityMeetingRequest, ScheduleActivityCallRequest, McpApiClient, CancellationToken, Guid (+1 more)
+
+### Community 655 - "Community 655"
+Cohesion: 0.16
+Nodes (11): CrmStalledLeadsHandler, CancellationToken, Guid, int, IReadOnlyList, List, ReportRequest, ReportResult (+3 more)
+
+### Community 656 - "Community 656"
+Cohesion: 0.22
+Nodes (6): AgentReportPolicyTests, Fact, InlineData, IReadOnlyList, IReportDefinition, Theory
+
+### Community 657 - "Community 657"
+Cohesion: 0.16
+Nodes (11): SalesTerritoryCoverageHandler, CancellationToken, Guid, int, IReadOnlyList, List, ReportRequest, ReportResult (+3 more)
+
+### Community 658 - "Community 658"
+Cohesion: 0.15
+Nodes (11): SecurityRolePermissionsHandler, CancellationToken, Guid, IEnumerable, int, IReadOnlyList, List, ReportRequest (+3 more)
+
+### Community 659 - "Community 659"
+Cohesion: 0.30
+Nodes (8): SmtpEmailDispatcher, SmtpSettings, CancellationToken, ContactEmailInfo, Guid, HtmlBody, Subject, Task
+
+### Community 660 - "Community 660"
+Cohesion: 0.43
+Nodes (9): CancellationToken, DateTimeOffset, Description, Guid, McpApiClient, McpServerTool, McpToolContext, Task (+1 more)
+
+### Community 661 - "Community 661"
+Cohesion: 0.19
+Nodes (11): ClaudeCompletionService, AiChatMessage, AiCompletionResult, AiStreamChunk, AiToolDefinition, CancellationToken, HttpClient, IAsyncEnumerable (+3 more)
+
+### Community 662 - "Community 662"
+Cohesion: 0.18
+Nodes (10): IAiCallAuditSink, IAiFeature, AiFeatureContext, AiFeatureResult, CancellationToken, Task, TimeSpan, TInput (+2 more)
+
+### Community 663 - "Community 663"
+Cohesion: 0.24
+Nodes (10): ApproveAiWorkflowRunCommand, ApproveAiWorkflowRunHandler, CreateAiWorkflowDraftHandler, RejectAiWorkflowRunHandler, CreateAiWorkflowDraftCommand, RejectAiWorkflowRunCommand, CancellationToken, Guid (+2 more)
+
+### Community 664 - "Community 664"
+Cohesion: 0.18
+Nodes (10): EnterpriseBuDirectoryHandler, CancellationToken, Guid, int, IReadOnlyList, List, ReportRequest, ReportResult (+2 more)
+
+### Community 665 - "Community 665"
+Cohesion: 0.21
+Nodes (6): Named, Dictionary, IReadOnlyList, IReadOnlySet, ToolSourceScanner, Unnamed
+
+### Community 666 - "Community 666"
+Cohesion: 0.18
+Nodes (10): SalesPriceBookEntriesHandler, CancellationToken, Guid, int, IReadOnlyList, List, ReportRequest, ReportResult (+2 more)
+
+### Community 667 - "Community 667"
+Cohesion: 0.33
+Nodes (5): AttachmentStagingStore, IAttachmentStagingStore, AttachmentStagingEntry, Guid, TimeSpan
+
+### Community 668 - "Community 668"
+Cohesion: 0.15
+Nodes (12): Acceptance checklist, Added, Added tool (catalog + registry register required), `AiFitScoreAcceptCard.razor` (replace locally), Chat UX note, Convert confirmation, `LeadQualify.razor`, Local wiring still required (do not skip) (+4 more)
+
+### Community 669 - "Community 669"
+Cohesion: 0.29
+Nodes (10): GetActivityTimelineQuery, GetMyOpenTasksQuery, FromDomain(), GetActivityTimelineHandler, GetMyOpenTasksHandler, Activity, ActivityResponse, CancellationToken (+2 more)
+
+### Community 670 - "Community 670"
+Cohesion: 0.44
+Nodes (4): TenantIdConsistencyFilterTests, Fact, Guid, Task
+
+### Community 671 - "Community 671"
+Cohesion: 0.24
+Nodes (9): IWhatsAppTemplateGateway, MetaWhatsAppTemplateGateway, CancellationToken, HttpClient, HttpRequestMessage, HttpResponseMessage, string, Task (+1 more)
+
+### Community 672 - "Community 672"
+Cohesion: 0.28
+Nodes (8): IWhatsAppUnmatchedMessageRepository, SqlServerWhatsAppUnmatchedMessageRepository, CancellationToken, IReadOnlyList, Task, TenantId, WhatsAppUnmatchedMessage, WhatsAppUnmatchedMessageId
+
+### Community 673 - "Community 673"
+Cohesion: 0.15
+Nodes (10): MailKitClient, ContactEmailResolver, GoogleOAuth2, IContactEmailResolver, SmtpSettings, CancellationToken, ContactEmailInfo, Guid (+2 more)
+
+### Community 674 - "Community 674"
+Cohesion: 0.22
+Nodes (6): IProductFamilyRepository, SqlServerProductFamilyRepository, ProductFamily, ProductFamilyId, ProductFamily, ProductFamilyId
+
+### Community 675 - "Community 675"
+Cohesion: 0.17
+Nodes (10): SecurityRoleAssignmentMatrixHandler, CancellationToken, Guid, int, IReadOnlyList, List, ReportRequest, ReportResult (+2 more)
+
+### Community 676 - "Community 676"
+Cohesion: 0.23
+Nodes (9): AiProviderFallbackChain, AiChatMessage, AiFeatureContext, AiProviderChainResult, AiToolDefinition, CancellationToken, IAiCompletionService, IReadOnlyList (+1 more)
+
+### Community 677 - "Community 677"
+Cohesion: 0.23
+Nodes (9): LeadFitScoreFeature, AiChatMessage, AiCompletionResult, AiFeatureContext, Confidence, IReadOnlyList, Lead, LeadFitScoreResult (+1 more)
+
+### Community 678 - "Community 678"
+Cohesion: 0.18
+Nodes (9): AiSettingsEndpoints, CancellationToken, ICurrentUser, IEndpointRouteBuilder, IPermissionService, IResult, ITenantContext, string (+1 more)
+
+### Community 679 - "Community 679"
+Cohesion: 0.27
+Nodes (9): GetAiWorkflowRunQuery, ListAiWorkflowRunsForUserQuery, GetAiWorkflowRunHandler, ListAiWorkflowRunsForUserHandler, AiWorkflowRunDto, AiWorkflowRunSummaryDto, CancellationToken, IReadOnlyList (+1 more)
+
+### Community 680 - "Community 680"
+Cohesion: 0.32
+Nodes (4): AiWorkflowRunApprovalTests, AiWorkflowRun, Fact, Guid
+
+### Community 681 - "Community 681"
+Cohesion: 0.21
+Nodes (6): IEnterpriseRepository, SqlServerEnterpriseRepository, Enterprise, EnterpriseId, Enterprise, EnterpriseId
+
+### Community 682 - "Community 682"
+Cohesion: 0.27
+Nodes (5): Fact, IEnumerable, string, ToolSources, ToolCatalogSyncTests
+
+### Community 683 - "Community 683"
+Cohesion: 0.25
+Nodes (3): CampaignSendAttempt, CampaignSendAttemptId, DateTimeOffset
+
+### Community 684 - "Community 684"
+Cohesion: 0.18
+Nodes (5): DataProtectionRunCredentialProtector, ITimeLimitedDataProtector, IRunCredentialProtector, string, TimeSpan
+
+### Community 685 - "Community 685"
+Cohesion: 0.18
+Nodes (8): IAiUsageLedger, FakeLedger, AiUsageStatus, CancellationToken, Guid, Task, AiUsageStatus, Guid
+
+### Community 686 - "Community 686"
+Cohesion: 0.31
+Nodes (4): AiGoldenSetTests, JsonDocument, Fact, JsonSerializerOptions
+
+### Community 687 - "Community 687"
+Cohesion: 0.29
+Nodes (8): RecordInboundWhatsAppMessageHandler, UpdateWhatsAppDeliveryStatusHandler, RecordInboundWhatsAppMessageCommand, CancellationToken, Guid, Task, Unit, UpdateWhatsAppDeliveryStatusCommand
+
+### Community 688 - "Community 688"
+Cohesion: 0.29
+Nodes (8): GetWhatsAppTenantConfigHandler, SaveWhatsAppTenantConfigHandler, GetWhatsAppTenantConfigQuery, SaveWhatsAppTenantConfigCommand, CancellationToken, Task, Unit, WhatsAppTenantConfigStatusResponse
+
+### Community 689 - "Community 689"
+Cohesion: 0.36
+Nodes (8): FindDuplicateAccountsQuery, FindDuplicateContactsQuery, FindDuplicateAccountsQueryHandler, FindDuplicateContactsQueryHandler, CancellationToken, DuplicateCandidateResponse, IReadOnlyList, Task
+
+### Community 690 - "Community 690"
+Cohesion: 0.29
+Nodes (8): ListWhatsAppTemplatesQuery, ListWhatsAppTemplatesHandler, CancellationToken, GetWhatsAppInsightsStatusQuery, GetWhatsAppInsightsStatusHandler, Task, WhatsAppInsightsStatusDto, WhatsAppTemplatePageDto
+
+### Community 691 - "Community 691"
+Cohesion: 0.27
+Nodes (7): AiOrchestrationDbContextResolver, FixedResolvedTenantContext, FixedSchemaResolver, IAiOrchestrationDbContextResolver, AiOrchestrationDbContext, CancellationToken, Task
+
+### Community 692 - "Community 692"
+Cohesion: 0.27
+Nodes (7): CrmDbContextResolver, FixedResolvedTenantContext, FixedSchemaResolver, ICrmDbContextResolver, CancellationToken, CrmDbContext, Task
+
+### Community 693 - "Community 693"
+Cohesion: 0.33
+Nodes (6): IContactTagService, IEmailDispatcher, CancellationToken, Guid, IReadOnlyList, Task
+
+### Community 694 - "Community 694"
+Cohesion: 0.22
+Nodes (7): Caller, AiWorkflowEndpoints, HttpContext, ICurrentUser, IEndpointRouteBuilder, IResult, ITenantContext
+
+### Community 695 - "Community 695"
+Cohesion: 0.31
+Nodes (7): ExpireQuoteCommandHandler, RejectQuoteCommandHandler, ExpireQuoteCommand, RejectQuoteCommand, CancellationToken, Task, Unit
+
+### Community 696 - "Community 696"
+Cohesion: 0.36
+Nodes (7): DismissUnmatchedMessageHandler, ResolveUnmatchedMessageHandler, DismissUnmatchedMessageCommand, ResolveUnmatchedMessageCommand, CancellationToken, Task, Unit
+
+### Community 697 - "Community 697"
+Cohesion: 0.20
+Nodes (9): 1. MarketingDbContext, 2. DI (`CampaignManagementExtensions`), 3. CampaignSendWorker.ProcessEmailAttemptsAsync, 4. Unsubscribe endpoint, 5. Migration, 6. Optional List-Unsubscribe header, Already added, P2-11 — Email suppression wiring (+1 more)
+
+### Community 698 - "Community 698"
+Cohesion: 0.20
+Nodes (9): Architecture constraints (enforced later by tests), Constants, Default decisions (locked for Wave 1), Enums, Frozen public surface, Interfaces, Next steps, Records (+1 more)
+
+### Community 699 - "Community 699"
+Cohesion: 0.36
+Nodes (7): GetCampaignPerformanceQuery, GetWorkflowCampaignPerformanceQuery, GetCampaignPerformanceHandler, GetWorkflowCampaignPerformanceHandler, CampaignPerformanceDto, CancellationToken, Task
+
+### Community 700 - "Community 700"
+Cohesion: 0.27
+Nodes (4): ApproverRoleResolverTests, Fact, InlineData, Theory
+
+### Community 701 - "Community 701"
+Cohesion: 0.29
+Nodes (7): LeadCreated, LeadQualified, LeadFitScoreEnrichmentConsumer, CancellationToken, ConsumeContext, Guid, Task
+
+### Community 702 - "Community 702"
+Cohesion: 0.22
+Nodes (7): IEnumerable, IReadOnlySet, List, Regex, ToolSources, ToolCatalogComparer, ToolSyncAllowlist
+
+### Community 703 - "Community 703"
+Cohesion: 0.28
+Nodes (5): AiFieldValue, New(), AiFieldValueId, Guid, TenantId
+
+### Community 704 - "Community 704"
+Cohesion: 0.31
+Nodes (5): New(), WhatsAppUnmatchedMessage, Guid, TenantId, WhatsAppUnmatchedMessageId
+
+### Community 705 - "Community 705"
+Cohesion: 0.33
+Nodes (4): AiUntrustedTextGuardTests, Fact, InlineData, Theory
+
+### Community 706 - "Community 706"
+Cohesion: 0.31
+Nodes (6): AiWorkflowRunApproved, AiWorkflowRunApprovedConsumer, CancellationToken, ConsumeContext, Guid, Task
+
+### Community 707 - "Community 707"
+Cohesion: 0.33
+Nodes (6): DeleteWhatsAppConfigHandler, SaveWhatsAppConfigHandler, DeleteWhatsAppConfigCommand, SaveWhatsAppConfigCommand, CancellationToken, Task
+
+### Community 708 - "Community 708"
+Cohesion: 0.22
+Nodes (8): AcceptAsync, CrmFitScoreApi, ICurrentUserContext, IESEnterprise.Web.Auth, IESEnterprise.Web.Services, NotificationService, RadzenButton, RadzenCard
+
+### Community 709 - "Community 709"
+Cohesion: 0.33
+Nodes (4): WriteToolsMustHavePendingActionTests, Dictionary, Fact, string
+
+### Community 710 - "Community 710"
+Cohesion: 0.22
+Nodes (7): EmailTemplateRenderer, IEmailTemplateRenderer, CancellationToken, Guid, HtmlBody, Subject, Task
+
+### Community 711 - "Community 711"
+Cohesion: 0.28
+Nodes (5): AiUsageStatus, CancellationToken, Guid, Task, EfAiUsageLedger
+
+### Community 712 - "Community 712"
+Cohesion: 0.32
+Nodes (5): AcceptFitScoreSuggestionCommand, AcceptFitScoreSuggestionHandler, CancellationToken, Task, Unit
+
+### Community 713 - "Community 713"
+Cohesion: 0.25
+Nodes (7): Catalog (repo), Decision, Executor (when wired), Failure, Fix: activity `createdByUserId` catalog/registry drift, Re-run, Registry (local — required)
+
+### Community 714 - "Community 714"
+Cohesion: 0.25
+Nodes (7): Follow-ups (optional), Local migration (if `aiorch.AiTelemetryEvents` not present), P3-03 Golden sets — model decision, P3-04 Telemetry, P3-05 Prompt injection, Phase 3 — AI quality, telemetry, prompt injection (P3-03 / P3-04 / P3-05), Status (2026-12-05)
+
+### Community 715 - "Community 715"
+Cohesion: 0.25
+Nodes (6): EndpointFilterDelegate, EndpointFilterInvocationContext, TenantIdConsistencyFilter, IEndpointFilter, ConcurrentDictionary, ValueTask
+
+### Community 716 - "Community 716"
+Cohesion: 0.29
+Nodes (5): ReportEndpoints, ClaimsPrincipal, Guid, IEndpointRouteBuilder, IReadOnlyList
+
+### Community 717 - "Community 717"
+Cohesion: 0.36
+Nodes (6): ListWhatsAppConfigsQuery, ListWhatsAppConfigsHandler, CancellationToken, IReadOnlyList, Task, WhatsAppConfigEntryDto
+
+### Community 718 - "Community 718"
+Cohesion: 0.25
+Nodes (7): applicationUrl, commandName, environmentVariables, launchBrowser, IESEnterprise.WhatsAppGateway, ASPNETCORE_ENVIRONMENT, profiles
+
+### Community 719 - "Community 719"
+Cohesion: 0.25
+Nodes (6): CrmFitScoreApi, CancellationToken, Guid, HttpClient, JsonSerializerOptions, Task
+
+### Community 720 - "Community 720"
+Cohesion: 0.29
+Nodes (5): AiToolScopeResolver, IEnumerable, IReadOnlyList, IReadOnlySet, string
+
+### Community 721 - "Community 721"
+Cohesion: 0.29
+Nodes (5): ITenantAiSettingsProvider, CancellationToken, Guid, Task, TenantAiSettings
+
+### Community 722 - "Community 722"
+Cohesion: 0.29
+Nodes (5): OpportunityHealthScorer, DateTimeOffset, IReadOnlyDictionary, OpportunityHealthInput, OpportunityHealthResult
+
+### Community 723 - "Community 723"
+Cohesion: 0.43
+Nodes (3): AiAuditRateLimiter, AiAuditRateLimiterTests, Fact
+
+### Community 724 - "Community 724"
+Cohesion: 0.43
+Nodes (4): BackgroundService, AiWorkflowRunReaper, CancellationToken, Task
+
+### Community 725 - "Community 725"
+Cohesion: 0.33
+Nodes (5): MergeAccountsCommandHandler, MergeAccountsCommand, CancellationToken, Task, Unit
+
+### Community 726 - "Community 726"
+Cohesion: 0.33
+Nodes (5): MergeContactsCommandHandler, MergeContactsCommand, CancellationToken, Task, Unit
+
+### Community 727 - "Community 727"
+Cohesion: 0.38
+Nodes (5): SendWhatsAppMessageHandler, SendWhatsAppMessageCommand, CancellationToken, Guid, Task
+
+### Community 728 - "Community 728"
+Cohesion: 0.38
+Nodes (5): EnableWhatsAppTemplateInsightsHandler, EnableWhatsAppTemplateInsightsCommand, CancellationToken, Task, Unit
+
+### Community 729 - "Community 729"
+Cohesion: 0.38
+Nodes (4): CrmDbContext, CrmDbContextFactory, FixedSchemaResolver, CrmDbContext
+
+### Community 730 - "Community 730"
+Cohesion: 0.29
+Nodes (6): Client deployment (Docker), First install, OpsPortal, Pre-requisites still required in application code, Updates (recommended), What gets shipped
+
+### Community 731 - "Community 731"
+Cohesion: 0.29
+Nodes (5): ReportAuditWriter, IReportAuditWriter, CancellationToken, ReportAuditEvent, Task
+
+### Community 732 - "Community 732"
+Cohesion: 0.29
+Nodes (5): ApiSideAiCallAuditSink, AiFeatureContext, CancellationToken, Task, TimeSpan
+
+### Community 733 - "Community 733"
+Cohesion: 0.29
+Nodes (6): Submit, RadzenButton, RadzenFormField, RadzenStack, RadzenText, RadzenTextArea
+
+### Community 734 - "Community 734"
+Cohesion: 0.29
+Nodes (5): CompositeAiCallAuditSink, AiFeatureContext, CancellationToken, Task, TimeSpan
+
+### Community 735 - "Community 735"
+Cohesion: 0.29
+Nodes (5): CompositeAiCallAuditSink, AiFeatureContext, CancellationToken, Task, TimeSpan
+
+### Community 736 - "Community 736"
+Cohesion: 0.29
+Nodes (5): AiCallAuditSink, AiFeatureContext, CancellationToken, Task, TimeSpan
+
+### Community 737 - "Community 737"
+Cohesion: 0.33
+Nodes (3): AiTelemetryEvent, DateTimeOffset, Guid
+
+### Community 738 - "Community 738"
+Cohesion: 0.33
+Nodes (3): UnitOfMeasure, TenantId, UnitOfMeasureId
+
+### Community 739 - "Community 739"
+Cohesion: 0.40
+Nodes (4): AiAuditRateLimiter, Counter, Guid, int
+
+### Community 740 - "Community 740"
+Cohesion: 0.40
+Nodes (3): McpToolCatalogSync, IReadOnlyList, IReadOnlySet
+
+### Community 741 - "Community 741"
+Cohesion: 0.40
+Nodes (4): AddBundleToQuoteHandler, CancellationToken, Task, Unit
+
+### Community 742 - "Community 742"
+Cohesion: 0.33
+Nodes (5): 1. API — Program.cs, 2. Web — Program.cs, 3. LeadQualify.razor, Behaviour, P2-08 wiring (Accept Fit Score)
+
+### Community 743 - "Community 743"
+Cohesion: 0.33
+Nodes (5): P2-03 Runtime ID resolution, P2-07 Bundle pricing, P2-09 Activity timestamps (AI-10), P2-11 Email suppression, Phase 2 remaining work (status)
+
+### Community 744 - "Community 744"
+Cohesion: 0.33
+Nodes (5): Next local steps (required to finish branch), P5-01 acceptance, Phase 5: Assisted write agents, Scope, Work items
+
+### Community 745 - "Community 745"
+Cohesion: 0.40
+Nodes (3): AiAuditEndpoints, IEndpointRouteBuilder, Regex
+
+### Community 746 - "Community 746"
+Cohesion: 0.33
+Nodes (4): CampaignSendEvent, DateTimeOffset, Guid, TenantId
+
+### Community 747 - "Community 747"
+Cohesion: 0.33
+Nodes (4): IReportAuditWriter, CancellationToken, ReportAuditEvent, Task
+
+### Community 748 - "Community 748"
+Cohesion: 0.33
+Nodes (4): ReportRegistry, IReportRegistry, IReadOnlyDictionary, IReportDefinition
+
+### Community 749 - "Community 749"
+Cohesion: 0.40
+Nodes (4): OpportunityLostConsumer, OpportunityLost, ConsumeContext, Task
+
+### Community 750 - "Community 750"
+Cohesion: 0.40
+Nodes (3): IESEnterprise.SecurityAndAccess.Infrastructure.Persistence.Migrations, InitialSecuritySchema, MigrationBuilder
+
+### Community 751 - "Community 751"
+Cohesion: 0.40
+Nodes (3): AddAiFieldValues, IESEnterprise.CustomerRelationship.Infrastructure.Persistence.Migrations, MigrationBuilder
+
+### Community 752 - "Community 752"
+Cohesion: 0.40
+Nodes (3): IESEnterprise.AiOrchestration.Infrastructure.Persistence.Migrations, InitialAiOrchestrationSchema, MigrationBuilder
+
+### Community 753 - "Community 753"
+Cohesion: 0.40
+Nodes (3): AddTenantAiConfig, IESEnterprise.Platform.Provisioning.Infrastructure.Persistence.Migrations, MigrationBuilder
+
+### Community 754 - "Community 754"
+Cohesion: 0.40
+Nodes (3): AddRequesterBearerTokenToAiWorkflowRuns, IESEnterprise.AiOrchestration.Infrastructure.Persistence.Migrations, MigrationBuilder
+
+### Community 755 - "Community 755"
+Cohesion: 0.40
+Nodes (3): IESEnterprise.ActivityLog.Infrastructure.Persistence.Migrations, InitialActivityLogSchema, MigrationBuilder
+
+### Community 756 - "Community 756"
+Cohesion: 0.40
+Nodes (3): AddWhatsAppFieldsToActivity, IESEnterprise.ActivityLog.Infrastructure.Persistence.Migrations, MigrationBuilder
+
+### Community 757 - "Community 757"
+Cohesion: 0.40
+Nodes (3): AddWhatsAppFieldsToContactAndLead, IESEnterprise.CustomerRelationship.Infrastructure.Persistence.Migrations, MigrationBuilder
+
+### Community 758 - "Community 758"
+Cohesion: 0.40
+Nodes (3): AddChannelToSingleSendCampaign, IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations, MigrationBuilder
+
+### Community 759 - "Community 759"
+Cohesion: 0.40
+Nodes (3): AddWhatsAppTemplateFields, IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations, MigrationBuilder
+
+### Community 760 - "Community 760"
+Cohesion: 0.40
+Nodes (3): AddWhatsAppTemplateToSingleSendCampaign, IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations, MigrationBuilder
+
+### Community 761 - "Community 761"
+Cohesion: 0.40
+Nodes (3): AddAccountMergedIntoField, IESEnterprise.CustomerRelationship.Infrastructure.Persistence.Migrations, MigrationBuilder
+
+### Community 762 - "Community 762"
+Cohesion: 0.40
+Nodes (3): AddWhatsAppNumberToCampaignEnrollment, IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations, MigrationBuilder
+
+### Community 763 - "Community 763"
+Cohesion: 0.40
+Nodes (3): AddContactMergedIntoField, IESEnterprise.CustomerRelationship.Infrastructure.Persistence.Migrations, MigrationBuilder
+
+### Community 764 - "Community 764"
+Cohesion: 0.40
+Nodes (3): AddSdrNotificationRolesAndReadTracking, IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations, MigrationBuilder
+
+### Community 765 - "Community 765"
+Cohesion: 0.40
+Nodes (3): AddWhatsAppUnmatchedMessages, IESEnterprise.ActivityLog.Infrastructure.Persistence.Migrations, MigrationBuilder
+
+### Community 766 - "Community 766"
+Cohesion: 0.40
+Nodes (3): AddLeadWhatsAppFields, IESEnterprise.CustomerRelationship.Infrastructure.Persistence.Migrations, MigrationBuilder
+
+### Community 767 - "Community 767"
+Cohesion: 0.40
+Nodes (3): AddResendTracking, IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations, MigrationBuilder
+
+### Community 768 - "Community 768"
+Cohesion: 0.40
+Nodes (3): AddTenantRlsPolicyCampaignSendEvents, IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations, MigrationBuilder
+
+### Community 769 - "Community 769"
+Cohesion: 0.40
+Nodes (3): AddWorkflowTrackingToCampaignSendAttempts, IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations, MigrationBuilder
+
+### Community 770 - "Community 770"
+Cohesion: 0.40
+Nodes (3): AddSingleSendCampaignBudget, IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations, MigrationBuilder
+
+### Community 771 - "Community 771"
+Cohesion: 0.40
+Nodes (3): AddWhatsAppUnmatchedMessage, IESEnterprise.ActivityLog.Infrastructure.Persistence.Migrations, MigrationBuilder
+
+### Community 772 - "Community 772"
+Cohesion: 0.40
+Nodes (3): AddBusinessUnitIsPrimary, IESEnterprise.EnterpriseStructure.Infrastructure.Persistence.Migrations, MigrationBuilder
+
+### Community 773 - "Community 773"
+Cohesion: 0.40
+Nodes (3): AddEmailSuppressions, IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations, MigrationBuilder
+
+### Community 774 - "Community 774"
+Cohesion: 0.33
+Nodes (4): ActivityLogDbContextModelSnapshot, IESEnterprise.ActivityLog.Infrastructure.Persistence.Migrations, ModelSnapshot, ModelBuilder
+
+### Community 775 - "Community 775"
+Cohesion: 0.47
+Nodes (3): IProductCostRepository, ProductCost, ProductCostId
+
+### Community 776 - "Community 776"
+Cohesion: 0.47
+Nodes (3): IUnitOfMeasureRepository, UnitOfMeasure, UnitOfMeasureId
+
+### Community 777 - "Community 777"
+Cohesion: 0.33
+Nodes (4): McpApiClient, CancellationToken, Guid, Task
+
+### Community 778 - "Community 778"
+Cohesion: 0.40
+Nodes (4): 1. Branch Discipline, 2. File Integrity & Safety, 3. Pre-Commit Verification, Repository Workflow & Git Rules
+
+### Community 779 - "Community 779"
+Cohesion: 0.50
+Nodes (3): AiTelemetryEvent, AiTelemetryEventConfiguration, EntityTypeBuilder
+
+### Community 780 - "Community 780"
+Cohesion: 0.50
+Nodes (3): ActivityConfiguration, Activity, EntityTypeBuilder
+
+### Community 781 - "Community 781"
+Cohesion: 0.50
+Nodes (3): AiFieldValueConfiguration, AiFieldValue, EntityTypeBuilder
+
+### Community 782 - "Community 782"
+Cohesion: 0.50
+Nodes (3): AiWorkflowRunConfiguration, AiWorkflowRun, EntityTypeBuilder
+
+### Community 783 - "Community 783"
+Cohesion: 0.50
+Nodes (3): EmailSuppressionConfiguration, EmailSuppression, EntityTypeBuilder
+
+### Community 784 - "Community 784"
+Cohesion: 0.50
+Nodes (3): TenantAiConfigConfiguration, EntityTypeBuilder, Tenant
+
+### Community 785 - "Community 785"
+Cohesion: 0.50
+Nodes (3): WhatsAppUnmatchedMessageConfiguration, EntityTypeBuilder, WhatsAppUnmatchedMessage
+
+### Community 786 - "Community 786"
+Cohesion: 0.40
+Nodes (3): ActivityLogExtensions, IConfiguration, IServiceCollection
+
+### Community 787 - "Community 787"
+Cohesion: 0.40
+Nodes (3): AiOrchestrationExtensions, IConfiguration, IServiceCollection
+
+### Community 788 - "Community 788"
+Cohesion: 0.40
+Nodes (4): Done on main, Optional follow-ups (2026-12-05), Still optional product work, Wire-up (Api Program.cs)
+
+### Community 789 - "Community 789"
+Cohesion: 0.40
+Nodes (4): Finding, P2-07 — Bundle pricing rules + context, Required change (same file, ~lines 1544–1644), Status
+
+### Community 791 - "Community 791"
+Cohesion: 0.70
+Nodes (4): GetMySdrNotificationsQuery, GetMySdrNotificationsHandler, IReadOnlyList, SdrNotificationDto
+
+### Community 792 - "Community 792"
+Cohesion: 0.40
+Nodes (3): AgentReportPolicy, IReadOnlyList, IReadOnlySet
+
+### Community 794 - "Community 794"
+Cohesion: 0.40
+Nodes (3): WhatsAppDistributedCacheRegistration, IConfiguration, IServiceCollection
+
+### Community 796 - "Community 796"
+Cohesion: 0.40
+Nodes (3): AddAiFieldValues, IESEnterprise.CustomerRelationship.Infrastructure.Persistence.Migrations, ModelBuilder
+
+### Community 797 - "Community 797"
+Cohesion: 0.40
+Nodes (3): IESEnterprise.AiOrchestration.Infrastructure.Persistence.Migrations, InitialAiOrchestrationSchema, ModelBuilder
+
+### Community 798 - "Community 798"
+Cohesion: 0.40
+Nodes (3): AddTenantAiConfig, IESEnterprise.Platform.Provisioning.Infrastructure.Persistence.Migrations, ModelBuilder
+
+### Community 799 - "Community 799"
+Cohesion: 0.40
+Nodes (3): AddRequesterBearerTokenToAiWorkflowRuns, IESEnterprise.AiOrchestration.Infrastructure.Persistence.Migrations, ModelBuilder
+
+### Community 800 - "Community 800"
+Cohesion: 0.40
+Nodes (3): IESEnterprise.ActivityLog.Infrastructure.Persistence.Migrations, InitialActivityLogSchema, ModelBuilder
+
+### Community 801 - "Community 801"
+Cohesion: 0.40
+Nodes (3): AddWhatsAppFieldsToActivity, IESEnterprise.ActivityLog.Infrastructure.Persistence.Migrations, ModelBuilder
+
+### Community 802 - "Community 802"
+Cohesion: 0.40
+Nodes (3): AddWhatsAppFieldsToContactAndLead, IESEnterprise.CustomerRelationship.Infrastructure.Persistence.Migrations, ModelBuilder
+
+### Community 803 - "Community 803"
+Cohesion: 0.40
+Nodes (3): AddChannelToSingleSendCampaign, IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations, ModelBuilder
+
+### Community 804 - "Community 804"
+Cohesion: 0.40
+Nodes (3): AddWhatsAppTemplateFields, IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations, ModelBuilder
+
+### Community 805 - "Community 805"
+Cohesion: 0.40
+Nodes (3): AddWhatsAppTemplateToSingleSendCampaign, IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations, ModelBuilder
+
+### Community 806 - "Community 806"
+Cohesion: 0.40
+Nodes (3): AddAccountMergedIntoField, IESEnterprise.CustomerRelationship.Infrastructure.Persistence.Migrations, ModelBuilder
+
+### Community 807 - "Community 807"
+Cohesion: 0.40
+Nodes (3): AddWhatsAppNumberToCampaignEnrollment, IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations, ModelBuilder
+
+### Community 808 - "Community 808"
+Cohesion: 0.40
+Nodes (3): AddContactMergedIntoField, IESEnterprise.CustomerRelationship.Infrastructure.Persistence.Migrations, ModelBuilder
+
+### Community 809 - "Community 809"
+Cohesion: 0.40
+Nodes (3): AddSdrNotificationRolesAndReadTracking, IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations, ModelBuilder
+
+### Community 810 - "Community 810"
+Cohesion: 0.40
+Nodes (3): AddWhatsAppUnmatchedMessages, IESEnterprise.ActivityLog.Infrastructure.Persistence.Migrations, ModelBuilder
+
+### Community 811 - "Community 811"
+Cohesion: 0.40
+Nodes (3): AddLeadWhatsAppFields, IESEnterprise.CustomerRelationship.Infrastructure.Persistence.Migrations, ModelBuilder
+
+### Community 812 - "Community 812"
+Cohesion: 0.40
+Nodes (3): AddResendTracking, IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations, ModelBuilder
+
+### Community 813 - "Community 813"
+Cohesion: 0.40
+Nodes (3): AddTenantRlsPolicyCampaignSendEvents, IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations, ModelBuilder
+
+### Community 814 - "Community 814"
+Cohesion: 0.40
+Nodes (3): AddWorkflowTrackingToCampaignSendAttempts, IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations, ModelBuilder
+
+### Community 815 - "Community 815"
+Cohesion: 0.40
+Nodes (3): AddSingleSendCampaignBudget, IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations, ModelBuilder
+
+### Community 816 - "Community 816"
+Cohesion: 0.40
+Nodes (3): AddWhatsAppUnmatchedMessage, IESEnterprise.ActivityLog.Infrastructure.Persistence.Migrations, ModelBuilder
+
+### Community 817 - "Community 817"
+Cohesion: 0.40
+Nodes (3): AddBusinessUnitIsPrimary, IESEnterprise.EnterpriseStructure.Infrastructure.Persistence.Migrations, ModelBuilder
+
+### Community 818 - "Community 818"
+Cohesion: 0.40
+Nodes (3): AddEmailSuppressions, IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations, ModelBuilder
+
+### Community 819 - "Community 819"
+Cohesion: 0.40
+Nodes (3): AiOrchestrationDbContextModelSnapshot, IESEnterprise.AiOrchestration.Infrastructure.Persistence.Migrations, ModelBuilder
+
+### Community 820 - "Community 820"
+Cohesion: 0.40
+Nodes (3): CrmDbContextModelSnapshot, IESEnterprise.CustomerRelationship.Infrastructure.Persistence.Migrations, ModelBuilder
+
+### Community 821 - "Community 821"
+Cohesion: 0.40
+Nodes (3): EnterpriseDbContextModelSnapshot, IESEnterprise.EnterpriseStructure.Infrastructure.Persistence.Migrations, ModelBuilder
+
+### Community 822 - "Community 822"
+Cohesion: 0.40
+Nodes (3): IESEnterprise.FinancialLedger.Infrastructure.Persistence.Migrations, LedgerDbContextModelSnapshot, ModelBuilder
+
+### Community 823 - "Community 823"
+Cohesion: 0.40
+Nodes (3): IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations, MarketingDbContextModelSnapshot, ModelBuilder
+
+### Community 824 - "Community 824"
+Cohesion: 0.40
+Nodes (3): IESEnterprise.Platform.Provisioning.Infrastructure.Persistence.Migrations, PlatformDbContextModelSnapshot, ModelBuilder
+
+### Community 825 - "Community 825"
+Cohesion: 0.40
+Nodes (3): IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations, SalesDbContextModelSnapshot, ModelBuilder
+
+### Community 826 - "Community 826"
+Cohesion: 0.40
+Nodes (3): IESEnterprise.SecurityAndAccess.Infrastructure.Persistence.Migrations, SecurityDbContextModelSnapshot, ModelBuilder
+
+### Community 827 - "Community 827"
+Cohesion: 0.40
+Nodes (3): AiOrchestrationDbContext, ModelBuilder, string
+
+### Community 828 - "Community 828"
+Cohesion: 0.40
+Nodes (4): AiFeatureContext, CancellationToken, Task, TimeSpan
+
+### Community 843 - "Community 843"
+Cohesion: 0.50
+Nodes (3): getTimezoneOffsetMinutes, IESEnterprise.Web.wwwroot.js, timezone
+
+### Community 844 - "Community 844"
+Cohesion: 0.50
+Nodes (3): cases, description, featureKey
+
+### Community 845 - "Community 845"
+Cohesion: 0.50
+Nodes (3): cases, description, featureKey
 
 ## Knowledge Gaps
-- **3743 isolated node(s):** `Class1`, `net10.0`, `Microsoft.NET.Sdk`, `net10.0`, `Microsoft.Data.SqlClient (7.0.2)` (+3738 more)
+- **5233 isolated node(s):** `update.sh script`, `version`, `isRoot`, `version`, `commands` (+5228 more)
   These have ≤1 connection - possible missing edges or undocumented components.
-- **56 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **95 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `SecurityDbContext` connect `Community 115` to `Community 87`?**
-  _High betweenness centrality (0.025) - this node is a cross-community bridge._
+- **Why does `SecurityDbContext` connect `Community 115` to `Community 470`, `Community 87`?**
+  _High betweenness centrality (0.018) - this node is a cross-community bridge._
 - **Why does `ISecurityQueryContext` connect `Community 115` to `Community 6`?**
-  _High betweenness centrality (0.023) - this node is a cross-community bridge._
-- **What connects `Class1`, `net10.0`, `Microsoft.NET.Sdk` to the rest of the system?**
-  _3743 weakly-connected nodes found - possible documentation gaps or missing edges._
+  _High betweenness centrality (0.017) - this node is a cross-community bridge._
+- **Why does `DesignTimeTenantContext` connect `Community 115` to `Community 101`?**
+  _High betweenness centrality (0.014) - this node is a cross-community bridge._
+- **What connects `update.sh script`, `version`, `isRoot` to the rest of the system?**
+  _5233 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `Community 0` be split into smaller, more focused modules?**
-  _Cohesion score 0.13900134952766532 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.13704994192799072 - nodes in this community are weakly interconnected._
 - **Should `Community 1` be split into smaller, more focused modules?**
   _Cohesion score 0.0520105573668685 - nodes in this community are weakly interconnected._
 - **Should `Community 2` be split into smaller, more focused modules?**
   _Cohesion score 0.10779220779220779 - nodes in this community are weakly interconnected._
-- **Should `Community 4` be split into smaller, more focused modules?**
-  _Cohesion score 0.05012531328320802 - nodes in this community are weakly interconnected._
