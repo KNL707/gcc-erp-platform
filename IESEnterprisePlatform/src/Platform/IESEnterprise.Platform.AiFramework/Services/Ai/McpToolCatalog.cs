@@ -69,21 +69,13 @@ public static class McpToolCatalog
             "if the stage-gate requirement isn't met — read that message and call crm_upload_opportunity_attachment first.",
             Schema(("opportunityId", "string", true), ("newStage", "string", true))),
 
-        // P5-04 — fileReferenceId from POST /api/ai/staged-files (never base64 through the model)
+        // P5-04 — attachmentUploadId from staging endpoint (never base64 through the model)
         new("crm_upload_opportunity_attachment",
             "Attaches a previously staged file to an Opportunity for a stage tag. " +
             "Call the human/UI staging endpoint first to get attachmentUploadId — do NOT pass file bytes. " +
             "`stage` MUST match the opportunity's CURRENT stage exactly.",
             Schema(("opportunityId", "string", true), ("stage", "string", true),
                    ("attachmentUploadId", "string", true), ("description", "string", false))),
-
-        new("crm_find_duplicate_candidates",
-            "Read-only: finds possible duplicate leads in the current business unit by email, phone, company, or name. " +
-            "Pass leadId to use that lead's fields, or pass email/phone/company/firstName/lastName directly. " +
-            "Review matches with the user before crm_convert_lead.",
-            Schema(("leadId", "string", false), ("email", "string", false), ("phone", "string", false),
-                   ("company", "string", false), ("firstName", "string", false), ("lastName", "string", false))),
-
 
         new("sales_list_products", "Lists CPQ products for the current tenant/business unit, optionally filtered by status.",
             Schema(("statusFilter", "string", false))),
@@ -140,6 +132,13 @@ public static class McpToolCatalog
         new("campaign_list_segments", "Lists campaign segments (audience lists) for the current tenant/business unit.",
             Schema()),
 
+        // P6 — Campaign agent: draft segment only (no members, no send)
+        new("campaign_create_segment",
+            "Creates a DRAFT campaign audience segment (name + description). Does NOT add members and does NOT send. " +
+            "sourceType: 1=DynamicCrm, 2=StaticList (prefer 2). externalReferenceId optional for StaticList.",
+            Schema(("name", "string", true), ("description", "string", false),
+                   ("sourceType", "integer", false), ("externalReferenceId", "string", false))),
+
         new("campaign_list_single_send_campaigns", "Lists single-send email campaigns (including A/B tests) for the current tenant/business unit.",
             Schema()),
 
@@ -158,8 +157,6 @@ public static class McpToolCatalog
             Schema(("campaignId", "string", true))),
 
         // P2-09 — activity timestamps required. createdByUserId is SERVER-INJECTED
-        // (current user / workflow requester), not part of the LLM schema — same pattern
-        // as crm_advance_opportunity_stage.changedByUserId.
         new("activity_create_task",
             "Creates a Task linked to Lead/Account/Contact/Opportunity. dueAt is REQUIRED (ISO-8601).",
             Schema(("relatedEntityType", "string", true), ("relatedEntityId", "string", true),
@@ -199,7 +196,7 @@ public static class McpToolCatalog
         "crm_create_lead", "crm_convert_lead", "crm_set_lead_qualification",
         "crm_advance_opportunity_stage", "crm_upload_opportunity_attachment",
         "sales_create_quote", "sales_add_quote_line", "sales_set_quote_price_book",
-        "campaign_create_email_template", "campaign_archive_email_template", "campaign_unarchive_email_template",
+        "campaign_create_email_template", "campaign_create_segment", "campaign_archive_email_template", "campaign_unarchive_email_template",
         "activity_create_task", "activity_log_call", "activity_schedule_call",
         "activity_log_meeting", "activity_create_note",
     };
