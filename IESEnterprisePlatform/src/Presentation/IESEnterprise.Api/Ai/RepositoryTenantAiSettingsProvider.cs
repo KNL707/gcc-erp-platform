@@ -28,7 +28,24 @@ public sealed class RepositoryTenantAiSettingsProvider(
         if (tenant is null)
             return null; // not cached — an unknown tenant must fail closed every time
 
-        var settings = new TenantAiSettings(tenant.AiEnabled, tenant.PreferredAiProvider);
+        // AutonomyEnabled / AutonomyAllowedActions require Tenant domain properties (P7-01).
+        // Until those properties exist on the aggregate, reflection keeps this provider compiling;
+        // replace with direct property access after applying Tenant.cs snippet.
+        var autonomyEnabled = false;
+        string? allowedStored = null;
+        var t = tenant.GetType();
+        var en = t.GetProperty("AutonomyEnabled");
+        if (en is not null && en.GetValue(tenant) is bool b)
+            autonomyEnabled = b;
+        var ac = t.GetProperty("AutonomyAllowedActions");
+        if (ac is not null)
+            allowedStored = ac.GetValue(tenant) as string;
+
+        var settings = new TenantAiSettings(
+            tenant.AiEnabled,
+            tenant.PreferredAiProvider,
+            autonomyEnabled,
+            AiAutonomyActions.FromStorage(allowedStored));
         cache.Set(key, settings, Ttl);
         return settings;
     }
