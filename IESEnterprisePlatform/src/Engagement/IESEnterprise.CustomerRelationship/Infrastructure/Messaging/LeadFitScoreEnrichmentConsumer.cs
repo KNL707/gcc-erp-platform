@@ -1,4 +1,4 @@
-﻿using IESEnterprise.CustomerRelationship.Application.Services.Ai;
+using IESEnterprise.CustomerRelationship.Application.Services.Ai;
 using IESEnterprise.CustomerRelationship.Domain.Aggregates;
 using IESEnterprise.CustomerRelationship.Domain.DomainEvents;
 using IESEnterprise.CustomerRelationship.Domain.Ports.Repositories;
@@ -11,36 +11,60 @@ using System.Text.Json;
 
 namespace IESEnterprise.CustomerRelationship.Infrastructure.Messaging;
 
+/// <summary>
+/// Background fit_score enrichment on LeadCreated / LeadQualified.
+/// P7-03: runs only when tenant AllowsAutonomy(recompute.lead_fit_score).
+/// P7-02: always attributes work to <see cref="AiSystemActor"/> (never Guid.Empty).
+/// Writes suggestion to AiFieldValue only — does not set ReadinessScore.
+/// </summary>
 public sealed class LeadFitScoreEnrichmentConsumer(
     LeadFitScoreFeature feature,
     ILeadRepository leadRepository,
     IAiFieldValueRepository fieldValueRepository,
     ITenantContext tenantContext,
+    ITenantAiSettingsProvider aiSettings,
     ILogger<LeadFitScoreEnrichmentConsumer> logger)
     : IConsumer<LeadCreated>, IConsumer<LeadQualified>
 {
     public Task Consume(ConsumeContext<LeadCreated> context) =>
-        // ⚠️ OPEN GAP, flagged not hidden: LeadCreated carries no acting-user
-        // field at all. AiFeatureContext.UserId's own contract says "never
-        // Guid.Empty (see #52)" — this is exactly that anti-pattern, in a new
-        // place, because there is genuinely no real user id available for
-        // this trigger. Not fixable without either (a) adding a CreatedByUserId
-        // field to LeadCreated — a real domain change, out of scope here — or
-        // (b) accepting Guid.Empty for this specific trigger only. Left as
-        // Guid.Empty deliberately, not silently.
-        EnrichAsync(context.Message.LeadId, Guid.Empty, context.CancellationToken);
+        EnrichAsync(context.Message.LeadId, context.CancellationToken);
 
     public Task Consume(ConsumeContext<LeadQualified> context) =>
-        // LeadQualified DOES carry a real acting user — use it, satisfies the
-        // AiFeatureContext.UserId contract properly for this trigger path.
-        EnrichAsync(context.Message.LeadId, context.Message.QualifiedByUserId, context.CancellationToken);
+        EnrichAsync(context.Message.LeadId, context.CancellationToken);
 
-    private async Task EnrichAsync(Guid leadId, Guid actingUserId, CancellationToken ct)
+    private async Task EnrichAsync(Guid leadId, CancellationToken ct)
     {
         if (!tenantContext.IsResolved)
         {
             logger.LogError(
                 "LeadFitScoreEnrichmentConsumer: tenant context unresolved for lead {LeadId} — skipping.", leadId);
+            return;
+        }
+
+        var tenantId = tenantContext.CurrentTenantId.Value;
+
+        // P7-03: fail closed — master AI off, autonomy off, or action not allow-listed.
+        TenantAiSettings? settings;
+        try
+        {
+            settings = await aiSettings.GetAsync(tenantId, ct);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex,
+                "LeadFitScoreEnrichmentConsumer: failed to load AI settings for tenant {TenantId}; skipping lead {LeadId}.",
+                tenantId, leadId);
+            return;
+        }
+
+        if (settings is null || !settings.AllowsAutonomy(AiAutonomyActions.RecomputeLeadFitScore))
+        {
+            logger.LogDebug(
+                "LeadFitScoreEnrichmentConsumer: autonomy not allowed for tenant {TenantId} (AiEnabled={AiEnabled}, AutonomyEnabled={AutonomyEnabled}) — skip lead {LeadId}.",
+                tenantId,
+                settings?.AiEnabled,
+                settings?.AutonomyEnabled,
+                leadId);
             return;
         }
 
@@ -55,19 +79,20 @@ public sealed class LeadFitScoreEnrichmentConsumer(
                 return;
             }
 
-            // BearerToken: null — no user session exists in a background
-            // consumer, and LeadFitScoreFeature invokes zero tools (see
-            // BuildTools — not overridden, default empty), so there is
-            // nothing for a token to authorize here regardless.
-            var featureCtx = new AiFeatureContext(
-                tenantContext.CurrentTenantId.Value, lead.BusinessUnitId, actingUserId,
-                BearerToken: null, PreferredProvider: null);
+            // P7-02: system actor — never Guid.Empty. Bearer null: feature invokes no tools.
+            var featureCtx = AiSystemActor.CreateContext(
+                tenantId: tenantId,
+                businessUnitId: lead.BusinessUnitId,
+                tenantSlug: tenantContext.CurrentTenantSlug,
+                preferredProvider: settings.PreferredProvider,
+                aiEnabled: settings.AiEnabled);
 
             var result = await feature.RunAsync(lead, featureCtx, ct);
 
             if (!result.Succeeded || result.Value is null)
             {
-                logger.LogInformation(
+                // P1-05 / P7-03: do not swallow — surface as error-level for ops visibility.
+                logger.LogError(
                     "LeadFitScoreEnrichmentConsumer: fit score generation failed for lead {LeadId} ({Model}): {Error}",
                     leadId, result.ModelUsed, result.Error);
                 return;
@@ -79,11 +104,21 @@ public sealed class LeadFitScoreEnrichmentConsumer(
                 "Lead", leadId, "fit_score", valueJson, result.Confidence, result.ModelUsed);
 
             await fieldValueRepository.UpsertAsync(aiValue, tenantContext.CurrentTenantSlug, ct);
+
+            logger.LogInformation(
+                "LeadFitScoreEnrichmentConsumer: wrote fit_score for lead {LeadId} as {Actor} ({Model}).",
+                leadId, AiSystemActor.DisplayName, result.ModelUsed);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex,
-                "LeadFitScoreEnrichmentConsumer: unhandled failure enriching lead {LeadId} — skipped.", leadId);
+            // Log at Error (was Warning). Do not rethrow: avoids poison-message loops on permanent failures.
+            logger.LogError(ex,
+                "LeadFitScoreEnrichmentConsumer: unhandled failure enriching lead {LeadId}.",
+                leadId);
         }
     }
 }
