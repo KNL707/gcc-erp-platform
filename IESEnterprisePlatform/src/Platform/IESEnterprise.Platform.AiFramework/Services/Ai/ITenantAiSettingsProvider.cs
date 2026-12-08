@@ -3,7 +3,24 @@ namespace IESEnterprise.Platform.AiFramework.Services.Ai;
 /// <summary>A tenant's AI configuration as seen by the AI framework.</summary>
 /// <param name="AiEnabled">Tenant-level kill switch. False blocks every AI call.</param>
 /// <param name="PreferredProvider">Soft provider preference, or null for registration order.</param>
-public sealed record TenantAiSettings(bool AiEnabled, string? PreferredProvider);
+/// <param name="AutonomyEnabled">P7-01: opt-in for limited autonomous/background AI. Default false.</param>
+/// <param name="AutonomyAllowedActions">P7-01: allow-listed action keys (see AiAutonomyActions). Empty when disabled.</param>
+public sealed record TenantAiSettings(
+    bool AiEnabled,
+    string? PreferredProvider,
+    bool AutonomyEnabled = false,
+    IReadOnlyList<string>? AutonomyAllowedActions = null)
+{
+    public IReadOnlyList<string> AllowedAutonomyActions =>
+        AutonomyAllowedActions ?? Array.Empty<string>();
+
+    /// <summary>True when autonomy is on, master AI is on, and the action is allow-listed.</summary>
+    public bool AllowsAutonomy(string actionKey) =>
+        AiEnabled
+        && AutonomyEnabled
+        && !string.IsNullOrWhiteSpace(actionKey)
+        && AllowedAutonomyActions.Contains(actionKey, StringComparer.Ordinal);
+}
 
 /// <summary>
 /// Authoritative source of a tenant's AI settings. Implemented by the host that can reach the tenant
