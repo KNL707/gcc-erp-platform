@@ -426,6 +426,7 @@ public sealed class AiToolRegistry(
                 company: OptStr(a, "company"), firstName: OptStr(a, "firstName"), lastName: OptStr(a, "lastName"), ct: ct));
 
 
+
         // ── Sales — read ─────────────────────────────────────────────────
 
         Register("sales_list_products", "Lists CPQ products for the current tenant/business unit, optionally filtered by status.",

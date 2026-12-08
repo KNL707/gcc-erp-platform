@@ -76,6 +76,14 @@ public static class McpToolCatalog
             Schema(("opportunityId", "string", true), ("stage", "string", true),
                    ("attachmentUploadId", "string", true), ("description", "string", false))),
 
+        new("crm_find_duplicate_candidates",
+            "Read-only: finds possible duplicate leads in the current business unit by email, phone, company, or name. " +
+            "Pass leadId to use that lead's fields, or pass email/phone/company/firstName/lastName directly. " +
+            "Review matches with the user before crm_convert_lead.",
+            Schema(("leadId", "string", false), ("email", "string", false), ("phone", "string", false),
+                   ("company", "string", false), ("firstName", "string", false), ("lastName", "string", false))),
+
+
         new("sales_list_products", "Lists CPQ products for the current tenant/business unit, optionally filtered by status.",
             Schema(("statusFilter", "string", false))),
 
