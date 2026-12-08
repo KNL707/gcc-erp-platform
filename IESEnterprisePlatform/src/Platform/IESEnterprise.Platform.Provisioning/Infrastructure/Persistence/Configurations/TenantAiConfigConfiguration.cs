@@ -27,5 +27,6 @@ public sealed class TenantAiConfigConfiguration : IEntityTypeConfiguration<Tenan
         builder.Property(x => x.AutonomyAllowedActions)
             .HasMaxLength(500)
             .IsRequired(false);
+
     }
 }

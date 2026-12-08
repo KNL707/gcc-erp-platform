@@ -513,6 +513,47 @@ public sealed class Tenant : AggregateRoot<TenantId>
         LastModifiedAt = DateTimeOffset.UtcNow;
     }
 
+    /// <summary>
+    /// P7-01: per-tenant opt-in for limited autonomous AI (background recompute).
+    /// Defaults false — independent of AiEnabled (chat can stay on while autonomy is off).
+    /// </summary>
+    public bool AutonomyEnabled { get; private set; }
+
+    /// <summary>
+    /// Comma-separated allow-list of AiAutonomyActions keys. Null/empty = no actions allowed.
+    /// </summary>
+    public string? AutonomyAllowedActions { get; private set; }
+
+    /// <summary>P7-01: sets autonomy opt-in and allow-list (unknown action keys discarded).</summary>
+    public void SetAutonomyConfig(bool autonomyEnabled, IEnumerable<string>? allowedActions)
+    {
+        AutonomyEnabled = autonomyEnabled;
+        if (!autonomyEnabled)
+        {
+            AutonomyAllowedActions = null;
+        }
+        else
+        {
+            // Keep storage dependency-free in domain: filter to known keys inline.
+            var known = new HashSet<string>(StringComparer.Ordinal)
+            {
+                "recompute.lead_fit_score",
+                "recompute.opportunity_health",
+                "enrich.stale_ai_fields",
+            };
+            var cleaned = (allowedActions ?? Array.Empty<string>())
+                .Where(a => !string.IsNullOrWhiteSpace(a))
+                .Select(a => a.Trim())
+                .Where(known.Contains)
+                .Distinct(StringComparer.Ordinal)
+                .OrderBy(a => a, StringComparer.Ordinal)
+                .ToList();
+            AutonomyAllowedActions = cleaned.Count == 0 ? null : string.Join(',', cleaned);
+        }
+
+        LastModifiedAt = DateTimeOffset.UtcNow;
+    }
+
     /// <summary>The UTC date-time this Tenant was deprovisioned, if applicable.</summary>
     public DateTimeOffset? DeprovisionedAt { get; private set; }
 
