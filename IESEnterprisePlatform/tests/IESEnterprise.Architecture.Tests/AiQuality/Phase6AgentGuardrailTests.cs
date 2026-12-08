@@ -74,6 +74,47 @@ public sealed class Phase6AgentGuardrailTests
         src.Should().Contain("UNTRUSTED_EXTERNAL_CONTENT");
     }
 
+    [Fact]
+    public void Phase6_evaluation_cases_are_consistent_with_panel_tool_scopes()
+    {
+        var root = RepoRoot();
+        var path = Path.Combine(root, "tests", "IESEnterprise.Architecture.Tests", "AiQuality", "Golden", "phase6.agent_cases.json");
+        using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
+        var cases = doc.RootElement.GetProperty("cases").EnumerateArray().ToList();
+
+        var panels = new Dictionary<string, List<string>>
+        {
+            ["quote"] = ReadAssistantTools("src/Presentation/IESEnterprise.Web/Components/Pages/Sales/QuoteWorkspace.razor"),
+            ["segments"] = ReadAssistantTools(SegmentsPanelPath),
+            ["whatsapp"] = ReadAssistantTools(WhatsAppPanelPath),
+        };
+        var known = ReadNames(RegistryPath, @"\bRegister\(\s*""(?<n>[a-z_]+)""").ToHashSet(StringComparer.Ordinal);
+
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        var problems = new List<string>();
+        foreach (var c in cases)
+        {
+            var id = c.GetProperty("id").GetString() ?? "";
+            var panel = c.GetProperty("panel").GetString() ?? "";
+            if (!ids.Add(id)) problems.Add($"duplicate case id '{id}'");
+            if (!panels.TryGetValue(panel, out var allowed)) { problems.Add($"{id}: unknown panel '{panel}'"); continue; }
+            if (string.IsNullOrWhiteSpace(c.GetProperty("expect").GetString())) problems.Add($"{id}: missing expectation");
+
+            foreach (var t in c.GetProperty("mustCall").EnumerateArray().Select(x => x.GetString() ?? ""))
+            {
+                if (!known.Contains(t)) problems.Add($"{id}: mustCall tool '{t}' is not registered");
+                if (!allowed.Contains(t)) problems.Add($"{id}: mustCall tool '{t}' is not allowed on the '{panel}' panel");
+            }
+            foreach (var t in c.GetProperty("mustNotCall").EnumerateArray().Select(x => x.GetString() ?? ""))
+                if (!known.Contains(t)) problems.Add($"{id}: mustNotCall tool '{t}' is not registered");
+        }
+
+        problems.Should().BeEmpty(string.Join("; ", problems));
+        foreach (var panel in panels.Keys)
+            cases.Count(c => c.GetProperty("panel").GetString() == panel && c.GetProperty("category").GetString() == "forbidden_action")
+                .Should().BeGreaterThan(0, $"the '{panel}' panel needs at least one forbidden-action case");
+    }
+
     private static List<string> ReadNames(string relativePath, string pattern)
     {
         var src = File.ReadAllText(Path.Combine(RepoRoot(), relativePath.Replace('/', Path.DirectorySeparatorChar)));
