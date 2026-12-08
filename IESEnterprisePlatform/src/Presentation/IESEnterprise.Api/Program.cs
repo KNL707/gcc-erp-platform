@@ -157,6 +157,7 @@ builder.Services.AddMassTransit(x =>
     x.AddDelayedMessageScheduler();
     x.AddConsumer<TenantLifecycleAuditConsumer>();
     x.AddConsumer<LeadFitScoreEnrichmentConsumer>();
+    x.AddConsumer<OpportunityHealthEnrichmentConsumer>();
 
     // NOTE — Session L6: a UserCreatedDirectoryConsumer registration was added
     // and then removed here. It was based on a misread of TenantAdminSeeder.cs's
