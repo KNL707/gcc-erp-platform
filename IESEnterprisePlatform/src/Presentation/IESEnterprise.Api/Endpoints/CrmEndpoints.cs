@@ -123,42 +123,7 @@ public static class CrmEndpoints
             return Results.Ok(result);
         }).WithName("FindDuplicateLeadCandidates");
 
-        // ── P5-06: accept AI fit score as readiness ───────────────────────────
-        group.MapPost("/leads/{id:guid}/accept-fit-score", async (
-            Guid id,
-            [FromBody] AcceptFitScoreApiRequest req,
-            IESEnterprise.SecurityAndAccess.Application.Ports.ICurrentUser currentUser,
-            HttpContext http,
-            IMediator mediator,
-            CancellationToken ct) =>
-        {
-            if (req.TenantId == Guid.Empty || req.BusinessUnitId == Guid.Empty)
-                return Results.BadRequest(new { errors = new[] { "tenantId and businessUnitId are required." } });
-
-            var actorId = currentUser.IsAuthenticated ? currentUser.Id.Value : req.ActorUserId;
-
-            if (actorId == Guid.Empty)
-                return Results.Unauthorized();
-
-            var name = http.User.FindFirst("name")?.Value
-                ?? http.User.FindFirst(System.Security.Claims.ClaimTypes.Name)?.Value;
-            var email = http.User.FindFirst("email")?.Value
-                ?? http.User.FindFirst(System.Security.Claims.ClaimTypes.Email)?.Value;
-
-            try
-            {
-                await mediator.Send(new AcceptFitScoreSuggestionCommand(
-                    req.TenantId, req.BusinessUnitId, id, actorId, name, email), ct);
-                return Results.NoContent();
-            }
-            catch (CrmDomainException ex)
-            {
-                return Results.BadRequest(new { errors = new[] { ex.Message } });
-            }
-        }).WithName("AcceptLeadFitScoreSuggestion");
-
-
-
+        
         // =====================================================================
         // ACCOUNTS
         // =====================================================================

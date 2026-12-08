@@ -312,22 +312,33 @@
 
             var raw = (result.TextResponse ?? string.Empty).Trim();
 
-            // Parse "SUBJECT: ...\n---\n<body>" — tolerant of the model
-            // wrapping the body in ```html fences despite not being asked to.
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                _formError = "AI returned an empty response (Ollama may be down, the model name may be wrong, or the call timed out). Check Ollama and Ai:OllamaModel.";
+                return;
+            }
+
+            // Strip optional <think>...</think> (some Qwen builds)
+            var thinkEnd = raw.IndexOf("</think>", StringComparison.OrdinalIgnoreCase);
+            if (thinkEnd >= 0)
+                raw = raw[(thinkEnd + "</think>".Length)..].Trim();
+
             const string subjectPrefix = "SUBJECT:";
             const string separator = "---";
 
-            var subjectLineEnd = raw.IndexOf('\n');
-            var firstLine = subjectLineEnd >= 0 ? raw[..subjectLineEnd] : raw;
-
             string? subject = null;
-            if (firstLine.TrimStart().StartsWith(subjectPrefix, StringComparison.OrdinalIgnoreCase))
-                subject = firstLine.TrimStart()[subjectPrefix.Length..].Trim();
+            var subjectIdx = raw.IndexOf(subjectPrefix, StringComparison.OrdinalIgnoreCase);
+            if (subjectIdx >= 0)
+            {
+                var after = raw[(subjectIdx + subjectPrefix.Length)..];
+                var lineEnd = after.IndexOf('\n');
+                subject = (lineEnd >= 0 ? after[..lineEnd] : after).Trim();
+            }
 
+            string? htmlBody = null;
             var separatorIndex = raw.IndexOf(separator, StringComparison.Ordinal);
-            var htmlBody = separatorIndex >= 0
-                ? raw[(separatorIndex + separator.Length)..].Trim()
-                : null;
+            if (separatorIndex >= 0)
+                htmlBody = raw[(separatorIndex + separator.Length)..].Trim();
 
             if (htmlBody is not null && htmlBody.StartsWith("```"))
             {
@@ -339,7 +350,8 @@
 
             if (string.IsNullOrWhiteSpace(subject) || string.IsNullOrWhiteSpace(htmlBody))
             {
-                _formError = "AI response could not be parsed — try rephrasing the campaign context and generating again.";
+                var preview = raw.Length > 280 ? raw[..280] + "…" : raw;
+                _formError = $"AI response could not be parsed. Preview: {preview}";
                 return;
             }
 

@@ -342,11 +342,28 @@ builder.Services.AddRazorPages();
 // ── Cookie authentication ─────────────────────────────────────────────────────
 var serverStartTime = DateTimeOffset.UtcNow;
 
+const string SmartScheme = "Smart";
+
 builder.Services.AddAuthentication(options =>
 {
-    options.DefaultScheme = CookieAuthenticationDefaults.AuthenticationScheme;
-    options.DefaultChallengeScheme = CookieAuthenticationDefaults.AuthenticationScheme;
+    options.DefaultScheme = SmartScheme;
+    options.DefaultChallengeScheme = SmartScheme;
     options.DefaultSignInScheme = CookieAuthenticationDefaults.AuthenticationScheme;
+})
+.AddPolicyScheme(SmartScheme, "Cookie or Bearer", options =>
+{
+    options.ForwardDefaultSelector = context =>
+    {
+        var header = context.Request.Headers.Authorization.ToString();
+        if (!string.IsNullOrEmpty(header) &&
+            header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+        {
+            return OpenIddict.Validation.AspNetCore
+                .OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme;
+        }
+
+        return CookieAuthenticationDefaults.AuthenticationScheme;
+    };
 })
 .AddCookie(options =>
 {
