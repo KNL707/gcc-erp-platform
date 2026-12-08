@@ -69,7 +69,7 @@ internal sealed class FindDuplicateLeadCandidatesHandler(
             return Array.Empty<DuplicateLeadCandidateDto>();
 
         // Prefer a list-by-BU repository method if available; otherwise FindAll scoped is acceptable for pilot volumes.
-        var leads = await leadRepository.ListByBusinessUnitAsync(tenantId, query.BusinessUnitId, ct);
+        var leads = await leadRepository.GetByBusinessUnitAsync(query.BusinessUnitId, tenantId, ct);
 
         var results = new List<DuplicateLeadCandidateDto>();
         foreach (var lead in leads)

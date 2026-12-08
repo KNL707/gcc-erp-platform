@@ -2,6 +2,7 @@ using IESEnterprise.CustomerRelationship.Application.Commands;
 using IESEnterprise.CustomerRelationship.Application.Queries;
 using IESEnterprise.CustomerRelationship.Domain.Aggregates;
 using IESEnterprise.CustomerRelationship.Domain.Exceptions;
+using IESEnterprise.CustomerRelationship.Infrastructure.Attachments;
 using IESEnterprise.CustomerRelationship.Infrastructure.Import;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
@@ -28,6 +29,135 @@ public static class CrmEndpoints
             .AllowAnonymous(); // Phase 1 rule 5.23 — RequireAuthorization causes 401 on all CRM
                                // API calls because the Blazor circuit bearer token is not validated
                                // correctly in Phase 1. Consistent with all other endpoint groups.
+
+        //var group = app.MapGroup("/api/crm")
+        //    .WithTags("CRM")
+        //    .AllowAnonymous(); // same Phase 1 posture as MapCrmEndpoints
+
+        // ── P5-04: attach staged file to opportunity ─────────────────────────
+        group.MapPost("/opportunities/{id:guid}/attachments/from-staging", async (
+            Guid id,
+            [FromBody] AttachFromStagingApiRequest req,
+            IAttachmentStagingStore staging,
+            IESEnterprise.SecurityAndAccess.Application.Ports.ICurrentUser currentUser,
+            HttpContext http,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            if (req.TenantId == Guid.Empty || req.BusinessUnitId == Guid.Empty)
+                return Results.BadRequest(new { errors = new[] { "tenantId and businessUnitId are required." } });
+            if (string.IsNullOrWhiteSpace(req.Stage))
+                return Results.BadRequest(new { errors = new[] { "stage is required." } });
+            if (req.AttachmentUploadId == Guid.Empty)
+                return Results.BadRequest(new { errors = new[] { "attachmentUploadId is required." } });
+
+            if (!staging.TryTake(req.AttachmentUploadId, out var entry) || entry is null)
+                return Results.NotFound(new { errors = new[] { "Staging entry not found or already used/expired." } });
+
+            if (entry.TenantId != req.TenantId || entry.BusinessUnitId != req.BusinessUnitId)
+                return Results.BadRequest(new { errors = new[] { "Staged file tenant/BU does not match the request." } });
+
+            var ext = Path.GetExtension(entry.FileName).TrimStart('.').ToLowerInvariant();
+            if (ext is not ("pdf" or "doc" or "docx"))
+                return Results.BadRequest(new { errors = new[] { "Only PDF, DOC, and DOCX files are accepted." } });
+
+            if (entry.Data.Length > OpportunityStageAttachment.MaxFileSizeBytes)
+                return Results.BadRequest(new { errors = new[] { "File exceeds the 10 MB limit." } });
+
+            // Prefer principal; fall back to body for workflow executor path.
+            Guid uploaderId = Guid.Empty;
+            string? uploaderName = null;
+            if (currentUser.IsAuthenticated)
+            {
+                uploaderId = currentUser.Id.Value;
+                uploaderName = http.User.FindFirst("name")?.Value
+                    ?? http.User.FindFirst(System.Security.Claims.ClaimTypes.Name)?.Value;
+            }
+            else if (req.UploadedByUserId is { } bodyUser && bodyUser != Guid.Empty)
+            {
+                uploaderId = bodyUser;
+            }
+
+            if (uploaderId == Guid.Empty)
+                return Results.Unauthorized();
+
+            try
+            {
+                var attachmentId = await mediator.Send(new UploadOpportunityStageAttachmentCommand(
+                    req.TenantId,
+                    req.BusinessUnitId,
+                    id,
+                    req.Stage,
+                    entry.FileName,
+                    ext,
+                    entry.Data,
+                    uploaderId,
+                    uploaderName,
+                    req.Description), ct);
+                return Results.Ok(attachmentId);
+            }
+            catch (CrmDomainException ex)
+            {
+                return Results.BadRequest(new { errors = new[] { ex.Message } });
+            }
+        }).WithName("AttachOpportunityAttachmentFromStaging");
+
+        // ── P5-05: duplicate lead candidates ─────────────────────────────────
+        group.MapGet("/leads/duplicate-candidates", async (
+            [FromQuery] Guid tenantId,
+            [FromQuery] Guid businessUnitId,
+            [FromQuery] Guid? leadId,
+            [FromQuery] string? email,
+            [FromQuery] string? phone,
+            [FromQuery] string? company,
+            [FromQuery] string? firstName,
+            [FromQuery] string? lastName,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            if (tenantId == Guid.Empty || businessUnitId == Guid.Empty)
+                return Results.BadRequest(new { errors = new[] { "tenantId and businessUnitId are required." } });
+
+            var result = await mediator.Send(new FindDuplicateLeadCandidatesQuery(
+                tenantId, businessUnitId, leadId, email, phone, company, firstName, lastName), ct);
+            return Results.Ok(result);
+        }).WithName("FindDuplicateLeadCandidates");
+
+        // ── P5-06: accept AI fit score as readiness ───────────────────────────
+        group.MapPost("/leads/{id:guid}/accept-fit-score", async (
+            Guid id,
+            [FromBody] AcceptFitScoreApiRequest req,
+            IESEnterprise.SecurityAndAccess.Application.Ports.ICurrentUser currentUser,
+            HttpContext http,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            if (req.TenantId == Guid.Empty || req.BusinessUnitId == Guid.Empty)
+                return Results.BadRequest(new { errors = new[] { "tenantId and businessUnitId are required." } });
+
+            var actorId = currentUser.IsAuthenticated ? currentUser.Id.Value : req.ActorUserId;
+
+            if (actorId == Guid.Empty)
+                return Results.Unauthorized();
+
+            var name = http.User.FindFirst("name")?.Value
+                ?? http.User.FindFirst(System.Security.Claims.ClaimTypes.Name)?.Value;
+            var email = http.User.FindFirst("email")?.Value
+                ?? http.User.FindFirst(System.Security.Claims.ClaimTypes.Email)?.Value;
+
+            try
+            {
+                await mediator.Send(new AcceptFitScoreSuggestionCommand(
+                    req.TenantId, req.BusinessUnitId, id, actorId, name, email), ct);
+                return Results.NoContent();
+            }
+            catch (CrmDomainException ex)
+            {
+                return Results.BadRequest(new { errors = new[] { ex.Message } });
+            }
+        }).WithName("AcceptLeadFitScoreSuggestion");
+
+
 
         // =====================================================================
         // ACCOUNTS
@@ -713,6 +843,12 @@ public static class CrmEndpoints
             return Results.Ok(result);
         }).WithName("GetOpportunityStageHistory");
 
+
+
+
+
+        
+
         return app;
     }
 
@@ -721,6 +857,14 @@ public static class CrmEndpoints
 // =============================================================================
 // API REQUEST DTOs — parallel to ApiClient DTOs, Api-side only
 // =============================================================================
+
+public sealed record AttachFromStagingApiRequest(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    string Stage,
+    Guid AttachmentUploadId,
+    Guid? UploadedByUserId = null,
+    string? Description = null);
 
 public sealed record CreateAccountApiRequest(
     Guid TenantId, Guid BusinessUnitId, string Name, string AccountType,

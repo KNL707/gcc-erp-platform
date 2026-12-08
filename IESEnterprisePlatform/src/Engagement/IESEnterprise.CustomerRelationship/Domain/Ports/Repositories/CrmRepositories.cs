@@ -54,6 +54,8 @@ public interface ILeadRepository
     // a Contact is the more authoritative record when both could match.
     Task<Lead?> FindByWhatsAppNumberAsync(string whatsAppNumber, TenantId tenantId, CancellationToken ct = default);
 
+
+
 }
 
 public interface IOpportunityRepository

@@ -69,6 +69,7 @@ public static class CrmAiEndpoints
 }
 
 public sealed record AcceptFitScoreApiRequest(
+    Guid TenantId,
     Guid BusinessUnitId,
     Guid ActorUserId = default,
     string? ActorDisplayName = null,
