@@ -1,27 +1,26 @@
-# Run from IESEnterprisePlatform solution root
-# Restores full snapshot from 7d7a279 then adds AutonomyEnabled (default false).
-
+# fix-platform-snapshot.ps1
+# Run from IESEnterprisePlatform root.
 $ErrorActionPreference = 'Stop'
-$rel = "src/Platform/IESEnterprise.Platform.Provisioning/Infrastructure/Persistence/Migrations/PlatformDbContextModelSnapshot.cs"
+$rel = 'src/Platform/IESEnterprise.Platform.Provisioning/Infrastructure/Persistence/Migrations/PlatformDbContextModelSnapshot.cs'
 
-# Restore complete snapshot (before incomplete remote pushes)
+Write-Host 'Restoring snapshot from commit 7d7a279...'
 git show 7d7a279:IESEnterprisePlatform/src/Platform/IESEnterprise.Platform.Provisioning/Infrastructure/Persistence/Migrations/PlatformDbContextModelSnapshot.cs |
   Set-Content -Path $rel -Encoding utf8
 
-$path = Resolve-Path $rel
-$text = [IO.File]::ReadAllText($path)
+$raw = [IO.File]::ReadAllText((Resolve-Path $rel))
+if ($raw -match 'AutonomyEnabled') {
+  Write-Host 'AutonomyEnabled already present.'
+  exit 0
+}
 
-$old = @"
-                    b.Property<bool>("AiEnabled")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("bit")
-                        .HasDefaultValue(true);
+$regex = New-Object System.Text.RegularExpressions.Regex(
+  'b\.Property<bool>\("AiEnabled"\)[\s\S]*?\.HasDefaultValue\(true\);[\s\S]*?b\.Property<int\?>\("ApiRateLimitPerMinute"\)',
+  [System.Text.RegularExpressions.RegexOptions]::None)
 
-                    b.Property<int?>("ApiRateLimitPerMinute")
-"@
+if (-not $regex.IsMatch($raw)) { throw 'AiEnabled block not found in snapshot' }
 
-$new = @"
-                    b.Property<bool>("AiEnabled")
+$replacement = @"
+b.Property<bool>("AiEnabled")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("bit")
                         .HasDefaultValue(true);
@@ -38,30 +37,7 @@ $new = @"
                     b.Property<int?>("ApiRateLimitPerMinute")
 "@
 
-if ($text -notlike "*AutonomyEnabled*") {
-  if ($text -notlike "*HasDefaultValue(true)*") { throw "Unexpected snapshot format — abort" }
-  if (-not $text.Contains('HasDefaultValue(true)')) { throw "AiEnabled block not found" }
-  $idx = $text.IndexOf('b.Property<bool>("AiEnabled")')
-  if ($idx -lt 0) { throw "AiEnabled property not found" }
-  # Safer: replace exact old block
-  if (-not $text.Contains($old.Trim())) {
-    # Try normalized newlines
-    $text2 = $text -replace "`r`n", "`n"
-    $old2 = $old -replace "`r`n", "`n"
-    $new2 = $new -replace "`r`n", "`n"
-    if (-not $text2.Contains($old2)) { throw "Could not locate AiEnabled/ApiRateLimit block" }
-    $text = $text2.Replace($old2, $new2)
-  } else {
-    $text = $text.Replace($old, $new)
-  }
-  [IO.File]::WriteAllText($path, $text)
-  Write-Host "Patched AutonomyEnabled into snapshot."
-} else {
-  Write-Host "Snapshot already has AutonomyEnabled."
-}
-
-Write-Host "Next:"
-Write-Host "  git add $rel"
-Write-Host "  git commit -m 'P7-05: complete PlatformDbContextModelSnapshot with AutonomyEnabled default false'"
-Write-Host "  git push"
-Write-Host "  dotnet ef database update --project src/Platform/IESEnterprise.Platform.Provisioning --startup-project src/Presentation/IESEnterprise.Api"
+$raw2 = $regex.Replace($raw, $replacement.Trim(), 1)
+[IO.File]::WriteAllText((Resolve-Path $rel), $raw2)
+Write-Host 'OK: AutonomyEnabled default false added to snapshot.'
+Write-Host 'Commit and push the snapshot, then run database update.'
