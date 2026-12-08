@@ -15,6 +15,7 @@ namespace IESEnterprise.CustomerRelationship.Infrastructure.Messaging;
 /// Background fit_score enrichment on LeadCreated / LeadQualified.
 /// P7-03: runs only when tenant AllowsAutonomy(recompute.lead_fit_score).
 /// P7-02: always attributes work to <see cref="AiSystemActor"/> (never Guid.Empty).
+/// P7-04: debounces storms per lead.
 /// Writes suggestion to AiFieldValue only — does not set ReadinessScore.
 /// </summary>
 public sealed class LeadFitScoreEnrichmentConsumer(
@@ -42,6 +43,15 @@ public sealed class LeadFitScoreEnrichmentConsumer(
         }
 
         var tenantId = tenantContext.CurrentTenantId.Value;
+
+        // P7-04: coalesce LeadCreated/LeadQualified storms
+        var debounceKey = $"{tenantId:N}:lead-fit:{leadId:N}";
+        if (!AiAutonomyDebounce.TryAcquire(debounceKey))
+        {
+            logger.LogDebug(
+                "LeadFitScoreEnrichmentConsumer: debounced lead {LeadId}.", leadId);
+            return;
+        }
 
         // P7-03: fail closed — master AI off, autonomy off, or action not allow-listed.
         TenantAiSettings? settings;
@@ -91,7 +101,6 @@ public sealed class LeadFitScoreEnrichmentConsumer(
 
             if (!result.Succeeded || result.Value is null)
             {
-                // P1-05 / P7-03: do not swallow — surface as error-level for ops visibility.
                 logger.LogError(
                     "LeadFitScoreEnrichmentConsumer: fit score generation failed for lead {LeadId} ({Model}): {Error}",
                     leadId, result.ModelUsed, result.Error);
@@ -115,7 +124,6 @@ public sealed class LeadFitScoreEnrichmentConsumer(
         }
         catch (Exception ex)
         {
-            // Log at Error (was Warning). Do not rethrow: avoids poison-message loops on permanent failures.
             logger.LogError(ex,
                 "LeadFitScoreEnrichmentConsumer: unhandled failure enriching lead {LeadId}.",
                 leadId);
