@@ -1,16 +1,15 @@
 using IESEnterprise.CustomerRelationship.Application.Commands;
+using IESEnterprise.CustomerRelationship.Application.Services;
 using IESEnterprise.CustomerRelationship.Application.Services.Ai;
+using IESEnterprise.CustomerRelationship.Domain.Ports;
 using IESEnterprise.CustomerRelationship.Domain.Ports.Repositories;
-using IESEnterprise.CustomerRelationship.Infrastructure.Import;
 using IESEnterprise.CustomerRelationship.Infrastructure.Messaging;
 using IESEnterprise.CustomerRelationship.Infrastructure.Persistence;
 using IESEnterprise.CustomerRelationship.Infrastructure.Persistence.Repositories;
 using IESEnterprise.Platform.AiFramework.Services.Ai;
 using IESEnterprise.Platform.Multitenancy;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 
 namespace IESEnterprise.CustomerRelationship.Infrastructure.DependencyInjection;
 
@@ -18,39 +17,11 @@ public static class CustomerRelationshipExtensions
 {
     public static IServiceCollection AddCustomerRelationship(
         this IServiceCollection services,
-        IConfiguration configuration)
+        string? connectionString = null)
     {
-        // ── DbContext ──────────────────────────────────────────────────────────
-        services.AddDbContext<CrmDbContext>((sp, opts) =>
-        {
-            var resolver = sp.GetRequiredService<ITenantConnectionResolver>();
-            var tenantCtx = sp.GetRequiredService<ITenantContext>();
+        // Persistence registration is owned by the host (Api) via
+        // ICrmDbContextResolver + AddDbContext — see Program.cs.
 
-            var connString = tenantCtx.IsResolved
-                ? resolver.Resolve(tenantCtx.CurrentTenantSlug, "crm")
-                : throw new InvalidOperationException(
-                    "CrmDbContext was constructed with no resolved ITenantContext. This is " +
-                    "expected inside a MassTransit consumer scope until Session 1.5 " +
-                    "(TenantContextConsumeFilter) is wired up — see " +
-                    "RLS_Session_1_5_Tenant_Context_For_Consumers.md. Failing loudly here " +
-                    "instead of silently connecting to ConnectionStrings:Platform, which " +
-                    "would risk writing this tenant's data into the wrong database.");
-
-            opts.UseSqlServer(connString, sql =>
-            {
-                sql.MigrationsHistoryTable("__EFMigrationsHistory", "crm");
-                sql.EnableRetryOnFailure(maxRetryCount: 3);
-                sql.CommandTimeout(30);
-            });
-            opts.AddInterceptors(
-                            new TenantReadOnlySaveChangesInterceptor(tenantCtx,
-                                            sp.GetRequiredService<ITenantStore>()),
-                            new PoolTenantConnectionInterceptor(tenantCtx,
-                            sp.GetRequiredService<ILoggerFactory>().CreateLogger<PoolTenantConnectionInterceptor>()));
-
-        });
-
-        // ── Repositories ───────────────────────────────────────────────────────
         services.AddScoped<IAccountRepository, SqlServerAccountRepository>();
         services.AddScoped<IAccountImportFileParser, AccountImportFileParser>();
         services.AddScoped<IContactRepository, SqlServerContactRepository>();
@@ -72,6 +43,8 @@ public static class CustomerRelationshipExtensions
 
         services.AddScoped<LeadFitScoreFeature>();
         services.AddScoped<LeadFitScoreEnrichmentConsumer>();
+        services.AddScoped<OpportunityHealthNarrationFeature>();
+        services.AddScoped<OpportunityHealthEnrichmentConsumer>();
         services.AddScoped<AiProviderFallbackChain>();
         // ── MediatR ────────────────────────────────────────────────────────────
         services.AddMediatR(cfg =>
