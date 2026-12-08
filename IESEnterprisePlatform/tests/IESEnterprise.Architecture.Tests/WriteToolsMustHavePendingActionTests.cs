@@ -67,6 +67,9 @@ public sealed class WriteToolsMustHavePendingActionTests
             "sales_create_quote",
             "sales_add_quote_line",
             "sales_set_quote_price_book",
+            "sales_add_bundle_to_quote",
+            "sales_issue_quote",
+            "campaign_create_segment",
         ];
 
         foreach (var name in required)
