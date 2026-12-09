@@ -131,7 +131,10 @@ public sealed class AiToolRegistry(
             async (a, ct) => await CrmTools.CrmListAccounts(
                 context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(), ct: ct));
 
-        Register("crm_list_contacts", "Lists CRM contacts for the current tenant/business unit, each with its Account name.",
+        Register("crm_list_contacts",
+            "Lists CRM contacts for the current tenant/business unit, each with ContactId, Email, name, and Account name. " +
+            "When the user names an email, match that Email field exactly and use only the ContactId from the matching row. " +
+            "Never invent or guess a ContactId. After finding a match, proceed to call crm_create_lead when the user asked to create a lead — do not stop at listing.",
             isWrite: false, Schema(),
             async (a, ct) => await CrmTools.CrmListContacts(
                 context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(), ct: ct));
@@ -168,8 +171,12 @@ public sealed class AiToolRegistry(
         // ── CRM — write ──────────────────────────────────────────────────
 
         Register("crm_create_lead",
-            "Creates a new CRM lead. Set firstName/lastName/etc. for a new person, OR set contactId to link an " +
-            "existing Contact (server resolves accountId automatically from that Contact — do not also pass accountId then).",
+            "Creates a new CRM lead. Required args: description, source. " +
+            "Set firstName/lastName/etc. for a new person, OR set contactId to link an existing Contact " +
+            "(server resolves accountId automatically from that Contact — do not also pass accountId then). " +
+            "contactId MUST be a value returned by crm_list_contacts for the matching email — never invent GUIDs. " +
+            "Do NOT ask for agentId, userId, createdBy, or login email — the authenticated user is taken from the session token. " +
+            "When the user has provided description, source, and a contact email or contactId, call this tool promptly — do not only describe the plan.",
             isWrite: true,
             Schema(("description", "string", true), ("source", "string", true),
                    ("accountId", "string", false), ("contactId", "string", false),
