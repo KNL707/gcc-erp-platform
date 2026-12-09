@@ -1,4 +1,4 @@
-﻿@using IESEnterprise.Web.Services.Ai
+@using IESEnterprise.Web.Services.Ai
 @using IESEnterprise.Platform.AiFramework.Services.Ai
 @using Markdig
 @implements IDisposable
@@ -38,13 +38,6 @@
                     <div style="@BubbleStyle(isAssistant)" class="@(isAssistant ? "ai-bubble-markdown" : "")">
                         @if (isAssistant)
                         {
-                            @* Model output is rendered as markdown (tables, bold, lists) rather
-                               than shown as literal pipe/asterisk text. RenderMarkdown disables
-                               raw HTML passthrough — the model's own text is never a trusted
-                               source of arbitrary HTML, even though today's tool results are
-                               grounded in this tenant's own data. User-typed messages below are
-                               intentionally left as plain text — no reason to interpret a
-                               person's own typed prompt as markdown. *@
                             @((MarkupString)RenderMarkdown(displayText))
                         }
                         else
@@ -85,73 +78,26 @@
 
 @code {
 
-    /// <summary>Panel header text.</summary>
     [Parameter] public string Title { get; set; } = "AI Assistant";
 
-    /// <summary>
-    /// Hard scope of tool names this panel instance may see/invoke — enforced
-    /// structurally by AiAssistOrchestrator (both list-visibility AND
-    /// invoke-time), not just by prompt wording. This is what makes the
-    /// panel safe to reuse on a read-only screen (Dashboard) and a
-    /// mixed-scope screen (QuoteWorkspace) alike — the HOST decides the
-    /// scope per instance, the panel itself has no built-in notion of "safe."
-    /// </summary>
     [Parameter, EditorRequired] public IReadOnlySet<string> AllowedTools { get; set; } = new HashSet<string>();
 
-    /// <summary>
-    /// One-click canned prompts specific to the hosting screen's context.
-    /// </summary>
     [Parameter] public List<AiQuickAction> QuickActions { get; set; } = [];
 
-    /// <summary>
-    /// Optional grounding text folded into the FIRST message sent (e.g.
-    /// "You are assisting with Quote QT-1234, currently Draft, 3 lines").
-    /// Shown transparently as part of that first bubble — deliberately not
-    /// hidden, consistent with this codebase's "never let the model invent
-    /// facts silently" stance; the user can see exactly what the assistant
-    /// was told.
-    /// </summary>
     [Parameter] public string? ContextPrimer { get; set; }
 
     /// <summary>
     /// System-level formatting/behavior instructions for this panel's model
     /// calls — never rendered in the UI (unlike ContextPrimer, which is
-    /// deliberately shown). Added to stop a real production crash: Dashboard.razor
-    /// was passing this parameter to a component that never declared it, which
-    /// throws System.InvalidOperationException during Blazor's parameter
-    /// binding and kills the whole circuit — not just this panel. That crash,
-    /// not a data-loading bug, is why the dashboard was showing all zeros.
-    /// NOT YET WIRED into the actual model call — SendAsync below delegates
-    /// to AiAssistOrchestrator.SendAsync(toSend, ct), and I don't have that
-    /// file's signature. This stops the crash; it does not yet make the
-    /// dashboard's "no markdown fences" instruction actually reach the model.
-    /// See the TODO at the SendAsync call site below.
+    /// deliberately shown). Delivered as part of the system message via
+    /// AiAssistOrchestrator.SendAsync(..., systemContext).
     /// </summary>
     [Parameter] public string? HiddenSystemInstructions { get; set; }
-    /// <summary>
-    /// Fires with the assistant's raw final text after every completed turn.
-    /// The panel has no opinion on what a reply "means" — a host screen
-    /// (e.g. QuoteWorkspace) can inspect it for a structured payload and
-    /// act on it; a host with no use for this can just ignore it.
-    /// </summary>
+
     [Parameter] public EventCallback<string> OnAssistantReply { get; set; }
 
-    /// <summary>
-    /// Optional per-message display override — lets a host show a friendlier
-    /// string than the raw model output (e.g. turning a JSON line-suggestion
-    /// payload into "Found: Enterprise Router x10") without altering the
-    /// actual conversation history the model sees.
-    /// </summary>
     [Parameter] public Func<AiChatMessage, string>? MessageFormatter { get; set; }
 
-    /// <summary>
-    /// Trust/governance line shown under the input box, matching the same
-    /// footer-disclaimer pattern most AI chat UIs use — but this one is
-    /// deliberately a true, specific claim about how this system actually
-    /// behaves (every AI-proposed action pauses for human confirmation,
-    /// per the AI Assist ground rules), not generic "AI can be wrong"
-    /// boilerplate. Configurable per host screen; set to null/empty to hide.
-    /// </summary>
     [Parameter] public string? DisclaimerText { get; set; } =
         "AI can make mistakes — your review always has the final say.";
 
@@ -167,8 +113,6 @@
 
     private IEnumerable<AiChatMessage> DisplayMessages =>
         _orchestrator?.History.Where(m => m.ToolName is null) ?? [];
-    // Entries carrying ToolName are tool_use/tool_result plumbing —
-    // never something the user typed or should read as a chat line.
     
     protected override void OnInitialized()
     {
@@ -176,20 +120,6 @@
     ToolRegistry, Completion, Confirmation, TenantAiSettings, UserContext, AllowedTools);
     }
 
-    /// <summary>
-    /// PUBLIC — not just called from this component's own markup. A host
-    /// that needs to (a) proactively generate an opening insight without
-    /// waiting for the user to type or click anything, or (b) re-inject
-    /// freshly recomputed grounding data after its own page state changes
-    /// (e.g. after an upload or stage advance), gets an @ref to this
-    /// component and calls SendAsync directly with whatever text it built —
-    /// exactly the same code path a QuickAction click uses, just triggered
-    /// by the host instead of the user. ContextPrimer/_primed remain as a
-    /// convenience for simple single-shot hosts that just want one static
-    /// grounding string sent once; hosts with recurring/refreshable context
-    /// should build their own text and call this directly instead of
-    /// relying on ContextPrimer at all.
-    /// </summary>
     public async Task SendAsync(string text)
     {
         if (string.IsNullOrWhiteSpace(text) || _busy || _orchestrator is null) return;
@@ -207,19 +137,11 @@
             }
 
             _input = "";
-            // TODO: HiddenSystemInstructions is accepted as a parameter (crash
-            // fix, see its own doc comment above) but not actually delivered
-            // to the model here — _orchestrator.SendAsync only takes (text, ct).
-            // Need AiAssistOrchestrator.cs to know whether it has a system-role
-            // overload already, or needs one added, before this can be wired
-            // for real. Until then, HiddenSystemInstructions is inert.
-            var reply = await _orchestrator.SendAsync(toSend, _cts.Token);
+            var reply = await _orchestrator.SendAsync(toSend, HiddenSystemInstructions, _cts.Token);
             await OnAssistantReply.InvokeAsync(reply);
         }
         catch (OperationCanceledException)
         {
-            // Component was disposed (host closed the panel) mid-request —
-            // not an error, nothing left to update.
         }
         catch (Exception ex)
         {
@@ -248,14 +170,6 @@
         ? "background:var(--rz-base-200);color:var(--rz-text-color);padding:0.5rem 0.75rem;border-radius:0.75rem;max-width:85%;"
         : "background:var(--rz-primary);color:var(--rz-primary-contrast-color, white);padding:0.5rem 0.75rem;border-radius:0.75rem;max-width:85%;";
 
-    // Built once, not per-render. UsePipeTables/UseAdvancedExtensions gives us
-    // GFM-style "| a | b |" tables (what Ollama/Claude naturally emit) plus
-    // bold/lists/etc. DisableHtml() is the important part, not a nice-to-have:
-    // Markdig's default pipeline passes raw <html> through verbatim, which
-    // would make model output (grounded in this tenant's own CRM/Sales data,
-    // not a fully trusted source) able to inject arbitrary markup. With
-    // DisableHtml(), any literal HTML in the model's text renders as escaped
-    // text instead of live markup.
     private static readonly MarkdownPipeline MarkdownPipelineInstance =
         new MarkdownPipelineBuilder()
             .UseAdvancedExtensions()
@@ -270,14 +184,7 @@
         IsOpen = false;
         await IsOpenChanged.InvokeAsync(false);
     }
-    /// <summary>
-    /// Discards the current conversation and rebuilds the orchestrator fresh.
-    /// Used by GlobalAssistantBridge-driven "ask about record X" flows so a
-    /// new per-record question never silently glues onto unrelated prior
-    /// history from the same (persistent, CSS-hidden-not-unmounted) panel
-    /// instance. NOT called by anything else — existing per-screen panels'
-    /// "conversation persists across close/reopen" behavior is unchanged.
-    /// </summary>
+
     public void ResetConversation()
     {
         _orchestrator = new AiAssistOrchestrator(
