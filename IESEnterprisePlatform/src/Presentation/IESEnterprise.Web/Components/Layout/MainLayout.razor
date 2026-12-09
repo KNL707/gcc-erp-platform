@@ -502,6 +502,7 @@
 
         var label = path switch
         {
+            "/" or "/index" or "/home" => "the Home dashboard (KPI tiles). Prefer Ask about this dashboard for live KPI numbers",
             var p when p.StartsWith("/crm/leads") => "the Leads screen",
             var p when p.StartsWith("/crm/opportunities") => "the Opportunities screen",
             var p when p.StartsWith("/crm/accounts") => "the Accounts screen",
@@ -516,7 +517,7 @@
         };
 
         return label is null
-            ? "You are a general assistant for the ClarionSphere platform. The user has not navigated to a screen with specific context available."
+            ? "You are a general assistant for the ClarionSphere platform. The user has not navigated to a screen with specific context available. For Home dashboard KPIs, use Ask about this dashboard."
             : $"The user currently has {label} open. You only have the tools listed — you do not have direct visibility into what's on their screen beyond this.";
     }
 
