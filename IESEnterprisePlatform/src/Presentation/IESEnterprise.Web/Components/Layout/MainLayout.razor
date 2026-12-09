@@ -1,3 +1,20 @@
 @implements IDisposable
 @inherits LayoutComponentBase
-PLACEHOLDER
+@inject ICurrentUserContext CurrentUser
+@inject NavigationManager Nav
+@inject NotificationService Notifications
+@inject TenantSlugAccessor SlugAccessor
+@inject IESEnterprise.Web.Services.ApiClient Api
+@inject ThemeService ThemeService
+@inject AuthenticationStateProvider AuthStateProvider
+@inject IESEnterprise.Web.Auth.ActiveBusinessUnitAccessor ActiveBuAccessor
+@inject IESEnterprise.Web.Services.Ai.AiToolRegistry ToolRegistry
+@inject IESEnterprise.Web.Services.Ai.GlobalAssistantBridge Bridge
+@using IESEnterprise.Web.Services.Ai
+@using IESEnterprise.Web.Auth
+@using IESEnterprise.Web.Components.Shared
+@using IESEnterprise.Web.Services
+@using Microsoft.AspNetCore.Components.Authorization
+
+<!-- RESTORE_MARKER: full file must be applied from artifacts/MainLayout.razor.patched -->
+@* Temporary stub - DO NOT SHIP - run artifacts/restore_ai_files.sh *@
