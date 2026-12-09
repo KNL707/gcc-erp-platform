@@ -232,21 +232,24 @@ public sealed class OllamaCompletionService : IAiCompletionService, IDisposable
     }
 
     private OllamaChatRequest BuildRequest(
-        IReadOnlyList<AiChatMessage> history,
-        IReadOnlyList<AiToolDefinition> availableTools,
-        bool stream)
+    IReadOnlyList<AiChatMessage> history,
+    IReadOnlyList<AiToolDefinition> availableTools,
+    bool stream)
     {
         var options = new Dictionary<string, object>
         {
             ["num_ctx"] = Math.Clamp(_options.NumCtx, 512, 131072)
         };
 
+        // P2-10 / email-template fix: qwen3.5* reasons by default and can
+        // return empty content when thinking fills the context window.
         return new OllamaChatRequest(
             _options.Model,
             BuildMessages(history),
             availableTools.Count > 0 ? BuildTools(availableTools) : null,
             stream,
-            options);
+            options,
+            Think: false);   // add this property to the record
     }
 
     private static AiCompletionResult MapToResult(OllamaChatResponse? body)
@@ -306,7 +309,8 @@ public sealed class OllamaCompletionService : IAiCompletionService, IDisposable
         [property: JsonPropertyName("messages")] List<OllamaMessage> Messages,
         [property: JsonPropertyName("tools")] List<OllamaToolSpec>? Tools,
         [property: JsonPropertyName("stream")] bool Stream,
-        [property: JsonPropertyName("options")] Dictionary<string, object>? Options);
+        [property: JsonPropertyName("options")] Dictionary<string, object>? Options,
+        [property: JsonPropertyName("think")] bool? Think = null);
 
     private sealed record OllamaMessage(
         [property: JsonPropertyName("role")] string Role,
