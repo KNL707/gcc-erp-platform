@@ -1,4 +1,4 @@
-using DocumentFormat.OpenXml.Wordprocessing;
+﻿using DocumentFormat.OpenXml.Wordprocessing;
 using IESEnterprise.Platform.AiFramework.Services.Ai;
 using IESEnterprise.McpServer;
 using IESEnterprise.McpServer.Services;
