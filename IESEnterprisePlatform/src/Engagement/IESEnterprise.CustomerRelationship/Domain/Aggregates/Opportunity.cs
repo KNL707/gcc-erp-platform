@@ -10,23 +10,6 @@ namespace IESEnterprise.CustomerRelationship.Domain.Aggregates;
 /// <summary>
 /// Represents a qualified sales prospect (from a Lead) with specific deal characteristics.
 /// Created when a Lead is qualified and moved to Sales pipeline for closure.
-///
-/// UBIQUITOUS_LANGUAGE: "Opportunity" (not "Deal" or "Pipeline").
-///
-/// Lifecycle: Prospecting → Qualification → Proposal → Negotiation → Closed Won
-///                                                                 ↘ Closed Lost
-///
-/// Invariants:
-/// - Must have an associated Account
-/// - Must have an associated Contact (from Lead)
-/// - Description is required
-/// - Status transition follows the pipeline stages
-/// - Cannot advance to Closed Won/Lost from Invalid stages
-/// - Cannot advance if already closed
-/// - CloseReason required when closed
-///
-/// This aggregate remains in CRM context for lifecycle management.
-/// SalesManagement context extends it with SalesStage, SalesRepresentative, Quote, etc. via events.
 /// </summary>
 public sealed class Opportunity : AggregateRoot<OpportunityId>
 {
@@ -44,15 +27,12 @@ public sealed class Opportunity : AggregateRoot<OpportunityId>
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset? ClosedAt { get; private set; }
 
-    // New value fields (Session 2) — all nullable for backward compat with existing DB rows
     public decimal? EstimatedValue { get; private set; }
-    public string? Currency { get; private set; }  // "AED", "SAR", "BHD", "USD"
+    public string? Currency { get; private set; }
     public DateTimeOffset? ExpectedCloseDate { get; private set; }
     public Guid? AssignedToUserId { get; private set; }
     public string? AssignedToUserName { get; private set; }
 
-
-    // EF Core constructor
     private Opportunity() : base(new OpportunityId(Guid.NewGuid())) { }
 
     private Opportunity(
@@ -84,7 +64,8 @@ public sealed class Opportunity : AggregateRoot<OpportunityId>
 
     /// <summary>
     /// Creates a new Opportunity from a qualified Lead.
-    /// Called by ConvertLeadCommand after Lead.Qualify is confirmed.
+    /// Description defaults to <paramref name="title"/> only when <paramref name="description"/> is blank.
+    /// Prefer passing the lead's Description so conversion preserves intake notes.
     /// </summary>
     public static Opportunity CreateFromLead(
         LeadId leadId,
@@ -93,13 +74,18 @@ public sealed class Opportunity : AggregateRoot<OpportunityId>
         AccountId accountId,
         ContactId? contactId,
         string title,
-        // new optional value fields:
         decimal? estimatedValue = null,
         string? currency = null,
-        DateTimeOffset? expectedCloseDate = null)
+        DateTimeOffset? expectedCloseDate = null,
+        string? description = null)
     {
         if (string.IsNullOrWhiteSpace(title))
             throw new CrmDomainException("Opportunity title is required.");
+
+        var titleTrimmed = title.Trim();
+        var descriptionTrimmed = string.IsNullOrWhiteSpace(description)
+            ? titleTrimmed
+            : description.Trim();
 
         var opportunity = new Opportunity(
             OpportunityId.New(),
@@ -108,8 +94,8 @@ public sealed class Opportunity : AggregateRoot<OpportunityId>
             leadId,
             accountId,
             contactId,
-            title.Trim(),
-            title.Trim(), // Description mirrors title initially
+            titleTrimmed,
+            descriptionTrimmed,
             estimatedValue,
             currency,
             expectedCloseDate);
@@ -120,7 +106,7 @@ public sealed class Opportunity : AggregateRoot<OpportunityId>
             leadId.Value,
             accountId.Value,
             contactId?.Value,
-            title,
+            titleTrimmed,
             businessUnitId,
             DateTimeOffset.UtcNow,
             estimatedValue,
@@ -129,10 +115,6 @@ public sealed class Opportunity : AggregateRoot<OpportunityId>
         return opportunity;
     }
 
-    /// <summary>
-    /// Updates the financial value fields on the Opportunity.
-    /// Informational VO fields only — no lifecycle change, no domain event raised.
-    /// </summary>
     public void UpdateValue(
         decimal? estimatedValue,
         string? currency,
@@ -142,19 +124,12 @@ public sealed class Opportunity : AggregateRoot<OpportunityId>
         Currency = string.IsNullOrWhiteSpace(currency) ? null : currency.ToUpperInvariant();
         ExpectedCloseDate = expectedCloseDate;
     }
-    
-    /// <summary>
-    /// Assigns (or reassigns) the Opportunity to a user. AssignedToUserName is
-    /// captured at the moment of assignment (denormalized) rather than resolved
-    /// on read, so display never depends on the viewer's permissions and stays
-    /// accurate even if the user is later renamed or deactivated.
-    /// </summary>
+
     public void AssignTo(Guid assignedToUserId, string assignedToUserName, Guid assignedByUserId)
     {
         var previousUserId = AssignedToUserId;
         AssignedToUserId = assignedToUserId;
         AssignedToUserName = assignedToUserName;
-
 
         RaiseDomainEvent(new OpportunityAssigned(
             Id.Value,
@@ -167,10 +142,6 @@ public sealed class Opportunity : AggregateRoot<OpportunityId>
             DateTimeOffset.UtcNow));
     }
 
-    /// <summary>
-    /// Advances the Opportunity to the next pipeline stage.
-    /// Follows valid transitions: Prospecting → Qualification → Proposal → Negotiation → Closed Won/Lost
-    /// </summary>
     public void AdvanceStage(OpportunityStatus nextStatus)
     {
         if (IsClosedWon() || IsClosedLost())
@@ -193,9 +164,6 @@ public sealed class Opportunity : AggregateRoot<OpportunityId>
             DateTimeOffset.UtcNow));
     }
 
-    /// <summary>
-    /// Marks the Opportunity as Closed Won with a specific reason.
-    /// </summary>
     public void MarkWon(CloseReason reason, string? notes = null, Guid? closedByUserId = null)
     {
         if (IsClosedWon() || IsClosedLost())
@@ -220,9 +188,6 @@ public sealed class Opportunity : AggregateRoot<OpportunityId>
             DateTimeOffset.UtcNow));
     }
 
-    /// <summary>
-    /// Marks the Opportunity as Closed Lost with a specific reason.
-    /// </summary>
     public void MarkLost(CloseReason reason, string? notes = null, Guid? closedByUserId = null)
     {
         if (IsClosedWon() || IsClosedLost())
@@ -266,11 +231,6 @@ public sealed class Opportunity : AggregateRoot<OpportunityId>
         };
     }
 
-    /// <summary>
-    /// Reassigns this Opportunity to a different Account as a consequence of
-    /// an Account merge. AccountId is non-nullable on Opportunity (required at
-    /// CreateFromLead) — this is the only method that changes it post-creation.
-    /// </summary>
     public void ReassignAccount(AccountId newAccountId)
     {
         if (newAccountId.Value == AccountId.Value)
@@ -283,13 +243,6 @@ public sealed class Opportunity : AggregateRoot<OpportunityId>
             Id.Value, TenantId.Value, previousAccountId.Value, newAccountId.Value, DateTimeOffset.UtcNow));
     }
 
-    /// <summary>
-    /// Reassigns this Opportunity to a different Contact as a consequence of
-    /// a Contact merge. ContactId is nullable on Opportunity — reassignment
-    /// only makes sense when one is already set; if null, there's nothing to
-    /// reassign (this Opportunity was never linked to the loser Contact in
-    /// the first place, so GetByContactIdAsync wouldn't have returned it).
-    /// </summary>
     public void ReassignContact(ContactId newContactId)
     {
         if (ContactId is null)
