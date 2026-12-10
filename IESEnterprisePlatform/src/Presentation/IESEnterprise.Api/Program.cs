@@ -2,6 +2,7 @@ using DocumentFormat.OpenXml.Office2016.Drawing.ChartDrawing;
 using FluentValidation;
 using IESEnterprise.ActivityLog.Infrastructure.DependencyInjection;
 using IESEnterprise.AiOrchestration.Infrastructure.DependencyInjection;
+using IESEnterprise.AiOrchestration.Infrastructure.Messaging;
 using IESEnterprise.Api.Auth;
 using IESEnterprise.Api.Endpoints;
 using IESEnterprise.Api.Infrastructure;
@@ -14,9 +15,9 @@ using IESEnterprise.CampaignManagement.Infrastructure.DependencyInjection;
 using IESEnterprise.CampaignManagement.Infrastructure.Endpoints;
 using IESEnterprise.CampaignManagement.Infrastructure.Messaging;
 using IESEnterprise.CustomerRelationship.Application.Services;
+using IESEnterprise.CustomerRelationship.Infrastructure.Attachments;
 using IESEnterprise.CustomerRelationship.Infrastructure.DependencyInjection;
 using IESEnterprise.CustomerRelationship.Infrastructure.Messaging;
-using IESEnterprise.CustomerRelationship.Infrastructure.Attachments;
 using IESEnterprise.EnterpriseStructure.Infrastructure.Extensions;
 using IESEnterprise.FinancialLedger.Infrastructure.DependencyInjection;
 using IESEnterprise.Platform.AiFramework.Services.Ai;
@@ -158,7 +159,7 @@ builder.Services.AddMassTransit(x =>
     x.AddConsumer<TenantLifecycleAuditConsumer>();
     x.AddConsumer<LeadFitScoreEnrichmentConsumer>();
     x.AddConsumer<OpportunityHealthEnrichmentConsumer>();
-
+    x.AddConsumer<AiWorkflowRunApprovedConsumer>();
     // NOTE — Session L6: a UserCreatedDirectoryConsumer registration was added
     // and then removed here. It was based on a misread of TenantAdminSeeder.cs's
     // own comment ("CreateUserHandler -> domain event -> outbox ->

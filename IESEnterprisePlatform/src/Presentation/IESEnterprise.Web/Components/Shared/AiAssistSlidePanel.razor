@@ -98,7 +98,8 @@
 
     [Parameter] public Func<AiChatMessage, string>? MessageFormatter { get; set; }
 
-    [Parameter] public string? DisclaimerText { get; set; } =
+    [Parameter]
+    public string? DisclaimerText { get; set; } =
         "AI can make mistakes — your review always has the final say.";
 
     [Parameter] public bool IsOpen { get; set; }
@@ -113,7 +114,7 @@
 
     private IEnumerable<AiChatMessage> DisplayMessages =>
         _orchestrator?.History.Where(m => m.ToolName is null) ?? [];
-    
+
     protected override void OnInitialized()
     {
         _orchestrator = new AiAssistOrchestrator(
@@ -129,15 +130,13 @@
         StateHasChanged();
         try
         {
-            var toSend = text;
-            if (!_primed && !string.IsNullOrWhiteSpace(ContextPrimer))
-            {
-                toSend = $"{ContextPrimer}\n\n{text}";
-                _primed = true;
-            }
+            // The screen primer is context, not something the user said: send it as system context on every turn
+            // (the orchestrator does not store it in history), so it never appears in the user bubble.
+            var systemContext = string.Join("\n\n",
+                new[] { ContextPrimer, HiddenSystemInstructions }.Where(x => !string.IsNullOrWhiteSpace(x)));
 
             _input = "";
-            var reply = await _orchestrator.SendAsync(toSend, HiddenSystemInstructions, _cts.Token);
+            var reply = await _orchestrator.SendAsync(text, string.IsNullOrEmpty(systemContext) ? null : systemContext, _cts.Token);
             await OnAssistantReply.InvokeAsync(reply);
         }
         catch (OperationCanceledException)
