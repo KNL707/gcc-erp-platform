@@ -21,8 +21,13 @@ public sealed class OllamaOptions
     public int MaxConcurrentRequests { get; set; } = 4;
 
     /// <summary>
-    /// When true, transport failures return a deterministic empty completion instead of throwing,
-    /// so callers can fall back to non-LLM paths.
+    /// When true, transport failures return a deterministic message instead of throwing.
     /// </summary>
     public bool GracefulDegradeWhenUnavailable { get; set; } = true;
+
+    /// <summary>
+    /// When true, send <c>think: false</c> on /api/chat. Default <c>false</c> (omit the field):
+    /// several Ollama builds return HTTP 400 when <c>think</c> is present, especially with tools.
+    /// </summary>
+    public bool SendThink { get; set; } = false;
 }
