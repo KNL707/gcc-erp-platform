@@ -11,11 +11,14 @@ public sealed class OllamaOptions
     public string Model { get; set; } = "qwen3.5:9b";
     public string BaseUrl { get; set; } = "http://localhost:11434";
 
-    /// <summary>Context window size (num_ctx) when the runtime supports it.</summary>
-    public int NumCtx { get; set; } = 8192;
+    /// <summary>
+    /// Context window (num_ctx). Default 32768 so a full agent tool list (~40 tools) fits;
+    /// 8192 overflows with tool schemas. Raise further in config if needed.
+    /// </summary>
+    public int NumCtx { get; set; } = 32768;
 
     /// <summary>HTTP timeout in seconds for Ollama completion calls.</summary>
-    public int TimeoutSeconds { get; set; } = 120;
+    public int TimeoutSeconds { get; set; } = 180;
 
     /// <summary>Max concurrent Ollama requests process-wide (0 = unlimited).</summary>
     public int MaxConcurrentRequests { get; set; } = 4;
@@ -26,8 +29,12 @@ public sealed class OllamaOptions
     public bool GracefulDegradeWhenUnavailable { get; set; } = true;
 
     /// <summary>
-    /// When true, send <c>think: false</c> on /api/chat. Default <c>false</c> (omit the field):
-    /// several Ollama builds return HTTP 400 when <c>think</c> is present, especially with tools.
+    /// When true, send <c>think: false</c> on /api/chat. Default false (omit field).
     /// </summary>
     public bool SendThink { get; set; } = false;
+
+    /// <summary>
+    /// Max characters per tool description sent to Ollama (keeps prompt under context).
+    /// </summary>
+    public int MaxToolDescriptionChars { get; set; } = 180;
 }
