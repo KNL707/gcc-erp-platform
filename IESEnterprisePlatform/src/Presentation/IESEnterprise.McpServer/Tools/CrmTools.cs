@@ -40,14 +40,26 @@ public static class CrmTools
     }
 
     [McpServerTool, Description(
-        "Lists CRM contacts for a tenant/business unit, with each contact's Account name included.")]
+        "Lists CRM contacts for a tenant/business unit (ContactId, FullName, Email, Phone, AccountName). " +
+        "ALWAYS pass emailFilter when the user names an email — returns only matching rows so the list is not truncated. " +
+        "Match Email case-insensitively. Use the ContactId from the match when calling crm_create_lead — never invent GUIDs.")]
     public static async Task<IReadOnlyList<ContactPickerDto>> CrmListContacts(
         McpToolContext context, McpApiClient api,
-        string tenantSlug, Guid tenantId, Guid businessUnitId, CancellationToken ct = default)
+        string tenantSlug, Guid tenantId, Guid businessUnitId,
+        string? emailFilter = null,
+        CancellationToken ct = default)
     {
         var result = await api.ListContactsForPickerAsync(
-            context.RequireBearerToken(), tenantSlug, tenantId, businessUnitId, ct);
-        return result ?? [];
+            context.RequireBearerToken(), tenantSlug, tenantId, businessUnitId, ct) ?? [];
+
+        if (string.IsNullOrWhiteSpace(emailFilter))
+            return result;
+
+        var needle = emailFilter.Trim();
+        return result
+            .Where(c => !string.IsNullOrWhiteSpace(c.Email)
+                        && string.Equals(c.Email.Trim(), needle, StringComparison.OrdinalIgnoreCase))
+            .ToList();
     }
 
     [McpServerTool, Description(

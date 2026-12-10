@@ -132,12 +132,15 @@ public sealed class AiToolRegistry(
                 context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(), ct: ct));
 
         Register("crm_list_contacts",
-            "Lists CRM contacts for the current tenant/business unit, each with ContactId, Email, name, and Account name. " +
-            "When the user names an email, match that Email field exactly and use only the ContactId from the matching row. " +
-            "Never invent or guess a ContactId. After finding a match, proceed to call crm_create_lead when the user asked to create a lead — do not stop at listing.",
-            isWrite: false, Schema(),
-            async (a, ct) => await CrmTools.CrmListContacts(
-                context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(), ct: ct));
+           "Lists CRM contacts (ContactId, FullName, Email, Phone, AccountName). " +
+           "ALWAYS pass emailFilter when the user names an email — returns only matching rows (avoids truncation). " +
+           "Use only ContactId values from the result when calling crm_create_lead. Never invent GUIDs. " +
+           "After a match, call crm_create_lead with that contactId so name/account are copied from the Contact.",
+           isWrite: false,
+           Schema(("emailFilter", "string", false)),
+           async (a, ct) => await CrmTools.CrmListContacts(
+               context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(),
+               emailFilter: OptStr(a, "emailFilter"), ct: ct));
 
         Register("crm_list_opportunity_attachments", "Lists documents attached to an Opportunity's stages (metadata only).",
             isWrite: false,
@@ -171,47 +174,56 @@ public sealed class AiToolRegistry(
         // ── CRM — write ──────────────────────────────────────────────────
 
         Register("crm_create_lead",
-            "Creates a new CRM lead. Required args: description, source. " +
-            "Set firstName/lastName/etc. for a new person, OR set contactId to link an existing Contact " +
-            "(server resolves accountId automatically from that Contact — do not also pass accountId then). " +
-            "contactId MUST be a value returned by crm_list_contacts for the matching email — never invent GUIDs. " +
-            "Do NOT ask for agentId, userId, createdBy, or login email — the authenticated user is taken from the session token. " +
-            "When the user has provided description, source, and a contact email or contactId, call this tool promptly — do not only describe the plan.",
-            isWrite: true,
-            Schema(("description", "string", true), ("source", "string", true),
-                   ("accountId", "string", false), ("contactId", "string", false),
-                   ("firstName", "string", false), ("lastName", "string", false), ("email", "string", false),
-                   ("phone", "string", false), ("company", "string", false), ("jobTitle", "string", false),
-                   ("country", "string", false), ("city", "string", false), ("priority", "string", false),
-                   ("estimatedBudget", "number", false)),
-            async (a, ct) => await CrmTools.CrmCreateLead(
-                context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(),
-                description: a.GetProperty("description").GetString()!, source: a.GetProperty("source").GetString()!,
-                accountId: OptGuid(a, "accountId"), contactId: OptGuid(a, "contactId"),
-                firstName: OptStr(a, "firstName"), lastName: OptStr(a, "lastName"), email: OptStr(a, "email"),
-                phone: OptStr(a, "phone"), company: OptStr(a, "company"), jobTitle: OptStr(a, "jobTitle"),
-                country: OptStr(a, "country"), city: OptStr(a, "city"), priority: OptStr(a, "priority") ?? "Medium",
-                estimatedBudget: OptDec(a, "estimatedBudget"), ct: ct),
-            buildPendingAction: async (a, ct) =>
+        "Creates a new CRM lead. Required args: description, source. " +
+        "When the user gives an email that may already exist: FIRST call crm_list_contacts with emailFilter set to that email; " +
+        "if a row is returned, pass its ContactId as contactId (server copies name/email/phone/company and links Account — do not also pass accountId). " +
+        "Only invent a new person (firstName/lastName/email/…) when crm_list_contacts returns no match. " +
+        "contactId MUST come from crm_list_contacts — never invent GUIDs. " +
+        "source must be a LeadSource enum name: WebsiteInquiry, CampaignResponse, Referral, TradeShow, ColdOutreach, PartnerChannel, InboundCall, or WhatsApp. " +
+        "For email-sourced leads use InboundCall (not \"Email\" — that maps to Unknown). " +
+        "Do NOT ask for agentId, userId, createdBy, or login email — the authenticated user is taken from the session token. " +
+        "Once description, source, and either contactId or new-person fields are known, call this tool promptly — do not only describe the plan.",
+        isWrite: true,
+        Schema(("description", "string", true), ("source", "string", true),
+               ("accountId", "string", false), ("contactId", "string", false),
+               ("firstName", "string", false), ("lastName", "string", false), ("email", "string", false),
+               ("phone", "string", false), ("company", "string", false), ("jobTitle", "string", false),
+               ("country", "string", false), ("city", "string", false), ("priority", "string", false),
+               ("estimatedBudget", "number", false)),
+        async (a, ct) => await CrmTools.CrmCreateLead(
+            context: Ctx(), api: _api, tenantSlug: Slug(), tenantId: Tenant(), businessUnitId: Bu(),
+            description: a.GetProperty("description").GetString()!, source: a.GetProperty("source").GetString()!,
+            accountId: OptGuid(a, "accountId"), contactId: OptGuid(a, "contactId"),
+            firstName: OptStr(a, "firstName"), lastName: OptStr(a, "lastName"), email: OptStr(a, "email"),
+            phone: OptStr(a, "phone"), company: OptStr(a, "company"), jobTitle: OptStr(a, "jobTitle"),
+            country: OptStr(a, "country"), city: OptStr(a, "city"), priority: OptStr(a, "priority") ?? "Medium",
+            estimatedBudget: OptDec(a, "estimatedBudget"), ct: ct),
+        buildPendingAction: async (a, ct) =>
+        {
+            var diffs = new List<AiFieldDiff>
             {
-                var diffs = new List<AiFieldDiff>
-                {
-                    new("Source", null, a.GetProperty("source").GetString()),
-                    new("Description", null, Truncate(a.GetProperty("description").GetString() ?? "", 120)),
-                };
-                var name = $"{OptStr(a, "firstName") ?? ""} {OptStr(a, "lastName") ?? ""}".Trim();
-                if (!string.IsNullOrEmpty(name))
-                    diffs.Add(new AiFieldDiff("Name", null, name));
-                if (OptStr(a, "company") is { } company)
-                    diffs.Add(new AiFieldDiff("Company", null, company));
-                if (OptStr(a, "email") is { } email)
-                    diffs.Add(new AiFieldDiff("Email", null, email));
+                        new("Source", null, a.GetProperty("source").GetString()),
+                        new("Description", null, Truncate(a.GetProperty("description").GetString() ?? "", 120)),
+            };
+            var name = $"{OptStr(a, "firstName") ?? ""} {OptStr(a, "lastName") ?? ""}".Trim();
+            if (!string.IsNullOrEmpty(name))
+                diffs.Add(new AiFieldDiff("Name", null, name));
+            if (OptStr(a, "company") is { } company)
+                diffs.Add(new AiFieldDiff("Company", null, company));
+            if (OptStr(a, "email") is { } email)
+                diffs.Add(new AiFieldDiff("Email", null, email));
+            if (OptGuid(a, "contactId") is { } cid)
+                diffs.Add(new AiFieldDiff("ContactId", null, cid.ToString()));
 
-                return new AiPendingAction(
-                    "crm_create_lead",
-                    [new AiEntityDiffGroup("Lead", null, IsNewEntity: true, diffs)],
-                    "Creates a new CRM lead in the active business unit.");
-            });
+            var summary = OptGuid(a, "contactId") is not null
+                ? "Creates a new CRM lead linked to an existing Contact (name/account filled by server)."
+                : "Creates a new CRM lead in the active business unit.";
+
+            return new AiPendingAction(
+                "crm_create_lead",
+                [new AiEntityDiffGroup("Lead", null, IsNewEntity: true, diffs)],
+                summary);
+        });
 
         Register("crm_convert_lead",
         "Converts a qualified lead into an Opportunity. If createContact is true, a Contact is auto-created " +

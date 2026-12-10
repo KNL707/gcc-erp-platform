@@ -123,7 +123,7 @@ public static class CrmEndpoints
             return Results.Ok(result);
         }).WithName("FindDuplicateLeadCandidates");
 
-        
+
         // =====================================================================
         // ACCOUNTS
         // =====================================================================
@@ -362,12 +362,20 @@ public static class CrmEndpoints
             [FromBody] CreateLeadApiRequest req,
             IMediator mediator, CancellationToken ct) =>
         {
-            // Description fallback now handled in CreateLeadHandler (Application layer):
-            // - New Contact mode: built from FirstName + LastName here as before
-            // - Existing Contact mode: handler loads contact.FullName when description is blank
-            var description = string.IsNullOrWhiteSpace(req.Company)
-                ? $"{req.FirstName} {req.LastName}".Trim()
-                : $"{req.FirstName} {req.LastName} — {req.Company}".Trim();
+            // Prefer explicit Description from the client/agent. Only synthesize from
+            // name/company when Description is blank (UI form path). Agent path often
+            // sends description + source + email without first/last name.
+            var description = (req.Description ?? string.Empty).Trim();
+            if (string.IsNullOrWhiteSpace(description))
+            {
+                description = string.IsNullOrWhiteSpace(req.Company)
+                    ? $"{req.FirstName} {req.LastName}".Trim()
+                    : $"{req.FirstName} {req.LastName} — {req.Company}".Trim();
+            }
+            if (string.IsNullOrWhiteSpace(description) && !string.IsNullOrWhiteSpace(req.Email))
+                description = $"Lead from {req.Email.Trim()}";
+            if (string.IsNullOrWhiteSpace(description))
+                description = "New lead";
 
             var id = await mediator.Send(new CreateLeadCommand(
                 req.TenantId,
@@ -812,7 +820,7 @@ public static class CrmEndpoints
 
 
 
-        
+
 
         return app;
     }
