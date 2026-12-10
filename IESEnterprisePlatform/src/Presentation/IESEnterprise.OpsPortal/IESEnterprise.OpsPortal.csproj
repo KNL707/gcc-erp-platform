@@ -27,7 +27,7 @@
 		<PackageReference Include="OpenIddict.EntityFrameworkCore" Version="7.6.0" />
 		<PackageReference Include="OpenIddict.EntityFrameworkCore.Models" Version="7.6.0" />
 		<PackageReference Include="Radzen.Blazor" Version="11.1.6" />
-		<PackageReference Include="System.Security.Cryptography.Xml" Version="11.0.0" />
+		<PackageReference Include="System.Security.Cryptography.Xml" Version="11.0.1" />
 	</ItemGroup>
 
 	<ItemGroup>

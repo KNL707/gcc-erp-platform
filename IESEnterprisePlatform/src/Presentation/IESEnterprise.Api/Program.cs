@@ -20,6 +20,7 @@ using IESEnterprise.CustomerRelationship.Infrastructure.DependencyInjection;
 using IESEnterprise.CustomerRelationship.Infrastructure.Messaging;
 using IESEnterprise.EnterpriseStructure.Infrastructure.Extensions;
 using IESEnterprise.FinancialLedger.Infrastructure.DependencyInjection;
+using IESEnterprise.McpServer.Services;
 using IESEnterprise.Platform.AiFramework.Services.Ai;
 using IESEnterprise.Platform.Multitenancy;
 using IESEnterprise.Platform.Provisioning.Application.Commands;
@@ -83,6 +84,7 @@ builder.Services.AddScoped<IOutboxDispatcher, MassTransitOutboxDispatcher>();
 builder.Services.AddMemoryCache();
 builder.Services.AddWhatsAppDistributedCache(builder.Configuration); // TPL-2
 builder.Services.AddSingleton<IAttachmentStagingStore, AttachmentStagingStore>();
+builder.Services.AddScoped<McpApiClient>();
 
 // Reporting (RPT-C)
 builder.Services.AddReporting();

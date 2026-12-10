@@ -109,7 +109,7 @@
     private string _input = "";
     private bool _busy;
     private string? _error;
-    private bool _primed;
+    // private bool _primed;
     private readonly CancellationTokenSource _cts = new();
 
     private IEnumerable<AiChatMessage> DisplayMessages =>
@@ -188,7 +188,7 @@
     {
         _orchestrator = new AiAssistOrchestrator(
     ToolRegistry, Completion, Confirmation, TenantAiSettings, UserContext, AllowedTools);
-        _primed = false;
+        // _primed = false;
         _error = null;
     }
 }

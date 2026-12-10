@@ -22,7 +22,7 @@
 		</PackageReference>
 		<PackageReference Include="MassTransit" Version="8.4.1" />
 		<PackageReference Include="MassTransit.EntityFrameworkCore" Version="8.4.1" />
-		<PackageReference Include="System.Security.Cryptography.Xml" Version="11.0.0" />
+		<PackageReference Include="System.Security.Cryptography.Xml" Version="11.0.1" />
 	</ItemGroup>
 	
 	<ItemGroup>

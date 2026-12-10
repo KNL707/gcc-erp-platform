@@ -31,7 +31,7 @@
          (tenant_id / sub / allowed_bus / role — read-only convenience,
          NOT a trust boundary; see McpToolContext.cs's own doc comment). -->
 		<PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="8.2.1" />
-		<PackageReference Include="System.Security.Cryptography.Xml" Version="11.0.0" />
+		<PackageReference Include="System.Security.Cryptography.Xml" Version="11.0.1" />
 	</ItemGroup>
 
 	<ItemGroup>
