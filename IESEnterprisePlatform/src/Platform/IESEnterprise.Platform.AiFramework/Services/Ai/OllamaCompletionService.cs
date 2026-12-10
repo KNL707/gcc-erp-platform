@@ -84,7 +84,11 @@ public sealed class OllamaCompletionService : IAiCompletionService, IDisposable
             _logger.LogWarning(ex,
                 "Ollama unavailable (model={Model}, base={BaseUrl}) — graceful degrade to empty completion.",
                 _options.Model, _options.BaseUrl);
-            return new AiCompletionResult(TextResponse: string.Empty, RequestedToolName: null, RequestedToolArgumentsJson: null, ToolUseId: null);
+            return new AiCompletionResult(
+                TextResponse: $"The local AI model ({_options.Model}) is unavailable: {ex.Message}. No action was taken.",
+                RequestedToolName: null,
+                RequestedToolArgumentsJson: null,
+                ToolUseId: null);
         }
         finally
         {
@@ -123,6 +127,10 @@ public sealed class OllamaCompletionService : IAiCompletionService, IDisposable
                 {
                     _logger.LogWarning(moveError,
                         "Ollama stream failed (model={Model}) — graceful degrade.", _options.Model);
+                    // Surface a real message so the chat does not show "(no response)".
+                    yield return new AiStreamChunk(
+                        TextDelta: $"The local AI model ({_options.Model}) failed or timed out: {moveError.Message}. " +
+                                  "Check that Ollama is running (ollama serve) and the model is pulled. No action was taken.");
                     yield return new AiStreamChunk(IsDone: true);
                     yield break;
                 }
@@ -160,6 +168,7 @@ public sealed class OllamaCompletionService : IAiCompletionService, IDisposable
         var toolCallBuffer = new StringBuilder();
         var hasToolCall = false;
         string? pendingToolName = null;
+        var sawAnyContent = false;
 
         while (true)
         {
@@ -174,7 +183,10 @@ public sealed class OllamaCompletionService : IAiCompletionService, IDisposable
             if (chunk is null) continue;
 
             if (!string.IsNullOrEmpty(chunk.Message?.Content))
+            {
+                sawAnyContent = true;
                 yield return new AiStreamChunk(TextDelta: chunk.Message.Content);
+            }
 
             if (chunk.Message?.ToolCalls is { Count: > 0 })
             {
@@ -204,6 +216,17 @@ public sealed class OllamaCompletionService : IAiCompletionService, IDisposable
                 }
                 else
                 {
+                    // Model finished with neither text nor tool — common with small models + large tool lists.
+                    if (!sawAnyContent)
+                    {
+                        _logger.LogWarning(
+                            "Ollama returned empty completion (model={Model}, tools={ToolCount}, history={HistoryCount}).",
+                            _options.Model, availableTools.Count, history.Count);
+                        yield return new AiStreamChunk(
+                            TextDelta: "The model returned an empty reply (no text and no tool call). " +
+                                      "Try a single message that includes contact email, source, and description, " +
+                                      "or start a new chat. If this keeps happening, the tool list may be too large for this model.");
+                    }
                     yield return new AiStreamChunk(IsDone: true);
                 }
                 yield break;
@@ -220,6 +243,12 @@ public sealed class OllamaCompletionService : IAiCompletionService, IDisposable
                     ToolUseId: Guid.NewGuid().ToString("N")),
                 IsDone: true);
         }
+        else if (!sawAnyContent)
+        {
+            yield return new AiStreamChunk(
+                TextDelta: "The model stream ended without content. Please try again or start a new chat.");
+            yield return new AiStreamChunk(IsDone: true);
+        }
     }
 
     private string ChatUrl
@@ -232,24 +261,23 @@ public sealed class OllamaCompletionService : IAiCompletionService, IDisposable
     }
 
     private OllamaChatRequest BuildRequest(
-    IReadOnlyList<AiChatMessage> history,
-    IReadOnlyList<AiToolDefinition> availableTools,
-    bool stream)
+        IReadOnlyList<AiChatMessage> history,
+        IReadOnlyList<AiToolDefinition> availableTools,
+        bool stream)
     {
         var options = new Dictionary<string, object>
         {
             ["num_ctx"] = Math.Clamp(_options.NumCtx, 512, 131072)
         };
 
-        // P2-10 / email-template fix: qwen3.5* reasons by default and can
-        // return empty content when thinking fills the context window.
+        // qwen3.5* can return empty content when thinking fills the window — force think off.
         return new OllamaChatRequest(
             _options.Model,
             BuildMessages(history),
             availableTools.Count > 0 ? BuildTools(availableTools) : null,
             stream,
             options,
-            Think: false);   // add this property to the record
+            Think: false);
     }
 
     private static AiCompletionResult MapToResult(OllamaChatResponse? body)
