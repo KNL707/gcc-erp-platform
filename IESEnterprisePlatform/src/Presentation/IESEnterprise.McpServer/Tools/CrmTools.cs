@@ -40,21 +40,33 @@ public static class CrmTools
     }
 
     [McpServerTool, Description(
-        "Lists CRM contacts for a tenant/business unit, with each contact's Account name included.")]
+        "Lists CRM contacts for a tenant/business unit (ContactId, FullName, Email, Phone, AccountName). " +
+        "ALWAYS pass emailFilter when the user names an email — returns only matching rows so the list is not truncated. " +
+        "Match Email case-insensitively. Use the ContactId from the match when calling crm_create_lead — never invent GUIDs.")]
     public static async Task<IReadOnlyList<ContactPickerDto>> CrmListContacts(
         McpToolContext context, McpApiClient api,
-        string tenantSlug, Guid tenantId, Guid businessUnitId, CancellationToken ct = default)
+        string tenantSlug, Guid tenantId, Guid businessUnitId,
+        string? emailFilter = null,
+        CancellationToken ct = default)
     {
         var result = await api.ListContactsForPickerAsync(
-            context.RequireBearerToken(), tenantSlug, tenantId, businessUnitId, ct);
-        return result ?? [];
+            context.RequireBearerToken(), tenantSlug, tenantId, businessUnitId, ct) ?? [];
+
+        if (string.IsNullOrWhiteSpace(emailFilter))
+            return result;
+
+        var needle = emailFilter.Trim();
+        return result
+            .Where(c => !string.IsNullOrWhiteSpace(c.Email)
+                        && string.Equals(c.Email.Trim(), needle, StringComparison.OrdinalIgnoreCase))
+            .ToList();
     }
 
     [McpServerTool, Description(
         "Creates a new CRM lead. Set firstName/lastName/email etc. for a brand-new " +
         "person, OR set contactId to link an existing Contact instead (the server " +
-        "resolves accountId from that Contact automatically — do not also pass " +
-        "accountId when contactId is set).")]
+        "resolves accountId and copies name/email/phone/company from that Contact). " +
+        "When the user gives an email that may already exist, call crm_list_contacts with emailFilter first, then pass contactId.")]
     public static async Task<Guid> CrmCreateLead(
         McpToolContext context, McpApiClient api,
         string tenantSlug, Guid tenantId, Guid businessUnitId, string description, string source,
@@ -142,18 +154,15 @@ public static class CrmTools
         await api.DownloadOpportunityAttachmentAsync(
             context.RequireBearerToken(), tenantSlug, tenantId, attachmentId, ct);
 
-    /// <summary>P5-04 — attach by fileReferenceId (no base64 through the model).</summary>
     [McpServerTool, Description(
         "Attaches a previously staged file to an Opportunity, tagged to a pipeline stage. " +
         "Stage the file first via POST /api/ai/staged-files and pass fileReferenceId — " +
-        "do NOT pass file bytes or base64. `stage` must match the Opportunity's CURRENT stage. " +
-        "uploadedByUserId is optional; server uses the authenticated user when omitted.")]
+        "do NOT pass file bytes or base64. `stage` must match the Opportunity's CURRENT stage.")]
     public static async Task<Guid> CrmUploadOpportunityAttachment(
         McpToolContext context, McpApiClient api,
         string tenantSlug, Guid tenantId, Guid businessUnitId, Guid opportunityId, string stage,
         Guid fileReferenceId, string? fileName = null, Guid uploadedByUserId = default,
         string? description = null, CancellationToken ct = default)
-
     {
         return await api.UploadOpportunityAttachmentByRefAsync(
             context.RequireBearerToken(), tenantSlug, opportunityId, tenantId, businessUnitId,
@@ -185,5 +194,4 @@ public static class CrmTools
             leadId, email, phone, company, firstName, lastName, ct);
         return result ?? [];
     }
-
 }
