@@ -12,8 +12,6 @@ using IESEnterprise.Web.Services.Ai;
 ///          The write-confirmation dialog remains the real control against injected write calls.
 /// Optional per-call <c>systemContext</c> (HiddenSystemInstructions from the host panel) is appended to the
 /// system message so format contracts reach the model without being shown in the user bubble.
-/// The constructor gained two required parameters (aiSettings, userContext). Any caller that uses `new` with the
-/// old positional arguments will fail to compile, which is intended: find them and pass the DI services.
 /// </summary>
 public sealed class AiAssistOrchestrator(
     AiToolRegistry tools,
@@ -35,8 +33,11 @@ public sealed class AiAssistOrchestrator(
         "the user's own messages. Write actions require the user's confirmation; describe them accurately. " +
         "Never invent GUIDs or record ids — only use ids returned by tools in this conversation. " +
         "Do not ask the user for agentId, userId, or createdBy on CRM write tools; the authenticated user is taken from the session token. " +
-        "To link a contact, resolve it with crm_find_contact and use only the contactId it returns. " +
-        "Once you have every required field for a write tool, call it immediately instead of describing what you are about to do.";
+        "To link a contact, call crm_list_contacts, match Email exactly, and use only that row's ContactId. " +
+        "There is no crm_find_contact tool. " +
+        "When creating a lead for an existing contact: (1) crm_list_contacts, (2) crm_create_lead with description, source, and contactId. " +
+        "Once you have every required field for a write tool, call it immediately instead of only describing the plan. " +
+        "Always reply with either a short clarifying question or a tool call — never an empty message.";
 
     private readonly List<AiChatMessage> _history = [];
 
@@ -84,8 +85,6 @@ public sealed class AiAssistOrchestrator(
 
             if (pendingToolCall is null)
             {
-                // Stream ended without a completion marker: the provider dropped or timed out mid-reply.
-                // Never present a cut-off reply as if it were complete, and no action was taken.
                 if (!sawDone)
                 {
                     const string cutOff = "\n\n⚠ The response was cut off before it finished, so no action was taken. Please send your message again.";
@@ -93,7 +92,21 @@ public sealed class AiAssistOrchestrator(
                     yield return cutOff;
                 }
 
-                var finalText = textBuffer.Length > 0 ? textBuffer.ToString() : "(no response)";
+                // Empty model reply is a known Ollama/tool-calling failure mode on follow-up turns.
+                string finalText;
+                if (textBuffer.Length > 0)
+                {
+                    finalText = textBuffer.ToString();
+                }
+                else
+                {
+                    finalText =
+                        "I did not get a usable reply from the model (empty response), so no lead was created. " +
+                        "Please try again with one message that includes: contact email, lead source (e.g. website), " +
+                        "and a short description. Example: Create a lead for contact email jane@acme.com, source website, description Demo request.";
+                    yield return finalText;
+                }
+
                 _history.Add(new AiChatMessage("assistant", finalText));
                 yield break;
             }
@@ -102,7 +115,6 @@ public sealed class AiAssistOrchestrator(
             var toolUseId = pendingToolCall.ToolUseId;
             var argsJson = pendingToolCall.RequestedToolArgumentsJson ?? "{}";
 
-            // Parse arguments defensively: a malformed payload must not crash the circuit.
             JsonElement argsElement;
             try
             {
@@ -115,7 +127,6 @@ public sealed class AiAssistOrchestrator(
                 continue;
             }
 
-            // Defense in depth: refuse tools outside the allow-list even if the model requests one.
             if (allowedTools is not null && !allowedTools.Contains(toolName))
             {
                 RecordToolExchange(toolUseId, SafeName(toolName), argsJson,
@@ -169,8 +180,6 @@ public sealed class AiAssistOrchestrator(
         return finalText.ToString();
     }
 
-    // ── helpers ──────────────────────────────────────────────────────────────
-
     private async Task<bool> IsAiEnabledAsync(CancellationToken ct)
     {
         try
@@ -198,7 +207,6 @@ public sealed class AiAssistOrchestrator(
         return messages;
     }
 
-    /// <summary>Always records the assistant tool request first, then the tool message, so history never holds an orphan.</summary>
     private void RecordToolExchange(string? toolUseId, string toolName, string argsJson, string toolContent)
     {
         _history.Add(new AiChatMessage("assistant", argsJson, toolUseId, toolName));
@@ -208,7 +216,6 @@ public sealed class AiAssistOrchestrator(
     private static string WrapToolResult(string toolName, string? content)
     {
         var original = content ?? string.Empty;
-        // Prevent a record from closing the data envelope early.
         var body = original.Replace("</tool_result", "<\\/tool_result", StringComparison.OrdinalIgnoreCase);
         if (body.Length > MaxToolResultChars)
             body = body[..MaxToolResultChars] + $"\n[truncated: output exceeded {MaxToolResultChars} characters]";
@@ -226,7 +233,6 @@ public sealed class AiAssistOrchestrator(
         return sb.Length == 0 ? "unknown" : sb.ToString();
     }
 
-    /// <summary>Keeps the most recent messages and never starts the window on a tool or assistant message.</summary>
     private void TrimHistory()
     {
         if (_history.Count <= MaxHistoryMessages) return;
