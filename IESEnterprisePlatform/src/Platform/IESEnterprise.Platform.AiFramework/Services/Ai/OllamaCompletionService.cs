@@ -10,7 +10,6 @@ namespace IESEnterprise.Platform.AiFramework.Services.Ai;
 
 /// <summary>
 /// P2-10: Ollama completion with configurable model, num_ctx, timeout, concurrency, and graceful degrade.
-/// Binds from <c>Ai:Ollama</c> (and legacy <c>Ai:OllamaModel</c> / <c>Ai:OllamaBaseUrl</c>).
 /// </summary>
 public sealed class OllamaCompletionService : IAiCompletionService, IDisposable
 {
@@ -60,6 +59,10 @@ public sealed class OllamaCompletionService : IAiCompletionService, IDisposable
             opts.Model = "qwen3.5:9b";
         if (string.IsNullOrWhiteSpace(opts.BaseUrl))
             opts.BaseUrl = "http://localhost:11434";
+
+        // Floor num_ctx for tool-heavy agent chat (40 tool schemas need headroom).
+        if (opts.NumCtx < 16384)
+            opts.NumCtx = 32768;
 
         return opts;
     }
@@ -138,7 +141,7 @@ public sealed class OllamaCompletionService : IAiCompletionService, IDisposable
                         "Ollama stream failed (model={Model}) — graceful degrade.", _options.Model);
                     yield return new AiStreamChunk(
                         TextDelta: $"The local AI model ({_options.Model}) failed or timed out: {moveError.Message}. " +
-                                  "Check Ollama (ollama serve) and the model. No action was taken.");
+                                  "Check Ollama (ollama serve) and NumCtx. No action was taken.");
                     yield return new AiStreamChunk(IsDone: true);
                     yield break;
                 }
@@ -172,8 +175,8 @@ public sealed class OllamaCompletionService : IAiCompletionService, IDisposable
         {
             var err = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             _logger.LogError(
-                "Ollama /api/chat {Status}: {Body} (model={Model}, tools={ToolCount}, messages={MsgCount})",
-                (int)response.StatusCode, Truncate(err, 1500), _options.Model, availableTools.Count, history.Count);
+                "Ollama /api/chat {Status}: {Body} (model={Model}, tools={ToolCount}, messages={MsgCount}, num_ctx={NumCtx})",
+                (int)response.StatusCode, Truncate(err, 1500), _options.Model, availableTools.Count, history.Count, _options.NumCtx);
             throw new HttpRequestException(
                 $"Ollama chat failed {(int)response.StatusCode} {response.ReasonPhrase}: {Truncate(err, 800)}");
         }
@@ -213,7 +216,6 @@ public sealed class OllamaCompletionService : IAiCompletionService, IDisposable
                     if (tc.Function?.Arguments is not null)
                     {
                         toolCallBuffer.Clear();
-                        // Arguments may already be a JSON object or a string depending on Ollama version.
                         if (tc.Function.Arguments.ValueKind == JsonValueKind.String)
                             toolCallBuffer.Append(tc.Function.Arguments.GetString() ?? "{}");
                         else
@@ -238,12 +240,8 @@ public sealed class OllamaCompletionService : IAiCompletionService, IDisposable
                 {
                     if (!sawAnyContent)
                     {
-                        _logger.LogWarning(
-                            "Ollama returned empty completion (model={Model}, tools={ToolCount}, history={HistoryCount}).",
-                            _options.Model, availableTools.Count, history.Count);
                         yield return new AiStreamChunk(
-                            TextDelta: "The model returned an empty reply (no text and no tool call). " +
-                                      "Try a single complete prompt or a new chat.");
+                            TextDelta: "The model returned an empty reply (no text and no tool call). Try a new chat.");
                     }
                     yield return new AiStreamChunk(IsDone: true);
                 }
@@ -288,10 +286,6 @@ public sealed class OllamaCompletionService : IAiCompletionService, IDisposable
             ["num_ctx"] = Math.Clamp(_options.NumCtx, 512, 131072)
         };
 
-        // Do NOT send "think": false — several Ollama builds return HTTP 400 when
-        // think is present on /api/chat (especially with tools). Thinking models
-        // can still be steered via the system prompt. Set Ai:Ollama:SendThink=true
-        // only if your Ollama version documents support for the field.
         bool? think = _options.SendThink ? false : null;
 
         return new OllamaChatRequest(
@@ -358,7 +352,11 @@ public sealed class OllamaCompletionService : IAiCompletionService, IDisposable
             }
             else if (m.ToolName is not null && (m.Role == "user" || m.Role == "tool"))
             {
-                messages.Add(new OllamaMessage("tool", m.Content ?? "", null));
+                // Cap huge tool results so multi-turn history stays under context.
+                var content = m.Content ?? "";
+                if (content.Length > 4000)
+                    content = content[..4000] + "\n[truncated]";
+                messages.Add(new OllamaMessage("tool", content, null));
             }
             else
             {
@@ -368,23 +366,71 @@ public sealed class OllamaCompletionService : IAiCompletionService, IDisposable
         return messages;
     }
 
-    private static List<OllamaToolSpec> BuildTools(IReadOnlyList<AiToolDefinition> tools) =>
-        tools.Select(t =>
+    /// <summary>
+    /// Builds Ollama tool specs. Descriptions are truncated; when many tools are present,
+    /// parameter schemas are slimmed to type+property names only so the prompt fits num_ctx.
+    /// </summary>
+    private List<OllamaToolSpec> BuildTools(IReadOnlyList<AiToolDefinition> tools)
+    {
+        var maxDesc = Math.Clamp(_options.MaxToolDescriptionChars, 40, 2000);
+        // With 15+ tools, full schemas blow qwen 9b default windows — send slim schemas.
+        var slim = tools.Count >= 15;
+
+        return tools.Select(t =>
         {
+            var desc = Truncate(t.Description ?? t.Name, maxDesc);
             JsonElement parameters;
             try
             {
-                parameters = JsonDocument.Parse(
-                    string.IsNullOrWhiteSpace(t.JsonInputSchema) ? "{\"type\":\"object\",\"properties\":{}}" : t.JsonInputSchema)
-                    .RootElement.Clone();
+                var raw = string.IsNullOrWhiteSpace(t.JsonInputSchema)
+                    ? "{\"type\":\"object\",\"properties\":{}}"
+                    : t.JsonInputSchema;
+                using var doc = JsonDocument.Parse(raw);
+                parameters = slim ? SlimSchema(doc.RootElement) : doc.RootElement.Clone();
             }
             catch
             {
                 parameters = JsonDocument.Parse("{\"type\":\"object\",\"properties\":{}}").RootElement.Clone();
             }
 
-            return new OllamaToolSpec("function", new OllamaFunctionSpec(t.Name, t.Description ?? t.Name, parameters));
+            return new OllamaToolSpec("function", new OllamaFunctionSpec(t.Name, desc, parameters));
         }).ToList();
+    }
+
+    /// <summary>Keeps type, property names, and required — drops long nested descriptions.</summary>
+    private static JsonElement SlimSchema(JsonElement root)
+    {
+        using var stream = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(stream))
+        {
+            writer.WriteStartObject();
+            writer.WriteString("type", "object");
+            writer.WritePropertyName("properties");
+            writer.WriteStartObject();
+            if (root.TryGetProperty("properties", out var props) && props.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var p in props.EnumerateObject())
+                {
+                    writer.WritePropertyName(p.Name);
+                    writer.WriteStartObject();
+                    if (p.Value.TryGetProperty("type", out var ty))
+                        writer.WriteString("type", ty.GetString() ?? "string");
+                    else
+                        writer.WriteString("type", "string");
+                    writer.WriteEndObject();
+                }
+            }
+            writer.WriteEndObject();
+            if (root.TryGetProperty("required", out var req) && req.ValueKind == JsonValueKind.Array)
+            {
+                writer.WritePropertyName("required");
+                req.WriteTo(writer);
+            }
+            writer.WriteEndObject();
+        }
+
+        return JsonDocument.Parse(stream.ToArray()).RootElement.Clone();
+    }
 
     public void Dispose() => _concurrency.Dispose();
 
