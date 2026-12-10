@@ -19,7 +19,11 @@ public sealed class OllamaCompletionService : IAiCompletionService, IDisposable
     private readonly ILogger<OllamaCompletionService> _logger;
     private readonly SemaphoreSlim _concurrency;
 
-    private static readonly JsonSerializerOptions JsonOpts = new() { PropertyNameCaseInsensitive = true };
+    private static readonly JsonSerializerOptions JsonOpts = new()
+    {
+        PropertyNameCaseInsensitive = true,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
 
     public OllamaCompletionService(
         IHttpClientFactory factory,
@@ -69,8 +73,13 @@ public sealed class OllamaCompletionService : IAiCompletionService, IDisposable
         try
         {
             var request = BuildRequest(history, availableTools, stream: false);
-            using var response = await _http.PostAsJsonAsync(ChatUrl, request, ct).ConfigureAwait(false);
-            response.EnsureSuccessStatusCode();
+            using var response = await _http.PostAsJsonAsync(ChatUrl, request, JsonOpts, ct).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+            {
+                var err = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+                throw new HttpRequestException(
+                    $"Ollama chat failed {(int)response.StatusCode} {response.ReasonPhrase}: {Truncate(err, 800)}");
+            }
 
             var body = await response.Content.ReadFromJsonAsync<OllamaChatResponse>(JsonOpts, ct).ConfigureAwait(false);
             return MapToResult(body);
@@ -82,7 +91,7 @@ public sealed class OllamaCompletionService : IAiCompletionService, IDisposable
         catch (Exception ex) when (_options.GracefulDegradeWhenUnavailable)
         {
             _logger.LogWarning(ex,
-                "Ollama unavailable (model={Model}, base={BaseUrl}) — graceful degrade to empty completion.",
+                "Ollama unavailable (model={Model}, base={BaseUrl}) — graceful degrade.",
                 _options.Model, _options.BaseUrl);
             return new AiCompletionResult(
                 TextResponse: $"The local AI model ({_options.Model}) is unavailable: {ex.Message}. No action was taken.",
@@ -127,10 +136,9 @@ public sealed class OllamaCompletionService : IAiCompletionService, IDisposable
                 {
                     _logger.LogWarning(moveError,
                         "Ollama stream failed (model={Model}) — graceful degrade.", _options.Model);
-                    // Surface a real message so the chat does not show "(no response)".
                     yield return new AiStreamChunk(
                         TextDelta: $"The local AI model ({_options.Model}) failed or timed out: {moveError.Message}. " +
-                                  "Check that Ollama is running (ollama serve) and the model is pulled. No action was taken.");
+                                  "Check Ollama (ollama serve) and the model. No action was taken.");
                     yield return new AiStreamChunk(IsDone: true);
                     yield break;
                 }
@@ -160,7 +168,15 @@ public sealed class OllamaCompletionService : IAiCompletionService, IDisposable
         };
 
         using var response = await _http.SendAsync(httpRequest, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
+        if (!response.IsSuccessStatusCode)
+        {
+            var err = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            _logger.LogError(
+                "Ollama /api/chat {Status}: {Body} (model={Model}, tools={ToolCount}, messages={MsgCount})",
+                (int)response.StatusCode, Truncate(err, 1500), _options.Model, availableTools.Count, history.Count);
+            throw new HttpRequestException(
+                $"Ollama chat failed {(int)response.StatusCode} {response.ReasonPhrase}: {Truncate(err, 800)}");
+        }
 
         await using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
         using var reader = new StreamReader(stream, Encoding.UTF8);
@@ -197,7 +213,11 @@ public sealed class OllamaCompletionService : IAiCompletionService, IDisposable
                     if (tc.Function?.Arguments is not null)
                     {
                         toolCallBuffer.Clear();
-                        toolCallBuffer.Append(JsonSerializer.Serialize(tc.Function.Arguments, JsonOpts));
+                        // Arguments may already be a JSON object or a string depending on Ollama version.
+                        if (tc.Function.Arguments.ValueKind == JsonValueKind.String)
+                            toolCallBuffer.Append(tc.Function.Arguments.GetString() ?? "{}");
+                        else
+                            toolCallBuffer.Append(JsonSerializer.Serialize(tc.Function.Arguments, JsonOpts));
                     }
                 }
             }
@@ -210,13 +230,12 @@ public sealed class OllamaCompletionService : IAiCompletionService, IDisposable
                         CompletedToolCall: new AiCompletionResult(
                             TextResponse: null,
                             RequestedToolName: pendingToolName,
-                            RequestedToolArgumentsJson: toolCallBuffer.ToString(),
+                            RequestedToolArgumentsJson: toolCallBuffer.Length > 0 ? toolCallBuffer.ToString() : "{}",
                             ToolUseId: Guid.NewGuid().ToString("N")),
                         IsDone: true);
                 }
                 else
                 {
-                    // Model finished with neither text nor tool — common with small models + large tool lists.
                     if (!sawAnyContent)
                     {
                         _logger.LogWarning(
@@ -224,8 +243,7 @@ public sealed class OllamaCompletionService : IAiCompletionService, IDisposable
                             _options.Model, availableTools.Count, history.Count);
                         yield return new AiStreamChunk(
                             TextDelta: "The model returned an empty reply (no text and no tool call). " +
-                                      "Try a single message that includes contact email, source, and description, " +
-                                      "or start a new chat. If this keeps happening, the tool list may be too large for this model.");
+                                      "Try a single complete prompt or a new chat.");
                     }
                     yield return new AiStreamChunk(IsDone: true);
                 }
@@ -239,7 +257,7 @@ public sealed class OllamaCompletionService : IAiCompletionService, IDisposable
                 CompletedToolCall: new AiCompletionResult(
                     TextResponse: null,
                     RequestedToolName: pendingToolName,
-                    RequestedToolArgumentsJson: toolCallBuffer.ToString(),
+                    RequestedToolArgumentsJson: toolCallBuffer.Length > 0 ? toolCallBuffer.ToString() : "{}",
                     ToolUseId: Guid.NewGuid().ToString("N")),
                 IsDone: true);
         }
@@ -270,14 +288,25 @@ public sealed class OllamaCompletionService : IAiCompletionService, IDisposable
             ["num_ctx"] = Math.Clamp(_options.NumCtx, 512, 131072)
         };
 
-        // qwen3.5* can return empty content when thinking fills the window — force think off.
+        // Do NOT send "think": false — several Ollama builds return HTTP 400 when
+        // think is present on /api/chat (especially with tools). Thinking models
+        // can still be steered via the system prompt. Set Ai:Ollama:SendThink=true
+        // only if your Ollama version documents support for the field.
+        bool? think = _options.SendThink ? false : null;
+
         return new OllamaChatRequest(
             _options.Model,
             BuildMessages(history),
             availableTools.Count > 0 ? BuildTools(availableTools) : null,
             stream,
             options,
-            Think: false);
+            Think: think);
+    }
+
+    private static string Truncate(string? s, int max)
+    {
+        if (string.IsNullOrEmpty(s)) return string.Empty;
+        return s.Length <= max ? s : s[..max] + "…";
     }
 
     private static AiCompletionResult MapToResult(OllamaChatResponse? body)
@@ -295,7 +324,11 @@ public sealed class OllamaCompletionService : IAiCompletionService, IDisposable
         if (toolCall is not null)
         {
             var syntheticId = Guid.NewGuid().ToString("N");
-            var argsJson = JsonSerializer.Serialize(toolCall.Function.Arguments);
+            string argsJson;
+            if (toolCall.Function.Arguments.ValueKind == JsonValueKind.String)
+                argsJson = toolCall.Function.Arguments.GetString() ?? "{}";
+            else
+                argsJson = JsonSerializer.Serialize(toolCall.Function.Arguments);
             return new AiCompletionResult(null, toolCall.Function.Name, argsJson, syntheticId, usage);
         }
         return new AiCompletionResult(body?.Message?.Content, null, null, null, usage);
@@ -308,7 +341,16 @@ public sealed class OllamaCompletionService : IAiCompletionService, IDisposable
         {
             if (m.ToolName is not null && m.Role == "assistant")
             {
-                var argsElement = JsonDocument.Parse(m.Content ?? "{}").RootElement;
+                JsonElement argsElement;
+                try
+                {
+                    argsElement = JsonDocument.Parse(string.IsNullOrWhiteSpace(m.Content) ? "{}" : m.Content).RootElement.Clone();
+                }
+                catch
+                {
+                    argsElement = JsonDocument.Parse("{}").RootElement.Clone();
+                }
+
                 messages.Add(new OllamaMessage("assistant", "", new List<OllamaToolCall>
                 {
                     new(new OllamaFunctionCall(m.ToolName, argsElement))
@@ -327,8 +369,22 @@ public sealed class OllamaCompletionService : IAiCompletionService, IDisposable
     }
 
     private static List<OllamaToolSpec> BuildTools(IReadOnlyList<AiToolDefinition> tools) =>
-        tools.Select(t => new OllamaToolSpec("function", new OllamaFunctionSpec(
-            t.Name, t.Description, JsonDocument.Parse(t.JsonInputSchema).RootElement))).ToList();
+        tools.Select(t =>
+        {
+            JsonElement parameters;
+            try
+            {
+                parameters = JsonDocument.Parse(
+                    string.IsNullOrWhiteSpace(t.JsonInputSchema) ? "{\"type\":\"object\",\"properties\":{}}" : t.JsonInputSchema)
+                    .RootElement.Clone();
+            }
+            catch
+            {
+                parameters = JsonDocument.Parse("{\"type\":\"object\",\"properties\":{}}").RootElement.Clone();
+            }
+
+            return new OllamaToolSpec("function", new OllamaFunctionSpec(t.Name, t.Description ?? t.Name, parameters));
+        }).ToList();
 
     public void Dispose() => _concurrency.Dispose();
 
