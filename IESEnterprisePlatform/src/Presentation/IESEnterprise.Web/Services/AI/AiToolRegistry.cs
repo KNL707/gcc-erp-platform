@@ -5,6 +5,7 @@ using IESEnterprise.McpServer.Services;
 using IESEnterprise.McpServer.Tools;
 using IESEnterprise.Web.Auth;
 using System.Text.Json;
+using IESEnterprise.Platform.SharedKernel.Provenance;
 
 namespace IESEnterprise.Web.Services.Ai;
 
@@ -931,9 +932,17 @@ public sealed class AiToolRegistry(
     }
 
     public Task<object?> InvokeAsync(string name, JsonElement args, CancellationToken ct) =>
-        InvokeAsyncCore(name, args, ct);
-    //_tools.TryGetValue(name, out var t) ? t.Invoke(args, ct) : throw new InvalidOperationException($"Unknown tool: {name}");
-    private Task<object?> InvokeAsyncCore(string name, JsonElement args, CancellationToken ct)
+        InvokeAsyncCore(name, args, provenance: null, ct);
+
+    /// <summary>
+    /// Sprint 1: pass WriteProvenance for AI write tools so McpApiClient stamps X-Ai-* headers.
+    /// </summary>
+    public Task<object?> InvokeAsync(
+        string name, JsonElement args, WriteProvenance? provenance, CancellationToken ct) =>
+        InvokeAsyncCore(name, args, provenance, ct);
+
+    private async Task<object?> InvokeAsyncCore(
+        string name, JsonElement args, WriteProvenance? provenance, CancellationToken ct)
     {
         if (!_tools.TryGetValue(name, out var t))
             throw new InvalidOperationException($"Unknown tool: {name}");
@@ -948,6 +957,14 @@ public sealed class AiToolRegistry(
             throw new InvalidOperationException(
                 $"Tool '{name}' is not available to the current user's role/data access scope.");
 
-        return t.Invoke(args, ct);
+        _api.CurrentProvenance = provenance;
+        try
+        {
+            return await t.Invoke(args, ct);
+        }
+        finally
+        {
+            _api.CurrentProvenance = null;
+        }
     }
 }
