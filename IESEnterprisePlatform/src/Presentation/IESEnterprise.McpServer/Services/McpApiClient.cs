@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
+using IESEnterprise.Platform.SharedKernel.Provenance;
 
 namespace IESEnterprise.McpServer.Services;
 
@@ -30,14 +31,16 @@ namespace IESEnterprise.McpServer.Services;
 /// </summary>
 public sealed partial class McpApiClient(HttpClient httpClient)
 {
-    // PLACEHOLDER_SEE_LOCAL — full body preserved locally; if this push truncated,
-    // restore from main / local copy and only apply: sealed class -> sealed partial class
+    // Sprint 1: optional provenance for AI write attribution. Set by AiToolRegistry
+    // for the duration of a single InvokeAsync; cleared in finally. Not ambient across calls.
+    public WriteProvenance? CurrentProvenance { get; set; }
+
     private static readonly JsonSerializerOptions _json = new()
     {
         PropertyNameCaseInsensitive = true,
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
         Converters = { new JsonStringEnumConverter() }
-    };    
+    };
     // GET / is excluded from tenant resolution entirely (confirmed in
     // TenantResolutionMiddleware.cs's ExcludedPathPrefixes — "/" is
     // explicitly listed for Aspire health probes). No tenantSlug parameter
@@ -201,7 +204,7 @@ public sealed partial class McpApiClient(HttpClient httpClient)
     // Mirrors ApiClient.cs's AddTenantHeader — sets BOTH headers in one
     // place so every call site (Get/Post/Put/multipart/raw-bytes) stays
     // consistent instead of each one separately remembering both lines.
-    private static void AddAuthAndTenantHeaders(
+    private void AddAuthAndTenantHeaders(
         HttpRequestMessage request, string bearerToken, string tenantSlug)
     {
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearerToken);
@@ -209,6 +212,32 @@ public sealed partial class McpApiClient(HttpClient httpClient)
         {
             request.Headers.TryAddWithoutValidation("X-Tenant-Slug", tenantSlug);
         }
+
+        // Sprint 1: stamp X-Ai-* only when caller set CurrentProvenance (D3/D5).
+        var provenance = CurrentProvenance;
+        if (provenance is null)
+            return;
+
+        if (!string.IsNullOrWhiteSpace(provenance.Origin))
+            request.Headers.TryAddWithoutValidation("X-Change-Origin", provenance.Origin);
+
+        if (provenance.CorrelationId is { } cid && cid != Guid.Empty)
+            request.Headers.TryAddWithoutValidation("X-Ai-Correlation-Id", cid.ToString("D"));
+
+        if (provenance.Path is { } path)
+            request.Headers.TryAddWithoutValidation("X-Ai-Path", path.ToString());
+
+        if (!string.IsNullOrWhiteSpace(provenance.Feature))
+            request.Headers.TryAddWithoutValidation("X-Ai-Feature", provenance.Feature);
+
+        if (provenance.RequestedByUserId is { } req && req != Guid.Empty)
+            request.Headers.TryAddWithoutValidation("X-Ai-Requested-By", req.ToString("D"));
+
+        if (provenance.ApprovedByUserId is { } appr && appr != Guid.Empty)
+            request.Headers.TryAddWithoutValidation("X-Ai-Approved-By", appr.ToString("D"));
+
+        if (provenance.ParentCorrelationId is { } parent && parent != Guid.Empty)
+            request.Headers.TryAddWithoutValidation("X-Ai-Parent-Correlation-Id", parent.ToString("D"));
     }
 
     // Reads the response body BEFORE throwing on failure. Plain

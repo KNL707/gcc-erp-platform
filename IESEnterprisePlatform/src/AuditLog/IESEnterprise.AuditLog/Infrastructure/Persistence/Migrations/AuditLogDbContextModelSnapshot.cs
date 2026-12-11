@@ -18,7 +18,7 @@ namespace IESEnterprise.AuditLog.Infrastructure.Persistence.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("audit")
-                .HasAnnotation("ProductVersion", "10.0.7")
+                .HasAnnotation("ProductVersion", "10.0.10")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -47,8 +47,18 @@ namespace IESEnterprise.AuditLog.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("ActorUserId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<Guid?>("AiCorrelationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("ApprovedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<Guid?>("BusinessUnitId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ChangeOrigin")
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
 
                     b.Property<string>("DetailsJson")
                         .HasColumnType("nvarchar(max)");
@@ -68,8 +78,22 @@ namespace IESEnterprise.AuditLog.Infrastructure.Persistence.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
+                    b.Property<string>("Feature")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
                     b.Property<DateTimeOffset>("OccurredAt")
                         .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("ParentCorrelationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Path")
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<Guid?>("RequestedByUserId")
+                        .HasColumnType("uniqueidentifier");
 
                     b.Property<string>("SourceContext")
                         .IsRequired()
@@ -83,8 +107,19 @@ namespace IESEnterprise.AuditLog.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("TenantId");
 
+                    b.HasIndex("TenantId", "ActorUserId")
+                        .HasDatabaseName("IX_AuditEntries_Tenant_ActorUserId");
+
+                    b.HasIndex("TenantId", "AiCorrelationId")
+                        .HasDatabaseName("IX_AuditEntries_Tenant_AiCorrelationId");
+
                     b.HasIndex("TenantId", "OccurredAt")
                         .HasDatabaseName("IX_AuditEntries_Tenant_OccurredAt");
+
+                    b.HasIndex("TenantId", "AiCorrelationId", "EntityType", "EntityId", "Action")
+                        .IsUnique()
+                        .HasDatabaseName("UX_AuditEntries_Provenance")
+                        .HasFilter("[AiCorrelationId] IS NOT NULL");
 
                     b.ToTable("AuditEntries", "audit");
                 });
