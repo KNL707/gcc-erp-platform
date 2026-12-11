@@ -226,10 +226,12 @@ public sealed class AiToolRegistry(
         });
 
         Register("crm_convert_lead",
-        "Converts a qualified lead into an Opportunity. If createContact is true, a Contact is auto-created " +
-        "from the lead's own captured fields — even with no name data, producing a placeholder-named Contact. " +
-        "Tell the user this will happen before calling this tool, not after.",
-        isWrite: true,
+            "Converts a QUALIFIED lead into an Opportunity. " +
+            "PRECONDITION: lead status must already be Qualified — if status is New, call qualification/qualify first (or tell the user to Qualify in the UI), then convert. " +
+            "Do not retry convert on a New lead. " +
+            "If createContact is true, a Contact may be auto-created from the lead's fields — tell the user before calling. " +
+            "Required: leadId, opportunityTitle.",
+            isWrite: true,
         Schema(("leadId", "string", true), ("opportunityTitle", "string", true), ("accountId", "string", false),
                ("currency", "string", false), ("estimatedValue", "number", false), ("expectedCloseDate", "string", false),
                ("createAccount", "boolean", false), ("newAccountName", "string", false), ("newAccountType", "string", false),
