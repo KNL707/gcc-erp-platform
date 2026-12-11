@@ -35,6 +35,11 @@
 	</ItemGroup>
 
 	<ItemGroup>
+		<!-- Sprint 1: WriteProvenance + ChangeOrigin for X-Ai-* header stamping -->
+		<ProjectReference Include="..\..\Platform\IESEnterprise.Platform.SharedKernel\IESEnterprise.Platform.SharedKernel.csproj" />
+	</ItemGroup>
+
+	<ItemGroup>
 		<Content Update="appsettings*.json" CopyToPublishDirectory="Never" />
 	</ItemGroup>
 </Project>
