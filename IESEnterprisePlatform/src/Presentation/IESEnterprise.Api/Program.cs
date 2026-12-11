@@ -11,6 +11,10 @@ using IESEnterprise.Api.Seed;
 using IESEnterprise.Api.Services.Ai;
 using IESEnterprise.AuditLog.Infrastructure.DependencyInjection;
 using IESEnterprise.AuditLog.Infrastructure.Messaging;
+using IESEnterprise.Platform.SharedKernel.Provenance;
+using IESEnterprise.AuditLog.Infrastructure.Provenance;
+using IESEnterprise.Api.Behaviours;
+using IESEnterprise.Api.Middleware;
 using IESEnterprise.CampaignManagement.Infrastructure.DependencyInjection;
 using IESEnterprise.CampaignManagement.Infrastructure.Endpoints;
 using IESEnterprise.CampaignManagement.Infrastructure.Messaging;
@@ -85,6 +89,8 @@ builder.Services.AddMemoryCache();
 builder.Services.AddWhatsAppDistributedCache(builder.Configuration); // TPL-2
 builder.Services.AddSingleton<IAttachmentStagingStore, AttachmentStagingStore>();
 builder.Services.AddScoped<McpApiClient>();
+builder.Services.AddScoped<IWriteProvenanceAccessor, WriteProvenanceAccessor>();
+builder.Services.AddScoped<IProvenanceAuditSink, AuditLogProvenanceAuditSink>();
 
 // Reporting (RPT-C)
 builder.Services.AddReporting();
@@ -125,6 +131,9 @@ builder.Services.AddMediatR(cfg =>
         typeof(IESEnterprise.CampaignManagement.Application.Commands.CreateCampaignSegmentCommand).Assembly,
         typeof(IESEnterprise.ActivityLog.Application.Queries.GetMyOpenTasksQuery).Assembly
     );
+
+    // Sprint 1: explicit open behaviour. Innermost = after handler success.
+    cfg.AddOpenBehavior(typeof(ProvenanceAuditBehaviour<,>));
 });
 
 // ── FluentValidation ──────────────────────────────────────────────────────────
@@ -601,6 +610,7 @@ app.Use(async (ctx, next) =>
 app.UseRateLimiter();
 
 app.UseAuthorization();
+app.UseWriteProvenance();
 
 app.MapTenantEndpoints();
 app.MapTenantAdminSetupEndpoints();
