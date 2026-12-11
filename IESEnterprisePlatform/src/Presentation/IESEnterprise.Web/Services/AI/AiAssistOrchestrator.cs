@@ -1,17 +1,12 @@
 using System.Text;
 using System.Text.Json;
 using IESEnterprise.Platform.AiFramework.Services.Ai;
+using IESEnterprise.Platform.SharedKernel.Provenance;
 using IESEnterprise.Web.Auth;
 using IESEnterprise.Web.Services.Ai;
 
 /// <summary>
-/// Chat orchestrator (Web). Phase 1 changes:
-///  P1-03b  consults the tenant AI kill switch before every user turn; fails closed if it cannot be read.
-///  P1-10   tool output is kept in the "tool" role, wrapped as untrusted data, size-capped, and the history is
-///          bounded. A fixed system preamble tells the model that tool output is data, never instructions.
-///          The write-confirmation dialog remains the real control against injected write calls.
-/// Optional per-call <c>systemContext</c> (HiddenSystemInstructions from the host panel) is appended to the
-/// system message so format contracts reach the model without being shown in the user bubble.
+/// Chat orchestrator (Web). Sprint 1: after write confirm, mints WriteProvenance and passes it into the tool invoke.
 /// </summary>
 public sealed class AiAssistOrchestrator(
     AiToolRegistry tools,
@@ -92,7 +87,6 @@ public sealed class AiAssistOrchestrator(
                     yield return cutOff;
                 }
 
-                // Empty model reply is a known Ollama/tool-calling failure mode on follow-up turns.
                 string finalText;
                 if (textBuffer.Length > 0)
                 {
@@ -134,6 +128,7 @@ public sealed class AiAssistOrchestrator(
                 continue;
             }
 
+            WriteProvenance? provenance = null;
             if (tools.IsWriteTool(toolName))
             {
                 var pending = await tools.BuildPendingActionAsync(toolName, argsElement, ct);
@@ -143,12 +138,20 @@ public sealed class AiAssistOrchestrator(
                     RecordToolExchange(toolUseId, toolName, argsJson, "The user declined this action.");
                     continue;
                 }
+
+                // Sprint 1: mint correlation id at confirm.
+                provenance = WriteProvenance.ForChat(
+                    Guid.NewGuid(),
+                    feature: toolName,
+                    requestedByUserId: userContext.UserId);
             }
 
             string resultText;
             try
             {
-                var toolResult = await tools.InvokeAsync(toolName, argsElement, ct);
+                var toolResult = provenance is null
+                    ? await tools.InvokeAsync(toolName, argsElement, ct)
+                    : await tools.InvokeAsync(toolName, argsElement, provenance, ct);
                 resultText = toolResult is string s ? s : JsonSerializer.Serialize(toolResult);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -193,7 +196,7 @@ public sealed class AiAssistOrchestrator(
         }
         catch
         {
-            return false; // fail closed
+            return false;
         }
     }
 
