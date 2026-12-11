@@ -1,4 +1,4 @@
-﻿using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
+using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using IESEnterprise.AuditLog.Domain.DomainEvents;
 using IESEnterprise.AuditLog.Domain.ValueObjects;
@@ -16,6 +16,8 @@ namespace IESEnterprise.AuditLog.Domain.Aggregates;
 ///   NEVER performs a cross-context EF join to resolve them later (ADR-004).
 ///   Whoever raises the originating outbox event is responsible for supplying
 ///   already-resolved display strings, not IDs alone.
+/// - Sprint 1 provenance columns are all nullable; null means pre-provenance
+///   (treat as User in UI).
 /// </summary>
 public sealed class AuditEntry : AggregateRoot<AuditEntryId>
 {
@@ -44,6 +46,22 @@ public sealed class AuditEntry : AggregateRoot<AuditEntryId>
 
     public DateTimeOffset OccurredAt { get; private set; }
 
+    // Sprint 1 AI provenance (all nullable)
+    /// <summary>User | AiAgent | System. Null = pre-provenance (UI treats as User).</summary>
+    public string? ChangeOrigin { get; private set; }
+
+    public Guid? AiCorrelationId { get; private set; }
+    public Guid? ParentCorrelationId { get; private set; }
+
+    /// <summary>Chat | Workflow | Enrichment | Job | Consumer</summary>
+    public string? Path { get; private set; }
+
+    /// <summary>Tool name, e.g. crm_create_lead</summary>
+    public string? Feature { get; private set; }
+
+    public Guid? RequestedByUserId { get; private set; }
+    public Guid? ApprovedByUserId { get; private set; }
+
     private AuditEntry() : base(AuditEntryId.New()) { }
 
     private AuditEntry(
@@ -51,7 +69,14 @@ public sealed class AuditEntry : AggregateRoot<AuditEntryId>
         string sourceContext, string action, Guid actorUserId,
         string actorDisplayName, string actorEmail,
         string entityType, string entityId, string entityDescription,
-        string? detailsJson) : base(id)
+        string? detailsJson,
+        string? changeOrigin,
+        Guid? aiCorrelationId,
+        Guid? parentCorrelationId,
+        string? path,
+        string? feature,
+        Guid? requestedByUserId,
+        Guid? approvedByUserId) : base(id)
     {
         TenantId = tenantId;
         BusinessUnitId = businessUnitId;
@@ -65,19 +90,32 @@ public sealed class AuditEntry : AggregateRoot<AuditEntryId>
         EntityDescription = entityDescription;
         DetailsJson = detailsJson;
         OccurredAt = DateTimeOffset.UtcNow;
+        ChangeOrigin = changeOrigin;
+        AiCorrelationId = aiCorrelationId;
+        ParentCorrelationId = parentCorrelationId;
+        Path = path;
+        Feature = feature;
+        RequestedByUserId = requestedByUserId;
+        ApprovedByUserId = approvedByUserId;
     }
 
     /// <summary>
-    /// Records a single audit entry. This is the ONLY way to create an AuditEntry —
-    /// there is no builder, no partial-construction path, and no mutation method
-    /// exists anywhere on this class after Create().
+    /// Records a single audit entry. This is the ONLY way to create an AuditEntry.
+    /// Provenance parameters are optional trailing (rule 5.24).
     /// </summary>
     public static AuditEntry Record(
         TenantId tenantId, Guid? businessUnitId,
         string sourceContext, string action, Guid actorUserId,
         string actorDisplayName, string actorEmail,
         string entityType, string entityId, string entityDescription,
-        string? detailsJson = null)
+        string? detailsJson = null,
+        string? changeOrigin = null,
+        Guid? aiCorrelationId = null,
+        Guid? parentCorrelationId = null,
+        string? path = null,
+        string? feature = null,
+        Guid? requestedByUserId = null,
+        Guid? approvedByUserId = null)
     {
         if (string.IsNullOrWhiteSpace(sourceContext))
             throw new ArgumentException("SourceContext is required.", nameof(sourceContext));
@@ -88,12 +126,23 @@ public sealed class AuditEntry : AggregateRoot<AuditEntryId>
         if (string.IsNullOrWhiteSpace(entityId))
             throw new ArgumentException("EntityId is required.", nameof(entityId));
 
+        if (changeOrigin is not null
+            && changeOrigin is not ("User" or "AiAgent" or "System"))
+            throw new ArgumentException($"Unknown ChangeOrigin: {changeOrigin}", nameof(changeOrigin));
+
         var entry = new AuditEntry(
             AuditEntryId.New(), tenantId, businessUnitId,
             sourceContext.Trim(), action.Trim(), actorUserId,
             actorDisplayName.Trim(), actorEmail.Trim().ToLowerInvariant(),
             entityType.Trim(), entityId.Trim(), entityDescription.Trim(),
-            detailsJson);
+            detailsJson,
+            changeOrigin,
+            aiCorrelationId,
+            parentCorrelationId,
+            string.IsNullOrWhiteSpace(path) ? null : path.Trim(),
+            string.IsNullOrWhiteSpace(feature) ? null : feature.Trim(),
+            requestedByUserId,
+            approvedByUserId);
 
         entry.RaiseDomainEvent(new AuditEntryRecorded(
             entry.Id, tenantId, sourceContext, action, entityType, entityId,
