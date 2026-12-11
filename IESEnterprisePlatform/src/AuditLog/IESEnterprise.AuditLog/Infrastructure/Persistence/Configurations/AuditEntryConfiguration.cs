@@ -1,4 +1,4 @@
-﻿using IESEnterprise.AuditLog.Domain.Aggregates;
+using IESEnterprise.AuditLog.Domain.Aggregates;
 using IESEnterprise.AuditLog.Domain.ValueObjects;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using Microsoft.EntityFrameworkCore;
@@ -44,7 +44,33 @@ public sealed class AuditEntryConfiguration : IEntityTypeConfiguration<AuditEntr
         builder.Property(x => x.DetailsJson).HasColumnType("nvarchar(max)");
         builder.Property(x => x.OccurredAt).IsRequired();
 
+        builder.Property(x => x.ChangeOrigin).HasMaxLength(32);
+        builder.Property(x => x.AiCorrelationId);
+        builder.Property(x => x.ParentCorrelationId);
+        builder.Property(x => x.Path).HasMaxLength(16);
+        builder.Property(x => x.Feature).HasMaxLength(100);
+        builder.Property(x => x.RequestedByUserId);
+        builder.Property(x => x.ApprovedByUserId);
+
         builder.HasIndex(x => new { x.TenantId, x.OccurredAt })
             .HasDatabaseName("IX_AuditEntries_Tenant_OccurredAt");
+
+        builder.HasIndex(x => new { x.TenantId, x.AiCorrelationId })
+            .HasDatabaseName("IX_AuditEntries_Tenant_AiCorrelationId");
+
+        builder.HasIndex(x => new { x.TenantId, x.ActorUserId })
+            .HasDatabaseName("IX_AuditEntries_Tenant_ActorUserId");
+
+        builder.HasIndex(x => new
+            {
+                x.TenantId,
+                x.AiCorrelationId,
+                x.EntityType,
+                x.EntityId,
+                x.Action
+            })
+            .IsUnique()
+            .HasFilter("[AiCorrelationId] IS NOT NULL")
+            .HasDatabaseName("UX_AuditEntries_Provenance");
     }
 }
