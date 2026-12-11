@@ -1,0 +1,26 @@
+# Wire-up snippets for IESEnterprise.Api Program.cs
+# Branch: feature/ai-provenance-sprint1
+
+## usings
+using IESEnterprise.Platform.SharedKernel.Provenance;
+using IESEnterprise.AuditLog.Infrastructure.Provenance;
+using IESEnterprise.Api.Behaviours;
+using IESEnterprise.Api.Middleware;
+
+## DI
+builder.Services.AddScoped<IWriteProvenanceAccessor, WriteProvenanceAccessor>();
+builder.Services.AddScoped<IProvenanceAuditSink, AuditLogProvenanceAuditSink>();
+
+## MediatR — only provenance behaviour (NOT AuthorisationBehaviour)
+builder.Services.AddMediatR(cfg =>
+{
+    cfg.RegisterServicesFromAssemblies(/* existing assemblies */);
+    cfg.AddOpenBehavior(typeof(ProvenanceAuditBehaviour<,>));
+});
+
+## Middleware (after auth / tenant resolution)
+app.UseWriteProvenance();
+
+## Do NOT in this PR
+- AddOpenBehavior AuthorisationBehaviour or ValidationBehaviour
+- Raise G-PIPE as a separate security ticket
