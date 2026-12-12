@@ -66,8 +66,8 @@ public sealed class ApiClient
 
     public Task<IReadOnlyList<AiActivityItemDto>?> ListMyAiActivityAsync(
     Guid tenantId, string tenantSlug, int take = 50, CancellationToken ct = default)
-    => GetAsync<IReadOnlyList<AiActivityItemDto>>(
-        $"/api/auditlog/my-ai-activity?tenantId={tenantId}&take={take}", tenantSlug, ct);
+       => GetAsync<IReadOnlyList<AiActivityItemDto>>(
+        $"/api/auditlog/my-ai-activity?tenantId={tenantId}&take={take}", ct);
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 
