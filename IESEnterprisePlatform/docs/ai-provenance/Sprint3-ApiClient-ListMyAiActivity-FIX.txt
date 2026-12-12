@@ -1,0 +1,15 @@
+REPLACE the broken method in ApiClient.cs (around line 67):
+
+BEFORE (broken — 3-arg GetAsync + missing DTO):
+    public Task<IReadOnlyList<AiActivityItemDto>?> ListMyAiActivityAsync(
+    Guid tenantId, string tenantSlug, int take = 50, CancellationToken ct = default)
+    => GetAsync<IReadOnlyList<AiActivityItemDto>>(
+        $"/api/auditlog/my-ai-activity?tenantId={tenantId}&take={take}", tenantSlug, ct);
+
+AFTER:
+    public Task<IReadOnlyList<AiActivityItemDto>?> ListMyAiActivityAsync(
+        Guid tenantId, string tenantSlug, int take = 50, CancellationToken ct = default)
+        => GetAsync<IReadOnlyList<AiActivityItemDto>>(
+            $"/api/auditlog/my-ai-activity?tenantId={tenantId}&take={take}", ct);
+
+AiActivityItemDto is in Services/AiActivityItemDto.cs (same namespace IESEnterprise.Web.Services).
