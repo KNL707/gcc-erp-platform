@@ -1,4 +1,4 @@
-﻿using IESEnterprise.AuditLog.Domain.Aggregates;
+using IESEnterprise.AuditLog.Domain.Aggregates;
 using IESEnterprise.AuditLog.Domain.Ports.Repositories;
 using IESEnterprise.AuditLog.Domain.ValueObjects;
 using IESEnterprise.Platform.Provisioning.Infrastructure.Persistence.Outbox;
@@ -12,9 +12,6 @@ public sealed class SqlServerAuditEntryRepository(
 {
     public async Task AddAsync(AuditEntry entry, string tenantSlug, CancellationToken ct = default)
     {
-        // FIXED — CreateFor is now async (see AuditLogDbContextResolver.cs,
-        // RLS_Standard_Pool_Plan_Tenancy_v2.md Session 1.5/2), so it must be
-        // awaited before the resulting AuditLogDbContext can be used.
         await using var db = await dbResolver.CreateFor(tenantSlug, ct);
         await db.AuditEntries.AddAsync(entry, ct);
         await db.SaveChangesAsync(ct);
@@ -52,16 +49,13 @@ public sealed class SqlServerAuditEntryRepository(
             .Take(pageSize)
             .ToListAsync(ct);
     }
+
     public async Task<IReadOnlyList<AuditEntry>> GetByEntityAsync(
-    TenantId tenantId, string tenantSlug, string entityType, Guid entityId, CancellationToken ct = default)
+        TenantId tenantId, string tenantSlug, string entityType, Guid entityId, CancellationToken ct = default)
     {
         await using var db = await dbResolver.CreateFor(tenantSlug, ct);
         var entityIdString = entityId.ToString();
 
-        // FromSqlInterpolated on the DbSet (NOT Database.SqlQuery<T>, which
-        // builds an ad-hoc model via AdHocMapper and doesn't know AuditEntryId's
-        // HasConversion — that's what's throwing above). FromSqlInterpolated
-        // composes against the real, already-configured model.
         return await db.AuditEntries
             .FromSqlInterpolated($"""
             SELECT * FROM audit.AuditEntries
@@ -71,6 +65,30 @@ public sealed class SqlServerAuditEntryRepository(
             """)
             .AsNoTracking()
             .OrderByDescending(e => e.OccurredAt)
+            .ToListAsync(ct);
+    }
+
+    public async Task<IReadOnlyList<AuditEntry>> ListMyAiActivityAsync(
+        TenantId tenantId, string tenantSlug, Guid userId, int take, CancellationToken ct = default)
+    {
+        if (take < 1) take = 1;
+        if (take > 200) take = 200;
+
+        await using var db = await dbResolver.CreateFor(tenantSlug, ct);
+
+        // Write-level AI provenance rows: AiAgent, or System with parent chain.
+        // Attributed to the user via RequestedBy, ApprovedBy, or ActorUserId.
+        return await db.AuditEntries.AsNoTracking()
+            .Where(e => EF.Property<TenantId>(e, "TenantId") == tenantId)
+            .Where(e =>
+                e.ChangeOrigin == "AiAgent"
+                || (e.ChangeOrigin == "System" && e.ParentCorrelationId != null))
+            .Where(e =>
+                e.RequestedByUserId == userId
+                || e.ApprovedByUserId == userId
+                || e.ActorUserId == userId)
+            .OrderByDescending(e => e.OccurredAt)
+            .Take(take)
             .ToListAsync(ct);
     }
 }

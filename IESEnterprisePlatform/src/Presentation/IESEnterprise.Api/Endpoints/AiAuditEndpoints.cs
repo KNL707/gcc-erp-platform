@@ -1,7 +1,8 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using IESEnterprise.Api.Ai;
 using IESEnterprise.AuditLog.Application.Commands;
+using IESEnterprise.AuditLog.Application.Queries;
 using IESEnterprise.Platform.Multitenancy;
 using IESEnterprise.SecurityAndAccess.Application.Ports;
 using MediatR;
@@ -9,8 +10,7 @@ using MediatR;
 namespace IESEnterprise.Api.Endpoints;
 
 /// <summary>
-/// P1-06: the route the Web AiCallAuditSink was posting to did not exist. Tenant, actor and display name come from the
-/// authenticated principal. The body carries only what the Web layer legitimately knows about the AI call.
+/// AI call-level telemetry (legacy) + My AI Activity (write-level provenance).
 /// </summary>
 public static class AiAuditEndpoints
 {
@@ -25,7 +25,6 @@ public static class AiAuditEndpoints
             if (!AiWorkflowEndpoints.TryResolveCaller(http, currentUser, tenantContext, out var caller, out var failure))
                 return failure!;
 
-            // Any signed-in user can reach this endpoint, so cap how many audit rows one user can write.
             if (!rateLimiter.TryAcquire(caller.UserId))
                 return Results.StatusCode(StatusCodes.Status429TooManyRequests);
 
@@ -33,7 +32,6 @@ public static class AiAuditEndpoints
             if (req is null || !FeatureKeyPattern.IsMatch(featureKey))
                 return Results.BadRequest(new { errors = new[] { "featureKey is required (letters, digits, . _ -)." } });
 
-            // A BU the caller does not hold must not be written into the audit trail under their name.
             var buId = req.BusinessUnitId ?? Guid.Empty;
             if (buId != Guid.Empty)
             {
@@ -63,7 +61,30 @@ public static class AiAuditEndpoints
                 DetailsJson: JsonSerializer.Serialize(new { model, latencyMs = latency, req.Succeeded, error })), ct);
 
             return Results.Ok(id);
-        }).WithTags("AuditLog").AllowAnonymous(); // Phase 1 rule 5.23; handler rejects unauthenticated callers itself
+        }).WithTags("AuditLog").AllowAnonymous();
+
+        // S3-5 — My AI Activity (current user only; no userId query param)
+        app.MapGet("/api/auditlog/my-ai-activity", async (
+            int? take,
+            HttpContext http,
+            ICurrentUser currentUser,
+            ITenantContext tenantContext,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            if (!AiWorkflowEndpoints.TryResolveCaller(http, currentUser, tenantContext, out var caller, out var failure))
+                return failure!;
+
+            var items = await mediator.Send(
+                new ListMyAiActivityQuery(
+                    caller.TenantId,
+                    caller.TenantSlug,
+                    caller.UserId,
+                    take ?? 50),
+                ct);
+
+            return Results.Ok(items);
+        }).WithTags("AuditLog").RequireAuthorization();
     }
 
     private static string Trunc(string? v, int max) =>

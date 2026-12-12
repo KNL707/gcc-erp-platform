@@ -1,12 +1,17 @@
-using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
+using IESEnterprise.AuditLog.Domain.Ports.Repositories;
+using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using MediatR;
 
 namespace IESEnterprise.AuditLog.Application.Queries;
 
 /// <summary>
-/// Current-user AI activity. Tenant and user come from the resolved API context — never from a userId query param.
+/// Current-user AI activity. Tenant and user are set by the API endpoint from the token — never from a userId query param.
 /// </summary>
-public sealed record ListMyAiActivityQuery(int Take = 50) : IRequest<IReadOnlyList<MyAiActivityItem>>;
+public sealed record ListMyAiActivityQuery(
+    Guid TenantId,
+    string TenantSlug,
+    Guid UserId,
+    int Take = 50) : IRequest<IReadOnlyList<MyAiActivityItem>>;
 
 public sealed record MyAiActivityItem(
     DateTimeOffset OccurredAt,
@@ -19,20 +24,29 @@ public sealed record MyAiActivityItem(
     Guid? AiCorrelationId,
     string? ChangeOrigin);
 
-/// <summary>
-/// Handler skeleton — implement against AuditEntry repository filtered by:
-///   ChangeOrigin in (AiAgent, System-with-parent),
-///   RequestedByUserId or ApprovedByUserId == current user,
-///   TenantId from tenant context.
-/// Register and map GET /api/auditlog/my-ai-activity (no userId query param).
-/// </summary>
-internal sealed class ListMyAiActivityHandler : IRequestHandler<ListMyAiActivityQuery, IReadOnlyList<MyAiActivityItem>>
+internal sealed class ListMyAiActivityHandler(
+    IAuditEntryRepository repository) : IRequestHandler<ListMyAiActivityQuery, IReadOnlyList<MyAiActivityItem>>
 {
-    // Inject IAuditEntryReadRepository + ICurrentUserContext / tenant context when wiring the real query.
-    public Task<IReadOnlyList<MyAiActivityItem>> Handle(ListMyAiActivityQuery request, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<MyAiActivityItem>> Handle(
+        ListMyAiActivityQuery request, CancellationToken cancellationToken)
     {
-        // Placeholder until repository query is filled: return empty so the page compiles and runs.
-        IReadOnlyList<MyAiActivityItem> empty = Array.Empty<MyAiActivityItem>();
-        return Task.FromResult(empty);
+        var tenantId = new TenantId(request.TenantId);
+        var entries = await repository.ListMyAiActivityAsync(
+            tenantId, request.TenantSlug, request.UserId, request.Take, cancellationToken);
+
+        return entries.Select(e =>
+        {
+            Guid? entityGuid = Guid.TryParse(e.EntityId, out var g) ? g : null;
+            return new MyAiActivityItem(
+                e.OccurredAt,
+                e.Feature,
+                e.Path,
+                e.EntityType,
+                e.EntityDescription,
+                e.Action,
+                entityGuid,
+                e.AiCorrelationId,
+                e.ChangeOrigin);
+        }).ToList();
     }
 }

@@ -1,4 +1,4 @@
-﻿using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
+using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using IESEnterprise.AuditLog.Domain.Aggregates;
 using IESEnterprise.AuditLog.Domain.ValueObjects;
 
@@ -21,4 +21,11 @@ public interface IAuditEntryRepository
 
     Task<IReadOnlyList<AuditEntry>> GetByEntityAsync(
         TenantId tenantId, string tenantSlug, string entityType, Guid entityId, CancellationToken ct = default);
+
+    /// <summary>
+    /// AI write-level audit rows attributed to the current user (RequestedBy / ApprovedBy / Actor).
+    /// Excludes pure User-origin rows. Ordered newest first.
+    /// </summary>
+    Task<IReadOnlyList<AuditEntry>> ListMyAiActivityAsync(
+        TenantId tenantId, string tenantSlug, Guid userId, int take, CancellationToken ct = default);
 }
