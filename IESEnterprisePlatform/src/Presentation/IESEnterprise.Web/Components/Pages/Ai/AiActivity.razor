@@ -1,0 +1,60 @@
+﻿@page "/ai/activity"
+@attribute [Authorize]
+@inject ApiClient Api
+@inject IESEnterprise.Web.Auth.ICurrentUserContext UserContext
+@inject NotificationService Notifications
+
+<PageTitle>My AI Activity — IES Enterprise</PageTitle>
+
+<RadzenStack Gap="1.5rem">
+    <RadzenText TextStyle="TextStyle.H4">My AI Activity</RadzenText>
+    <RadzenText TextStyle="TextStyle.Body2" Style="color:var(--rz-text-secondary-color);">
+        Confirmed AI writes attributed to you (chat and workflow). Failed or declined actions are not listed here.
+    </RadzenText>
+
+    @if (_loading)
+    {
+        <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate" Size="ProgressBarCircularSize.Small" />
+    }
+    else if (_items is null || _items.Count == 0)
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Info" ShowIcon="true">No AI activity yet.</RadzenAlert>
+    }
+    else
+    {
+        <RadzenDataGrid Data="@_items" TItem="AiActivityItemDto" AllowSorting="true" Style="width:100%;">
+            <Columns>
+                <RadzenDataGridColumn TItem="AiActivityItemDto" Property="OccurredAt" Title="When (UTC)" FormatString="{0:dd MMM yyyy HH:mm}" />
+                <RadzenDataGridColumn TItem="AiActivityItemDto" Property="Feature" Title="Feature" />
+                <RadzenDataGridColumn TItem="AiActivityItemDto" Property="Path" Title="Path" />
+                <RadzenDataGridColumn TItem="AiActivityItemDto" Property="EntityType" Title="Entity" />
+                <RadzenDataGridColumn TItem="AiActivityItemDto" Property="EntityDescription" Title="Description" />
+                <RadzenDataGridColumn TItem="AiActivityItemDto" Property="Action" Title="Action" />
+            </Columns>
+        </RadzenDataGrid>
+    }
+</RadzenStack>
+
+@code {
+    private IReadOnlyList<AiActivityItemDto>? _items;
+    private bool _loading;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!RendererInfo.IsInteractive) return;
+        if (UserContext is IESEnterprise.Web.Auth.BlazorCurrentUserContext ctx)
+            await ctx.InitialiseAsync();
+
+        _loading = true;
+        try
+        {
+            _items = await Api.ListMyAiActivityAsync(
+                UserContext.TenantId.Value, UserContext.TenantSlug, take: 50);
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Load failed", ex.Message);
+        }
+        finally { _loading = false; }
+    }
+}

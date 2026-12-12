@@ -64,6 +64,11 @@ public sealed class ApiClient
     public Task RecordAiCallAsync(AiCallAuditRequest request, CancellationToken ct = default)
         => PostAsync("/api/auditlog/record-ai-call", request, ct);
 
+    public Task<IReadOnlyList<AiActivityItemDto>?> ListMyAiActivityAsync(
+    Guid tenantId, string tenantSlug, int take = 50, CancellationToken ct = default)
+    => GetAsync<IReadOnlyList<AiActivityItemDto>>(
+        $"/api/auditlog/my-ai-activity?tenantId={tenantId}&take={take}", tenantSlug, ct);
+
     // ── Helpers ───────────────────────────────────────────────────────────────
 
     private void AddTenantHeader(HttpRequestMessage request)
