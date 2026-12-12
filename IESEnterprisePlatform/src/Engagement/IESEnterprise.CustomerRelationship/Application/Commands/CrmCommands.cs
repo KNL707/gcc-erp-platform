@@ -8,6 +8,7 @@ using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using MassTransit;
 using MediatR;
+using IESEnterprise.Platform.SharedKernel.Provenance;
 
 namespace IESEnterprise.CustomerRelationship.Application.Commands;
 
@@ -151,7 +152,8 @@ public sealed record CreateLeadCommand(
 internal sealed class CreateLeadHandler(
     ILeadRepository leadRepository,
     IContactRepository contactRepository,
-    IAccountRepository accountRepository) : ICommandHandler<CreateLeadCommand, Guid>
+    IAccountRepository accountRepository,
+    IWriteProvenanceAccessor provenance) : ICommandHandler<CreateLeadCommand, Guid>
 {
     public async Task<Guid> Handle(CreateLeadCommand command, CancellationToken ct)
     {
@@ -238,6 +240,9 @@ internal sealed class CreateLeadHandler(
             whatsAppNumber: string.IsNullOrWhiteSpace(whatsAppNumber) ? null : whatsAppNumber,
             whatsAppOptIn: command.WhatsAppOptIn);
 
+        lead.ApplyProvenance(provenance.Current);
+        provenance.Touch("Lead", lead.Id.Value, "Created");
+
         await leadRepository.AddAsync(lead, ct);
         return lead.Id.Value;
     }
@@ -264,7 +269,8 @@ public sealed record SetLeadQualificationDetailsCommand(
 internal sealed class SetLeadQualificationDetailsHandler(
     ILeadRepository leadRepository,
     IContactRepository contactRepository,
-    IAccountRepository accountRepository) : ICommandHandler<SetLeadQualificationDetailsCommand>
+    IAccountRepository accountRepository,
+    IWriteProvenanceAccessor provenance) : ICommandHandler<SetLeadQualificationDetailsCommand>
 {
     public async Task<Unit> Handle(SetLeadQualificationDetailsCommand command, CancellationToken ct)
     {
@@ -318,6 +324,9 @@ internal sealed class SetLeadQualificationDetailsHandler(
                 lead.LinkContact(contact.Id);
             }
         }
+
+        lead.ApplyProvenance(provenance.Current);
+        provenance.Touch("Lead", lead.Id.Value, "Updated");
 
         await leadRepository.UpdateAsync(lead, ct);
 
@@ -426,7 +435,8 @@ internal sealed class ConvertLeadHandler(
     ILeadRepository leadRepository,
     IOpportunityRepository opportunityRepository,
     IAccountRepository accountRepository,
-    IContactRepository contactRepository) : ICommandHandler<ConvertLeadCommand, Guid>
+    IContactRepository contactRepository,
+    IWriteProvenanceAccessor provenance) : ICommandHandler<ConvertLeadCommand, Guid>
 {
     public async Task<Guid> Handle(ConvertLeadCommand command, CancellationToken ct)
     {
@@ -544,6 +554,16 @@ internal sealed class ConvertLeadHandler(
 
         // LeadConvertedConsumer in SalesManagement receives this and creates
         // SalesPipelineEntry with IsWon=0, IsLost=0 → appears on Pipeline screen.
+
+        // Sprint 3: stamp entity provenance + Touch for per-entity audit rows
+        lead.ApplyProvenance(provenance.Current);
+        opportunity.ApplyProvenance(provenance.Current);
+        provenance.Touch("Lead", lead.Id.Value, "Converted");
+        provenance.Touch("Opportunity", opportunity.Id.Value, "Created");
+        if (command.CreateAccount)
+            provenance.Touch("Account", accountId.Value, "Created");
+        if (command.CreateContact && contactId is not null)
+            provenance.Touch("Contact", contactId.Value, "Created");
 
         await opportunityRepository.AddAsync(opportunity, ct);
         await leadRepository.UpdateAsync(lead, ct);
