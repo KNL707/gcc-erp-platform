@@ -151,10 +151,7 @@ public sealed class AiWorkflowRunApprovedConsumer(
             try
             {
                 var resolvedArgsJson = WorkflowStepIdResolver.ResolveArgs(step.ArgsJson, idBag);
-                var resultJson = await InvokeToolAsync(
-                    step.ToolName, resolvedArgsJson, bearerToken,
-                    tenantContext.CurrentTenantSlug, tenantContext.CurrentTenantId.Value, run.BusinessUnitId,
-                    run.ApprovedByUserId ?? run.RequestedByUserId, ct);
+                
 
                 // Sprint 2: stamp workflow provenance on the shared HTTP client (same path as chat).
                 mcpApiClient.CurrentProvenance = new WriteProvenance(

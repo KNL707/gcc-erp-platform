@@ -27,6 +27,7 @@ public sealed class LeadFitScoreEnrichmentConsumer(
     IAiFieldValueRepository fieldValueRepository,
     ITenantContext tenantContext,
     ITenantAiSettingsProvider aiSettings,
+    IMediator mediator,
     ILogger<LeadFitScoreEnrichmentConsumer> logger)
     : IConsumer<LeadCreated>, IConsumer<LeadQualified>
 {
@@ -124,7 +125,7 @@ public sealed class LeadFitScoreEnrichmentConsumer(
                 BusinessUnitId: lead.BusinessUnitId,
                 SourceContext: "CustomerRelationship",
                 Action: "AiFieldValue.FitScoreEnriched",
-                ActorUserId: AiSystemActor.UserId, // use the real system actor id constant from AiSystemActor
+                ActorUserId: AiSystemActor.Id, // use the real system actor id constant from AiSystemActor
                 ActorDisplayName: AiSystemActor.DisplayName,
                 ActorEmail: "ai-system@system",
                 EntityType: "AiFieldValue",
