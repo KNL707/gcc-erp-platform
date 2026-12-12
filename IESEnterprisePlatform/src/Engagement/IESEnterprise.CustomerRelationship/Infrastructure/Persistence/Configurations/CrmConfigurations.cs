@@ -355,5 +355,6 @@ internal sealed class CrmOutboxMessageConfiguration : IEntityTypeConfiguration<C
         builder.Property(x => x.ProcessedAt);
         builder.Property(x => x.AttemptCount).IsRequired();
         builder.Property(x => x.LastError).HasMaxLength(2000);
+        builder.Property(x => x.ProvenanceJson).HasColumnType("nvarchar(max)");
     }
 }

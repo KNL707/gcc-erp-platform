@@ -106,7 +106,13 @@ public sealed class CrmOutboxPublisher(
                     ?? throw new InvalidOperationException(
                         $"Deserialization returned null for outbox message {message.Id.Value}");
 
-                await bus.Publish(domainEvent, eventType, ct);
+                await bus.Publish(domainEvent, eventType, publishCtx =>
+                {
+                    if (!string.IsNullOrWhiteSpace(message.ProvenanceJson))
+                        publishCtx.Headers.Set(
+                            ProvenanceRestoreConsumeFilter<object>.HeaderName, // or literal "X-Ai-Provenance-Json"
+                            message.ProvenanceJson);
+                }, ct);
 
                 message.MarkProcessed(DateTimeOffset.UtcNow);
 
