@@ -2167,7 +2167,9 @@ public sealed record LeadDetailDto(
     string? AiFitScoreRationale = null,
     decimal? AiFitScoreConfidence = null,
     bool AiFitScoreIsStale = false,
-    DateTimeOffset? AiFitScoreGeneratedAt = null);
+    DateTimeOffset? AiFitScoreGeneratedAt = null,
+    string? ChangeOrigin = null,
+    Guid? AiCorrelationId = null);
 
 
 public sealed record UpdateLeadDetailsApiRequest(
