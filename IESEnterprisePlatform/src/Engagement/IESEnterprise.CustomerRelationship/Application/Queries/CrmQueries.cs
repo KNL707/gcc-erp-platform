@@ -46,30 +46,16 @@ public sealed record LeadResponse(
     string? City = null,
     string Priority = "Medium",
     decimal? EstimatedBudget = null,
-    // Session 6 — qualification-stage fields:
     int? ReadinessScore = null,
     string? PurchaseLikelihood = null,
-        // AI Platform Upgrade, Track A3 — AI Attributes pilot (Lead Fit Score).
-        // Populated ONLY by ListLeadsQueryHandler via a batch AiFieldValues
-        // lookup + `with` expression, post-MapToResponse. GetLeadQueryHandler's
-        // MapToResponse leaves these at their defaults (null/false) — this is
-        // deliberate, not an oversight: GetLeadQuery has no batch context to
-        // amortize a per-call AI lookup against, and this field's canonical,
-        // richer home is LeadDetailResponse (below) via GetLeadDetailQuery.
         int? AiFitScore = null,
     string? AiFitScoreRationale = null,
     decimal? AiFitScoreConfidence = null,
     bool AiFitScoreIsStale = false,
     DateTimeOffset? AiFitScoreGeneratedAt = null,
-    // Money Made — appended last, optional, rule 5.24. Lets the campaign-revenue
-    // composition at the Api layer reuse ListLeadsQuery as-is instead of a new
-    // CRM query. NOT independently confirmed that Lead's C# property is named
-    // exactly "CampaignResponseId" — inferred from the migration name
-    // (AddCampaignResponseIdToLeads) and the graph report's node of the same
-    // name; if the real property differs, fix the one line in MapToResponse below.
     Guid? CampaignResponseId = null,
     string? ChangeOrigin = null,
-    Guid? AiCorrelationId = null);// ─────────────────────────────────────────────────────────────────────────
+    Guid? AiCorrelationId = null);
 
 public sealed record LeadFitScoreSuggestionResponse(
     bool Succeeded,
@@ -250,8 +236,9 @@ internal sealed class GetLeadQueryHandler(ILeadRepository repo)
        l.EstimatedBudget,
        l.ReadinessScore,
        l.PurchaseLikelihood?.ToString(),
-       l.ChangeOrigin,
-       l.AiCorrelationId);
+       CampaignResponseId: l.CampaignResponseId,
+       ChangeOrigin: l.ChangeOrigin,
+       AiCorrelationId: l.AiCorrelationId);
 
 }
 
@@ -518,8 +505,8 @@ internal sealed class GetLeadDetailQueryHandler(
             contactJobTitle,
             contactEmail,
             contactPhone,
-            lead.ChangeOrigin,
-            lead.AiCorrelationId);
+            ChangeOrigin: lead.ChangeOrigin,
+            AiCorrelationId: lead.AiCorrelationId);
 
         // AI Platform Upgrade, Track A3 — AI Attributes pilot (Lead Fit Score).
         // Uses FindByEntityForRequestAsync — reuses this request's already-
@@ -658,7 +645,9 @@ internal sealed class GetOpportunityQueryHandler(IOpportunityRepository repo)
         opp.Currency,
         opp.ExpectedCloseDate,
         opp.AssignedToUserId,
-        opp.AssignedToUserName);
+        opp.AssignedToUserName,
+        opp.ChangeOrigin,
+        opp.AiCorrelationId);
 }
 
 [Permission("Opportunity:Read")]
