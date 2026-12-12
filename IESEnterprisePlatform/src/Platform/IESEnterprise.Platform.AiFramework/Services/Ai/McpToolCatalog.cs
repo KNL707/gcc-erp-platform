@@ -20,7 +20,11 @@ public static class McpToolCatalog
 
         new("crm_list_accounts", "Lists CRM accounts for the current tenant/business unit.", Schema()),
 
-        new("crm_list_contacts", "Lists CRM contacts for the current tenant/business unit, each with its Account name.", Schema()),
+        new("crm_list_contacts",
+            "Lists CRM contacts (ContactId, FullName, Email, Phone, AccountName). " +
+            "ALWAYS pass emailFilter when the user names an email — returns only matching rows (avoids truncation). " +
+            "Use only ContactId values from the result when calling crm_create_lead.",
+            Schema(("emailFilter", "string", false))),
 
         new("crm_list_opportunity_attachments", "Lists documents attached to an Opportunity's stages (metadata only).",
             Schema(("opportunityId", "string", true), ("stage", "string", false))),

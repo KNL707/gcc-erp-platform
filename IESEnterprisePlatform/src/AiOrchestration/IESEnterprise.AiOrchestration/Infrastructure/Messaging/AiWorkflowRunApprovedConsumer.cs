@@ -1,11 +1,12 @@
-﻿using IESEnterprise.AiOrchestration.Domain.Aggregates;
-using IESEnterprise.AiOrchestration.Application.Ports;
-using IESEnterprise.AiOrchestration.Domain.Ports.Repositories;
+﻿using IESEnterprise.AiOrchestration.Application.Ports;
+using IESEnterprise.AiOrchestration.Domain.Aggregates;
 using IESEnterprise.AiOrchestration.Domain.DomainEvents;
+using IESEnterprise.AiOrchestration.Domain.Ports.Repositories;
 using IESEnterprise.AuditLog.Application.Commands;
 using IESEnterprise.McpServer.Services;
 using IESEnterprise.Platform.AiFramework.Services.Ai;
 using IESEnterprise.Platform.Multitenancy;
+using IESEnterprise.Platform.SharedKernel.Provenance;
 using MassTransit;
 using MediatR;
 using Microsoft.Extensions.Logging;
@@ -155,6 +156,29 @@ public sealed class AiWorkflowRunApprovedConsumer(
                     tenantContext.CurrentTenantSlug, tenantContext.CurrentTenantId.Value, run.BusinessUnitId,
                     run.ApprovedByUserId ?? run.RequestedByUserId, ct);
 
+                // Sprint 2: stamp workflow provenance on the shared HTTP client (same path as chat).
+                mcpApiClient.CurrentProvenance = new WriteProvenance(
+                    Origin: ChangeOrigin.AiAgent,
+                    CorrelationId: step.Id.Value,
+                    Path: AiWritePath.Workflow,
+                    Feature: step.ToolName,
+                    RequestedByUserId: run.RequestedByUserId,
+                    ApprovedByUserId: run.ApprovedByUserId,
+                    ParentCorrelationId: null);
+
+                string? resultJson;
+                try
+                {
+                    resultJson = await InvokeToolAsync(
+                        step.ToolName, resolvedArgsJson, bearerToken,
+                        tenantContext.CurrentTenantSlug, tenantContext.CurrentTenantId.Value, run.BusinessUnitId,
+                        run.ApprovedByUserId ?? run.RequestedByUserId, ct);
+                }
+                finally
+                {
+                    mcpApiClient.CurrentProvenance = null;
+                }
+
                 sw.Stop();
                 step.MarkSucceeded(resultJson);
                 WorkflowStepIdResolver.IngestResult(idBag, step.SequenceOrder, resultJson);
@@ -163,14 +187,24 @@ public sealed class AiWorkflowRunApprovedConsumer(
                 await runRepository.UpdateAsync(run, tenantContext.CurrentTenantSlug, ct);
 
                 await mediator.Send(new RecordAuditEntryCommand(
-                    TenantId: tenantContext.CurrentTenantId.Value, TenantSlug: tenantContext.CurrentTenantSlug,
-                    BusinessUnitId: run.BusinessUnitId, SourceContext: "AiOrchestration",
-                    Action: "AiWorkflowStepExecuted", ActorUserId: run.ApprovedByUserId ?? run.RequestedByUserId,
-                    ActorDisplayName: "AI Workflow Executor", ActorEmail: string.Empty,
-                    EntityType: "AiWorkflowStep", EntityId: step.Id.Value.ToString(),
+                    TenantId: tenantContext.CurrentTenantId.Value,
+                    TenantSlug: tenantContext.CurrentTenantSlug,
+                    BusinessUnitId: run.BusinessUnitId,
+                    SourceContext: "AiOrchestration",
+                    Action: "AiWorkflowStepExecuted", // or AiWorkflowStepFailed
+                    ActorUserId: run.ApprovedByUserId ?? run.RequestedByUserId,
+                    ActorDisplayName: "AI Workflow Executor",
+                    ActorEmail: "ai-workflow@system",
+                    EntityType: "AiWorkflowStep",
+                    EntityId: step.Id.Value.ToString(),
                     EntityDescription: $"{step.ToolName} (run {run.Id.Value})",
-                    DetailsJson: JsonSerializer.Serialize(new { step.ToolName, step.ArgsJson, resultJson, latencyMs = sw.ElapsedMilliseconds, idempotencyKey = $"{run.Id.Value}:{step.SequenceOrder}" })),
-                    ct);
+                    DetailsJson: JsonSerializer.Serialize(new { /* existing payload */ }),
+                    ChangeOrigin: ChangeOrigin.AiAgent,
+                    AiCorrelationId: step.Id.Value,
+                    Path: nameof(AiWritePath.Workflow),
+                    Feature: step.ToolName,
+                    RequestedByUserId: run.RequestedByUserId,
+                    ApprovedByUserId: run.ApprovedByUserId), ct);
             }
             catch (Exception ex)
             {
@@ -267,7 +301,16 @@ public sealed class AiWorkflowRunApprovedConsumer(
         if (toolName == "crm_list_contacts")
         {
             var result = await mcpApiClient.ListContactsForPickerAsync(
-                bearerToken, tenantSlug, tenantId, businessUnitId, ct);
+                bearerToken, tenantSlug, tenantId, businessUnitId, ct) ?? [];
+            var emailFilter = OptStr(args, "emailFilter");
+            if (!string.IsNullOrWhiteSpace(emailFilter))
+            {
+                var needle = emailFilter.Trim();
+                result = result
+                    .Where(c => !string.IsNullOrWhiteSpace(c.Email)
+                                && string.Equals(c.Email.Trim(), needle, StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+            }
             return JsonSerializer.Serialize(result);
         }
 

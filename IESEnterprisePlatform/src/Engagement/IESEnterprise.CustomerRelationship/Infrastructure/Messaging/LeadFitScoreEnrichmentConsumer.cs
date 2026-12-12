@@ -1,3 +1,4 @@
+using IESEnterprise.AuditLog.Application.Commands;
 using IESEnterprise.CustomerRelationship.Application.Services.Ai;
 using IESEnterprise.CustomerRelationship.Domain.Aggregates;
 using IESEnterprise.CustomerRelationship.Domain.DomainEvents;
@@ -5,7 +6,9 @@ using IESEnterprise.CustomerRelationship.Domain.Ports.Repositories;
 using IESEnterprise.CustomerRelationship.Domain.ValueObjects;
 using IESEnterprise.Platform.AiFramework.Services.Ai;
 using IESEnterprise.Platform.Multitenancy;
+using IESEnterprise.Platform.SharedKernel.Provenance;
 using MassTransit;
+using MediatR;
 using Microsoft.Extensions.Logging;
 using System.Text.Json;
 
@@ -113,6 +116,27 @@ public sealed class LeadFitScoreEnrichmentConsumer(
                 "Lead", leadId, "fit_score", valueJson, result.Confidence, result.ModelUsed);
 
             await fieldValueRepository.UpsertAsync(aiValue, tenantContext.CurrentTenantSlug, ct);
+
+            var correlationId = Guid.NewGuid(); // per consumption; message id preferred if available
+            await mediator.Send(new RecordAuditEntryCommand(
+                TenantId: tenantId,
+                TenantSlug: tenantContext.CurrentTenantSlug,
+                BusinessUnitId: lead.BusinessUnitId,
+                SourceContext: "CustomerRelationship",
+                Action: "AiFieldValue.FitScoreEnriched",
+                ActorUserId: AiSystemActor.UserId, // use the real system actor id constant from AiSystemActor
+                ActorDisplayName: AiSystemActor.DisplayName,
+                ActorEmail: "ai-system@system",
+                EntityType: "AiFieldValue",
+                EntityId: leadId.ToString("D"),
+                EntityDescription: $"fit_score for Lead {leadId:D}",
+                DetailsJson: JsonSerializer.Serialize(new { model = result.ModelUsed, confidence = result.Confidence }),
+                ChangeOrigin: ChangeOrigin.AiAgent,
+                AiCorrelationId: correlationId,
+                Path: nameof(AiWritePath.Enrichment),
+                Feature: "recompute.lead_fit_score",
+                RequestedByUserId: null,
+                ApprovedByUserId: null), ct);
 
             logger.LogInformation(
                 "LeadFitScoreEnrichmentConsumer: wrote fit_score for lead {LeadId} as {Actor} ({Model}).",
