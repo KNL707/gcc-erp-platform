@@ -2312,7 +2312,9 @@ public sealed record OpportunityDetailDto(
     decimal? EstimatedValue = null,
     string? Currency = null,
     DateTimeOffset? ExpectedCloseDate = null,
-    Guid? AssignedToUserId = null, string? AssignedToUserName = null);
+    Guid? AssignedToUserId = null, string? AssignedToUserName = null,
+    string? ChangeOrigin = null,
+    Guid? AiCorrelationId = null);
 
 public sealed record OpportunityStageHistoryDto(
     Guid HistoryId,

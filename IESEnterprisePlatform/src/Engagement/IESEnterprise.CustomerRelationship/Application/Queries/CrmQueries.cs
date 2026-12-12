@@ -67,7 +67,9 @@ public sealed record LeadResponse(
     // exactly "CampaignResponseId" — inferred from the migration name
     // (AddCampaignResponseIdToLeads) and the graph report's node of the same
     // name; if the real property differs, fix the one line in MapToResponse below.
-    Guid? CampaignResponseId = null);// ─────────────────────────────────────────────────────────────────────────
+    Guid? CampaignResponseId = null,
+    string? ChangeOrigin = null,
+    Guid? AiCorrelationId = null);// ─────────────────────────────────────────────────────────────────────────
 
 public sealed record LeadFitScoreSuggestionResponse(
     bool Succeeded,
@@ -614,7 +616,9 @@ public sealed record OpportunityResponse(
     string? Currency = null,
     DateTimeOffset? ExpectedCloseDate = null,
     Guid? AssignedToUserId = null,
-    string? AssignedToUserName = null);
+    string? AssignedToUserName = null,
+    string? ChangeOrigin = null,
+    Guid? AiCorrelationId = null);
 
 [Permission("Opportunity:Read")]
 public sealed record GetOpportunityQuery(Guid TenantId, Guid OpportunityId)
