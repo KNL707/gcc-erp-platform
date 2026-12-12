@@ -229,7 +229,8 @@ namespace IESEnterprise.CustomerRelationship.Infrastructure.Persistence.Migratio
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<string>("ChangeOrigin")
-                        .HasColumnType("nvarchar(max)");
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
 
                     b.Property<string>("City")
                         .HasMaxLength(100)
@@ -333,6 +334,10 @@ namespace IESEnterprise.CustomerRelationship.Infrastructure.Persistence.Migratio
                     b.HasIndex("CampaignResponseId")
                         .HasDatabaseName("IX_Leads_CampaignResponseId");
 
+                    b.HasIndex("TenantId", "AiCorrelationId")
+                        .HasDatabaseName("IX_Leads_Tenant_AiCorrelation")
+                        .HasFilter("[AiCorrelationId] IS NOT NULL");
+
                     b.HasIndex("TenantId", "Status")
                         .HasDatabaseName("IX_Leads_Tenant_Status");
 
@@ -349,6 +354,9 @@ namespace IESEnterprise.CustomerRelationship.Infrastructure.Persistence.Migratio
                         .HasColumnType("uniqueidentifier")
                         .HasColumnName("AccountId");
 
+                    b.Property<Guid?>("AiCorrelationId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<Guid?>("AssignedToUserId")
                         .HasColumnType("uniqueidentifier");
 
@@ -358,6 +366,10 @@ namespace IESEnterprise.CustomerRelationship.Infrastructure.Persistence.Migratio
 
                     b.Property<Guid>("BusinessUnitId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ChangeOrigin")
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
 
                     b.Property<string>("CloseNotes")
                         .HasMaxLength(1000)
@@ -422,6 +434,10 @@ namespace IESEnterprise.CustomerRelationship.Infrastructure.Persistence.Migratio
 
                     b.HasIndex("LeadId")
                         .HasDatabaseName("IX_Opportunities_LeadId");
+
+                    b.HasIndex("TenantId", "AiCorrelationId")
+                        .HasDatabaseName("IX_Opportunities_Tenant_AiCorrelation")
+                        .HasFilter("[AiCorrelationId] IS NOT NULL");
 
                     b.HasIndex("TenantId", "BusinessUnitId")
                         .HasDatabaseName("IX_Opportunities_Tenant_BU");

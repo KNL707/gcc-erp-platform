@@ -272,6 +272,12 @@ internal sealed class OpportunityConfiguration : IEntityTypeConfiguration<Opport
         builder.Property(o => o.AssignedToUserId);
         builder.Property(x => x.AssignedToUserName).HasMaxLength(256);
 
+        builder.Property(x => x.ChangeOrigin).HasMaxLength(32);
+        builder.Property(x => x.AiCorrelationId);
+        builder.HasIndex(x => new { x.TenantId, x.AiCorrelationId })
+            .HasDatabaseName("IX_Opportunities_Tenant_AiCorrelation")
+            .HasFilter("[AiCorrelationId] IS NOT NULL");
+
         builder.HasIndex(o => new { o.TenantId, o.Status }).HasDatabaseName("IX_Opportunities_Tenant_Status");
         builder.HasIndex(o => o.AccountId).HasDatabaseName("IX_Opportunities_AccountId");
         builder.HasIndex(o => o.LeadId).HasDatabaseName("IX_Opportunities_LeadId");
