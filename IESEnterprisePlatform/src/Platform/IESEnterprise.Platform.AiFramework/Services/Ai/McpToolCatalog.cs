@@ -20,7 +20,11 @@ public static class McpToolCatalog
 
         new("crm_list_accounts", "Lists CRM accounts for the current tenant/business unit.", Schema()),
 
-        new("crm_list_contacts", "Lists CRM contacts for the current tenant/business unit, each with its Account name.", Schema()),
+        new("crm_list_contacts",
+            "Lists CRM contacts (ContactId, FullName, Email, Phone, AccountName). " +
+            "ALWAYS pass emailFilter when the user names an email — returns only matching rows (avoids truncation). " +
+            "Use only ContactId values from the result when calling crm_create_lead.",
+            Schema(("emailFilter", "string", false))),
 
         new("crm_list_opportunity_attachments", "Lists documents attached to an Opportunity's stages (metadata only).",
             Schema(("opportunityId", "string", true), ("stage", "string", false))),
@@ -30,7 +34,6 @@ public static class McpToolCatalog
             "derived directly from live Opportunity data — NOT the SalesPipelineEntry projection, which can be stale " +
             "or missing for opportunities not created via lead conversion.", Schema()),
 
-        // P5-05 — read-only duplicate scan (API-backed; optional leadId seeds fields from that lead)
         new("crm_find_duplicate_candidates",
             "Finds possible duplicate Leads by email, phone, company, or name. " +
             "Call BEFORE crm_convert_lead or crm_create_lead when the person/company might already exist. " +
@@ -82,7 +85,6 @@ public static class McpToolCatalog
             "Review matches with the user before crm_convert_lead.",
             Schema(("leadId", "string", false), ("email", "string", false), ("phone", "string", false),
                    ("company", "string", false), ("firstName", "string", false), ("lastName", "string", false))),
-
 
         new("sales_list_products", "Lists CPQ products for the current tenant/business unit, optionally filtered by status.",
             Schema(("statusFilter", "string", false))),
