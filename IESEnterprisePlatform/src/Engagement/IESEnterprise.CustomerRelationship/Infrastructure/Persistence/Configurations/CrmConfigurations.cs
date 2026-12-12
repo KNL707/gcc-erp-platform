@@ -201,6 +201,12 @@ internal sealed class LeadConfiguration : IEntityTypeConfiguration<Lead>
 
         builder.HasIndex(l => new { l.TenantId, l.Status }).HasDatabaseName("IX_Leads_Tenant_Status");
         builder.HasIndex(l => l.AccountId).HasDatabaseName("IX_Leads_AccountId");
+
+        builder.Property(x => x.ChangeOrigin).HasMaxLength(32);
+        builder.Property(x => x.AiCorrelationId);
+        builder.HasIndex(x => new { x.TenantId, x.AiCorrelationId })
+            .HasDatabaseName("IX_Leads_Tenant_AiCorrelation")
+            .HasFilter("[AiCorrelationId] IS NOT NULL");
     }
 }
 

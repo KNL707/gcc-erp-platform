@@ -219,11 +219,17 @@ namespace IESEnterprise.CustomerRelationship.Infrastructure.Persistence.Migratio
                         .HasColumnType("uniqueidentifier")
                         .HasColumnName("AccountId");
 
+                    b.Property<Guid?>("AiCorrelationId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<Guid>("BusinessUnitId")
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<Guid?>("CampaignResponseId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ChangeOrigin")
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<string>("City")
                         .HasMaxLength(100)

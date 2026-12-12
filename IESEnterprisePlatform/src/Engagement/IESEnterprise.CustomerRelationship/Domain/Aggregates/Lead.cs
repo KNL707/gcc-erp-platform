@@ -70,6 +70,12 @@ public sealed class Lead : AggregateRoot<LeadId>
     // after creation — purely provenance, not something a rep edits.
     public Guid? CampaignResponseId { get; private set; }
 
+    /// <summary>User | AiAgent | System — null means pre-provenance / treat as User in UI.</summary>
+    public string? ChangeOrigin { get; private set; }
+
+    /// <summary>Chat pending-action id or workflow step id.</summary>
+    public Guid? AiCorrelationId { get; private set; }
+
     // EF Core constructor
     private Lead() : base(new LeadId(Guid.NewGuid())) { }
 
@@ -202,6 +208,21 @@ public sealed class Lead : AggregateRoot<LeadId>
         if (whatsAppOptIn.HasValue)
             WhatsAppOptIn = whatsAppOptIn.Value;
         // No domain event — informational fields, same pattern as UpdateValue()
+    }
+
+    /// <summary>
+    /// Applies write provenance from the ambient API accessor when the write is AI/system attributed.
+    /// No-op for null or User origin. Does not raise domain events.
+    /// </summary>
+    public void ApplyProvenance(IESEnterprise.Platform.SharedKernel.Provenance.WriteProvenance? provenance)
+    {
+        if (provenance is null) return;
+        if (provenance.Origin == IESEnterprise.Platform.SharedKernel.Provenance.ChangeOrigin.User)
+            return;
+
+        ChangeOrigin = provenance.Origin;
+        if (provenance.CorrelationId is Guid cid)
+            AiCorrelationId = cid;
     }
 
     /// <summary>
