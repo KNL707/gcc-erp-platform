@@ -249,7 +249,9 @@ internal sealed class GetLeadQueryHandler(ILeadRepository repo)
        l.Priority.ToString(),
        l.EstimatedBudget,
        l.ReadinessScore,
-       l.PurchaseLikelihood?.ToString());
+       l.PurchaseLikelihood?.ToString(),
+       l.ChangeOrigin,
+       l.AiCorrelationId);
 
 }
 
@@ -434,7 +436,9 @@ public sealed record LeadDetailResponse(
     string? AiFitScoreRationale = null,
     decimal? AiFitScoreConfidence = null,
     bool AiFitScoreIsStale = false,
-    DateTimeOffset? AiFitScoreGeneratedAt = null);
+    DateTimeOffset? AiFitScoreGeneratedAt = null,
+    string? ChangeOrigin = null,
+    Guid? AiCorrelationId = null);
 
 [Permission("Lead:Read")]
 public sealed record GetLeadDetailQuery(Guid TenantId, Guid LeadId) : IQuery<LeadDetailResponse>;
@@ -513,7 +517,9 @@ internal sealed class GetLeadDetailQueryHandler(
             contactFullName,
             contactJobTitle,
             contactEmail,
-            contactPhone);
+            contactPhone,
+            lead.ChangeOrigin,
+            lead.AiCorrelationId);
 
         // AI Platform Upgrade, Track A3 — AI Attributes pilot (Lead Fit Score).
         // Uses FindByEntityForRequestAsync — reuses this request's already-

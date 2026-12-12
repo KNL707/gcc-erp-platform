@@ -45,6 +45,10 @@
                                                         👤 @(_opp.AssignedToUserName ?? "Unassigned")
                             
                         </span>
+                        @if (_opp.ChangeOrigin == "AiAgent")
+                        {
+                            <RadzenBadge Text="AI" BadgeStyle="BadgeStyle.Info" title="Written by AI" />
+                        }
                     </div>
                 </div>
                 @if (!IsClosed(_opp.Status))

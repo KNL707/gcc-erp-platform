@@ -262,6 +262,10 @@
                                   Click="@QualifyLead" IsBusy="@_qualifying" BusyText="Qualifying…"
                                   Disabled="@(_saving || (!_lead.AccountId.HasValue && !_linkAccountId.HasValue))" />
                 }
+                @if (_lead.ChangeOrigin == "AiAgent")
+                {
+                    <RadzenBadge Text="AI" BadgeStyle="BadgeStyle.Info" title="Written by AI" />
+                }
             </div>
 
         </RadzenTemplateForm>
