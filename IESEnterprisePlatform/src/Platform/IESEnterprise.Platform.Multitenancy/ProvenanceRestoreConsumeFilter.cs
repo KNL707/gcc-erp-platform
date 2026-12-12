@@ -8,18 +8,20 @@ namespace IESEnterprise.Platform.Multitenancy;
 
 /// <summary>
 /// Sprint 2: restores <see cref="WriteProvenance"/> from MassTransit headers set by
-/// <c>CrmOutboxPublisher</c> (header name <see cref="HeaderName"/>).
+/// the CRM outbox publisher (header name <see cref="HeaderName"/>).
 /// <para>
 /// Registered as a global consume filter (same pattern as <see cref="TenantContextConsumeFilter{T}"/>).
 /// No-ops when the header is absent. Fails loudly when provenance claims AI origin but the
 /// message is not <see cref="ITenantScopedMessage"/> (wrong-tenant write risk).
 /// </para>
 /// </summary>
+/// <typeparam name="T">The consumed message type.</typeparam>
 public sealed class ProvenanceRestoreConsumeFilter<T>(
     IWriteProvenanceAccessor accessor,
     ILogger<ProvenanceRestoreConsumeFilter<T>> logger) : IFilter<ConsumeContext<T>>
     where T : class
 {
+    /// <summary>MassTransit header carrying serialized <see cref="WriteProvenance"/> JSON.</summary>
     public const string HeaderName = "X-Ai-Provenance-Json";
 
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -28,6 +30,12 @@ public sealed class ProvenanceRestoreConsumeFilter<T>(
         PropertyNameCaseInsensitive = true
     };
 
+    /// <summary>
+    /// Restores provenance from <see cref="HeaderName"/> when present, then invokes the next pipe.
+    /// Clears the accessor after the consumer completes.
+    /// </summary>
+    /// <param name="context">The consume context.</param>
+    /// <param name="next">The remainder of the consume pipeline.</param>
     public async Task Send(ConsumeContext<T> context, IPipe<ConsumeContext<T>> next)
     {
         WriteProvenance? restored = null;
@@ -76,6 +84,8 @@ public sealed class ProvenanceRestoreConsumeFilter<T>(
         }
     }
 
+    /// <summary>Describes this filter for MassTransit's diagnostic probe output.</summary>
+    /// <param name="context">The probe context.</param>
     public void Probe(ProbeContext context) =>
         context.CreateFilterScope("provenanceRestore");
 }
