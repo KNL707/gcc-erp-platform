@@ -304,6 +304,12 @@ internal sealed class QuoteConfiguration : IEntityTypeConfiguration<Quote>
         builder.HasIndex(x => new { x.TenantId, x.QuoteNumber }).IsUnique();
 
 
+        builder.Property(x => x.ChangeOrigin).HasMaxLength(32);
+        builder.Property(x => x.AiCorrelationId);
+        builder.HasIndex(x => new { x.TenantId, x.AiCorrelationId })
+            .HasDatabaseName("IX_Quotes_Tenant_AiCorrelation")
+            .HasFilter("[AiCorrelationId] IS NOT NULL");
+
         builder.Property(x => x.AccountId);
         builder.Property(x => x.ContactId);
         builder.Property(x => x.SalesRepUserId);
@@ -346,6 +352,8 @@ internal sealed class QuoteConfiguration : IEntityTypeConfiguration<Quote>
             line.Property(l => l.ParentQuoteLineId);
             line.Property(l => l.QuoteLineGroupId);
 
+            line.Property(l => l.ChangeOrigin).HasMaxLength(32);
+            line.Property(l => l.AiCorrelationId);
         });
 
         builder.Ignore(x => x.TotalAmount);

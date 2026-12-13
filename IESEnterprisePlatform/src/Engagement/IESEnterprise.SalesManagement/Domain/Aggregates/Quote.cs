@@ -35,6 +35,17 @@ public sealed class QuoteLine : Entity<Guid>
     public Guid? ParentQuoteLineId { get; private set; }
     public Guid? QuoteLineGroupId { get; private set; }
 
+    // AI provenance (Sprint 4). Nullable: null = pre-provenance / human. See ChangeOrigin constants.
+    public string? ChangeOrigin { get; private set; }
+    public Guid? AiCorrelationId { get; private set; }
+
+    internal void ApplyProvenance(IESEnterprise.Platform.SharedKernel.Provenance.WriteProvenance? p)
+    {
+        if (p is null || p.Origin == IESEnterprise.Platform.SharedKernel.Provenance.ChangeOrigin.User || p.CorrelationId is not { } cid) return;
+        ChangeOrigin = p.Origin;
+        AiCorrelationId = cid;
+    }
+
     private QuoteLine() : base(Guid.NewGuid()) { }
 
     // Original manual-price constructor — UNCHANGED, still used by AddLine().
@@ -200,6 +211,24 @@ public sealed class Quote : AggregateRoot<QuoteId>
     public decimal? AdditionalDiscountPercent { get; private set; }
     public decimal? MarkupPercent { get; private set; }
     public Guid? PriceBookId { get; private set; }
+
+    // AI provenance (Sprint 4) - ORIGIN OF CREATION, not last editor. Lines carry their own.
+    public string? ChangeOrigin { get; private set; }
+    public Guid? AiCorrelationId { get; private set; }
+
+    /// <summary>Call once, right after Create/CloneFrom. No-op for human / null provenance.</summary>
+    public void ApplyProvenance(IESEnterprise.Platform.SharedKernel.Provenance.WriteProvenance? p)
+    {
+        if (p is null || p.Origin == IESEnterprise.Platform.SharedKernel.Provenance.ChangeOrigin.User || p.CorrelationId is not { } cid) return;
+        ChangeOrigin = p.Origin;
+        AiCorrelationId = cid;
+    }
+
+    /// <summary>Stamps lines appended since <paramref name="countBefore"/> (AddLine/AddPricedLine/AddBundleAwareLine).</summary>
+    public void StampLinesSince(int countBefore, IESEnterprise.Platform.SharedKernel.Provenance.WriteProvenance? p)
+    {
+        for (var i = Math.Max(countBefore, 0); i < _lines.Count; i++) _lines[i].ApplyProvenance(p);
+    }
     // FIXED — was `_lines.Sum(l => l.LineTotal)`, which summed EVERY line
     // including bundle-component children. A bundle's own line already
     // represents its components' combined value (RollUpPricingBehavior.Sum

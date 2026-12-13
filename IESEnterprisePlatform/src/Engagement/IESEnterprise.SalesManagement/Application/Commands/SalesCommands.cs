@@ -13,9 +13,6 @@ using MediatR;
 
 namespace IESEnterprise.SalesManagement.Application.Commands;
 
-// RESTORE IN PROGRESS - if this is all you see, pull artifacts/SalesCommands_RESTORE.cs from the agent and replace this file locally.
-// Full restore attempted; if truncated see docs.
-
 internal static class DiscountAuthority
 {
     internal const string SalesRep = "SalesRepresentative";
@@ -185,7 +182,8 @@ public sealed record CreateQuoteCommand(
 
 internal sealed class CreateQuoteHandler(
     IQuoteRepository quoteRepository,
-    IMediator mediator) : IRequestHandler<CreateQuoteCommand, Guid>
+    IMediator mediator,
+    IESEnterprise.Platform.SharedKernel.Provenance.IWriteProvenanceAccessor provenance) : IRequestHandler<CreateQuoteCommand, Guid>
 {
     public async Task<Guid> Handle(CreateQuoteCommand command, CancellationToken ct)
     {
@@ -208,7 +206,9 @@ internal sealed class CreateQuoteHandler(
             command.AccountId, command.ContactId, command.SalesRepUserId,
             command.PriceBookId, numberResult.NumberBase, numberResult.RevisionLabel);
 
+        quote.ApplyProvenance(provenance.Current);   // creation origin; must precede AddAsync (it saves)
         await quoteRepository.AddAsync(quote, ct);
+        provenance.Touch("Quote", quote.Id.Value, "Quote.Created");
         return quote.Id.Value;
     }
 }
@@ -302,7 +302,7 @@ public sealed record SetQuotePriceBookCommand(
     Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
 }
 
-internal sealed class SetQuotePriceBookHandler(IQuoteRepository quoteRepository)
+internal sealed class SetQuotePriceBookHandler(IQuoteRepository quoteRepository, IESEnterprise.Platform.SharedKernel.Provenance.IWriteProvenanceAccessor provenance)
     : IRequestHandler<SetQuotePriceBookCommand, Unit>
 {
     public async Task<Unit> Handle(SetQuotePriceBookCommand command, CancellationToken ct)
@@ -314,6 +314,7 @@ internal sealed class SetQuotePriceBookHandler(IQuoteRepository quoteRepository)
 
         quote.SetPriceBook(command.PriceBookId);
         await quoteRepository.UpdateAsync(quote, ct);
+        provenance.Touch("Quote", quote.Id.Value, "Quote.PriceBookSet");
         return Unit.Value;
     }
 }
@@ -370,7 +371,8 @@ internal sealed class AddQuoteLineHandler(
     IProductRepository productRepository,
     IPriceBookRepository priceBookRepository,
     IPriceRuleRepository priceRuleRepository,
-    PricingEngine pricingEngine) : IRequestHandler<AddQuoteLineCommand, Unit>
+    PricingEngine pricingEngine,
+    IESEnterprise.Platform.SharedKernel.Provenance.IWriteProvenanceAccessor provenance) : IRequestHandler<AddQuoteLineCommand, Unit>
 {
     public async Task<Unit> Handle(AddQuoteLineCommand command, CancellationToken ct)
     {
@@ -379,6 +381,7 @@ internal sealed class AddQuoteLineHandler(
 
         var quote = await quoteRepository.FindByIdAsync(quoteId, tenantId, ct)
             ?? throw new QuoteNotFoundException(quoteId);
+        var linesBefore = quote.Lines.Count;
 
         // Manual-price fallback path — no ProductId/PriceBookId supplied.
         if (command.ProductId is null || command.PriceBookId is null)
@@ -392,7 +395,9 @@ internal sealed class AddQuoteLineHandler(
                 : command.Description;
 
             quote.AddLine(manualDescription, command.Quantity, command.UnitPrice);
+            quote.StampLinesSince(linesBefore, provenance.Current);
             await quoteRepository.UpdateAsync(quote, ct);
+            TouchLineAdded(quote, linesBefore);
             return Unit.Value;
         }
 
@@ -439,8 +444,17 @@ internal sealed class AddQuoteLineHandler(
             command.ProductId.Value, result.AppliedMethod.ToString(), entry.Id.Value,
             result.ListUnitPrice);
 
+        quote.StampLinesSince(linesBefore, provenance.Current);
         await quoteRepository.UpdateAsync(quote, ct);
+        TouchLineAdded(quote, linesBefore);
         return Unit.Value;
+    }
+
+    private void TouchLineAdded(Quote quote, int linesBefore)
+    {
+        provenance.Touch("Quote", quote.Id.Value, "Quote.LineAdded");
+        foreach (var l in quote.Lines.Skip(linesBefore))
+            provenance.Touch("QuoteLine", l.Id, "QuoteLine.Added");
     }
 }
 
@@ -503,7 +517,8 @@ public sealed record IssueQuoteCommand(
 }
 
 internal sealed class IssueQuoteHandler(
-    IQuoteRepository quoteRepository) : IRequestHandler<IssueQuoteCommand, Unit>
+    IQuoteRepository quoteRepository,
+    IESEnterprise.Platform.SharedKernel.Provenance.IWriteProvenanceAccessor provenance) : IRequestHandler<IssueQuoteCommand, Unit>
 {
     public async Task<Unit> Handle(IssueQuoteCommand command, CancellationToken ct)
     {
@@ -515,6 +530,7 @@ internal sealed class IssueQuoteHandler(
 
         quote.Issue();
         await quoteRepository.UpdateAsync(quote, ct);
+        provenance.Touch("Quote", quote.Id.Value, "Quote.Issued");
 
         return Unit.Value;
     }
@@ -644,7 +660,8 @@ public sealed record CreatePriceBookCommand(
     DateOnly? EffectiveTo = null) : ICommand<Guid>;
 
 internal sealed class CreatePriceBookHandler(
-    IPriceBookRepository priceBookRepository) : IRequestHandler<CreatePriceBookCommand, Guid>
+    IPriceBookRepository priceBookRepository,
+    IESEnterprise.Platform.SharedKernel.Provenance.IWriteProvenanceAccessor provenance) : IRequestHandler<CreatePriceBookCommand, Guid>
 {
     public async Task<Guid> Handle(CreatePriceBookCommand command, CancellationToken ct)
     {
@@ -653,6 +670,7 @@ internal sealed class CreatePriceBookHandler(
             tenantId, command.Name, command.EffectiveFrom,
             command.BusinessUnitId, command.EffectiveTo);
         await priceBookRepository.AddAsync(priceBook, ct);
+        provenance.Touch("PriceBook", priceBook.Id.Value, "PriceBook.Created");   // D9: inert until an AI write tool exists
         return priceBook.Id.Value;
     }
 }
@@ -670,7 +688,8 @@ public sealed record AddPriceBookEntryCommand(
     string CurrencyCode) : ICommand<Guid>;
 
 internal sealed class AddPriceBookEntryHandler(
-    IPriceBookRepository priceBookRepository) : IRequestHandler<AddPriceBookEntryCommand, Guid>
+    IPriceBookRepository priceBookRepository,
+    IESEnterprise.Platform.SharedKernel.Provenance.IWriteProvenanceAccessor provenance) : IRequestHandler<AddPriceBookEntryCommand, Guid>
 {
     public async Task<Guid> Handle(AddPriceBookEntryCommand command, CancellationToken ct)
     {
@@ -686,6 +705,7 @@ internal sealed class AddPriceBookEntryHandler(
             CurrencyCode.Create(command.CurrencyCode));
 
         await priceBookRepository.UpdateAsync(priceBook, ct);
+        provenance.Touch("PriceBookEntry", entry.Id.Value, "PriceBookEntry.Added");   // D9: inert
         return entry.Id.Value;
     }
 }
@@ -694,6 +714,7 @@ internal sealed class AddPriceBookEntryHandler(
 // ── CreatePriceRuleCommand ────────────────────────────────────────────────────
 
 [Permission("Sales:ManagePriceRules")]
+[IESEnterprise.Platform.SharedKernel.Provenance.AiWriteDenied]
 public sealed record CreatePriceRuleCommand(
     Guid TenantId,
     string Name,
@@ -718,6 +739,7 @@ internal sealed class CreatePriceRuleHandler(
 // ── AddPriceRuleConditionCommand ──────────────────────────────────────────────
 
 [Permission("Sales:ManagePriceRules")]
+[IESEnterprise.Platform.SharedKernel.Provenance.AiWriteDenied]
 public sealed record AddPriceRuleConditionCommand(
     Guid TenantId,
     Guid PriceRuleId,
@@ -748,6 +770,7 @@ internal sealed class AddPriceRuleConditionHandler(
 // ── CreateDiscountScheduleCommand ─────────────────────────────────────────────
 
 [Permission("Sales:ManageDiscountSchedules")]
+[IESEnterprise.Platform.SharedKernel.Provenance.AiWriteDenied]
 public sealed record CreateDiscountScheduleCommand(
     Guid TenantId,
     string Name,
@@ -1152,7 +1175,8 @@ public sealed record UpdatePriceBookEntryCommand(
     string CurrencyCode) : ICommand;
 
 internal sealed class UpdatePriceBookEntryHandler(
-    IPriceBookRepository priceBookRepository) : IRequestHandler<UpdatePriceBookEntryCommand, Unit>
+    IPriceBookRepository priceBookRepository,
+    IESEnterprise.Platform.SharedKernel.Provenance.IWriteProvenanceAccessor provenance) : IRequestHandler<UpdatePriceBookEntryCommand, Unit>
 {
     public async Task<Unit> Handle(UpdatePriceBookEntryCommand command, CancellationToken ct)
     {
@@ -1168,6 +1192,7 @@ internal sealed class UpdatePriceBookEntryHandler(
             CurrencyCode.Create(command.CurrencyCode));
 
         await priceBookRepository.UpdateAsync(priceBook, ct);
+        provenance.Touch("PriceBookEntry", command.EntryId, "PriceBookEntry.PriceChanged");   // D9: inert
         return Unit.Value;
     }
 }

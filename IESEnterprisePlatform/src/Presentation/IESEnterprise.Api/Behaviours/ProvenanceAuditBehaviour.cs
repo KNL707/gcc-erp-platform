@@ -17,6 +17,7 @@ namespace IESEnterprise.Api.Behaviours;
 /// </summary>
 public sealed class ProvenanceAuditBehaviour<TRequest, TResponse>(
     IWriteProvenanceAccessor accessor,
+    ProvenanceCommandScope scope,
     IProvenanceAuditSink sink,
     ITenantContext tenantContext,
     IHttpContextAccessor httpContextAccessor,
@@ -26,6 +27,8 @@ public sealed class ProvenanceAuditBehaviour<TRequest, TResponse>(
 {
     // Static per closed generic type: computed once per request type.
     private static readonly bool IsAuditableCommand = ComputeAuditable();
+    private static readonly AiWriteDeniedAttribute? Denied =
+        typeof(TRequest).GetCustomAttribute<AiWriteDeniedAttribute>();
     private static readonly PropertyInfo? BuProperty = typeof(TRequest).GetProperty("BusinessUnitId");
 
     private static bool ComputeAuditable()
@@ -38,9 +41,20 @@ public sealed class ProvenanceAuditBehaviour<TRequest, TResponse>(
     public async Task<TResponse> Handle(
         TRequest request, RequestHandlerDelegate<TResponse> next, CancellationToken cancellationToken)
     {
-        var response = await next();
+        // D10: deny-by-default for reviewed-risk commands on the AI-attributed path. Runs BEFORE the handler.
+        if (Denied is not null && accessor.Current is { IsAiOrSystemWithParent: true })
+            throw new AiWriteDeniedDomainException(typeof(TRequest).Name, Denied.Reason);
+
+        TResponse response;
+        scope.Enter();
+        try { response = await next(); }
+        finally { scope.Exit(); }
 
         if (!IsAuditableCommand) return response;
+
+        // Nested command (dispatched from another handler): the outermost command records, once,
+        // using every Touch() the whole request accumulated.
+        if (scope.Depth > 0) return response;
 
         var provenance = accessor.Current;
         if (provenance is null || !provenance.IsAiOrSystemWithParent) return response;

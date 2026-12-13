@@ -56,6 +56,11 @@ else
             <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
                 <RadzenText TextStyle="TextStyle.H5" class="rz-my-0">@_quote.QuoteNumber</RadzenText>
                 <RadzenBadge Text="@_quote.Status" BadgeStyle="@StatusBadgeStyle(_quote.Status)" />
+                @if (_quote.ChangeOrigin == "AiAgent")
+                {
+                    <RadzenBadge Text="AI-drafted" BadgeStyle="BadgeStyle.Info"
+                                 title="@($"Created via AI agent. Correlation {_quote.AiCorrelationId}")" />
+                }
             </RadzenStack>
         </RadzenStack>
 
@@ -205,7 +210,15 @@ else
                          AllowColumnPicking="true"
                          Density="Density.Compact">
             <Columns>
-                <RadzenDataGridColumn TItem="QuoteLineDto" Title="Product" Property="Description" Width="220px" />
+                <RadzenDataGridColumn TItem="QuoteLineDto" Title="Product" Property="Description" Width="220px">
+                    <Template Context="line">
+                        @line.Description
+                        @if (line.ChangeOrigin == "AiAgent")
+                        {
+                            <RadzenBadge Text="AI" BadgeStyle="BadgeStyle.Info" title="Line added by AI agent" class="rz-ms-1" />
+                        }
+                    </Template>
+                </RadzenDataGridColumn>
                 <RadzenDataGridColumn TItem="QuoteLineDto" Title="SKU" Width="110px">
                     <Template Context="line">@(ProductLookup(line.ProductId)?.ProductCode ?? "—")</Template>
                 </RadzenDataGridColumn>

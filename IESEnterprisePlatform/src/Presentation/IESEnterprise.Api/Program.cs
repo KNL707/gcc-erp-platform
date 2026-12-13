@@ -90,6 +90,7 @@ builder.Services.AddWhatsAppDistributedCache(builder.Configuration); // TPL-2
 builder.Services.AddSingleton<IAttachmentStagingStore, AttachmentStagingStore>();
 builder.Services.AddScoped<McpApiClient>();
 builder.Services.AddScoped<IWriteProvenanceAccessor, WriteProvenanceAccessor>();
+builder.Services.AddScoped<IESEnterprise.Api.Behaviours.ProvenanceCommandScope>();
 builder.Services.AddScoped<IProvenanceAuditSink, AuditLogProvenanceAuditSink>();
 
 // Reporting (RPT-C)

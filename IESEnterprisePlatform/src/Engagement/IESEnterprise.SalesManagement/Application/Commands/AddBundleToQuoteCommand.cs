@@ -31,7 +31,8 @@ internal sealed class AddBundleToQuoteHandler(
     IPriceBookRepository priceBookRepository,
     IProductBundleRepository productBundleRepository,
     IPriceRuleRepository priceRuleRepository,
-    PricingEngine pricingEngine) : IRequestHandler<AddBundleToQuoteCommand, Unit>
+    PricingEngine pricingEngine,
+    IESEnterprise.Platform.SharedKernel.Provenance.IWriteProvenanceAccessor provenance) : IRequestHandler<AddBundleToQuoteCommand, Unit>
 {
     public async Task<Unit> Handle(AddBundleToQuoteCommand command, CancellationToken ct)
     {
@@ -40,6 +41,7 @@ internal sealed class AddBundleToQuoteHandler(
 
         var quote = await quoteRepository.FindByIdAsync(quoteId, tenantId, ct)
             ?? throw new QuoteNotFoundException(quoteId);
+        var linesBefore = quote.Lines.Count;
 
         var bundleId = new ProductBundleId(command.ProductBundleId);
         var bundle = await productBundleRepository.FindByIdAsync(bundleId, tenantId, ct)
@@ -134,7 +136,12 @@ internal sealed class AddBundleToQuoteHandler(
                 parentQuoteLineId: parentLineId, quoteLineGroupId: groupId);
         }
 
+        quote.StampLinesSince(linesBefore, provenance.Current);
         await quoteRepository.UpdateAsync(quote, ct);
+
+        provenance.Touch("Quote", quote.Id.Value, "Quote.BundleAdded");
+        foreach (var l in quote.Lines.Skip(linesBefore))
+            provenance.Touch("QuoteLine", l.Id, "QuoteLine.Added");
         return Unit.Value;
     }
 }

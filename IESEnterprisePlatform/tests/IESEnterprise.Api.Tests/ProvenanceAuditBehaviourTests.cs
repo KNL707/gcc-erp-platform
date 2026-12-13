@@ -16,6 +16,7 @@ public interface ISystemCommandStub : ICommandStub { }
 public sealed record StubCommand(Guid BusinessUnitId) : ICommandStub;
 public sealed record StubSystemCommand : ISystemCommandStub;
 public sealed record StubQuery : IRequest<string>;
+[AiWriteDenied] public sealed record StubDeniedCommand : ICommandStub;
 
 public sealed class ProvenanceAuditBehaviourTests
 {
@@ -23,7 +24,7 @@ public sealed class ProvenanceAuditBehaviourTests
     private static readonly Guid SpoofedUser = Guid.NewGuid();
 
     private static (IProvenanceAuditSink Sink, Func<TReq, Task<string>> Run) Build<TReq>(
-        WriteProvenance? provenance, bool sinkThrows = false) where TReq : notnull, IRequest<string>
+        WriteProvenance? provenance, bool sinkThrows = false, ProvenanceCommandScope? scope = null) where TReq : notnull, IRequest<string>
     {
         var accessor = new WriteProvenanceAccessor();
         if (provenance is not null) accessor.Set(provenance);
@@ -46,7 +47,7 @@ public sealed class ProvenanceAuditBehaviourTests
         httpAccessor.HttpContext.Returns(http);
 
         var behaviour = new ProvenanceAuditBehaviour<TReq, string>(
-            accessor, sink, tenant, httpAccessor,
+            accessor, scope ?? new ProvenanceCommandScope(), sink, tenant, httpAccessor,
             NullLogger<ProvenanceAuditBehaviour<TReq, string>>.Instance);
 
         return (sink, req => behaviour.Handle(req, ct => Task.FromResult("ok"), CancellationToken.None));
@@ -99,5 +100,31 @@ public sealed class ProvenanceAuditBehaviourTests
     {
         var (_, run) = Build<StubCommand>(Prov(), sinkThrows: true);
         Assert.Equal("ok", await run(new StubCommand(Guid.NewGuid())));
+    }
+
+    [Fact]
+    public async Task Nested_command_does_not_record_only_the_outermost_does()
+    {
+        var scope = new ProvenanceCommandScope();
+        scope.Enter();   // simulate being dispatched from inside another handler
+        var (sink, run) = Build<StubCommand>(Prov(), scope: scope);
+        await run(new StubCommand(Guid.NewGuid()));
+        await sink.DidNotReceiveWithAnyArgs().RecordAsync(default!, default!, default, default!, default, default, default!, default!, default);
+        Assert.Equal(1, scope.Depth);   // behaviour restored the counter
+    }
+
+    [Fact]
+    public async Task Denied_command_is_blocked_for_ai_attributed_requests_before_the_handler_runs()
+    {
+        var (sink, run) = Build<StubDeniedCommand>(Prov());
+        await Assert.ThrowsAsync<AiWriteDeniedDomainException>(() => run(new StubDeniedCommand()));
+        await sink.DidNotReceiveWithAnyArgs().RecordAsync(default!, default!, default, default!, default, default, default!, default!, default);
+    }
+
+    [Fact]
+    public async Task Denied_command_is_not_blocked_without_ai_provenance()
+    {
+        var (_, run) = Build<StubDeniedCommand>(null);
+        Assert.Equal("ok", await run(new StubDeniedCommand()));
     }
 }

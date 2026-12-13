@@ -46,7 +46,9 @@ public sealed record QuoteLineDto(
     string? AppliedPricingMethod,
     decimal? ListUnitPrice,
     Guid? ParentQuoteLineId = null,
-    Guid? QuoteLineGroupId = null);
+    Guid? QuoteLineGroupId = null,
+    string? ChangeOrigin = null,
+    Guid? AiCorrelationId = null);
 
 public sealed record QuoteDetailDto(
     Guid Id,
@@ -64,7 +66,9 @@ public sealed record QuoteDetailDto(
     Guid? OpportunityId = null,
     string? Notes = null,
     DateOnly? ValidUntil = null,
-    Guid? PriceBookId = null);
+    Guid? PriceBookId = null,
+    string? ChangeOrigin = null,
+    Guid? AiCorrelationId = null);
 
 public sealed record SalesMethodSummaryDto(
     Guid MethodId,
@@ -225,13 +229,16 @@ internal sealed class GetQuoteDetailQueryHandler(IQuoteRepository quoteRepositor
                         .Select(l => new QuoteLineDto(
                             l.Id, l.Description, l.Quantity, l.UnitPrice,
                             l.ProductId, l.AppliedPricingMethod, l.ListUnitPrice,
-                            l.ParentQuoteLineId, l.QuoteLineGroupId))
+                            l.ParentQuoteLineId, l.QuoteLineGroupId,
+                            ChangeOrigin: l.ChangeOrigin, AiCorrelationId: l.AiCorrelationId))
                         .ToList()
                         .AsReadOnly(),
                     quote.OpportunityId,
                     quote.Notes,
                     quote.ValidUntil,
-                    quote.PriceBookId);
+                    quote.PriceBookId,
+                    ChangeOrigin: quote.ChangeOrigin,
+                    AiCorrelationId: quote.AiCorrelationId);
     }
 }
 

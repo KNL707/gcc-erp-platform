@@ -2353,11 +2353,13 @@ public sealed record ApproveQuoteRequest(Guid TenantId, Guid BusinessUnitId);
 public sealed record CloneQuoteRequest(Guid TenantId, Guid BusinessUnitId, string? NewQuoteNumber = null);
 public sealed record QuoteLineDto(Guid Id, string Description, int Quantity, decimal UnitPrice, Guid? ProductId,
                                     string? AppliedPricingMethod, decimal? ListUnitPrice,
-                                    Guid? ParentQuoteLineId = null, Guid? QuoteLineGroupId = null);
+                                    Guid? ParentQuoteLineId = null, Guid? QuoteLineGroupId = null,
+                                    string? ChangeOrigin = null, Guid? AiCorrelationId = null);
 public sealed record QuoteDetailDto(Guid Id, string QuoteNumber, string Status, decimal TotalAmount, decimal CustomerTotal,
     decimal TotalDiscountPercent, Guid? AccountId, Guid? ContactId, Guid? SalesRepUserId, decimal? AdditionalDiscountPercent,
     decimal? MarkupPercent, IReadOnlyList<QuoteLineDto> Lines, Guid? OpportunityId = null, string? Notes = null,
-    DateOnly? ValidUntil = null, Guid? PriceBookId = null);
+    DateOnly? ValidUntil = null, Guid? PriceBookId = null,
+    string? ChangeOrigin = null, Guid? AiCorrelationId = null);
 public sealed record AddBundleToQuoteRequest(
     Guid TenantId,
     Guid BusinessUnitId,
