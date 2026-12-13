@@ -633,8 +633,15 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
                         .HasPrecision(5, 2)
                         .HasColumnType("decimal(5,2)");
 
+                    b.Property<Guid?>("AiCorrelationId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<Guid>("BusinessUnitId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ChangeOrigin")
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
 
                     b.Property<Guid?>("ContactId")
                         .HasColumnType("uniqueidentifier");
@@ -681,6 +688,10 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "AiCorrelationId")
+                        .HasDatabaseName("IX_Quotes_Tenant_AiCorrelation")
+                        .HasFilter("[AiCorrelationId] IS NOT NULL");
 
                     b.HasIndex("TenantId", "BusinessUnitId");
 
@@ -1083,9 +1094,16 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
                             b1.Property<Guid>("Id")
                                 .HasColumnType("uniqueidentifier");
 
+                            b1.Property<Guid?>("AiCorrelationId")
+                                .HasColumnType("uniqueidentifier");
+
                             b1.Property<string>("AppliedPricingMethod")
                                 .HasMaxLength(50)
                                 .HasColumnType("nvarchar(50)");
+
+                            b1.Property<string>("ChangeOrigin")
+                                .HasMaxLength(32)
+                                .HasColumnType("nvarchar(32)");
 
                             b1.Property<string>("Description")
                                 .IsRequired()
