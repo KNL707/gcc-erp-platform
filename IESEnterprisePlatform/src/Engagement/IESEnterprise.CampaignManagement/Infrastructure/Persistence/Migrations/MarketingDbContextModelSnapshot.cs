@@ -114,8 +114,15 @@ namespace IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<Guid?>("AiCorrelationId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<Guid>("BusinessUnitId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ChangeOrigin")
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("datetimeoffset");
@@ -139,6 +146,10 @@ namespace IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "AiCorrelationId")
+                        .HasDatabaseName("IX_CampaignSegments_Tenant_AiCorrelation")
+                        .HasFilter("[AiCorrelationId] IS NOT NULL");
 
                     b.HasIndex("TenantId", "BusinessUnitId");
 
@@ -247,8 +258,15 @@ namespace IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<Guid?>("AiCorrelationId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<Guid>("BusinessUnitId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ChangeOrigin")
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("datetimeoffset");
@@ -283,6 +301,10 @@ namespace IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("TenantId");
 
+                    b.HasIndex("TenantId", "AiCorrelationId")
+                        .HasDatabaseName("IX_EmailTemplates_Tenant_AiCorrelation")
+                        .HasFilter("[AiCorrelationId] IS NOT NULL");
+
                     b.HasIndex("TenantId", "BusinessUnitId");
 
                     b.ToTable("EmailTemplates", "marketing");
@@ -293,8 +315,15 @@ namespace IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<Guid?>("AiCorrelationId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<Guid>("BusinessUnitId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ChangeOrigin")
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
 
                     b.Property<string>("Channel")
                         .IsRequired()
@@ -334,6 +363,10 @@ namespace IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("TenantId");
 
+                    b.HasIndex("TenantId", "AiCorrelationId")
+                        .HasDatabaseName("IX_SingleSendCampaigns_Tenant_AiCorrelation")
+                        .HasFilter("[AiCorrelationId] IS NOT NULL");
+
                     b.HasIndex("TenantId", "BusinessUnitId");
 
                     b.ToTable("SingleSendCampaigns", "marketing");
@@ -344,8 +377,15 @@ namespace IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<Guid?>("AiCorrelationId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<Guid>("BusinessUnitId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ChangeOrigin")
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("datetimeoffset");
@@ -374,6 +414,10 @@ namespace IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "AiCorrelationId")
+                        .HasDatabaseName("IX_WorkflowCampaigns_Tenant_AiCorrelation")
+                        .HasFilter("[AiCorrelationId] IS NOT NULL");
 
                     b.HasIndex("TenantId", "BusinessUnitId");
 
@@ -406,6 +450,9 @@ namespace IESEnterprise.CampaignManagement.Infrastructure.Persistence.Migrations
 
                     b.Property<DateTimeOffset?>("ProcessedAt")
                         .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("ProvenanceJson")
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uniqueidentifier");

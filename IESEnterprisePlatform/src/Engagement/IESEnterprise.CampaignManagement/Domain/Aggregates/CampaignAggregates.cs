@@ -25,6 +25,24 @@ public sealed class CampaignSegment : AggregateRoot<CampaignSegmentId>
     public bool IsArchived { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
 
+    /// <summary>User | AiAgent | System — null means pre-provenance.</summary>
+    public string? ChangeOrigin { get; private set; }
+
+    /// <summary>Chat pending-action id or workflow step id.</summary>
+    public Guid? AiCorrelationId { get; private set; }
+
+    /// <summary>Applies AI/system provenance. No-op for null or User origin.</summary>
+    public void ApplyProvenance(IESEnterprise.Platform.SharedKernel.Provenance.WriteProvenance? provenance)
+    {
+        if (provenance is null) return;
+        if (provenance.Origin == IESEnterprise.Platform.SharedKernel.Provenance.ChangeOrigin.User)
+            return;
+
+        ChangeOrigin = provenance.Origin;
+        if (provenance.CorrelationId is Guid cid)
+            AiCorrelationId = cid;
+    }
+
     private readonly List<SegmentMember> _members = new();
     public IReadOnlyList<SegmentMember> Members => _members.AsReadOnly();
 
@@ -223,6 +241,24 @@ public sealed partial class SingleSendCampaign : AggregateRoot<SingleSendCampaig
     public Guid SegmentId { get; private set; }
     public DateTimeOffset? ScheduledAt { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
+
+    /// <summary>User | AiAgent | System — null means pre-provenance.</summary>
+    public string? ChangeOrigin { get; private set; }
+
+    /// <summary>Chat pending-action id or workflow step id.</summary>
+    public Guid? AiCorrelationId { get; private set; }
+
+    /// <summary>Applies AI/system provenance. No-op for null or User origin.</summary>
+    public void ApplyProvenance(IESEnterprise.Platform.SharedKernel.Provenance.WriteProvenance? provenance)
+    {
+        if (provenance is null) return;
+        if (provenance.Origin == IESEnterprise.Platform.SharedKernel.Provenance.ChangeOrigin.User)
+            return;
+
+        ChangeOrigin = provenance.Origin;
+        if (provenance.CorrelationId is Guid cid)
+            AiCorrelationId = cid;
+    }
 
     // WA-2 — additive, defaults to Email so every existing row/caller is
     // unaffected (rule 5.24). Metadata only in this session — VariantA/B
@@ -452,6 +488,24 @@ public sealed partial class WorkflowCampaign : AggregateRoot<WorkflowCampaignId>
     public CampaignBudget? Budget { get; private set; }
     public Guid SegmentId { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
+
+    /// <summary>User | AiAgent | System — null means pre-provenance.</summary>
+    public string? ChangeOrigin { get; private set; }
+
+    /// <summary>Chat pending-action id or workflow step id.</summary>
+    public Guid? AiCorrelationId { get; private set; }
+
+    /// <summary>Applies AI/system provenance. No-op for null or User origin.</summary>
+    public void ApplyProvenance(IESEnterprise.Platform.SharedKernel.Provenance.WriteProvenance? provenance)
+    {
+        if (provenance is null) return;
+        if (provenance.Origin == IESEnterprise.Platform.SharedKernel.Provenance.ChangeOrigin.User)
+            return;
+
+        ChangeOrigin = provenance.Origin;
+        if (provenance.CorrelationId is Guid cid)
+            AiCorrelationId = cid;
+    }
 
     public IReadOnlyList<WorkflowStep> Steps => _steps.AsReadOnly();
     public IReadOnlyList<StepTransition> Transitions => _transitions.AsReadOnly();

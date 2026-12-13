@@ -38,6 +38,11 @@ internal sealed class CampaignSegmentConfiguration : IEntityTypeConfiguration<Ca
         builder.Property(x => x.Description).HasMaxLength(1000);
         builder.Property(x => x.IsArchived).IsRequired();
         builder.Property(x => x.CreatedAt).IsRequired();
+        builder.Property(x => x.ChangeOrigin).HasMaxLength(32);
+        builder.Property(x => x.AiCorrelationId);
+        builder.HasIndex(x => new { x.TenantId, x.AiCorrelationId })
+            .HasDatabaseName("IX_CampaignSegments_Tenant_AiCorrelation")
+            .HasFilter("[AiCorrelationId] IS NOT NULL");
 
         // SegmentSource owned VO — decomposed into two columns
         builder.OwnsOne(x => x.Source, src =>
@@ -112,6 +117,11 @@ internal sealed class SingleSendCampaignConfiguration : IEntityTypeConfiguration
         builder.Property(x => x.ScheduledAt);
         builder.Property(x => x.WinningLabel).HasMaxLength(100);
         builder.Property(x => x.CreatedAt).IsRequired();
+        builder.Property(x => x.ChangeOrigin).HasMaxLength(32);
+        builder.Property(x => x.AiCorrelationId);
+        builder.HasIndex(x => new { x.TenantId, x.AiCorrelationId })
+            .HasDatabaseName("IX_SingleSendCampaigns_Tenant_AiCorrelation")
+            .HasFilter("[AiCorrelationId] IS NOT NULL");
 
         // WA-2 — Channel was added to the domain aggregate without an
         // explicit mapping here, meaning it would silently fall through
@@ -174,7 +184,7 @@ internal sealed class SingleSendCampaignConfiguration : IEntityTypeConfiguration
 }
 
 
-    
+
 
 
 // ── WorkflowCampaign ──────────────────────────────────────────────────────────
@@ -213,6 +223,11 @@ internal sealed class WorkflowCampaignConfiguration : IEntityTypeConfiguration<W
             .HasMaxLength(50);
         builder.Property(x => x.SegmentId).IsRequired();
         builder.Property(x => x.CreatedAt).IsRequired();
+        builder.Property(x => x.ChangeOrigin).HasMaxLength(32);
+        builder.Property(x => x.AiCorrelationId);
+        builder.HasIndex(x => new { x.TenantId, x.AiCorrelationId })
+            .HasDatabaseName("IX_WorkflowCampaigns_Tenant_AiCorrelation")
+            .HasFilter("[AiCorrelationId] IS NOT NULL");
 
         // CampaignBudget — informational VO, nullable
         builder.OwnsOne(x => x.Budget, b =>
@@ -388,6 +403,7 @@ internal sealed class CampaignOutboxMessageConfiguration : IEntityTypeConfigurat
         builder.Property(x => x.ProcessedAt);
         builder.Property(x => x.AttemptCount).IsRequired();
         builder.Property(x => x.LastError).HasMaxLength(2000);
+        builder.Property(x => x.ProvenanceJson).HasColumnType("nvarchar(max)");
 
         // Poller queries: WHERE ProcessedAt IS NULL ORDER BY OccurredAt
         builder.HasIndex(x => new { x.ProcessedAt, x.OccurredAt });
@@ -480,6 +496,11 @@ internal sealed class EmailTemplateConfiguration : IEntityTypeConfiguration<Emai
         builder.Property(x => x.IsArchived).IsRequired();
         builder.Property(x => x.CreatedAt).IsRequired();
         builder.Property(x => x.UpdatedAt);
+        builder.Property(x => x.ChangeOrigin).HasMaxLength(32);
+        builder.Property(x => x.AiCorrelationId);
+        builder.HasIndex(x => new { x.TenantId, x.AiCorrelationId })
+            .HasDatabaseName("IX_EmailTemplates_Tenant_AiCorrelation")
+            .HasFilter("[AiCorrelationId] IS NOT NULL");
     }
 }
 
