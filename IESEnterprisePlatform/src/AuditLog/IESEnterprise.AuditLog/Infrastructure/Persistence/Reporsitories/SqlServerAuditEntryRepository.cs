@@ -76,8 +76,6 @@ public sealed class SqlServerAuditEntryRepository(
 
         await using var db = await dbResolver.CreateFor(tenantSlug, ct);
 
-        // Write-level AI provenance rows: AiAgent, or System with parent chain.
-        // Attributed to the user via RequestedBy, ApprovedBy, or ActorUserId.
         return await db.AuditEntries.AsNoTracking()
             .Where(e => EF.Property<TenantId>(e, "TenantId") == tenantId)
             .Where(e =>
@@ -87,6 +85,77 @@ public sealed class SqlServerAuditEntryRepository(
                 e.RequestedByUserId == userId
                 || e.ApprovedByUserId == userId
                 || e.ActorUserId == userId)
+            .OrderByDescending(e => e.OccurredAt)
+            .Take(take)
+            .ToListAsync(ct);
+    }
+
+    public async Task<IReadOnlyList<AuditEntry>> ListAiAuditExplorerAsync(
+        TenantId tenantId,
+        string tenantSlug,
+        Guid callerUserId,
+        bool canReadAll,
+        IReadOnlyList<Guid> effectiveBusinessUnitIds,
+        string? changeOrigin,
+        string? feature,
+        string? path,
+        string? entityType,
+        Guid? actorUserId,
+        DateTimeOffset? fromUtc,
+        DateTimeOffset? toUtc,
+        int take,
+        CancellationToken ct = default)
+    {
+        if (take < 1) take = 1;
+        if (take > 500) take = 500;
+
+        await using var db = await dbResolver.CreateFor(tenantSlug, ct);
+
+        var query = db.AuditEntries.AsNoTracking()
+            .Where(e => EF.Property<TenantId>(e, "TenantId") == tenantId)
+            .Where(e =>
+                e.ChangeOrigin == "AiAgent"
+                || (e.ChangeOrigin == "System" && e.ParentCorrelationId != null));
+
+        if (!string.IsNullOrWhiteSpace(changeOrigin))
+            query = query.Where(e => e.ChangeOrigin == changeOrigin);
+
+        if (!string.IsNullOrWhiteSpace(feature))
+            query = query.Where(e => e.Feature != null && e.Feature.Contains(feature));
+
+        if (!string.IsNullOrWhiteSpace(path))
+            query = query.Where(e => e.Path == path);
+
+        if (!string.IsNullOrWhiteSpace(entityType))
+            query = query.Where(e => e.EntityType == entityType);
+
+        if (actorUserId is Guid actor)
+            query = query.Where(e =>
+                e.ActorUserId == actor
+                || e.RequestedByUserId == actor
+                || e.ApprovedByUserId == actor);
+
+        if (fromUtc is not null)
+            query = query.Where(e => e.OccurredAt >= fromUtc);
+        if (toUtc is not null)
+            query = query.Where(e => e.OccurredAt <= toUtc);
+
+        if (!canReadAll)
+        {
+            query = query.Where(e =>
+                e.RequestedByUserId == callerUserId
+                || e.ApprovedByUserId == callerUserId
+                || e.ActorUserId == callerUserId);
+        }
+
+        if (effectiveBusinessUnitIds.Count > 0)
+        {
+            var bus = effectiveBusinessUnitIds.ToList();
+            query = query.Where(e =>
+                e.BusinessUnitId == null || bus.Contains(e.BusinessUnitId.Value));
+        }
+
+        return await query
             .OrderByDescending(e => e.OccurredAt)
             .Take(take)
             .ToListAsync(ct);
