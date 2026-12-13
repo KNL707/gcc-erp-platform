@@ -1,4 +1,7 @@
 using IESEnterprise.Platform.AiFramework.Services.Ai;
+using IESEnterprise.Platform.Multitenancy;
+using IESEnterprise.Reporting;
+using IESEnterprise.Reporting.Ops;
 using IESEnterprise.Web.Auth;
 using IESEnterprise.Web.Components;
 using IESEnterprise.Web.Components.Shared;
@@ -70,6 +73,9 @@ builder.Services.AddScoped<ICurrentUserContext>(sp =>
 
 builder.Services.AddScoped<IESEnterprise.Web.Services.EnterpriseContext>();
 builder.Services.AddScoped<ITenantAiSettingsProvider, ApiBackedTenantAiSettingsProvider>();
+builder.Services.AddScoped<ITenantContext, TenantContext>();
+// Example — use the actual concrete class or extension method from your API/Infrastructure project
+builder.Services.AddSingleton<ITenantConnectionResolver, TenantConnectionResolver>();
 
 // ── AI Tool Registry ───────────────────────────────────────────────────────────
 builder.Services.AddScoped<ActiveBusinessUnitAccessor>();
@@ -86,7 +92,7 @@ builder.Services.AddScoped<IAiWriteConfirmationService, RadzenDialogWriteConfirm
 builder.Services.AddScoped<GlobalAssistantBridge>();
 builder.Services.AddScoped<AiProviderFallbackChain>();
 builder.Services.AddScoped<IAiCallAuditSink, AiCallAuditSink>();
-
+builder.Services.AddReport<OpsAiAgentActivityDefinition, OpsAiAgentActivityHandler>();
 // Ollama endpoint now configurable (Ai:OllamaBaseUrl). In a container, localhost
 // is the container itself — point this at the real Ollama host via env var
 // Ai__OllamaBaseUrl.

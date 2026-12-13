@@ -69,6 +69,27 @@ public sealed class ApiClient
        => GetAsync<IReadOnlyList<AiActivityItemDto>>(
         $"/api/auditlog/my-ai-activity?tenantId={tenantId}&take={take}", ct);
 
+    public Task<IReadOnlyList<AiAuditExplorerItemDto>?> ListAiAuditExplorerAsync(
+    string? changeOrigin = null,
+    string? feature = null,
+    string? path = null,
+    string? entityType = null,
+    int take = 100,
+    CancellationToken ct = default)
+    {
+        var parts = new List<string> { $"take={take}" };
+        if (!string.IsNullOrWhiteSpace(changeOrigin))
+            parts.Add($"changeOrigin={Uri.EscapeDataString(changeOrigin)}");
+        if (!string.IsNullOrWhiteSpace(feature))
+            parts.Add($"feature={Uri.EscapeDataString(feature)}");
+        if (!string.IsNullOrWhiteSpace(path))
+            parts.Add($"path={Uri.EscapeDataString(path)}");
+        if (!string.IsNullOrWhiteSpace(entityType))
+            parts.Add($"entityType={Uri.EscapeDataString(entityType)}");
+        return GetAsync<IReadOnlyList<AiAuditExplorerItemDto>>(
+            $"/api/auditlog/ai-explorer?{string.Join("&", parts)}", ct);
+    }
+
     // ── Helpers ───────────────────────────────────────────────────────────────
 
     private void AddTenantHeader(HttpRequestMessage request)

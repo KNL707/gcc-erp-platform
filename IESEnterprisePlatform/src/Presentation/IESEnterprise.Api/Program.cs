@@ -92,6 +92,7 @@ builder.Services.AddScoped<McpApiClient>();
 builder.Services.AddScoped<IWriteProvenanceAccessor, WriteProvenanceAccessor>();
 builder.Services.AddScoped<IESEnterprise.Api.Behaviours.ProvenanceCommandScope>();
 builder.Services.AddScoped<IProvenanceAuditSink, AuditLogProvenanceAuditSink>();
+builder.Services.AddScoped<IReportHandler, OpsAiAgentActivityHandler>();
 
 // Reporting (RPT-C)
 builder.Services.AddReporting();
