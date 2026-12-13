@@ -1,0 +1,84 @@
+@page "/ai/audit-explorer"
+@attribute [Authorize]
+@using IESEnterprise.Web.Services
+@inject ApiClient Api
+@inject IESEnterprise.Web.Auth.ICurrentUserContext UserContext
+@inject NotificationService Notifications
+
+<PageTitle>AI Audit Explorer — IES Enterprise</PageTitle>
+
+<RadzenStack Gap="1.5rem">
+    <RadzenText TextStyle="TextStyle.H4">AI Audit Explorer</RadzenText>
+    <RadzenText TextStyle="TextStyle.Body2" Style="color:var(--rz-text-secondary-color);">
+        AI-attributed audit entries for this tenant. Requires audit permission to see beyond your own activity.
+    </RadzenText>
+
+    <RadzenStack Orientation="Orientation.Horizontal" Gap="0.75rem" Wrap="FlexWrap.Wrap">
+        <RadzenTextBox @bind-Value="_feature" Placeholder="Feature contains" Style="width:12rem;" />
+        <RadzenTextBox @bind-Value="_path" Placeholder="Path (Chat/Workflow/...)" Style="width:12rem;" />
+        <RadzenTextBox @bind-Value="_entityType" Placeholder="Entity type" Style="width:10rem;" />
+        <RadzenDropDown @bind-Value="_origin" Data="@_origins" Style="width:10rem;" Placeholder="Origin" AllowClear="true" />
+        <RadzenButton Text="Search" Icon="search" Click="LoadAsync" />
+    </RadzenStack>
+
+    @if (_loading)
+    {
+        <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate" Size="ProgressBarCircularSize.Small" />
+    }
+    else if (_items is null || _items.Count == 0)
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Info" ShowIcon="true">No matching AI audit rows.</RadzenAlert>
+    }
+    else
+    {
+        <RadzenDataGrid Data="@_items" TItem="AiAuditExplorerItemDto" AllowSorting="true" Style="width:100%;">
+            <Columns>
+                <RadzenDataGridColumn TItem="AiAuditExplorerItemDto" Property="OccurredAt" Title="When (UTC)" FormatString="{0:dd MMM yyyy HH:mm}" />
+                <RadzenDataGridColumn TItem="AiAuditExplorerItemDto" Property="Feature" Title="Feature" />
+                <RadzenDataGridColumn TItem="AiAuditExplorerItemDto" Property="Path" Title="Path" />
+                <RadzenDataGridColumn TItem="AiAuditExplorerItemDto" Property="ChangeOrigin" Title="Origin" />
+                <RadzenDataGridColumn TItem="AiAuditExplorerItemDto" Property="EntityType" Title="Entity" />
+                <RadzenDataGridColumn TItem="AiAuditExplorerItemDto" Property="EntityDescription" Title="Description" />
+                <RadzenDataGridColumn TItem="AiAuditExplorerItemDto" Property="Action" Title="Action" />
+                <RadzenDataGridColumn TItem="AiAuditExplorerItemDto" Property="ActorDisplayName" Title="Actor" />
+            </Columns>
+        </RadzenDataGrid>
+    }
+</RadzenStack>
+
+@code {
+    private static readonly string[] _origins = ["AiAgent", "System"];
+    private string? _feature;
+    private string? _path;
+    private string? _entityType;
+    private string? _origin = "AiAgent";
+    private IReadOnlyList<AiAuditExplorerItemDto>? _items;
+    private bool _loading;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!RendererInfo.IsInteractive) return;
+        if (UserContext is IESEnterprise.Web.Auth.BlazorCurrentUserContext ctx)
+            await ctx.InitialiseAsync();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            _items = await Api.ListAiAuditExplorerAsync(
+                changeOrigin: _origin,
+                feature: _feature,
+                path: _path,
+                entityType: _entityType,
+                take: 100);
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Load failed", ex.Message);
+        }
+        finally { _loading = false; }
+    }
+}
