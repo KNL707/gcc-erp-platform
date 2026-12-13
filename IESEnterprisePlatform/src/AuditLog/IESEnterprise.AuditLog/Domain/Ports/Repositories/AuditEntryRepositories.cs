@@ -28,4 +28,24 @@ public interface IAuditEntryRepository
     /// </summary>
     Task<IReadOnlyList<AuditEntry>> ListMyAiActivityAsync(
         TenantId tenantId, string tenantSlug, Guid userId, int take, CancellationToken ct = default);
+
+    /// <summary>
+    /// Sprint 6 explorer: AI/system provenance rows with optional filters.
+    /// When <paramref name="canReadAll"/> is false, restricted to the caller's attribution.
+    /// </summary>
+    Task<IReadOnlyList<AuditEntry>> ListAiAuditExplorerAsync(
+        TenantId tenantId,
+        string tenantSlug,
+        Guid callerUserId,
+        bool canReadAll,
+        IReadOnlyList<Guid> effectiveBusinessUnitIds,
+        string? changeOrigin,
+        string? feature,
+        string? path,
+        string? entityType,
+        Guid? actorUserId,
+        DateTimeOffset? fromUtc,
+        DateTimeOffset? toUtc,
+        int take,
+        CancellationToken ct = default);
 }

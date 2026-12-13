@@ -30,7 +30,7 @@ public sealed class AgentReportPolicyTests
             d.Key.StartsWith("ops.", StringComparison.OrdinalIgnoreCase) ||
             d.Key.StartsWith("security.", StringComparison.OrdinalIgnoreCase)).ToList();
 
-        Assert.NotEmpty(sensitive);   // guards the test itself: these reports do exist
+        Assert.NotEmpty(sensitive);
         Assert.All(sensitive, d => Assert.False(AgentReportPolicy.IsAgentReadable(d.Key), d.Key));
     }
 
@@ -62,4 +62,8 @@ public sealed class AgentReportPolicyTests
     [InlineData("CRM.Stalled-Leads")]
     public void Pipeline_reports_the_analyst_needs_are_allowed(string key) =>
         Assert.True(AgentReportPolicy.IsAgentReadable(key));
+
+    [Fact]
+    public void Ops_ai_agent_activity_is_never_agent_readable() =>
+        Assert.False(AgentReportPolicy.IsAgentReadable("ops.ai-agent-activity"));
 }
