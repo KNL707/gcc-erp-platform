@@ -1,4 +1,4 @@
-﻿using IESEnterprise.CampaignManagement.Domain.DomainEvents;
+using IESEnterprise.CampaignManagement.Domain.DomainEvents;
 using IESEnterprise.CampaignManagement.Domain.Exceptions;
 using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
@@ -23,6 +23,24 @@ public sealed class EmailTemplate : AggregateRoot<EmailTemplateId>
     public bool IsArchived { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset? UpdatedAt { get; private set; }
+
+    /// <summary>User | AiAgent | System — null means pre-provenance.</summary>
+    public string? ChangeOrigin { get; private set; }
+
+    /// <summary>Chat pending-action id or workflow step id.</summary>
+    public Guid? AiCorrelationId { get; private set; }
+
+    /// <summary>Applies AI/system provenance. No-op for null or User origin.</summary>
+    public void ApplyProvenance(IESEnterprise.Platform.SharedKernel.Provenance.WriteProvenance? provenance)
+    {
+        if (provenance is null) return;
+        if (provenance.Origin == IESEnterprise.Platform.SharedKernel.Provenance.ChangeOrigin.User)
+            return;
+
+        ChangeOrigin = provenance.Origin;
+        if (provenance.CorrelationId is Guid cid)
+            AiCorrelationId = cid;
+    }
 
     public static EmailTemplate Create(
         TenantId tenantId, Guid businessUnitId,
