@@ -10,7 +10,7 @@ using MediatR;
 namespace IESEnterprise.Api.Endpoints;
 
 /// <summary>
-/// AI call-level telemetry (legacy) + My AI Activity (write-level provenance).
+/// AI call-level telemetry (legacy) + My AI Activity + AI Audit Explorer.
 /// </summary>
 public static class AiAuditEndpoints
 {
@@ -81,6 +81,56 @@ public static class AiAuditEndpoints
                     caller.TenantSlug,
                     caller.UserId,
                     take ?? 50),
+                ct);
+
+            return Results.Ok(items);
+        }).WithTags("AuditLog").RequireAuthorization();
+
+        // S6 — AI Audit Explorer (permission-gated; no elevated userId without canReadAll)
+        app.MapGet("/api/auditlog/ai-explorer", async (
+            string? changeOrigin,
+            string? feature,
+            string? path,
+            string? entityType,
+            Guid? actorUserId,
+            DateTimeOffset? fromUtc,
+            DateTimeOffset? toUtc,
+            int? take,
+            HttpContext http,
+            ICurrentUser currentUser,
+            ITenantContext tenantContext,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            if (!AiWorkflowEndpoints.TryResolveCaller(http, currentUser, tenantContext, out var caller, out var failure))
+                return failure!;
+
+            var canReadAll =
+                http.User.HasClaim("permission", "Report:Ops.AuditActivity")
+                || http.User.HasClaim("permissions", "Report:Ops.AuditActivity")
+                || http.User.IsInRole("Admin");
+
+            var allowedBus = (http.User.FindFirst("allowed_bus")?.Value ?? string.Empty)
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(v => Guid.TryParse(v, out var g) ? g : Guid.Empty)
+                .Where(g => g != Guid.Empty)
+                .ToList();
+
+            var items = await mediator.Send(
+                new ListAiAuditExplorerQuery(
+                    caller.TenantId,
+                    caller.TenantSlug,
+                    caller.UserId,
+                    canReadAll,
+                    allowedBus,
+                    changeOrigin,
+                    feature,
+                    path,
+                    entityType,
+                    actorUserId,
+                    fromUtc,
+                    toUtc,
+                    take ?? 100),
                 ct);
 
             return Results.Ok(items);
