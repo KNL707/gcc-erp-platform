@@ -1,16 +1,19 @@
-﻿using IESEnterprise.CustomerRelationship.Domain.DomainEvents;
 using IESEnterprise.CustomerRelationship.Domain.Entities;
 using IESEnterprise.CustomerRelationship.Infrastructure.Persistence;
 using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
 using IESEnterprise.Platform.SharedKernel.Provenance;
+using System.Reflection;
 using System.Text.Json;
 
 namespace IESEnterprise.CustomerRelationship.Infrastructure.Persistence.Repositories;
 
 /// <summary>
 /// Stages CRM domain events into the transactional outbox.
+/// All <see cref="IDomainEvent"/> instances are staged (no whitelist).
+/// Enrichment consumers (LeadCreated, LeadQualified, OpportunityCreated, etc.)
+/// require those events on the bus — previously only LeadConverted/OpportunityWon were staged.
 /// When the current request carries AI/system provenance, it is snapshotted onto the row
-/// so downstream consumers can restore the causal chain (Sprint 2 P4/P5).
+/// so downstream consumers can restore the causal chain.
 /// </summary>
 public sealed class CrmOutboxDispatcher(
     CrmDbContext db,
@@ -20,12 +23,6 @@ public sealed class CrmOutboxDispatcher(
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase
     };
-
-    private static readonly HashSet<Type> DispatchableEventTypes =
-    [
-        typeof(LeadConverted),
-        typeof(OpportunityWon)
-    ];
 
     public void Stage(IReadOnlyList<IDomainEvent> domainEvents)
     {
@@ -37,11 +34,12 @@ public sealed class CrmOutboxDispatcher(
         foreach (var domainEvent in domainEvents)
         {
             var type = domainEvent.GetType();
-            if (!DispatchableEventTypes.Contains(type)) continue;
+            var tenantId = ExtractTenantId(domainEvent);
+            if (tenantId == Guid.Empty)
+                continue; // not a CRM tenant-scoped event shape
 
             var occurredAt = ExtractOccurredAt(domainEvent);
             var payload = JsonSerializer.Serialize(domainEvent, type);
-            var tenantId = ExtractTenantId(domainEvent);
 
             db.CrmOutboxMessages.Add(
                 CrmOutboxMessage.Create(
@@ -53,17 +51,19 @@ public sealed class CrmOutboxDispatcher(
         }
     }
 
-    private static DateTimeOffset ExtractOccurredAt(IDomainEvent domainEvent) => domainEvent switch
+    private static DateTimeOffset ExtractOccurredAt(IDomainEvent domainEvent)
     {
-        LeadConverted e => e.OccurredAt,
-        OpportunityWon e => e.OccurredAt,
-        _ => DateTimeOffset.UtcNow
-    };
+        var prop = domainEvent.GetType().GetProperty("OccurredAt", BindingFlags.Public | BindingFlags.Instance);
+        if (prop?.GetValue(domainEvent) is DateTimeOffset dto)
+            return dto;
+        return DateTimeOffset.UtcNow;
+    }
 
-    private static Guid ExtractTenantId(IDomainEvent domainEvent) => domainEvent switch
+    private static Guid ExtractTenantId(IDomainEvent domainEvent)
     {
-        LeadConverted e => e.TenantId,
-        OpportunityWon e => e.TenantId,
-        _ => Guid.Empty
-    };
+        var prop = domainEvent.GetType().GetProperty("TenantId", BindingFlags.Public | BindingFlags.Instance);
+        if (prop?.GetValue(domainEvent) is Guid g)
+            return g;
+        return Guid.Empty;
+    }
 }
