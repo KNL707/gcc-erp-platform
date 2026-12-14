@@ -16,9 +16,12 @@ public sealed class AiTelemetryEventConfiguration : IEntityTypeConfiguration<AiT
         builder.Property(x => x.Model).HasMaxLength(128).IsRequired();
         builder.Property(x => x.Error).HasMaxLength(2000);
         builder.Property(x => x.FeedbackNotes).HasMaxLength(1000);
+        builder.Property(x => x.AiCorrelationId);
 
         builder.HasIndex(x => new { x.TenantId, x.FeatureKey, x.OccurredAtUtc });
         builder.HasIndex(x => new { x.TenantId, x.Feedback });
         builder.HasIndex(x => x.OccurredAtUtc);
+        builder.HasIndex(x => new { x.TenantId, x.AiCorrelationId })
+            .HasFilter("[AiCorrelationId] IS NOT NULL");
     }
 }
