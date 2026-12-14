@@ -1,4 +1,5 @@
 using System.Text.Json;
+using IESEnterprise.AuditLog.Application.Commands;
 using IESEnterprise.CustomerRelationship.Application.Services.Ai;
 using IESEnterprise.CustomerRelationship.Domain.Aggregates;
 using IESEnterprise.CustomerRelationship.Domain.DomainEvents;
@@ -6,15 +7,16 @@ using IESEnterprise.CustomerRelationship.Domain.Ports.Repositories;
 using IESEnterprise.CustomerRelationship.Domain.ValueObjects;
 using IESEnterprise.Platform.AiFramework.Services.Ai;
 using IESEnterprise.Platform.Multitenancy;
+using IESEnterprise.Platform.SharedKernel.Provenance;
 using MassTransit;
+using MediatR;
 using Microsoft.Extensions.Logging;
 
 namespace IESEnterprise.CustomerRelationship.Infrastructure.Messaging;
 
 /// <summary>
 /// P7 background opportunity health: deterministic score + optional LLM narration into AiFieldValue.
-/// Runs only when tenant <c>AllowsAutonomy(recompute.opportunity_health)</c>.
-/// System actor only — never Guid.Empty. Does not mutate Opportunity rows.
+/// Correlation id = MassTransit MessageId. Audit row written after AiFieldValue upsert.
 /// </summary>
 public sealed class OpportunityHealthEnrichmentConsumer(
     OpportunityHealthNarrationFeature narrationFeature,
@@ -23,21 +25,23 @@ public sealed class OpportunityHealthEnrichmentConsumer(
     IAiFieldValueRepository fieldValueRepository,
     ITenantContext tenantContext,
     ITenantAiSettingsProvider aiSettings,
+    IMediator mediator,
+    IWriteProvenanceAccessor provenanceAccessor,
     ILogger<OpportunityHealthEnrichmentConsumer> logger)
     : IConsumer<OpportunityCreated>,
       IConsumer<OpportunityStageAdvanced>,
       IConsumer<OpportunityStatusChanged>
 {
     public Task Consume(ConsumeContext<OpportunityCreated> context) =>
-        EnrichAsync(context.Message.OpportunityId, context.CancellationToken);
+        EnrichAsync(context.Message.OpportunityId, context, context.CancellationToken);
 
     public Task Consume(ConsumeContext<OpportunityStageAdvanced> context) =>
-        EnrichAsync(context.Message.OpportunityId, context.CancellationToken);
+        EnrichAsync(context.Message.OpportunityId, context, context.CancellationToken);
 
     public Task Consume(ConsumeContext<OpportunityStatusChanged> context) =>
-        EnrichAsync(context.Message.OpportunityId, context.CancellationToken);
+        EnrichAsync(context.Message.OpportunityId, context, context.CancellationToken);
 
-    private async Task EnrichAsync(Guid opportunityId, CancellationToken ct)
+    private async Task EnrichAsync(Guid opportunityId, ConsumeContext context, CancellationToken ct)
     {
         if (!tenantContext.IsResolved)
         {
@@ -49,7 +53,6 @@ public sealed class OpportunityHealthEnrichmentConsumer(
 
         var tenantId = tenantContext.CurrentTenantId.Value;
 
-        // P7-04: coalesce stage-storm / convert storms per opportunity
         var debounceKey = $"{tenantId:N}:opp-health:{opportunityId:N}";
         if (!AiAutonomyDebounce.TryAcquire(debounceKey))
         {
@@ -102,7 +105,7 @@ public sealed class OpportunityHealthEnrichmentConsumer(
                 ExpectedCloseDate: opportunity.ExpectedCloseDate,
                 EstimatedValue: opportunity.EstimatedValue,
                 HasOwner: opportunity.AssignedToUserId.HasValue,
-                DaysSinceLastActivity: null, // activity log not joined here — scorer treats null as "no activity"
+                DaysSinceLastActivity: null,
                 OverdueOpenTasks: 0);
 
             var scoreResult = OpportunityHealthScorer.Score(input, asOf);
@@ -140,7 +143,6 @@ public sealed class OpportunityHealthEnrichmentConsumer(
                 }
                 else
                 {
-                    // Deterministic score still valuable without LLM
                     summary = string.Join(" ", scoreResult.Factors.Select(f => f.Message).Take(3));
                     if (string.IsNullOrWhiteSpace(summary))
                         summary = $"Health score {score}/100 ({scoreResult.Band}).";
@@ -188,9 +190,39 @@ public sealed class OpportunityHealthEnrichmentConsumer(
 
             await fieldValueRepository.UpsertAsync(aiValue, tenantContext.CurrentTenantSlug, ct);
 
+            var correlationId = context.MessageId ?? NewId.NextGuid();
+            var parent = provenanceAccessor.Current;
+            var origin = parent is not null && parent.IsAiOrSystemWithParent
+                ? ChangeOrigin.System
+                : ChangeOrigin.AiAgent;
+            Guid? parentCorrelationId = origin == ChangeOrigin.System
+                ? (parent?.CorrelationId ?? parent?.ParentCorrelationId)
+                : null;
+
+            await mediator.Send(new RecordAuditEntryCommand(
+                TenantId: tenantId,
+                TenantSlug: tenantContext.CurrentTenantSlug,
+                BusinessUnitId: opportunity.BusinessUnitId,
+                SourceContext: "CustomerRelationship",
+                Action: "AiFieldValue.OpportunityHealthEnriched",
+                ActorUserId: AiSystemActor.Id,
+                ActorDisplayName: AiSystemActor.DisplayName,
+                ActorEmail: "ai-system@system",
+                EntityType: "AiFieldValue",
+                EntityId: opportunityId.ToString("D"),
+                EntityDescription: $"opportunity_health for Opportunity {opportunityId:D}",
+                DetailsJson: JsonSerializer.Serialize(new { model = modelUsed, score, band = scoreResult.Band.ToString() }),
+                ChangeOrigin: origin,
+                AiCorrelationId: correlationId,
+                ParentCorrelationId: parentCorrelationId,
+                Path: nameof(AiWritePath.Enrichment),
+                Feature: "recompute.opportunity_health",
+                RequestedByUserId: parent?.RequestedByUserId,
+                ApprovedByUserId: parent?.ApprovedByUserId), ct);
+
             logger.LogInformation(
-                "OpportunityHealthEnrichmentConsumer: wrote opportunity_health for {OpportunityId} as {Actor} ({Model}, score={Score}).",
-                opportunityId, AiSystemActor.DisplayName, modelUsed, score);
+                "OpportunityHealthEnrichmentConsumer: wrote opportunity_health for {OpportunityId} as {Actor} ({Model}, score={Score}, corr={CorrelationId}).",
+                opportunityId, AiSystemActor.DisplayName, modelUsed, score, correlationId);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
