@@ -30,6 +30,9 @@ public sealed class AiTelemetryEvent
 
     public DateTimeOffset OccurredAtUtc { get; private set; }
 
+    /// <summary>Optional link to audit/workflow correlation when known.</summary>
+    public Guid? AiCorrelationId { get; private set; }
+
     private AiTelemetryEvent() { }
 
     public static AiTelemetryEvent Create(
@@ -46,7 +49,8 @@ public sealed class AiTelemetryEvent
         bool succeeded,
         string? error,
         DateTimeOffset? occurredAtUtc = null,
-        Guid? id = null)
+        Guid? id = null,
+        Guid? aiCorrelationId = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(featureKey);
         ArgumentException.ThrowIfNullOrWhiteSpace(provider);
@@ -70,6 +74,7 @@ public sealed class AiTelemetryEvent
             Error = error,
             Feedback = 0,
             OccurredAtUtc = occurredAtUtc ?? DateTimeOffset.UtcNow,
+            AiCorrelationId = aiCorrelationId,
         };
     }
 
