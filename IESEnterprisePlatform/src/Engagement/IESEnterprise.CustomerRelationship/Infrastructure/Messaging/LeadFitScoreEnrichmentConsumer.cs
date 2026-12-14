@@ -16,10 +16,8 @@ namespace IESEnterprise.CustomerRelationship.Infrastructure.Messaging;
 
 /// <summary>
 /// Background fit_score enrichment on LeadCreated / LeadQualified.
-/// P7-03: runs only when tenant AllowsAutonomy(recompute.lead_fit_score).
-/// P7-02: always attributes work to <see cref="AiSystemActor"/> (never Guid.Empty).
-/// P7-04: debounces storms per lead.
-/// Writes suggestion to AiFieldValue only — does not set ReadinessScore.
+/// Correlation id = MassTransit MessageId (stable across redelivery).
+/// When ProvenanceRestoreConsumeFilter restored a parent, audit as System + ParentCorrelationId.
 /// </summary>
 public sealed class LeadFitScoreEnrichmentConsumer(
     LeadFitScoreFeature feature,
@@ -28,16 +26,17 @@ public sealed class LeadFitScoreEnrichmentConsumer(
     ITenantContext tenantContext,
     ITenantAiSettingsProvider aiSettings,
     IMediator mediator,
+    IWriteProvenanceAccessor provenanceAccessor,
     ILogger<LeadFitScoreEnrichmentConsumer> logger)
     : IConsumer<LeadCreated>, IConsumer<LeadQualified>
 {
     public Task Consume(ConsumeContext<LeadCreated> context) =>
-        EnrichAsync(context.Message.LeadId, context.CancellationToken);
+        EnrichAsync(context.Message.LeadId, context, context.CancellationToken);
 
     public Task Consume(ConsumeContext<LeadQualified> context) =>
-        EnrichAsync(context.Message.LeadId, context.CancellationToken);
+        EnrichAsync(context.Message.LeadId, context, context.CancellationToken);
 
-    private async Task EnrichAsync(Guid leadId, CancellationToken ct)
+    private async Task EnrichAsync(Guid leadId, ConsumeContext context, CancellationToken ct)
     {
         if (!tenantContext.IsResolved)
         {
@@ -48,7 +47,6 @@ public sealed class LeadFitScoreEnrichmentConsumer(
 
         var tenantId = tenantContext.CurrentTenantId.Value;
 
-        // P7-04: coalesce LeadCreated/LeadQualified storms
         var debounceKey = $"{tenantId:N}:lead-fit:{leadId:N}";
         if (!AiAutonomyDebounce.TryAcquire(debounceKey))
         {
@@ -57,7 +55,6 @@ public sealed class LeadFitScoreEnrichmentConsumer(
             return;
         }
 
-        // P7-03: fail closed — master AI off, autonomy off, or action not allow-listed.
         TenantAiSettings? settings;
         try
         {
@@ -93,7 +90,6 @@ public sealed class LeadFitScoreEnrichmentConsumer(
                 return;
             }
 
-            // P7-02: system actor — never Guid.Empty. Bearer null: feature invokes no tools.
             var featureCtx = AiSystemActor.CreateContext(
                 tenantId: tenantId,
                 businessUnitId: lead.BusinessUnitId,
@@ -118,30 +114,39 @@ public sealed class LeadFitScoreEnrichmentConsumer(
 
             await fieldValueRepository.UpsertAsync(aiValue, tenantContext.CurrentTenantSlug, ct);
 
-            var correlationId = Guid.NewGuid(); // per consumption; message id preferred if available
+            var correlationId = context.MessageId ?? NewId.NextGuid();
+            var parent = provenanceAccessor.Current;
+            var origin = parent is not null && parent.IsAiOrSystemWithParent
+                ? ChangeOrigin.System
+                : ChangeOrigin.AiAgent;
+            Guid? parentCorrelationId = origin == ChangeOrigin.System
+                ? (parent?.CorrelationId ?? parent?.ParentCorrelationId)
+                : null;
+
             await mediator.Send(new RecordAuditEntryCommand(
                 TenantId: tenantId,
                 TenantSlug: tenantContext.CurrentTenantSlug,
                 BusinessUnitId: lead.BusinessUnitId,
                 SourceContext: "CustomerRelationship",
                 Action: "AiFieldValue.FitScoreEnriched",
-                ActorUserId: AiSystemActor.Id, // use the real system actor id constant from AiSystemActor
+                ActorUserId: AiSystemActor.Id,
                 ActorDisplayName: AiSystemActor.DisplayName,
                 ActorEmail: "ai-system@system",
                 EntityType: "AiFieldValue",
                 EntityId: leadId.ToString("D"),
                 EntityDescription: $"fit_score for Lead {leadId:D}",
                 DetailsJson: JsonSerializer.Serialize(new { model = result.ModelUsed, confidence = result.Confidence }),
-                ChangeOrigin: ChangeOrigin.AiAgent,
+                ChangeOrigin: origin,
                 AiCorrelationId: correlationId,
+                ParentCorrelationId: parentCorrelationId,
                 Path: nameof(AiWritePath.Enrichment),
                 Feature: "recompute.lead_fit_score",
-                RequestedByUserId: null,
-                ApprovedByUserId: null), ct);
+                RequestedByUserId: parent?.RequestedByUserId,
+                ApprovedByUserId: parent?.ApprovedByUserId), ct);
 
             logger.LogInformation(
-                "LeadFitScoreEnrichmentConsumer: wrote fit_score for lead {LeadId} as {Actor} ({Model}).",
-                leadId, AiSystemActor.DisplayName, result.ModelUsed);
+                "LeadFitScoreEnrichmentConsumer: wrote fit_score for lead {LeadId} as {Actor} ({Model}, corr={CorrelationId}).",
+                leadId, AiSystemActor.DisplayName, result.ModelUsed, correlationId);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
