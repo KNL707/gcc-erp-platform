@@ -6,7 +6,11 @@ using Microsoft.Data.SqlClient;
 namespace IESEnterprise.Reporting.Ops;
 
 /// <summary>
-/// AI-attributed audit rows (ChangeOrigin = AiAgent). BU-scoped like ops.audit-activity.
+/// AI activity report with plan §1.2 metrics:
+/// AiTransactions = COUNT(DISTINCT AiCorrelationId) where ChangeOrigin = AiAgent,
+/// AiEntityChanges = AiAgent row count, DownstreamEffects = System+Parent rows (informational).
+/// Note: the default WHERE still filters ChangeOrigin = AiAgent for the row list;
+/// DownstreamEffects is 0 unless filters are widened later.
 /// </summary>
 public sealed class OpsAiAgentActivityHandler(
     ITenantContext tenant,
@@ -68,8 +72,15 @@ public sealed class OpsAiAgentActivityHandler(
 
         var whereSql = string.Join(" AND ", where);
 
-        var countSql = $"""
-            SELECT COUNT(*) FROM audit.AuditEntries a WHERE {whereSql}
+        // Headline + component metrics (plan §1.2)
+        var metricsSql = $"""
+            SELECT
+                COUNT(*),
+                COUNT(DISTINCT CASE WHEN a.ChangeOrigin = N'AiAgent' AND a.AiCorrelationId IS NOT NULL THEN a.AiCorrelationId END),
+                COUNT(CASE WHEN a.ChangeOrigin = N'AiAgent' THEN 1 END),
+                COUNT(CASE WHEN a.ChangeOrigin = N'System' AND a.ParentCorrelationId IS NOT NULL THEN 1 END)
+            FROM audit.AuditEntries a
+            WHERE {whereSql}
             """;
 
         var pageSql = $"""
@@ -100,11 +111,18 @@ public sealed class OpsAiAgentActivityHandler(
             await ctxCmd.ExecuteNonQueryAsync(cancellationToken);
         }
 
-        int total;
-        await using (var cmd = new SqlCommand(countSql, conn))
+        int total = 0, aiTransactions = 0, aiEntityChanges = 0, downstreamEffects = 0;
+        await using (var cmd = new SqlCommand(metricsSql, conn))
         {
             cmd.Parameters.AddRange(Clone(parameters));
-            total = Convert.ToInt32(await cmd.ExecuteScalarAsync(cancellationToken));
+            await using var r = await cmd.ExecuteReaderAsync(cancellationToken);
+            if (await r.ReadAsync(cancellationToken))
+            {
+                total = Convert.ToInt32(r.GetValue(0));
+                aiTransactions = r.IsDBNull(1) ? 0 : Convert.ToInt32(r.GetValue(1));
+                aiEntityChanges = r.IsDBNull(2) ? 0 : Convert.ToInt32(r.GetValue(2));
+                downstreamEffects = r.IsDBNull(3) ? 0 : Convert.ToInt32(r.GetValue(3));
+            }
         }
 
         var rows = new List<IReadOnlyDictionary<string, object?>>();
@@ -135,7 +153,13 @@ public sealed class OpsAiAgentActivityHandler(
         return new ReportResult(
             Rows: rows,
             TotalCount: total,
-            Totals: new Dictionary<string, decimal> { ["Entries"] = total },
+            Totals: new Dictionary<string, decimal>
+            {
+                ["Entries"] = total,
+                ["AiTransactions"] = aiTransactions,
+                ["AiEntityChanges"] = aiEntityChanges,
+                ["DownstreamEffects"] = downstreamEffects,
+            },
             GeneratedAt: DateTimeOffset.UtcNow);
     }
 
@@ -151,5 +175,11 @@ public sealed class OpsAiAgentActivityHandler(
         src.Select(p => new SqlParameter(p.ParameterName, p.Value)).ToArray();
 
     private static ReportResult Empty() =>
-        new([], 0, new Dictionary<string, decimal> { ["Entries"] = 0m }, DateTimeOffset.UtcNow);
+        new([], 0, new Dictionary<string, decimal>
+        {
+            ["Entries"] = 0m,
+            ["AiTransactions"] = 0m,
+            ["AiEntityChanges"] = 0m,
+            ["DownstreamEffects"] = 0m,
+        }, DateTimeOffset.UtcNow);
 }
