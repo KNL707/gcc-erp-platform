@@ -75,28 +75,27 @@ public sealed record OpportunityReassigned(
 public sealed record LeadCreated(
     Guid LeadId,
     Guid TenantId,
-    Guid? AccountId,
+    Guid BusinessUnitId,
     string Description,
     string Source,
+    Guid? AccountId,
+    Guid? ContactId,
     DateTimeOffset OccurredAt,
-    // new optional contact fields — positional defaults keep existing callers compiling:
+    // new optional fields — positional defaults keep existing callers compiling:
     string? FirstName = null,
     string? LastName = null,
     string? Email = null,
+    string? Phone = null,
     string? Company = null) : IDomainEvent, ITenantScopedMessage;
 
 /// <summary>
-/// Published when a Lead is qualified and ready to become an Opportunity.
-/// Consumed by SalesManagement context to create an Opportunity.
-/// Cross-context boundary — published via MassTransit Outbox.
+/// Raised when a Lead is qualified. Cross-context consumers may need tenant.
 /// </summary>
 public sealed record LeadQualified(
     Guid LeadId,
     Guid TenantId,
+    Guid BusinessUnitId,
     Guid AccountId,
-    Guid? ContactId,
-    string Description,
-    string Source,
     Guid QualifiedByUserId,
     DateTimeOffset OccurredAt) : IDomainEvent, ITenantScopedMessage;
 
@@ -119,6 +118,12 @@ public sealed record LeadConverted(Guid LeadId, Guid OpportunityId, Guid TenantI
 
 
 // Session 2 — expanded with optional value fields at end
+/// <summary>
+/// Raised when an Opportunity is created (typically from Lead convert).
+/// Consumed cross-context (Sales pipeline, OpportunityHealth enrichment).
+/// Implements ITenantScopedMessage so TenantContext + ProvenanceRestore consume
+/// filters can resolve tenant and restore AI provenance headers from the outbox.
+/// </summary>
 public sealed record OpportunityCreated(
     Guid OpportunityId,
     Guid TenantId,
@@ -130,7 +135,7 @@ public sealed record OpportunityCreated(
     DateTimeOffset OccurredAt,
     // new optional value fields — positional defaults keep existing callers compiling:
     decimal? EstimatedValue = null,
-    string? Currency = null) : IDomainEvent;
+    string? Currency = null) : IDomainEvent, ITenantScopedMessage;
 
 public sealed record OpportunityStageAdvanced(
     Guid OpportunityId,
@@ -144,58 +149,36 @@ public sealed record OpportunityWon(
     Guid OpportunityId,
     Guid TenantId,
     Guid AccountId,
-    Guid LeadId,
-    Guid? ContactId,
-    string CloseReason,
+    string? CloseReason,
     string? CloseNotes,
-    Guid? ClosedByUserId,
+    decimal? EstimatedValue,
+    string? Currency,
     DateTimeOffset OccurredAt) : IDomainEvent, ITenantScopedMessage;
 
 /// <summary>
-/// P2-05: Lost deals must update the Sales pipeline projection.
 /// Implements ITenantScopedMessage so TenantContextConsumeFilter resolves tenant for the consumer.
 /// </summary>
 public sealed record OpportunityLost(
     Guid OpportunityId,
     Guid TenantId,
     Guid AccountId,
-    Guid LeadId,
-    Guid? ContactId,
-    string CloseReason,
+    string? CloseReason,
     string? CloseNotes,
-    Guid? ClosedByUserId,
+    decimal? EstimatedValue,
+    string? Currency,
     DateTimeOffset OccurredAt) : IDomainEvent, ITenantScopedMessage;
 
-/// <summary>
-/// Raised when an Account is deactivated.
-/// Consumed by SalesManagement to suspend any active pipeline entries
-/// associated with this account, and by the UI to reflect inactive state.
-/// </summary>
 public sealed record AccountDeactivated(
     Guid AccountId,
     Guid TenantId,
-    string AccountName,
+    string Reason,
     DateTimeOffset OccurredAt) : IDomainEvent;
 
-/// <summary>
-/// Raised when an Account's type is promoted to Customer.
-/// Consumed by SalesManagement as a signal that the Prospect-to-Customer
-/// conversion has occurred at the CRM level — distinct from OpportunityWon,
-/// which is a Sales event. Both may fire for the same business transaction.
-/// </summary>
 public sealed record AccountConvertedToCustomer(
     Guid AccountId,
     Guid TenantId,
-    string AccountName,
     DateTimeOffset OccurredAt) : IDomainEvent;
 
-/// <summary>
-/// Raised when an Account's contact information (email or phone) is updated.
-/// Deliberate decision: raising this event because contact info changes are
-/// relevant to downstream notification and communication services.
-/// Kept separate from AccountUpdated (which covers name/industry/billing)
-/// to allow consumers to subscribe selectively.
-/// </summary>
 public sealed record AccountContactInfoUpdated(
     Guid AccountId,
     Guid TenantId,
@@ -203,45 +186,26 @@ public sealed record AccountContactInfoUpdated(
     string? Phone,
     DateTimeOffset OccurredAt) : IDomainEvent;
 
-// ── Session 1 (Opportunity Stage Attachments plan) ─────────────────────────
-// Raised by OpportunityStageAttachment.Create(). No cross-context consumer
-// exists yet — these stay CRM-internal (e.g. for an in-app activity feed)
-// unless a future session wires a MassTransit consumer for notifications.
-
-/// <summary>
-/// Raised when a document is uploaded and attached to an Opportunity at a
-/// specific pipeline stage.
-/// </summary>
 public sealed record OpportunityStageAttachmentUploaded(
     Guid AttachmentId,
-    Guid TenantId,
     Guid OpportunityId,
-    Guid BusinessUnitId,
+    Guid TenantId,
     string Stage,
     string FileName,
-    long FileSizeBytes,
     Guid UploadedByUserId,
     DateTimeOffset OccurredAt) : IDomainEvent;
 
-/// <summary>
-/// Raised when a previously uploaded attachment is soft-deleted.
-/// </summary>
 public sealed record OpportunityStageAttachmentDeleted(
     Guid AttachmentId,
-    Guid TenantId,
     Guid OpportunityId,
-    Guid DeletedByUserId,
+    Guid TenantId,
     DateTimeOffset OccurredAt) : IDomainEvent;
 
 public sealed record OpportunityStatusChanged(
-    Guid HistoryId,
-    Guid TenantId,
     Guid OpportunityId,
-    Guid BusinessUnitId,
-    string FromStage,
-    string ToStage,
-    string? Reason,
-    string? Notes,
+    Guid TenantId,
+    string PreviousStatus,
+    string NewStatus,
     Guid? ChangedByUserId,
     string? ChangedByUserName,
     DateTimeOffset OccurredAt) : IDomainEvent;
@@ -249,18 +213,14 @@ public sealed record OpportunityStatusChanged(
 public sealed record OpportunityAssigned(
     Guid OpportunityId,
     Guid TenantId,
-    Guid BusinessUnitId,
-    Guid? PreviousUserId,
-    Guid AssignedToUserId,
-    string AssignedToUserName,
-    Guid AssignedByUserId,
+    Guid? AssignedToUserId,
+    string? AssignedToUserName,
+    Guid? AssignedByUserId,
     DateTimeOffset OccurredAt) : IDomainEvent;
 
 /// <summary>
-/// Raised when a Contact is merged into a survivor Contact (Track 7 —
-/// DD-2.5). Consumed cross-context by ActivityLog to re-point
-/// Activity.RelatedEntityId rows off the loser, same rationale as
-/// AccountMerged. Implements ITenantScopedMessage for the same reason.
+/// Raised when a Contact is merged into a survivor Contact.
+/// Same pattern as AccountMerged. Implements ITenantScopedMessage for the same reason.
 /// </summary>
 public sealed record ContactMerged(
     Guid LoserContactId,
