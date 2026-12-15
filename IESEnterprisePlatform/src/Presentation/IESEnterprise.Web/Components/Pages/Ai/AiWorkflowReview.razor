@@ -32,7 +32,6 @@
     }
     else
     {
-        @* ── Run summary ───────────────────────────────────────────────────── *@
         <RadzenCard Variant="Variant.Outlined">
             <RadzenStack Gap="1rem">
                 <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween" Wrap="FlexWrap.Wrap" Gap="0.75rem">
@@ -45,45 +44,45 @@
 
                 <RadzenRow Gap="1rem">
                     <RadzenColumn Size="12" SizeMD="6" SizeLG="4">
-                        <DetailLabel Value="Run ID" />
+                        <RadzenText TextStyle="TextStyle.Caption" class="rz-mb-0" Style="color:var(--rz-text-secondary-color);">Run ID</RadzenText>
                         <RadzenText TextStyle="TextStyle.Body2" Style="font-family:monospace; word-break:break-all;">@_run.RunId</RadzenText>
                     </RadzenColumn>
                     <RadzenColumn Size="12" SizeMD="6" SizeLG="4">
-                        <DetailLabel Value="Business unit" />
+                        <RadzenText TextStyle="TextStyle.Caption" class="rz-mb-0" Style="color:var(--rz-text-secondary-color);">Business unit</RadzenText>
                         <RadzenText TextStyle="TextStyle.Body2" Style="font-family:monospace; word-break:break-all;">
                             @(_run.BusinessUnitId == Guid.Empty ? "—" : _run.BusinessUnitId.ToString())
                         </RadzenText>
                     </RadzenColumn>
                     <RadzenColumn Size="12" SizeMD="6" SizeLG="4">
-                        <DetailLabel Value="Requested by (user id)" />
+                        <RadzenText TextStyle="TextStyle.Caption" class="rz-mb-0" Style="color:var(--rz-text-secondary-color);">Requested by (user id)</RadzenText>
                         <RadzenText TextStyle="TextStyle.Body2" Style="font-family:monospace; word-break:break-all;">@_run.RequestedByUserId</RadzenText>
                     </RadzenColumn>
                     <RadzenColumn Size="12" SizeMD="6" SizeLG="4">
-                        <DetailLabel Value="Created (UTC)" />
+                        <RadzenText TextStyle="TextStyle.Caption" class="rz-mb-0" Style="color:var(--rz-text-secondary-color);">Created (UTC)</RadzenText>
                         <RadzenText TextStyle="TextStyle.Body2">@_run.CreatedAt.ToString("dd MMM yyyy HH:mm:ss")</RadzenText>
                     </RadzenColumn>
                     <RadzenColumn Size="12" SizeMD="6" SizeLG="4">
-                        <DetailLabel Value="Steps" />
+                        <RadzenText TextStyle="TextStyle.Caption" class="rz-mb-0" Style="color:var(--rz-text-secondary-color);">Steps</RadzenText>
                         <RadzenText TextStyle="TextStyle.Body2">@_run.Steps.Count proposed tool call(s)</RadzenText>
                     </RadzenColumn>
                     @if (_run.ApprovedByUserId is Guid approver)
                     {
                         <RadzenColumn Size="12" SizeMD="6" SizeLG="4">
-                            <DetailLabel Value="Approved by" />
+                            <RadzenText TextStyle="TextStyle.Caption" class="rz-mb-0" Style="color:var(--rz-text-secondary-color);">Approved by</RadzenText>
                             <RadzenText TextStyle="TextStyle.Body2" Style="font-family:monospace; word-break:break-all;">@approver</RadzenText>
                         </RadzenColumn>
                     }
                     @if (_run.ApprovedAt is DateTimeOffset approvedAt)
                     {
                         <RadzenColumn Size="12" SizeMD="6" SizeLG="4">
-                            <DetailLabel Value="Approved at (UTC)" />
+                            <RadzenText TextStyle="TextStyle.Caption" class="rz-mb-0" Style="color:var(--rz-text-secondary-color);">Approved at (UTC)</RadzenText>
                             <RadzenText TextStyle="TextStyle.Body2">@approvedAt.ToString("dd MMM yyyy HH:mm:ss")</RadzenText>
                         </RadzenColumn>
                     }
                     @if (_run.CompletedAt is DateTimeOffset completedAt)
                     {
                         <RadzenColumn Size="12" SizeMD="6" SizeLG="4">
-                            <DetailLabel Value="Completed at (UTC)" />
+                            <RadzenText TextStyle="TextStyle.Caption" class="rz-mb-0" Style="color:var(--rz-text-secondary-color);">Completed at (UTC)</RadzenText>
                             <RadzenText TextStyle="TextStyle.Body2">@completedAt.ToString("dd MMM yyyy HH:mm:ss")</RadzenText>
                         </RadzenColumn>
                     }
@@ -166,10 +165,10 @@
                             else
                             {
                                 <div style="display:grid; grid-template-columns:minmax(8rem,14rem) 1fr; gap:0.35rem 1rem; align-items:start;">
-                                    @foreach (var (key, value) in fields)
+                                    @foreach (var pair in fields)
                                     {
-                                        <RadzenText TextStyle="TextStyle.Caption" class="rz-m-0" Style="color:var(--rz-text-secondary-color); word-break:break-word;">@key</RadzenText>
-                                        <RadzenText TextStyle="TextStyle.Body2" class="rz-m-0" Style="word-break:break-word; white-space:pre-wrap;">@value</RadzenText>
+                                        <RadzenText TextStyle="TextStyle.Caption" class="rz-m-0" Style="color:var(--rz-text-secondary-color); word-break:break-word;">@pair.Key</RadzenText>
+                                        <RadzenText TextStyle="TextStyle.Body2" class="rz-m-0" Style="word-break:break-word; white-space:pre-wrap;">@pair.Value</RadzenText>
                                     }
                                 </div>
                                 <RadzenButton Text="@(_showRaw.Contains(step.SequenceOrder) ? "Hide raw JSON" : "Show raw JSON")"
@@ -326,7 +325,6 @@
             var list = new List<(string, string)>();
             foreach (var prop in doc.RootElement.EnumerateObject())
             {
-                // Skip noisy/internal transport fields if present
                 if (prop.Name.Equals("tenantId", StringComparison.OrdinalIgnoreCase)
                     || prop.Name.Equals("tenantSlug", StringComparison.OrdinalIgnoreCase)
                     || prop.Name.Equals("bearerToken", StringComparison.OrdinalIgnoreCase))
@@ -345,7 +343,6 @@
     private static string ToLabel(string name)
     {
         if (string.IsNullOrEmpty(name)) return name;
-        // businessUnitId -> Business unit id
         var chars = new List<char> { char.ToUpperInvariant(name[0]) };
         for (var i = 1; i < name.Length; i++)
         {
@@ -356,9 +353,7 @@
                 chars.Add(char.ToLowerInvariant(c));
             }
             else if (c == '_')
-            {
                 chars.Add(' ');
-            }
             else chars.Add(c);
         }
         return new string(chars.ToArray());
@@ -384,19 +379,5 @@
             return JsonSerializer.Serialize(doc.RootElement, new JsonSerializerOptions { WriteIndented = true });
         }
         catch { return json; }
-    }
-
-    private sealed class DetailLabel : ComponentBase
-    {
-        [Parameter] public string Value { get; set; } = "";
-        protected override void BuildRenderTree(Microsoft.AspNetCore.Components.Rendering.RenderTreeBuilder builder)
-        {
-            builder.OpenComponent<RadzenText>(0);
-            builder.AddAttribute(1, "TextStyle", TextStyle.Caption);
-            builder.AddAttribute(2, "class", "rz-mb-0");
-            builder.AddAttribute(3, "Style", "color:var(--rz-text-secondary-color);");
-            builder.AddAttribute(4, "ChildContent", (RenderFragment)(b => b.AddContent(5, Value)));
-            builder.CloseComponent();
-        }
     }
 }
