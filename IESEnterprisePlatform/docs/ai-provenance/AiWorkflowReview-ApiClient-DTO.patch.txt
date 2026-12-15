@@ -1,0 +1,13 @@
+In ApiClient.cs, replace AiWorkflowRunDto with:
+
+public sealed record AiWorkflowRunDto(
+    Guid RunId, string Goal, string Status, Guid RequestedByUserId, DateTimeOffset CreatedAt,
+    IReadOnlyList<string> DroppedStepWarnings, IReadOnlyList<AiWorkflowStepDto> Steps,
+    Guid BusinessUnitId = default,
+    Guid? ApprovedByUserId = null,
+    DateTimeOffset? ApprovedAt = null,
+    DateTimeOffset? CompletedAt = null,
+    string? RejectionReason = null,
+    string? FailureReason = null);
+
+JSON is case-insensitive so API extras deserialize into these optional fields.
