@@ -2826,7 +2826,13 @@ public sealed record SegmentMemberInput(Guid ContactId, string? Email, string? W
 public sealed record AiWorkflowStepDto(int SequenceOrder, string ToolName, string ArgsJson, string Rationale, string Status);
 public sealed record AiWorkflowRunDto(
     Guid RunId, string Goal, string Status, Guid RequestedByUserId, DateTimeOffset CreatedAt,
-    IReadOnlyList<string> DroppedStepWarnings, IReadOnlyList<AiWorkflowStepDto> Steps);
+    IReadOnlyList<string> DroppedStepWarnings, IReadOnlyList<AiWorkflowStepDto> Steps,
+    Guid BusinessUnitId = default,
+    Guid? ApprovedByUserId = null,
+    DateTimeOffset? ApprovedAt = null,
+    DateTimeOffset? CompletedAt = null,
+    string? RejectionReason = null,
+    string? FailureReason = null);
 
 public sealed record CreateAiWorkflowDraftRequest(
     Guid TenantId, string TenantSlug, Guid BusinessUnitId, Guid RequestedByUserId,
