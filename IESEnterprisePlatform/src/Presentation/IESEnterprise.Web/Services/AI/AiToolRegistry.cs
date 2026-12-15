@@ -95,6 +95,74 @@ public sealed class AiToolRegistry(
         static bool OptBool(JsonElement e, string name) =>
             e.TryGetProperty(name, out var v) && v.GetBoolean();
 
+        async Task<string> AccountLabelAsync(Guid? id, CancellationToken ct)
+        {
+            if (id is null) return "(none)";
+            try
+            {
+                var acc = await _api.GetAccountDetailAsync(tokenAccessor.Token ?? "", Slug(), Tenant(), id.Value, ct);
+                return string.IsNullOrWhiteSpace(acc?.Name) ? id.Value.ToString() : acc!.Name;
+            }
+            catch { return id.Value.ToString(); }
+        }
+        async Task<string> ContactLabelAsync(Guid? id, CancellationToken ct)
+        {
+            if (id is null) return "(none)";
+            try
+            {
+                var list = await _api.ListContactsForPickerAsync(tokenAccessor.Token ?? "", Slug(), Tenant(), Bu(), ct) ?? [];
+                var match = list.FirstOrDefault(c => c.ContactId == id.Value);
+                return string.IsNullOrWhiteSpace(match?.FullName) ? id.Value.ToString() : match!.FullName;
+            }
+            catch { return id.Value.ToString(); }
+        }
+        async Task<IESEnterprise.McpServer.Services.OpportunitySummaryDto?> FindOpportunityAsync(Guid opportunityId, CancellationToken ct)
+        {
+            try
+            {
+                var list = await _api.ListOpportunitiesAsync(tokenAccessor.Token ?? "", Slug(), Tenant(), Bu(), ct);
+                return list?.FirstOrDefault(o => o.OpportunityId == opportunityId);
+            }
+            catch { return null; }
+        }
+        async Task<string> OpportunityLabelAsync(Guid? id, CancellationToken ct)
+        {
+            if (id is null) return "(none)";
+            var o = await FindOpportunityAsync(id.Value, ct);
+            return string.IsNullOrWhiteSpace(o?.Title) ? id.Value.ToString() : o!.Title!;
+        }
+        async Task<string> ProductLabelAsync(Guid? id, CancellationToken ct)
+        {
+            if (id is null) return "(none)";
+            try
+            {
+                var p = await _api.GetProductDetailAsync(tokenAccessor.Token ?? "", Slug(), Tenant(), id.Value, ct);
+                return p is null || string.IsNullOrWhiteSpace(p.Name) ? id.Value.ToString() : p.Name;
+            }
+            catch { return id.Value.ToString(); }
+        }
+        async Task<string> QuoteLabelAsync(Guid? id, CancellationToken ct)
+        {
+            if (id is null) return "(none)";
+            try
+            {
+                var q = await _api.GetQuoteDetailAsync(tokenAccessor.Token ?? "", Slug(), Tenant(), id.Value, ct);
+                return q is null || string.IsNullOrWhiteSpace(q.QuoteNumber) ? id.Value.ToString() : q.QuoteNumber;
+            }
+            catch { return id.Value.ToString(); }
+        }
+        async Task<string> PriceBookLabelAsync(Guid? id, CancellationToken ct)
+        {
+            if (id is null) return "(none)";
+            try
+            {
+                var books = await _api.ListPriceBooksAsync(tokenAccessor.Token ?? "", Slug(), Tenant(), Bu(), ct) ?? [];
+                var match = books.FirstOrDefault(b => b.PriceBookId == id.Value);
+                return match is null || string.IsNullOrWhiteSpace(match.Name) ? id.Value.ToString() : match.Name;
+            }
+            catch { return id.Value.ToString(); }
+        }
+
         static string SummarizeHtml(string html)
         {
             // Remove HTML tags and decode entities, then truncate to reasonable preview length
@@ -387,18 +455,31 @@ public sealed class AiToolRegistry(
         {
             var opportunityId = a.GetProperty("opportunityId").GetGuid();
             var newStage = a.GetProperty("newStage").GetString()!;
-            // Optional: load current stage for a richer diff if you have a get-opportunity API on _api.
-            var groups = new List<AiEntityDiffGroup>
+            var current = await FindOpportunityAsync(opportunityId, ct);
+            var diffs = new List<AiFieldDiff>
             {
-                                    new("Opportunity", opportunityId, IsNewEntity: false,
-                                    [
-                                        new AiFieldDiff("Stage", "(current)", newStage),
-                                    ])
+                new("Title", null, current?.Title ?? "(not loaded)"),
+                new("Stage", current?.Status ?? "(current)", newStage),
+                new("Account", null, await AccountLabelAsync(current?.AccountId, ct)),
+                new("Contact", null, await ContactLabelAsync(current?.ContactId, ct)),
+                new("Estimated value", null,
+                    current?.EstimatedValue is decimal val
+                        ? $"{current!.Currency ?? "AED"} {val:N0}" : "(not set)"),
+                new("Expected close date", null,
+                    current?.ExpectedCloseDate is DateTimeOffset ecd
+                        ? ecd.ToString("dd MMM yyyy") : "(not set)"),
             };
+            if (current?.CreatedAt is DateTimeOffset created)
+                diffs.Add(new AiFieldDiff("Created", null, created.ToString("dd MMM yyyy")));
+            var title = current?.Title;
+            var fromStage = current?.Status ?? "current stage";
+            var rationale = string.IsNullOrWhiteSpace(title)
+                ? $"Advance opportunity to stage '{newStage}'. Stage-gate document requirements still apply."
+                : $"Advance '{title}' from {fromStage} → {newStage}. Stage-gate document requirements still apply.";
             return new AiPendingAction(
                 "crm_advance_opportunity_stage",
-                groups,
-                $"Advance opportunity to stage '{newStage}'. Stage-gate document requirements still apply.");
+                [new AiEntityDiffGroup("Opportunity", opportunityId, IsNewEntity: false, diffs)],
+                rationale);
         });
 
         Register("crm_upload_opportunity_attachment",
@@ -427,7 +508,9 @@ public sealed class AiToolRegistry(
                 {
                     new("Opportunity", opportunityId, IsNewEntity: false,
                     [
+                        new AiFieldDiff("Opportunity", null, await OpportunityLabelAsync(opportunityId, ct)),
                         new AiFieldDiff("Stage tag", null, stage),
+                        new AiFieldDiff("Description", null, OptStr(a, "description") ?? "(none)"),
                         new AiFieldDiff("Staged upload", null, uploadId.ToString()),
                     ])
                 };
@@ -495,15 +578,16 @@ public sealed class AiToolRegistry(
                 opportunityId: OptGuid(a, "opportunityId"), notes: OptStr(a, "notes"), accountId: OptGuid(a, "accountId"),
                 contactId: OptGuid(a, "contactId"), salesRepUserId: OptGuid(a, "salesRepUserId"),
                 priceBookId: OptGuid(a, "priceBookId"), ct: ct),
-            buildPendingAction: (a, ct) => Task.FromResult(new AiPendingAction(
+            buildPendingAction: async (a, ct) => new AiPendingAction(
                 "sales_create_quote",
-                [new("Quote", null, IsNewEntity: true,
+                [new AiEntityDiffGroup("Quote", null, IsNewEntity: true,
                 [
                     new AiFieldDiff("Valid until", null, a.GetProperty("validUntil").GetString()),
-                    new AiFieldDiff("Price book", null, OptGuid(a, "priceBookId")?.ToString() ?? "(none yet)"),
-                    new AiFieldDiff("Notes", null, OptStr(a, "notes")),
+                    new AiFieldDiff("Price book", null, await PriceBookLabelAsync(OptGuid(a, "priceBookId"), ct)),
+                    new AiFieldDiff("Opportunity", null, await OpportunityLabelAsync(OptGuid(a, "opportunityId"), ct)),
+                    new AiFieldDiff("Notes", null, OptStr(a, "notes") ?? "(none)"),
                 ])],
-                "Create a new DRAFT quote. It will not be issued or approved by this action.")));
+                "Create a new DRAFT quote. It will not be issued or approved by this action."));
 
         Register("sales_add_quote_line",
             "Adds a catalogue-priced line to an existing Quote. productId AND priceBookId are REQUIRED: the price " +
@@ -520,21 +604,20 @@ public sealed class AiToolRegistry(
                     priceBookId: a.GetProperty("priceBookId").GetGuid(), productId: a.GetProperty("productId").GetGuid(), ct: ct);
                 return null;
             },
-            buildPendingAction: (a, ct) =>
+            buildPendingAction: async (a, ct) =>
             {
                 var quoteId = a.GetProperty("quoteId").GetGuid();
-                // The unit price the model supplies is NOT shown as the price: the server prices catalogue lines
-                // from the Price Book and ignores it, so displaying it would mislead the approver.
-                return Task.FromResult(new AiPendingAction(
+                return new AiPendingAction(
                     "sales_add_quote_line",
-                    [new("Quote line", quoteId, IsNewEntity: true,
+                    [new AiEntityDiffGroup("Quote line", quoteId, IsNewEntity: true,
                     [
-                        new AiFieldDiff("Product", null, a.GetProperty("productId").GetGuid().ToString()),
+                        new AiFieldDiff("Quote", null, await QuoteLabelAsync(quoteId, ct)),
+                        new AiFieldDiff("Product", null, await ProductLabelAsync(a.GetProperty("productId").GetGuid(), ct)),
                         new AiFieldDiff("Quantity", null, a.GetProperty("quantity").GetInt32().ToString()),
-                        new AiFieldDiff("Price book", null, a.GetProperty("priceBookId").GetGuid().ToString()),
+                        new AiFieldDiff("Price book", null, await PriceBookLabelAsync(a.GetProperty("priceBookId").GetGuid(), ct)),
                         new AiFieldDiff("Unit price", null, "Calculated server-side from the Price Book"),
                     ])],
-                    "Add a catalogue-priced line to this quote. Discount-approval rules still apply."));
+                    "Add a catalogue-priced line to this quote. Discount-approval rules still apply.");
             });
         Register("sales_set_quote_price_book",
     "Sets or changes an existing Quote's Price Book. Do this BEFORE adding lines if you want them " +
@@ -549,13 +632,19 @@ public sealed class AiToolRegistry(
             quoteId: a.GetProperty("quoteId").GetGuid(), priceBookId: a.GetProperty("priceBookId").GetGuid(), ct: ct);
         return null;
     },
-    buildPendingAction: (a, ct) => Task.FromResult(new AiPendingAction(
-        "sales_set_quote_price_book",
-        [new("Quote", a.GetProperty("quoteId").GetGuid(), IsNewEntity: false,
-        [
-            new AiFieldDiff("Price book", "(current)", a.GetProperty("priceBookId").GetGuid().ToString()),
-        ])],
-        "Change the price book on this quote. Only allowed before any lines exist.")));
+    buildPendingAction: async (a, ct) =>
+    {
+        var quoteId = a.GetProperty("quoteId").GetGuid();
+        var priceBookId = a.GetProperty("priceBookId").GetGuid();
+        return new AiPendingAction(
+            "sales_set_quote_price_book",
+            [new AiEntityDiffGroup("Quote", quoteId, IsNewEntity: false,
+            [
+                new AiFieldDiff("Quote", null, await QuoteLabelAsync(quoteId, ct)),
+                new AiFieldDiff("Price book", "(current)", await PriceBookLabelAsync(priceBookId, ct)),
+            ])],
+            "Change the price book on this quote. Only allowed before any lines exist.");
+    });
 
         Register("campaign_list_email_templates",
             "Lists email templates for the current tenant/business unit, including archived ones — check IsArchived on each result.",
@@ -617,11 +706,18 @@ public sealed class AiToolRegistry(
                                 quoteId: a.GetProperty("quoteId").GetGuid(), ct: ct);
                             return null;
                         },
-            buildPendingAction: (a, ct) => Task.FromResult(new AiPendingAction(
-                "sales_issue_quote",
-                [new AiEntityDiffGroup("Quote", a.GetProperty("quoteId").GetGuid(), IsNewEntity: false,
-                    [new AiFieldDiff("Status", "Draft", "Issued")])],
-                "Issues the quote. Does not approve discounts.")));
+            buildPendingAction: async (a, ct) =>
+            {
+                var quoteId = a.GetProperty("quoteId").GetGuid();
+                return new AiPendingAction(
+                    "sales_issue_quote",
+                    [new AiEntityDiffGroup("Quote", quoteId, IsNewEntity: false,
+                    [
+                        new AiFieldDiff("Quote", null, await QuoteLabelAsync(quoteId, ct)),
+                        new AiFieldDiff("Status", "Draft", "Issued"),
+                    ])],
+                    "Issues the quote. Does not approve discounts.");
+            });
 
         Register("sales_add_bundle_to_quote",
             "Adds a product bundle (and components) to a quote using Price Book pricing. Does NOT approve the quote.",
@@ -639,14 +735,21 @@ public sealed class AiToolRegistry(
                                 groupName: OptStr(a, "groupName"), ct: ct);
                             return null;
                         },
-            buildPendingAction: (a, ct) => Task.FromResult(new AiPendingAction(
-                "sales_add_bundle_to_quote",
-                [new AiEntityDiffGroup("Quote", a.GetProperty("quoteId").GetGuid(), IsNewEntity: false,
-                [
-                    new AiFieldDiff("BundleId", null, a.GetProperty("productBundleId").GetString()),
-                    new AiFieldDiff("Qty", null, a.GetProperty("quantity").GetInt32().ToString()),
-                ])],
-                "Adds a priced bundle to the quote.")));
+            buildPendingAction: async (a, ct) =>
+            {
+                var quoteId = a.GetProperty("quoteId").GetGuid();
+                return new AiPendingAction(
+                    "sales_add_bundle_to_quote",
+                    [new AiEntityDiffGroup("Quote", quoteId, IsNewEntity: false,
+                    [
+                        new AiFieldDiff("Quote", null, await QuoteLabelAsync(quoteId, ct)),
+                        new AiFieldDiff("Bundle product", null, await ProductLabelAsync(a.GetProperty("productBundleId").GetGuid(), ct)),
+                        new AiFieldDiff("Price book", null, await PriceBookLabelAsync(a.GetProperty("priceBookId").GetGuid(), ct)),
+                        new AiFieldDiff("Quantity", null, a.GetProperty("quantity").GetInt32().ToString()),
+                        new AiFieldDiff("Group name", null, OptStr(a, "groupName") ?? "(default)"),
+                    ])],
+                    "Adds a priced bundle to the quote.");
+            });
 
 
         Register("campaign_archive_email_template",
