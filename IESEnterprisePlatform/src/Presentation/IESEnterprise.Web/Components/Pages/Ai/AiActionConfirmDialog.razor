@@ -1,52 +1,64 @@
-﻿@using System.Text.Json
+@using System.Text.Json
 @using IESEnterprise.Platform.AiFramework.Services.Ai
 @using IESEnterprise.Web.Services.Ai
 @inject Radzen.DialogService DialogService
 
 <div class="ai-confirm-dialog">
     <RadzenStack Gap="1rem">
-        <RadzenText TextStyle="TextStyle.Body1">
-            @FriendlyToolName(Action.ToolName)
-        </RadzenText>
+        <RadzenStack Gap="0.25rem">
+            <RadzenText TextStyle="TextStyle.H6" class="rz-m-0">@FriendlyToolName(Action.ToolName)</RadzenText>
+            <RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-text-secondary-color); font-family:monospace;">
+                @Action.ToolName
+            </RadzenText>
+        </RadzenStack>
 
         @if (!string.IsNullOrWhiteSpace(Action.Rationale))
         {
-            <RadzenText TextStyle="TextStyle.Caption" class="ai-confirm-rationale">
+            <RadzenAlert AlertStyle="AlertStyle.Info" Shade="Shade.Lighter" ShowIcon="false" class="rz-mb-0">
                 @Action.Rationale
+            </RadzenAlert>
+        }
+
+        @if (Action.EntityGroups.Count == 0)
+        {
+            <RadzenText TextStyle="TextStyle.Body2" Style="color:var(--rz-text-secondary-color);">
+                No field preview is available for this action.
             </RadzenText>
         }
 
         @foreach (var group in Action.EntityGroups)
         {
             <RadzenCard Variant="Variant.Outlined" class="ai-confirm-group">
-                <div class="ai-confirm-group-header">
+                <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem" class="ai-confirm-group-header">
                     <strong>@group.EntityType</strong>
                     @if (group.IsNewEntity)
                     {
-                        <span class="ai-confirm-new-badge">New</span>
+                        <RadzenBadge Text="New" BadgeStyle="BadgeStyle.Success" />
                     }
-                </div>
-                <RadzenStack Gap="0.4rem" class="rz-mt-2">
-                    @foreach (var diff in group.Diffs)
+                    else if (group.EntityId is Guid eid)
                     {
-                        <div class="ai-confirm-diff-row">
-                            <span class="ai-confirm-diff-label">@diff.FieldLabel</span>
-                            <span class="ai-confirm-diff-values">
-                                @if (diff.CurrentValue is not null)
-                                {
-                                    <span class="ai-confirm-diff-old">@diff.CurrentValue</span>
-                                    <span class="ai-confirm-diff-arrow">→</span>
-                                }
-                                <span class="ai-confirm-diff-new">@(diff.ProposedValue ?? "(none)")</span>
-                            </span>
-                        </div>
+                        <RadzenText TextStyle="TextStyle.Caption" Style="font-family:monospace; color:var(--rz-text-secondary-color);">@eid</RadzenText>
                     }
                 </RadzenStack>
+                <div style="display:grid; grid-template-columns:minmax(7rem,11rem) 1fr; gap:0.4rem 0.75rem; margin-top:0.6rem; align-items:start;">
+                    @foreach (var diff in group.Diffs)
+                    {
+                        <RadzenText TextStyle="TextStyle.Caption" class="rz-m-0" Style="color:var(--rz-text-secondary-color);">@diff.FieldLabel</RadzenText>
+                        <RadzenText TextStyle="TextStyle.Body2" class="rz-m-0" Style="word-break:break-word;">
+                            @if (diff.CurrentValue is not null)
+                            {
+                                <span style="text-decoration:line-through; opacity:0.75; margin-right:0.35rem;">@diff.CurrentValue</span>
+                                <span style="margin-right:0.35rem;">→</span>
+                            }
+                            <strong>@(diff.ProposedValue ?? "(none)")</strong>
+                        </RadzenText>
+                    }
+                </div>
             </RadzenCard>
         }
 
         <RadzenText TextStyle="TextStyle.Caption">
-            This is a real change to your data. Review the values above before approving.
+            This is a real change to your data. Review every field above before approving.
         </RadzenText>
 
         <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
@@ -68,6 +80,6 @@
         "crm_upload_opportunity_attachment" => "Upload Document to Opportunity",
         "sales_create_quote" => "Create a new Quote",
         "sales_add_quote_line" => "Add Line to Quote",
-        _ => toolName
+        _ => toolName.Replace('_', ' ')
     };
 }
