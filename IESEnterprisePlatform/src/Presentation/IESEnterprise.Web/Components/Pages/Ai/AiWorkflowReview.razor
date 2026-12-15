@@ -1,5 +1,6 @@
-﻿@page "/ai/workflows/{RunId:guid}/review"
+@page "/ai/workflows/{RunId:guid}/review"
 @attribute [Authorize]
+@using System.Text.Json
 @using IESEnterprise.Web.Services
 @inject IESEnterprise.Web.Services.ApiClient Api
 @inject IESEnterprise.Web.Auth.ICurrentUserContext UserContext
@@ -10,13 +11,19 @@
 
 <PageTitle>Review AI Workflow — IES Enterprise</PageTitle>
 
-<RadzenStack Gap="1.5rem">
+<RadzenStack Gap="1.25rem">
+
+    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.75rem">
+        <RadzenButton Text="Back to workflows" Icon="arrow_back" ButtonStyle="ButtonStyle.Light"
+                      Click="@(() => Nav.NavigateTo("/ai/workflows"))" />
+        <RadzenText TextStyle="TextStyle.H4" class="rz-m-0">Review AI workflow</RadzenText>
+    </RadzenStack>
 
     @if (_loading)
     {
         <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" AlignItems="AlignItems.Center">
             <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate" Size="ProgressBarCircularSize.Small" />
-            <RadzenText>Loading draft...</RadzenText>
+            <RadzenText>Loading draft…</RadzenText>
         </RadzenStack>
     }
     else if (_run is null)
@@ -25,12 +32,84 @@
     }
     else
     {
-        <RadzenCard>
-            <RadzenStack Gap="0.5rem">
-                <RadzenText TextStyle="TextStyle.H5">@_run.Goal</RadzenText>
-                <RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-text-secondary-color);">
-                    Requested @_run.CreatedAt.ToString("dd MMM yyyy HH:mm") UTC — Status: @_run.Status
-                </RadzenText>
+        @* ── Run summary ───────────────────────────────────────────────────── *@
+        <RadzenCard Variant="Variant.Outlined">
+            <RadzenStack Gap="1rem">
+                <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween" Wrap="FlexWrap.Wrap" Gap="0.75rem">
+                    <RadzenStack Gap="0.35rem" Style="min-width:12rem; flex:1;">
+                        <RadzenText TextStyle="TextStyle.Caption" class="rz-mb-0" Style="color:var(--rz-text-secondary-color);">Goal</RadzenText>
+                        <RadzenText TextStyle="TextStyle.H5" class="rz-m-0">@_run.Goal</RadzenText>
+                    </RadzenStack>
+                    <RadzenBadge Text="@_run.Status" BadgeStyle="@RunBadge(_run.Status)" Style="font-size:0.9rem;" />
+                </RadzenStack>
+
+                <RadzenRow Gap="1rem">
+                    <RadzenColumn Size="12" SizeMD="6" SizeLG="4">
+                        <DetailLabel Value="Run ID" />
+                        <RadzenText TextStyle="TextStyle.Body2" Style="font-family:monospace; word-break:break-all;">@_run.RunId</RadzenText>
+                    </RadzenColumn>
+                    <RadzenColumn Size="12" SizeMD="6" SizeLG="4">
+                        <DetailLabel Value="Business unit" />
+                        <RadzenText TextStyle="TextStyle.Body2" Style="font-family:monospace; word-break:break-all;">
+                            @(_run.BusinessUnitId == Guid.Empty ? "—" : _run.BusinessUnitId.ToString())
+                        </RadzenText>
+                    </RadzenColumn>
+                    <RadzenColumn Size="12" SizeMD="6" SizeLG="4">
+                        <DetailLabel Value="Requested by (user id)" />
+                        <RadzenText TextStyle="TextStyle.Body2" Style="font-family:monospace; word-break:break-all;">@_run.RequestedByUserId</RadzenText>
+                    </RadzenColumn>
+                    <RadzenColumn Size="12" SizeMD="6" SizeLG="4">
+                        <DetailLabel Value="Created (UTC)" />
+                        <RadzenText TextStyle="TextStyle.Body2">@_run.CreatedAt.ToString("dd MMM yyyy HH:mm:ss")</RadzenText>
+                    </RadzenColumn>
+                    <RadzenColumn Size="12" SizeMD="6" SizeLG="4">
+                        <DetailLabel Value="Steps" />
+                        <RadzenText TextStyle="TextStyle.Body2">@_run.Steps.Count proposed tool call(s)</RadzenText>
+                    </RadzenColumn>
+                    @if (_run.ApprovedByUserId is Guid approver)
+                    {
+                        <RadzenColumn Size="12" SizeMD="6" SizeLG="4">
+                            <DetailLabel Value="Approved by" />
+                            <RadzenText TextStyle="TextStyle.Body2" Style="font-family:monospace; word-break:break-all;">@approver</RadzenText>
+                        </RadzenColumn>
+                    }
+                    @if (_run.ApprovedAt is DateTimeOffset approvedAt)
+                    {
+                        <RadzenColumn Size="12" SizeMD="6" SizeLG="4">
+                            <DetailLabel Value="Approved at (UTC)" />
+                            <RadzenText TextStyle="TextStyle.Body2">@approvedAt.ToString("dd MMM yyyy HH:mm:ss")</RadzenText>
+                        </RadzenColumn>
+                    }
+                    @if (_run.CompletedAt is DateTimeOffset completedAt)
+                    {
+                        <RadzenColumn Size="12" SizeMD="6" SizeLG="4">
+                            <DetailLabel Value="Completed at (UTC)" />
+                            <RadzenText TextStyle="TextStyle.Body2">@completedAt.ToString("dd MMM yyyy HH:mm:ss")</RadzenText>
+                        </RadzenColumn>
+                    }
+                </RadzenRow>
+
+                @if (!string.IsNullOrWhiteSpace(_run.RejectionReason))
+                {
+                    <RadzenAlert AlertStyle="AlertStyle.Warning" ShowIcon="true" Title="Rejection reason">
+                        @_run.RejectionReason
+                    </RadzenAlert>
+                }
+                @if (!string.IsNullOrWhiteSpace(_run.FailureReason))
+                {
+                    <RadzenAlert AlertStyle="AlertStyle.Danger" ShowIcon="true" Title="Failure reason">
+                        @_run.FailureReason
+                    </RadzenAlert>
+                }
+
+                @if (_run.Status == "Draft")
+                {
+                    <RadzenAlert AlertStyle="AlertStyle.Info" ShowIcon="true" Title="What happens on approve">
+                        All @(_run.Steps.Count) step(s) below will execute in order using the requester’s permissions.
+                        The person who requested this run cannot approve it (separation of duties).
+                        Reject is terminal — the run cannot be re-approved.
+                    </RadzenAlert>
+                }
             </RadzenStack>
         </RadzenCard>
 
@@ -52,31 +131,69 @@
         }
         else
         {
+            <RadzenText TextStyle="TextStyle.Subtitle1">Proposed steps</RadzenText>
+
             @foreach (var step in _run.Steps.OrderBy(s => s.SequenceOrder))
             {
-                <RadzenCard>
-                    <RadzenStack Gap="0.5rem">
-                        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
-                            <RadzenBadge Text="@step.SequenceOrder.ToString()" BadgeStyle="BadgeStyle.Light" />
-                            <RadzenText TextStyle="TextStyle.Subtitle2">@step.ToolName</RadzenText>
+                var fields = ParseArgs(step.ArgsJson);
+                <RadzenCard Variant="Variant.Outlined">
+                    <RadzenStack Gap="0.75rem">
+                        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem" Wrap="FlexWrap.Wrap">
+                            <RadzenBadge Text="@($"#{step.SequenceOrder}")" BadgeStyle="BadgeStyle.Light" />
+                            <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-m-0">@FriendlyToolName(step.ToolName)</RadzenText>
                             <RadzenBadge Text="@step.Status" BadgeStyle="@StepBadge(step.Status)" />
+                            <RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-text-secondary-color); font-family:monospace;">@step.ToolName</RadzenText>
                         </RadzenStack>
-                        <RadzenText TextStyle="TextStyle.Body2">@step.Rationale</RadzenText>
-                        @* Fallback args-summary — W3's diff/preview component not yet built; revisit *@
-                        <RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-text-secondary-color); font-family:monospace;">
-                            @step.ArgsJson
-                        </RadzenText>
+
+                        @if (!string.IsNullOrWhiteSpace(step.Rationale))
+                        {
+                            <RadzenStack Gap="0.15rem">
+                                <RadzenText TextStyle="TextStyle.Caption" class="rz-mb-0" Style="color:var(--rz-text-secondary-color);">Why this step</RadzenText>
+                                <RadzenText TextStyle="TextStyle.Body1">@step.Rationale</RadzenText>
+                            </RadzenStack>
+                        }
+
+                        <RadzenStack Gap="0.35rem">
+                            <RadzenText TextStyle="TextStyle.Caption" class="rz-mb-0" Style="color:var(--rz-text-secondary-color);">Arguments (fields the tool will write or query)</RadzenText>
+                            @if (fields.Count == 0)
+                            {
+                                <RadzenText TextStyle="TextStyle.Body2" Style="color:var(--rz-text-secondary-color);">No structured arguments (empty or non-JSON payload).</RadzenText>
+                                @if (!string.IsNullOrWhiteSpace(step.ArgsJson))
+                                {
+                                    <pre style="margin:0; padding:0.75rem; background:var(--rz-base-100); border-radius:6px; overflow:auto; font-size:0.8rem;">@step.ArgsJson</pre>
+                                }
+                            }
+                            else
+                            {
+                                <div style="display:grid; grid-template-columns:minmax(8rem,14rem) 1fr; gap:0.35rem 1rem; align-items:start;">
+                                    @foreach (var (key, value) in fields)
+                                    {
+                                        <RadzenText TextStyle="TextStyle.Caption" class="rz-m-0" Style="color:var(--rz-text-secondary-color); word-break:break-word;">@key</RadzenText>
+                                        <RadzenText TextStyle="TextStyle.Body2" class="rz-m-0" Style="word-break:break-word; white-space:pre-wrap;">@value</RadzenText>
+                                    }
+                                </div>
+                                <RadzenButton Text="@(_showRaw.Contains(step.SequenceOrder) ? "Hide raw JSON" : "Show raw JSON")"
+                                              ButtonStyle="ButtonStyle.Light" Size="ButtonSize.ExtraSmall"
+                                              Click="@(() => ToggleRaw(step.SequenceOrder))" />
+                                @if (_showRaw.Contains(step.SequenceOrder))
+                                {
+                                    <pre style="margin:0; padding:0.75rem; background:var(--rz-base-100); border-radius:6px; overflow:auto; font-size:0.8rem;">@PrettyJson(step.ArgsJson)</pre>
+                                }
+                            }
+                        </RadzenStack>
                     </RadzenStack>
                 </RadzenCard>
             }
 
             @if (_run.Status == "Draft")
             {
-                <RadzenStack Orientation="Orientation.Horizontal" Gap="0.75rem">
-                    <RadzenButton Text="Approve All" Icon="check_circle" ButtonStyle="ButtonStyle.Success"
+                <RadzenStack Orientation="Orientation.Horizontal" Gap="0.75rem" Wrap="FlexWrap.Wrap">
+                    <RadzenButton Text="Approve all steps" Icon="check_circle" ButtonStyle="ButtonStyle.Success"
                                   IsBusy="_busy" Click="ConfirmApproveAsync" />
-                    <RadzenButton Text="Reject" Icon="cancel" ButtonStyle="ButtonStyle.Danger"
+                    <RadzenButton Text="Reject workflow" Icon="cancel" ButtonStyle="ButtonStyle.Danger"
                                   IsBusy="_busy" Click="RejectAsync" />
+                    <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
+                                  Disabled="_busy" Click="@(() => Nav.NavigateTo("/ai/workflows"))" />
                 </RadzenStack>
             }
         }
@@ -90,12 +207,10 @@
     private AiWorkflowRunDto? _run;
     private bool _loading;
     private bool _busy;
+    private readonly HashSet<int> _showRaw = new();
 
     protected override async Task OnInitializedAsync()
     {
-        // Matches MainLayout's own SSR-prerender guard — calling
-        // InitialiseAsync() during static prerender caches an unauthenticated
-        // principal, poisoning TenantId/UserId for the whole circuit lifetime.
         if (!RendererInfo.IsInteractive) return;
 
         if (UserContext is IESEnterprise.Web.Auth.BlazorCurrentUserContext ctx)
@@ -120,9 +235,10 @@
 
     private async Task ConfirmApproveAsync()
     {
+        var stepCount = _run?.Steps.Count ?? 0;
         var ok = await Dialog.Confirm(
-            "Approve this workflow? Approved steps will begin executing shortly.",
-            "Approve Workflow",
+            $"Approve this workflow? All {stepCount} step(s) will begin executing shortly. You must not be the same person who requested the run.",
+            "Approve workflow",
             new ConfirmOptions { OkButtonText = "Approve", CancelButtonText = "Cancel" });
         if (ok != true) return;
 
@@ -141,9 +257,7 @@
 
     private async Task RejectAsync()
     {
-        // Reuses RejectionReasonDialog — same component already used for
-        // this exact purpose elsewhere in the app (rule reuse, not invention).
-        var reason = await Dialog.OpenAsync<RejectionReasonDialog>("Reject Workflow",
+        var reason = await Dialog.OpenAsync<RejectionReasonDialog>("Reject workflow",
             new Dictionary<string, object?> { { "Message", "This is terminal — the run cannot be re-approved." } });
 
         if (reason is not string r || string.IsNullOrWhiteSpace(r)) return;
@@ -160,11 +274,129 @@
         finally { _busy = false; }
     }
 
+    private void ToggleRaw(int sequenceOrder)
+    {
+        if (!_showRaw.Add(sequenceOrder))
+            _showRaw.Remove(sequenceOrder);
+    }
+
     private static BadgeStyle StepBadge(string status) => status switch
     {
         "Succeeded" => BadgeStyle.Success,
         "Failed" => BadgeStyle.Danger,
         "Skipped" => BadgeStyle.Light,
-        _ => BadgeStyle.Info, // Pending
+        _ => BadgeStyle.Info,
     };
+
+    private static BadgeStyle RunBadge(string status) => status switch
+    {
+        "Draft" => BadgeStyle.Info,
+        "Approved" or "Executing" => BadgeStyle.Primary,
+        "Completed" => BadgeStyle.Success,
+        "Failed" => BadgeStyle.Danger,
+        "Rejected" => BadgeStyle.Warning,
+        _ => BadgeStyle.Secondary,
+    };
+
+    private static string FriendlyToolName(string toolName) => toolName switch
+    {
+        "crm_create_lead" => "Create lead",
+        "crm_convert_lead" => "Convert lead",
+        "crm_qualify_lead" or "crm_set_lead_qualification" => "Qualify / update lead",
+        "crm_advance_opportunity_stage" => "Advance opportunity stage",
+        "sales_create_quote" => "Create quote",
+        "sales_add_quote_line" => "Add quote line",
+        "activity_create_task" => "Create task",
+        "activity_log_call" => "Log call",
+        "activity_log_meeting" => "Log meeting",
+        "activity_create_note" => "Create note",
+        _ => toolName.Replace('_', ' ')
+    };
+
+    private static IReadOnlyList<(string Key, string Value)> ParseArgs(string? argsJson)
+    {
+        if (string.IsNullOrWhiteSpace(argsJson)) return Array.Empty<(string, string)>();
+
+        try
+        {
+            using var doc = JsonDocument.Parse(argsJson);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+                return Array.Empty<(string, string)>();
+
+            var list = new List<(string, string)>();
+            foreach (var prop in doc.RootElement.EnumerateObject())
+            {
+                // Skip noisy/internal transport fields if present
+                if (prop.Name.Equals("tenantId", StringComparison.OrdinalIgnoreCase)
+                    || prop.Name.Equals("tenantSlug", StringComparison.OrdinalIgnoreCase)
+                    || prop.Name.Equals("bearerToken", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                list.Add((ToLabel(prop.Name), FormatJsonValue(prop.Value)));
+            }
+            return list;
+        }
+        catch
+        {
+            return Array.Empty<(string, string)>();
+        }
+    }
+
+    private static string ToLabel(string name)
+    {
+        if (string.IsNullOrEmpty(name)) return name;
+        // businessUnitId -> Business unit id
+        var chars = new List<char> { char.ToUpperInvariant(name[0]) };
+        for (var i = 1; i < name.Length; i++)
+        {
+            var c = name[i];
+            if (char.IsUpper(c))
+            {
+                chars.Add(' ');
+                chars.Add(char.ToLowerInvariant(c));
+            }
+            else if (c == '_')
+            {
+                chars.Add(' ');
+            }
+            else chars.Add(c);
+        }
+        return new string(chars.ToArray());
+    }
+
+    private static string FormatJsonValue(JsonElement el) => el.ValueKind switch
+    {
+        JsonValueKind.Null => "—",
+        JsonValueKind.String => el.GetString() ?? "",
+        JsonValueKind.True => "Yes",
+        JsonValueKind.False => "No",
+        JsonValueKind.Number => el.GetRawText(),
+        JsonValueKind.Array or JsonValueKind.Object => el.GetRawText(),
+        _ => el.GetRawText()
+    };
+
+    private static string PrettyJson(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return string.Empty;
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            return JsonSerializer.Serialize(doc.RootElement, new JsonSerializerOptions { WriteIndented = true });
+        }
+        catch { return json; }
+    }
+
+    private sealed class DetailLabel : ComponentBase
+    {
+        [Parameter] public string Value { get; set; } = "";
+        protected override void BuildRenderTree(Microsoft.AspNetCore.Components.Rendering.RenderTreeBuilder builder)
+        {
+            builder.OpenComponent<RadzenText>(0);
+            builder.AddAttribute(1, "TextStyle", TextStyle.Caption);
+            builder.AddAttribute(2, "class", "rz-mb-0");
+            builder.AddAttribute(3, "Style", "color:var(--rz-text-secondary-color);");
+            builder.AddAttribute(4, "ChildContent", (RenderFragment)(b => b.AddContent(5, Value)));
+            builder.CloseComponent();
+        }
+    }
 }
