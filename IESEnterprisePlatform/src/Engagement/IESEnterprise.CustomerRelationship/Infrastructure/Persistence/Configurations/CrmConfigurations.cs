@@ -51,6 +51,11 @@ internal sealed class AccountConfiguration : IEntityTypeConfiguration<Account>
             .HasMaxLength(100);
         builder.Property(a => a.BillingCountry)
             .HasMaxLength(100);
+
+        // ADR-022 / Rule 5.24 — nullable buyer TRN
+        builder.Property(a => a.TaxRegistrationNumber)
+            .HasMaxLength(50);
+
         builder.HasIndex(a => new { a.TenantId, a.BusinessUnitId }).HasDatabaseName("IX_Accounts_Tenant_BU");
         builder.HasIndex(a => a.Name).HasDatabaseName("IX_Accounts_Name");
 
@@ -159,43 +164,25 @@ internal sealed class LeadConfiguration : IEntityTypeConfiguration<Lead>
         builder.Property(l => l.QualifiedAt);
         builder.Property(l => l.DisqualifiedAt);
 
-        // ── Session 3: new contact/context columns (all nullable) ─────────────
-        builder.Property(l => l.FirstName)
-            .HasMaxLength(100);
-        builder.Property(l => l.LastName)
-            .HasMaxLength(100);
-        builder.Property(l => l.Email)
-            .HasMaxLength(256);
-        builder.Property(l => l.Phone)
-            .HasMaxLength(50);
-        builder.Property(l => l.Company)
-            .HasMaxLength(200);
-        builder.Property(l => l.JobTitle)
-            .HasMaxLength(150);
-        builder.Property(l => l.Country)
-            .HasMaxLength(100);
-        builder.Property(l => l.City)
-            .HasMaxLength(100);
-        builder.Property(l => l.EstimatedBudget)
-            .HasPrecision(18, 2);
+        builder.Property(l => l.FirstName).HasMaxLength(100);
+        builder.Property(l => l.LastName).HasMaxLength(100);
+        builder.Property(l => l.Email).HasMaxLength(256);
+        builder.Property(l => l.Phone).HasMaxLength(50);
+        builder.Property(l => l.Company).HasMaxLength(200);
+        builder.Property(l => l.JobTitle).HasMaxLength(150);
+        builder.Property(l => l.Country).HasMaxLength(100);
+        builder.Property(l => l.City).HasMaxLength(100);
+        builder.Property(l => l.EstimatedBudget).HasPrecision(18, 2);
         builder.Property(l => l.Priority)
             .HasConversion<string>()
             .HasMaxLength(20)
-            .IsRequired();    // non-nullable — always has a value (default: Medium)
+            .IsRequired();
 
-        // Session 6 — qualification-stage fields (all nullable)
         builder.Property(l => l.ReadinessScore);
         builder.Property(l => l.PurchaseLikelihood)
             .HasConversion<string>()
             .HasMaxLength(20);
 
-        // CampaignResponseId — real column for a Lead's campaign-response
-        // provenance, replacing the previous "ResponseId=..." string-embedded
-        // marker in Description. Indexed since CampaignResponseRecordedConsumer's
-        // idempotency check (FindByCampaignResponseIdAsync) hits this on every
-        // response recorded — this is exactly the "if lead volume grows very
-        // large, consider adding an indexed column" upgrade that was already
-        // flagged as future work when the string-match approach was built.
         builder.Property(l => l.CampaignResponseId);
         builder.HasIndex(l => l.CampaignResponseId).HasDatabaseName("IX_Leads_CampaignResponseId");
 
@@ -232,37 +219,22 @@ internal sealed class OpportunityConfiguration : IEntityTypeConfiguration<Opport
                 id => id == null ? Guid.Empty : id.Value,
                 v => v == Guid.Empty ? null : new ContactId(v))
             .HasColumnName("ContactId");
-        builder.Property(o => o.Title)
-            .HasMaxLength(500)
-            .IsRequired();
-        builder.Property(o => o.Description)
-            .HasMaxLength(2000)
-            .IsRequired();
-        builder.Property(o => o.Status)
-            .HasConversion<string>()
-            .HasMaxLength(20)
-            .IsRequired();
-        builder.Property(o => o.CloseReason)
-            .HasConversion<string>()
-            .HasMaxLength(50);
-        builder.Property(o => o.CloseNotes)
-            .HasMaxLength(1000);
+        builder.Property(o => o.Title).HasMaxLength(500).IsRequired();
+        builder.Property(o => o.Description).HasMaxLength(2000).IsRequired();
+        builder.Property(o => o.Status).HasConversion<string>().HasMaxLength(20).IsRequired();
+        builder.Property(o => o.CloseReason).HasConversion<string>().HasMaxLength(50);
+        builder.Property(o => o.CloseNotes).HasMaxLength(1000);
         builder.Property(o => o.ClosedByUserId)
             .HasConversion(
                 id => id == null ? Guid.Empty : id.Value,
                 v => v == Guid.Empty ? null : new Guid?(v))
             .HasColumnName("ClosedByUserId");
-        builder.Property(o => o.CreatedAt)
-            .IsRequired();
+        builder.Property(o => o.CreatedAt).IsRequired();
         builder.Property(o => o.ClosedAt);
 
-        // ── Session 4: new value columns (all nullable for backward compat) ───
-        builder.Property(o => o.EstimatedValue)
-            .HasPrecision(18, 2);
-        builder.Property(o => o.Currency)
-            .HasMaxLength(10);
+        builder.Property(o => o.EstimatedValue).HasPrecision(18, 2);
+        builder.Property(o => o.Currency).HasMaxLength(10);
         builder.Property(o => o.ExpectedCloseDate);
-        // AssignedToUserId is a plain Guid? — no special conversion needed
         builder.Property(o => o.AssignedToUserId);
         builder.Property(x => x.AssignedToUserName).HasMaxLength(256);
 
@@ -272,8 +244,6 @@ internal sealed class OpportunityConfiguration : IEntityTypeConfiguration<Opport
         builder.HasIndex(o => new { o.TenantId, o.BusinessUnitId }).HasDatabaseName("IX_Opportunities_Tenant_BU");
     }
 }
-
-// ── Opportunity Pipeline Stage Attachments enhancement — Session 2 ─────────
 
 internal sealed class OpportunityStageAttachmentConfiguration : IEntityTypeConfiguration<OpportunityStageAttachment>
 {
@@ -288,47 +258,23 @@ internal sealed class OpportunityStageAttachmentConfiguration : IEntityTypeConfi
             .HasConversion(id => id.Value, v => new TenantId(v))
             .HasColumnName("TenantId")
             .IsRequired();
-        builder.Property(x => x.BusinessUnitId)
-            .IsRequired();
+        builder.Property(x => x.BusinessUnitId).IsRequired();
         builder.Property(x => x.OpportunityId)
             .HasConversion(id => id.Value, v => new OpportunityId(v))
             .HasColumnName("OpportunityId")
             .IsRequired();
-        builder.Property(x => x.Stage)
-            .HasMaxLength(50)
-            .IsRequired();
-        builder.Property(x => x.FileName)
-            .HasMaxLength(255)
-            .IsRequired();
-        builder.Property(x => x.FileType)
-            .HasConversion<string>()
-            .HasMaxLength(10)
-            .IsRequired();
-        builder.Property(x => x.FileSizeBytes)
-            .IsRequired();
-
-        // Permanent CRM document store — SQL Server only (Q2 confirmed),
-        // no Azure Blob / on-prem equivalent abstraction needed here. This is
-        // a deliberately different storage decision from the Mobile Extension's
-        // IBlobStagingService, which is transient 5-minute staging, not a
-        // durable document trail.
-        builder.Property(x => x.FileData)
-            .HasColumnType("varbinary(max)")
-            .IsRequired();
-
-        builder.Property(x => x.Description)
-            .HasMaxLength(500);
-        builder.Property(x => x.UploadedByUserId)
-            .IsRequired();
-        builder.Property(x => x.UploadedAt)
-            .IsRequired();
-        builder.Property(x => x.IsDeleted)
-            .IsRequired();
+        builder.Property(x => x.Stage).HasMaxLength(50).IsRequired();
+        builder.Property(x => x.FileName).HasMaxLength(255).IsRequired();
+        builder.Property(x => x.FileType).HasConversion<string>().HasMaxLength(10).IsRequired();
+        builder.Property(x => x.FileSizeBytes).IsRequired();
+        builder.Property(x => x.FileData).HasColumnType("varbinary(max)").IsRequired();
+        builder.Property(x => x.Description).HasMaxLength(500);
+        builder.Property(x => x.UploadedByUserId).IsRequired();
+        builder.Property(x => x.UploadedAt).IsRequired();
+        builder.Property(x => x.IsDeleted).IsRequired();
         builder.Property(x => x.DeletedAt);
         builder.Property(x => x.DeletedByUserId);
 
-        // Composite index supports the Session 3 stage-gate query
-        // (GetByOpportunityAndStageAsync) — the hottest read path for this table.
         builder.HasIndex(x => new { x.OpportunityId, x.Stage })
             .HasDatabaseName("IX_OpportunityStageAttachments_Opp_Stage");
         builder.HasIndex(x => new { x.TenantId, x.BusinessUnitId })
@@ -347,7 +293,7 @@ internal sealed class CrmOutboxMessageConfiguration : IEntityTypeConfiguration<C
             .ValueGeneratedNever();
 
         builder.Property(x => x.TenantId).IsRequired();
-        builder.HasIndex(x => x.TenantId);   // ← RLS predicate goes on this, from day 1
+        builder.HasIndex(x => x.TenantId);
 
         builder.Property(x => x.EventType).IsRequired();
         builder.Property(x => x.PayloadJson).HasColumnType("nvarchar(max)").IsRequired();
