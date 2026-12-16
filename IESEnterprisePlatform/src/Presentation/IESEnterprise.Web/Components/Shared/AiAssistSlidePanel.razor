@@ -98,7 +98,8 @@
 
     [Parameter] public Func<AiChatMessage, string>? MessageFormatter { get; set; }
 
-    [Parameter] public string? DisclaimerText { get; set; } =
+    [Parameter]
+    public string? DisclaimerText { get; set; } =
         "AI can make mistakes — your review always has the final say.";
 
     [Parameter] public bool IsOpen { get; set; }
