@@ -19,6 +19,7 @@
   -->
 	<ItemGroup>
 		<PackageReference Include="MediatR" Version="14.1.0" />
+		<PackageReference Include="Microsoft.Bcl.Cryptography" Version="11.0.1" />
 		<PackageReference Include="Microsoft.Build.Tasks.Core" Version="18.8.2" />
 		<PackageReference Include="OpenIddict.AspNetCore" Version="7.6.0" />
 		<PackageReference Include="OpenIddict.EntityFrameworkCore" Version="7.6.0" />
