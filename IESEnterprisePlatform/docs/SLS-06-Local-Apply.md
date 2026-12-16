@@ -1,14 +1,28 @@
 # SLS-06 Local Apply — SalesOrder & Commission spine (ADR-023)
 
-## Pushed on branch
+## CS0311 fix
 
-| Area | Path |
-|---|---|
-| Domain | `SalesOrder.cs`, `CommissionPlan.cs`, `CommissionRecord.cs`, `SalesOrderValueObjects.cs`, `SalesOrderDomainEvents.cs` |
-| EF | `SalesOrderAndCommissionConfigurations.cs` |
-| Repos | `SalesOrderRepositories.cs` + `SqlServerSalesOrderRepositories.cs` |
-| Commands | `SalesOrderCommands.cs` (Create / Confirm / Cancel) |
-| Migration | `20261217000100_AddSalesOrderAndCommissionSpine.cs` |
+`CreateSalesOrderFromAcceptedQuoteCommand` is now **`ICommand`** (returns **`Unit`**), same as Confirm/Cancel. Do not use `ICommandHandler<, CreateSalesOrderResult>`.
+
+## Migration Designer
+
+Hand migration includes a **minimal** `.Designer.cs` so the type is recognized.
+
+**Recommended after SalesDbContext DbSets are registered:**
+
+```bash
+# Optional: delete the hand-written pair if you want a full snapshot
+# then:
+dotnet ef migrations add AddSalesOrderAndCommissionSpine `
+  --project src/Engagement/IESEnterprise.SalesManagement `
+  --context SalesDbContext
+
+dotnet ef database update `
+  --project src/Engagement/IESEnterprise.SalesManagement `
+  --context SalesDbContext
+```
+
+If tables already exist from the hand migration, either skip regenerate or remove tables first.
 
 ## Required local edits (snippets)
 
@@ -33,32 +47,12 @@ services.AddScoped<ICommissionPlanRepository, SqlServerCommissionPlanRepository>
 services.AddScoped<ICommissionRecordRepository, SqlServerCommissionRecordRepository>();
 ```
 
-### 3. Migration
-
-```bash
-dotnet ef database update --project src/Engagement/IESEnterprise.SalesManagement --context SalesDbContext
-```
-
-Or apply `AddSalesOrderAndCommissionSpine` SQL against schema `sales`.
-
-### 4. Permissions seed (when you seed roles)
+### 3. Permissions seed
 
 - `SalesOrder:Create`
 - `SalesOrder:Confirm`
 - `SalesOrder:Cancel`
 
-### 5. Not in this session (later)
+## Deferred
 
-- API endpoints for create/confirm/cancel
-- MassTransit consumer: `SalesOrderConfirmed` → create `CommissionRecord`
-- MassTransit consumer: `SalesOrderCancelled` → `AppendClawback`
-- DocumentNumbering for `OrderNumber`
-- Outbox dispatch after SaveChanges (ADR-004)
-- RLS policies on new tables
-
-## Domain notes
-
-- `CreateFromAcceptedQuote` only copies **top-level** quote lines (bundle children excluded — same as quote total).
-- Tax columns copied from QuoteLine snapshot fields.
-- Confirm raises `SalesOrderConfirmed`; Cancel after Confirm raises `SalesOrderCancelled`.
-- Clawbacks **append** negative `CommissionLine`s; never mutate earnings.
+API endpoints, commission consumers, document numbering, outbox, RLS.

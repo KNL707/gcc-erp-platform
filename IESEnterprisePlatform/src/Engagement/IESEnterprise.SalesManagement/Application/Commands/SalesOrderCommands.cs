@@ -11,6 +11,7 @@ namespace IESEnterprise.SalesManagement.Application.Commands;
 /// <summary>
 /// Creates a Draft SalesOrder from an Accepted Quote (SLS-06 / ADR-023).
 /// Order number is client-supplied until DocumentNumbering is wired (EnterpriseStructure).
+/// Returns Unit; read SalesOrderId via repository/query after create if needed.
 /// </summary>
 [Permission("SalesOrder:Create")]
 public sealed record CreateSalesOrderFromAcceptedQuoteCommand(
@@ -22,14 +23,12 @@ public sealed record CreateSalesOrderFromAcceptedQuoteCommand(
     Guid ActorUserId,
     string? ActorDisplayName = null) : ICommand, IBusinessUnitScoped;
 
-public sealed record CreateSalesOrderResult(Guid SalesOrderId, string OrderNumber, string Status);
-
 internal sealed class CreateSalesOrderFromAcceptedQuoteCommandHandler(
     IQuoteRepository quoteRepository,
     ISalesOrderRepository salesOrderRepository)
-    : ICommandHandler<CreateSalesOrderFromAcceptedQuoteCommand, CreateSalesOrderResult>
+    : ICommandHandler<CreateSalesOrderFromAcceptedQuoteCommand>
 {
-    public async Task<CreateSalesOrderResult> Handle(
+    public async Task<Unit> Handle(
         CreateSalesOrderFromAcceptedQuoteCommand command,
         CancellationToken ct)
     {
@@ -52,8 +51,7 @@ internal sealed class CreateSalesOrderFromAcceptedQuoteCommandHandler(
             command.BuyerTaxRegistrationNumber);
 
         await salesOrderRepository.AddAsync(order, ct);
-
-        return new CreateSalesOrderResult(order.Id.Value, order.OrderNumber, order.Status.ToString());
+        return Unit.Value;
     }
 }
 
