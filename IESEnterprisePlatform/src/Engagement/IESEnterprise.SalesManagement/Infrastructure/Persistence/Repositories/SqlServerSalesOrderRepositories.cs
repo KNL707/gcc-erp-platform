@@ -1,0 +1,100 @@
+using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
+using IESEnterprise.SalesManagement.Domain.Aggregates;
+using IESEnterprise.SalesManagement.Domain.Ports.Repositories;
+using IESEnterprise.SalesManagement.Domain.ValueObjects;
+using Microsoft.EntityFrameworkCore;
+
+namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Repositories;
+
+public sealed class SqlServerSalesOrderRepository(SalesDbContext db) : ISalesOrderRepository
+{
+    public async Task<SalesOrder?> FindByIdAsync(SalesOrderId id, TenantId tenantId, CancellationToken ct = default) =>
+        await db.SalesOrders
+            .FirstOrDefaultAsync(
+                o => o.Id == id && EF.Property<Guid>(o, "TenantId") == tenantId.Value,
+                ct);
+
+    public async Task<SalesOrder?> FindBySourceQuoteIdAsync(Guid quoteId, TenantId tenantId, CancellationToken ct = default) =>
+        await db.SalesOrders
+            .FirstOrDefaultAsync(
+                o => o.SourceQuoteId == quoteId && EF.Property<Guid>(o, "TenantId") == tenantId.Value,
+                ct);
+
+    public async Task<IReadOnlyList<SalesOrder>> FindByBusinessUnitAsync(
+        Guid businessUnitId, TenantId tenantId, CancellationToken ct = default) =>
+        await db.SalesOrders
+            .Where(o => o.BusinessUnitId == businessUnitId && EF.Property<Guid>(o, "TenantId") == tenantId.Value)
+            .ToListAsync(ct);
+
+    public async Task AddAsync(SalesOrder order, CancellationToken ct = default)
+    {
+        db.SalesOrders.Add(order);
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task UpdateAsync(SalesOrder order, CancellationToken ct = default)
+    {
+        db.SalesOrders.Update(order);
+        await db.SaveChangesAsync(ct);
+    }
+}
+
+public sealed class SqlServerCommissionPlanRepository(SalesDbContext db) : ICommissionPlanRepository
+{
+    public async Task<CommissionPlan?> FindByIdAsync(CommissionPlanId id, TenantId tenantId, CancellationToken ct = default) =>
+        await db.CommissionPlans
+            .FirstOrDefaultAsync(
+                p => p.Id == id && EF.Property<Guid>(p, "TenantId") == tenantId.Value,
+                ct);
+
+    public async Task<CommissionPlan?> FindActiveForBusinessUnitAsync(
+        Guid businessUnitId, TenantId tenantId, DateOnly asOf, CancellationToken ct = default) =>
+        await db.CommissionPlans
+            .Where(p =>
+                EF.Property<Guid>(p, "TenantId") == tenantId.Value &&
+                p.IsActive &&
+                p.EffectiveFrom <= asOf &&
+                (p.EffectiveTo == null || p.EffectiveTo >= asOf) &&
+                (p.BusinessUnitId == null || p.BusinessUnitId == businessUnitId))
+            .OrderByDescending(p => p.Version)
+            .FirstOrDefaultAsync(ct);
+
+    public async Task AddAsync(CommissionPlan plan, CancellationToken ct = default)
+    {
+        db.CommissionPlans.Add(plan);
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task UpdateAsync(CommissionPlan plan, CancellationToken ct = default)
+    {
+        db.CommissionPlans.Update(plan);
+        await db.SaveChangesAsync(ct);
+    }
+}
+
+public sealed class SqlServerCommissionRecordRepository(SalesDbContext db) : ICommissionRecordRepository
+{
+    public async Task<CommissionRecord?> FindByIdAsync(CommissionRecordId id, TenantId tenantId, CancellationToken ct = default) =>
+        await db.CommissionRecords
+            .FirstOrDefaultAsync(
+                r => r.Id == id && EF.Property<Guid>(r, "TenantId") == tenantId.Value,
+                ct);
+
+    public async Task<IReadOnlyList<CommissionRecord>> FindBySalesOrderAsync(
+        Guid salesOrderId, TenantId tenantId, CancellationToken ct = default) =>
+        await db.CommissionRecords
+            .Where(r => r.SalesOrderId == salesOrderId && EF.Property<Guid>(r, "TenantId") == tenantId.Value)
+            .ToListAsync(ct);
+
+    public async Task AddAsync(CommissionRecord record, CancellationToken ct = default)
+    {
+        db.CommissionRecords.Add(record);
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task UpdateAsync(CommissionRecord record, CancellationToken ct = default)
+    {
+        db.CommissionRecords.Update(record);
+        await db.SaveChangesAsync(ct);
+    }
+}
