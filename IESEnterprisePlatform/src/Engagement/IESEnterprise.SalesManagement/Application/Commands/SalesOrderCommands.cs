@@ -11,7 +11,7 @@ namespace IESEnterprise.SalesManagement.Application.Commands;
 /// <summary>
 /// Creates a Draft SalesOrder from an Accepted Quote (SLS-06 / ADR-023).
 /// Order number is client-supplied until DocumentNumbering is wired (EnterpriseStructure).
-/// Returns Unit; read SalesOrderId via repository/query after create if needed.
+/// Idempotent: if a SalesOrder already exists for the quote, returns success (SLS-08a).
 /// </summary>
 [Permission("SalesOrder:Create")]
 public sealed record CreateSalesOrderFromAcceptedQuoteCommand(
@@ -32,26 +32,85 @@ internal sealed class CreateSalesOrderFromAcceptedQuoteCommandHandler(
         CreateSalesOrderFromAcceptedQuoteCommand command,
         CancellationToken ct)
     {
-        var tenantId = new TenantId(command.TenantId);
+        await SalesOrderFromAcceptedQuoteCreator.CreateAsync(
+            quoteRepository,
+            salesOrderRepository,
+            command.TenantId,
+            command.BusinessUnitId,
+            command.QuoteId,
+            command.OrderNumber,
+            command.BuyerTaxRegistrationNumber,
+            ct);
+        return Unit.Value;
+    }
+}
 
-        var existing = await salesOrderRepository.FindBySourceQuoteIdAsync(command.QuoteId, tenantId, ct);
+/// <summary>
+/// System path used by ApproveQuoteHandler (SLS-08a). No SalesOrder:Create permission —
+/// runs under Quote:Approve authority so approvers are not coupled to order permissions.
+/// Idempotent: existing order for the quote is a no-op.
+/// </summary>
+public sealed record SystemCreateSalesOrderFromAcceptedQuoteCommand(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid QuoteId,
+    string OrderNumber,
+    string? BuyerTaxRegistrationNumber,
+    Guid ActorUserId) : ISystemCommand;
+
+internal sealed class SystemCreateSalesOrderFromAcceptedQuoteHandler(
+    IQuoteRepository quoteRepository,
+    ISalesOrderRepository salesOrderRepository)
+    : IRequestHandler<SystemCreateSalesOrderFromAcceptedQuoteCommand, Unit>
+{
+    public async Task<Unit> Handle(
+        SystemCreateSalesOrderFromAcceptedQuoteCommand command,
+        CancellationToken ct)
+    {
+        await SalesOrderFromAcceptedQuoteCreator.CreateAsync(
+            quoteRepository,
+            salesOrderRepository,
+            command.TenantId,
+            command.BusinessUnitId,
+            command.QuoteId,
+            command.OrderNumber,
+            command.BuyerTaxRegistrationNumber,
+            ct);
+        return Unit.Value;
+    }
+}
+
+/// <summary>Shared create logic for permissioned and system commands (SLS-08a).</summary>
+internal static class SalesOrderFromAcceptedQuoteCreator
+{
+    internal static async Task CreateAsync(
+        IQuoteRepository quoteRepository,
+        ISalesOrderRepository salesOrderRepository,
+        Guid tenantIdValue,
+        Guid businessUnitId,
+        Guid quoteIdValue,
+        string orderNumber,
+        string? buyerTaxRegistrationNumber,
+        CancellationToken ct)
+    {
+        var tenantId = new TenantId(tenantIdValue);
+
+        var existing = await salesOrderRepository.FindBySourceQuoteIdAsync(quoteIdValue, tenantId, ct);
         if (existing is not null)
-            throw new SalesDomainException(
-                $"SalesOrder already exists for Quote '{command.QuoteId}' ({existing.OrderNumber}).");
+            return; // idempotent — already created for this quote
 
-        var quote = await quoteRepository.FindByIdAsync(new QuoteId(command.QuoteId), tenantId, ct)
-            ?? throw new SalesDomainException($"Quote '{command.QuoteId}' not found.");
+        var quote = await quoteRepository.FindByIdAsync(new QuoteId(quoteIdValue), tenantId, ct)
+            ?? throw new SalesDomainException($"Quote '{quoteIdValue}' not found.");
 
-        if (quote.BusinessUnitId != command.BusinessUnitId)
+        if (quote.BusinessUnitId != businessUnitId)
             throw new SalesDomainException("Quote does not belong to the requested business unit.");
 
         var order = SalesOrder.CreateFromAcceptedQuote(
             quote,
-            command.OrderNumber,
-            command.BuyerTaxRegistrationNumber);
+            orderNumber,
+            buyerTaxRegistrationNumber);
 
         await salesOrderRepository.AddAsync(order, ct);
-        return Unit.Value;
     }
 }
 
