@@ -82,10 +82,10 @@ public static class SalesManagementExtensions
         services.AddScoped<IProductBundleLookupRepository, SqlServerProductBundleLookupRepository>();
         services.AddScoped<IUnitOfMeasureRepository, SqlServerUnitOfMeasureRepository>();
 
+        // SLS-06
         services.AddScoped<ISalesOrderRepository, SqlServerSalesOrderRepository>();
         services.AddScoped<ICommissionPlanRepository, SqlServerCommissionPlanRepository>();
         services.AddScoped<ICommissionRecordRepository, SqlServerCommissionRecordRepository>();
-
 
         return services;
     }
@@ -101,6 +101,9 @@ public static class SalesManagementExtensions
         configurator.AddConsumer<OpportunityWonConsumer>();
         configurator.AddConsumer<OpportunityLostConsumer>(); // P2-05
         configurator.AddConsumer<OpportunityStageAdvancedConsumer>();
+        // SLS-07 — commission on order confirm / clawback on cancel
+        configurator.AddConsumer<SalesOrderConfirmedConsumer>();
+        configurator.AddConsumer<SalesOrderCancelledConsumer>();
         return configurator;
     }
 }
