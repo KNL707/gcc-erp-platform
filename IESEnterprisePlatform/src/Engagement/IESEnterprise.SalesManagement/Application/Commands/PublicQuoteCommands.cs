@@ -1,10 +1,13 @@
 using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
+using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using IESEnterprise.SalesManagement.Domain.Exceptions;
 using IESEnterprise.SalesManagement.Domain.Ports.Repositories;
 using IESEnterprise.SalesManagement.Domain.ValueObjects;
 using MediatR;
 
 namespace IESEnterprise.SalesManagement.Application.Commands;
+
+// ── SLS-09 public quote DTOs / commands ───────────────────────────────────────
 
 public sealed record PublicQuoteLineDto(
     string Description,
@@ -22,6 +25,7 @@ public sealed record PublicQuoteDto(
     string? Notes,
     IReadOnlyList<PublicQuoteLineDto> Lines);
 
+/// <summary>Anonymous read of an Issued/Accepted quote by public token.</summary>
 public sealed record GetPublicQuoteByTokenQuery(string Token) : IRequest<PublicQuoteDto?>;
 
 internal sealed class GetPublicQuoteByTokenHandler(
@@ -36,6 +40,7 @@ internal sealed class GetPublicQuoteByTokenHandler(
         if (quote is null)
             return null;
 
+        // Hide drafts and other non-shareable states
         if (quote.Status is not (QuoteStatus.Issued or QuoteStatus.Accepted or QuoteStatus.Rejected or QuoteStatus.Expired))
             return null;
 
@@ -57,6 +62,7 @@ internal sealed class GetPublicQuoteByTokenHandler(
     }
 }
 
+/// <summary>Buyer accept via public token (no Quote:Approve). Creates draft SalesOrder (SLS-08a).</summary>
 public sealed record AcceptPublicQuoteCommand(
     string Token,
     string BuyerDisplayName) : ISystemCommand;
@@ -88,6 +94,7 @@ internal sealed class AcceptPublicQuoteHandler(
     }
 }
 
+/// <summary>Buyer reject via public token.</summary>
 public sealed record RejectPublicQuoteCommand(
     string Token,
     string Reason) : ISystemCommand;
@@ -109,6 +116,7 @@ internal sealed class RejectPublicQuoteHandler(
     }
 }
 
+/// <summary>Staff: return current public token + relative path for sharing.</summary>
 [Permission("Quote:Create")]
 public sealed record GetQuotePublicLinkCommand(
     Guid TenantId,

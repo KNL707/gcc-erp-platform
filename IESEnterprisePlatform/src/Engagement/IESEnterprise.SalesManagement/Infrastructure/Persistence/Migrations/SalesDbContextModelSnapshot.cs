@@ -739,6 +739,13 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("PriceBookId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("PublicAccessToken")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<DateTimeOffset?>("PublicAccessTokenIssuedAt")
+                        .HasColumnType("datetimeoffset");
+
                     b.Property<string>("QuoteNumber")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -762,6 +769,10 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
                         .HasColumnType("date");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("PublicAccessToken")
+                        .IsUnique()
+                        .HasFilter("[PublicAccessToken] IS NOT NULL");
 
                     b.HasIndex("TenantId");
 
