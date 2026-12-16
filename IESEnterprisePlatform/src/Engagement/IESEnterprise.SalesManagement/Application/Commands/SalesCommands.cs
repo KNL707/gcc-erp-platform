@@ -1,14 +1,16 @@
+using IESEnterprise.AuditLog.Application.Commands;
+using IESEnterprise.CustomerRelationship.Application.Commands;
+using IESEnterprise.CustomerRelationship.Domain.Exceptions;
+using IESEnterprise.EnterpriseStructure.Application.Queries;
+using IESEnterprise.Platform.Multitenancy;
 using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
+using IESEnterprise.SalesManagement.Application.Queries;
 using IESEnterprise.SalesManagement.Domain.Aggregates;
 using IESEnterprise.SalesManagement.Domain.Exceptions;
 using IESEnterprise.SalesManagement.Domain.Ports.Repositories;
 using IESEnterprise.SalesManagement.Domain.Services;
 using IESEnterprise.SalesManagement.Domain.ValueObjects;
-using IESEnterprise.SalesManagement.Application.Queries;
-using IESEnterprise.AuditLog.Application.Commands;
-using IESEnterprise.EnterpriseStructure.Application.Queries;
-using IESEnterprise.Platform.Multitenancy;
 using MediatR;
 
 namespace IESEnterprise.SalesManagement.Application.Commands;
@@ -584,6 +586,28 @@ internal sealed class ApproveQuoteHandler(
             orderNumber,
             BuyerTaxRegistrationNumber: null,
             command.ApproverId), ct);
+
+        // SLS-08b: close linked Opportunity when present. Stage-gate
+        // (Negotiation-tagged attachment for ClosedWon) must not fail Accept.
+        if (quote.OpportunityId is Guid opportunityId)
+        {
+            try
+            {
+                await mediator.Send(new MarkOpportunityWonCommand(
+                    command.TenantId,
+                    command.BusinessUnitId,
+                    opportunityId,
+                    CloseReason: nameof(IESEnterprise.CustomerRelationship.Domain.ValueObjects.CloseReason.CustomerDecision),
+                    CloseNotes: $"Accepted quote {quote.QuoteNumber}",
+                    ClosedByUserId: command.ApproverId,
+                    ClosedByUserName: command.ApproverName), ct);
+            }
+            catch (CrmDomainException)
+            {
+                // Document stage-gate or other CRM validation — quote already Accepted
+                // and SalesOrder already created. Operator can upload docs and mark Won later.
+            }
+        }
 
         return Unit.Value;
     }
