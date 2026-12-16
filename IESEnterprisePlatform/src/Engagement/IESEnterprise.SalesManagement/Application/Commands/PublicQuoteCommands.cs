@@ -1,0 +1,140 @@
+using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
+using IESEnterprise.SalesManagement.Domain.Exceptions;
+using IESEnterprise.SalesManagement.Domain.Ports.Repositories;
+using IESEnterprise.SalesManagement.Domain.ValueObjects;
+using MediatR;
+
+namespace IESEnterprise.SalesManagement.Application.Commands;
+
+public sealed record PublicQuoteLineDto(
+    string Description,
+    int Quantity,
+    decimal UnitPrice,
+    decimal LineTotal);
+
+public sealed record PublicQuoteDto(
+    string QuoteNumber,
+    string Status,
+    DateOnly ValidUntil,
+    decimal TotalAmount,
+    decimal CustomerTotal,
+    string? CurrencyCode,
+    string? Notes,
+    IReadOnlyList<PublicQuoteLineDto> Lines);
+
+public sealed record GetPublicQuoteByTokenQuery(string Token) : IRequest<PublicQuoteDto?>;
+
+internal sealed class GetPublicQuoteByTokenHandler(
+    IQuoteRepository quoteRepository) : IRequestHandler<GetPublicQuoteByTokenQuery, PublicQuoteDto?>
+{
+    public async Task<PublicQuoteDto?> Handle(GetPublicQuoteByTokenQuery query, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(query.Token))
+            return null;
+
+        var quote = await quoteRepository.FindByPublicAccessTokenAsync(query.Token.Trim(), ct);
+        if (quote is null)
+            return null;
+
+        if (quote.Status is not (QuoteStatus.Issued or QuoteStatus.Accepted or QuoteStatus.Rejected or QuoteStatus.Expired))
+            return null;
+
+        var lines = quote.Lines
+            .Where(l => l.ParentQuoteLineId is null)
+            .Select(l => new PublicQuoteLineDto(
+                l.Description, l.Quantity, l.UnitPrice, l.LineTotal))
+            .ToList();
+
+        return new PublicQuoteDto(
+            quote.QuoteNumber,
+            quote.Status.ToString(),
+            quote.ValidUntil,
+            quote.TotalAmount,
+            quote.CustomerTotal,
+            quote.BaseCurrencyCode,
+            quote.Notes,
+            lines);
+    }
+}
+
+public sealed record AcceptPublicQuoteCommand(
+    string Token,
+    string BuyerDisplayName) : ISystemCommand;
+
+internal sealed class AcceptPublicQuoteHandler(
+    IQuoteRepository quoteRepository,
+    IMediator mediator) : IRequestHandler<AcceptPublicQuoteCommand, Unit>
+{
+    public async Task<Unit> Handle(AcceptPublicQuoteCommand command, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(command.Token))
+            throw new SalesDomainException("Token is required.");
+
+        var quote = await quoteRepository.FindByPublicAccessTokenAsync(command.Token.Trim(), ct)
+            ?? throw new SalesDomainException("Quote not found or link is invalid.");
+
+        quote.AcceptAsBuyer(command.BuyerDisplayName);
+        await quoteRepository.UpdateAsync(quote, ct);
+
+        await mediator.Send(new SystemCreateSalesOrderFromAcceptedQuoteCommand(
+            quote.TenantId.Value,
+            quote.BusinessUnitId,
+            quote.Id.Value,
+            $"SO-{quote.QuoteNumber}",
+            BuyerTaxRegistrationNumber: null,
+            ActorUserId: Guid.Empty), ct);
+
+        return Unit.Value;
+    }
+}
+
+public sealed record RejectPublicQuoteCommand(
+    string Token,
+    string Reason) : ISystemCommand;
+
+internal sealed class RejectPublicQuoteHandler(
+    IQuoteRepository quoteRepository) : IRequestHandler<RejectPublicQuoteCommand, Unit>
+{
+    public async Task<Unit> Handle(RejectPublicQuoteCommand command, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(command.Token))
+            throw new SalesDomainException("Token is required.");
+
+        var quote = await quoteRepository.FindByPublicAccessTokenAsync(command.Token.Trim(), ct)
+            ?? throw new SalesDomainException("Quote not found or link is invalid.");
+
+        quote.RejectAsBuyer(command.Reason);
+        await quoteRepository.UpdateAsync(quote, ct);
+        return Unit.Value;
+    }
+}
+
+[Permission("Quote:Create")]
+public sealed record GetQuotePublicLinkCommand(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid QuoteId) : ICommand<QuotePublicLinkDto>, IBusinessUnitScoped;
+
+public sealed record QuotePublicLinkDto(string? Token, string? Path, DateTimeOffset? IssuedAt);
+
+internal sealed class GetQuotePublicLinkHandler(
+    IQuoteRepository quoteRepository) : IRequestHandler<GetQuotePublicLinkCommand, QuotePublicLinkDto>
+{
+    public async Task<QuotePublicLinkDto> Handle(GetQuotePublicLinkCommand command, CancellationToken ct)
+    {
+        var tenantId = new TenantId(command.TenantId);
+        var quote = await quoteRepository.FindByIdAsync(new QuoteId(command.QuoteId), tenantId, ct)
+            ?? throw new SalesDomainException($"Quote '{command.QuoteId}' not found.");
+
+        if (quote.BusinessUnitId != command.BusinessUnitId)
+            throw new SalesDomainException("Quote does not belong to the requested business unit.");
+
+        if (string.IsNullOrEmpty(quote.PublicAccessToken))
+            return new QuotePublicLinkDto(null, null, null);
+
+        return new QuotePublicLinkDto(
+            quote.PublicAccessToken,
+            $"/public/quote/{quote.PublicAccessToken}",
+            quote.PublicAccessTokenIssuedAt);
+    }
+}
