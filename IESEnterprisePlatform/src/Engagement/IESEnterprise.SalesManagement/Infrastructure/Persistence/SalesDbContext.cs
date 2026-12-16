@@ -32,7 +32,9 @@ public sealed class SalesDbContext : DbContext
     public DbSet<ProductTag> ProductTags => Set<ProductTag>();
     public DbSet<UnitOfMeasure> UnitsOfMeasure => Set<UnitOfMeasure>();
     public DbSet<ProductAttribute> ProductAttributes => Set<ProductAttribute>();
-
+    public DbSet<SalesOrder> SalesOrders => Set<SalesOrder>();
+    public DbSet<CommissionPlan> CommissionPlans => Set<CommissionPlan>();
+    public DbSet<CommissionRecord> CommissionRecords => Set<CommissionRecord>();
 
     public SalesDbContext(
         DbContextOptions<SalesDbContext> options,
@@ -71,6 +73,10 @@ public sealed class SalesDbContext : DbContext
         // crash in EF Core 10 when TenantId VO passes through ValueConverter.
         // Every repository method includes explicit TenantId + BusinessUnitId
         // WHERE clauses using EF.Property<Guid> for defence-in-depth.
+        modelBuilder.ApplyConfiguration(new SalesOrderConfiguration());
+        modelBuilder.ApplyConfiguration(new CommissionPlanConfiguration());
+        modelBuilder.ApplyConfiguration(new CommissionRecordConfiguration());
+
 
         base.OnModelCreating(modelBuilder);
     }

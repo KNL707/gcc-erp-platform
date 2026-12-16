@@ -82,6 +82,11 @@ public static class SalesManagementExtensions
         services.AddScoped<IProductBundleLookupRepository, SqlServerProductBundleLookupRepository>();
         services.AddScoped<IUnitOfMeasureRepository, SqlServerUnitOfMeasureRepository>();
 
+        services.AddScoped<ISalesOrderRepository, SqlServerSalesOrderRepository>();
+        services.AddScoped<ICommissionPlanRepository, SqlServerCommissionPlanRepository>();
+        services.AddScoped<ICommissionRecordRepository, SqlServerCommissionRecordRepository>();
+
+
         return services;
     }
 
