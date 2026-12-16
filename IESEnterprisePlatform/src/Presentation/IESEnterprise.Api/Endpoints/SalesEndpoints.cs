@@ -13,6 +13,9 @@ public static class SalesEndpoints
             .WithTags("Sales")
             .AllowAnonymous().AddEndpointFilter<TenantIdConsistencyFilter>(); // Phase 1 — rule 5.13
 
+        group.MapSalesPricingSimulationEndpoints();
+
+
         // ── Pipeline ──────────────────────────────────────────────────────────
 
         group.MapGet("/pipeline", async (
