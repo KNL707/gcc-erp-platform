@@ -56,7 +56,6 @@ public static class SalesManagementExtensions
         services.AddScoped<IQuoteRepository, SqlServerQuoteRepository>();
         services.AddScoped<ISalesPipelineRepository, SqlServerSalesPipelineRepository>();
 
-
         // CPQ (Session 1) — no IOutboxDispatcher, no cross-context events yet.
         services.AddScoped<IProductRepository, SqlServerProductRepository>();
         services.AddScoped<IProductFamilyRepository, SqlServerProductFamilyRepository>();
@@ -72,15 +71,19 @@ public static class SalesManagementExtensions
         services.AddScoped<IPricingStrategy, AttributeBasedStrategy>();
         services.AddScoped<PricingEngine>();
 
+        // SLS-04 — margin floor + discount approver role ladder (ADR-024 Phase-1)
+        services.Configure<MarginFloorOptions>(configuration.GetSection(MarginFloorOptions.SectionName));
+        services.AddSingleton<ApproverRoleResolver>();
+        services.AddScoped<MarginFloorEvaluator>();
+
         services.AddScoped<IProductCategoryRepository, SqlServerProductCategoryRepository>();
         services.AddScoped<ITagRepository, SqlServerTagRepository>();
         services.AddScoped<IProductTagRepository, SqlServerProductTagRepository>();
         services.AddScoped<IProductBundleLookupRepository, SqlServerProductBundleLookupRepository>();
-        services.AddScoped<IUnitOfMeasureRepository, SqlServerUnitOfMeasureRepository>();  
+        services.AddScoped<IUnitOfMeasureRepository, SqlServerUnitOfMeasureRepository>();
 
         return services;
     }
-
 
     /// <summary>
     /// Registers the Sales MassTransit consumers into the bus configurator.
