@@ -4,6 +4,7 @@ using IESEnterprise.SalesManagement.Domain.DomainEvents;
 using IESEnterprise.SalesManagement.Domain.Exceptions;
 using IESEnterprise.SalesManagement.Domain.ValueObjects;
 using System.Numerics;
+using System.Security.Cryptography;
 
 namespace IESEnterprise.SalesManagement.Domain.Aggregates;
 
@@ -51,6 +52,7 @@ public sealed partial class QuoteLine : Entity<Guid>
     // PHASE B
     public Guid? ParentQuoteLineId { get; private set; }
     public Guid? QuoteLineGroupId { get; private set; }
+
 
     private QuoteLine() : base(Guid.NewGuid()) { }
 
@@ -247,6 +249,14 @@ public sealed partial class Quote : AggregateRoot<QuoteId>
     // a live quote: bundle £10,500 (= its two children summed) + those same
     // two children (£7,000 + £3,500) again = £21,000 shown instead of the
     // correct £10,500.
+
+
+    /// <summary>Unguessable token for buyer-facing public link (SLS-09 / ADR-024).</summary>
+    public string? PublicAccessToken { get; private set; }
+
+    /// <summary>When the public token was last minted. Null if never issued publicly.</summary>
+    public DateTimeOffset? PublicAccessTokenIssuedAt { get; private set; }
+
     public decimal TotalAmount => _lines.Where(l => l.ParentQuoteLineId is null).Sum(l => l.LineTotal);
 
     public decimal CustomerTotal
@@ -673,9 +683,69 @@ public sealed partial class Quote : AggregateRoot<QuoteId>
             throw new SalesDomainException("Cannot issue a Quote with no lines.");
 
         Status = QuoteStatus.Issued;
+        MintPublicAccessToken();
+
         RaiseDomainEvent(new QuoteIssued(
             Id.Value, TenantId.Value, OpportunityId ?? Guid.Empty,
             TotalAmount, DateTimeOffset.UtcNow));
+    }
+
+    /// <summary>Rotates the public buyer token. Call from Issue or explicit “resend link”.</summary>
+    public string MintPublicAccessToken()
+    {
+        // 32 bytes → 43 char base64url; not a secret hash store in v1 (token IS the capability)
+        var bytes = RandomNumberGenerator.GetBytes(32);
+        PublicAccessToken = Convert.ToBase64String(bytes)
+            .TrimEnd('=')
+            .Replace('+', '-')
+            .Replace('/', '_');
+        PublicAccessTokenIssuedAt = DateTimeOffset.UtcNow;
+
+        return PublicAccessToken;
+    }
+
+    /// <summary>
+    /// Buyer accept via public link (SLS-09). No internal discount-role check —
+    /// that was enforced when the quote was Issued / internally approved for issue.
+    /// </summary>
+    public void AcceptAsBuyer(string buyerDisplayName)
+    {
+        if (Status != QuoteStatus.Issued)
+            throw new SalesDomainException(
+                $"Only an Issued Quote can be Accepted. Current status: {Status}.");
+
+        if (ValidUntil < DateOnly.FromDateTime(DateTime.UtcNow))
+            throw new SalesDomainException("This quote has passed its ValidUntil date.");
+
+        var name = string.IsNullOrWhiteSpace(buyerDisplayName) ? "Buyer" : buyerDisplayName.Trim();
+
+        Status = QuoteStatus.Accepted;
+        ApprovalAudit = new QuoteApprovalAudit(
+            approverId: Guid.Empty,
+            approverName: name,
+            approverRole: "Buyer",
+            maxDiscountPercent: TotalDiscountPercent,
+            approvedAt: DateTimeOffset.UtcNow,
+            triggeredByDiscountThreshold: false,
+            requiredApproverRole: "Buyer");
+
+        RaiseDomainEvent(new QuoteAccepted(
+            Id.Value, TenantId.Value, OpportunityId ?? Guid.Empty,
+            TotalAmount, DateTimeOffset.UtcNow));
+    }
+
+    /// <summary>Buyer reject via public link.</summary>
+    public void RejectAsBuyer(string reason)
+    {
+        if (Status != QuoteStatus.Issued)
+            throw new SalesDomainException(
+                $"Only an Issued Quote can be Rejected. Current status: {Status}.");
+
+        var r = string.IsNullOrWhiteSpace(reason) ? "Declined by buyer" : reason.Trim();
+        Status = QuoteStatus.Rejected;
+        RaiseDomainEvent(new QuoteRejected(
+            Id.Value, TenantId.Value, OpportunityId ?? Guid.Empty,
+            r, DateTimeOffset.UtcNow));
     }
 
     public void Approve(
