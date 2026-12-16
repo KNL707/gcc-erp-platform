@@ -1,7 +1,6 @@
 using IESEnterprise.Platform.Multitenancy;
 using IESEnterprise.SalesManagement.Domain.Aggregates;
 using IESEnterprise.SalesManagement.Infrastructure.Persistence.Configurations;
-using IESEnterprise.SalesManagement.Infrastructure.Persistence.Repositories;
 using Microsoft.EntityFrameworkCore;
 
 namespace IESEnterprise.SalesManagement.Infrastructure.Persistence;
@@ -53,6 +52,8 @@ public sealed class SalesDbContext : DbContext
         modelBuilder.ApplyConfiguration(new SalesMethodConfiguration());
         modelBuilder.ApplyConfiguration(new SalesTerritoryConfiguration());
         modelBuilder.ApplyConfiguration(new QuoteConfiguration());
+        // SLS-03 header currency (after QuoteConfiguration; no second OwnsMany)
+        modelBuilder.ApplyConfiguration(new QuoteCurrencyAndTaxConfiguration());
         modelBuilder.ApplyConfiguration(new PriceBookConfiguration());
         modelBuilder.ApplyConfiguration(new SalesPipelineEntryConfiguration());
 
@@ -69,14 +70,15 @@ public sealed class SalesDbContext : DbContext
         modelBuilder.ApplyConfiguration(new TagConfiguration());
         modelBuilder.ApplyConfiguration(new ProductTagConfiguration());
         modelBuilder.ApplyConfiguration(new UnitOfMeasureConfiguration());
-        // No global query filters — removed to prevent IConvertible / Sanitize
-        // crash in EF Core 10 when TenantId VO passes through ValueConverter.
-        // Every repository method includes explicit TenantId + BusinessUnitId
-        // WHERE clauses using EF.Property<Guid> for defence-in-depth.
+        // SLS-06
         modelBuilder.ApplyConfiguration(new SalesOrderConfiguration());
         modelBuilder.ApplyConfiguration(new CommissionPlanConfiguration());
         modelBuilder.ApplyConfiguration(new CommissionRecordConfiguration());
 
+        // No global query filters — removed to prevent IConvertible / Sanitize
+        // crash in EF Core 10 when TenantId VO passes through ValueConverter.
+        // Every repository method includes explicit TenantId + BusinessUnitId
+        // WHERE clauses using EF.Property<Guid> for defence-in-depth.
 
         base.OnModelCreating(modelBuilder);
     }
