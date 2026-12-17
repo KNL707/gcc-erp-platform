@@ -204,8 +204,7 @@ public static class SalesEndpoints
         {
             // P1-08: use the HIGHEST recognised approver role across all role claims (not just the first),
             // and an empty string when none qualifies so the handler fails closed.
-            var approverRole = IESEnterprise.SalesManagement.Application.Commands.ApproverRoleResolver
-                .ResolveHighestApproverRole(http.User.FindAll("role").Select(c => c.Value));
+            var approverRole = ApproverRoleResolver.ResolveFromPrincipal(http.User);
 
             var approverName = http.User.Claims
                 .FirstOrDefault(c => c.Type == "name")?.Value ?? "Unknown";
