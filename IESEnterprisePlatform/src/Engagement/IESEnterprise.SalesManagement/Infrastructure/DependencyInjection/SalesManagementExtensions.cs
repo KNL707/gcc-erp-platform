@@ -1,5 +1,6 @@
 using IESEnterprise.CustomerRelationship.Domain.DomainEvents;
 using IESEnterprise.Platform.Multitenancy;
+using IESEnterprise.SalesManagement.Application.Services;
 using IESEnterprise.SalesManagement.Domain.Ports.Repositories;
 using IESEnterprise.SalesManagement.Domain.Services;
 using IESEnterprise.SalesManagement.Infrastructure.Messaging;
@@ -82,10 +83,11 @@ public static class SalesManagementExtensions
         services.AddScoped<IProductBundleLookupRepository, SqlServerProductBundleLookupRepository>();
         services.AddScoped<IUnitOfMeasureRepository, SqlServerUnitOfMeasureRepository>();
 
-        // SLS-06
+        // SLS-06 / SLS-10c
         services.AddScoped<ISalesOrderRepository, SqlServerSalesOrderRepository>();
         services.AddScoped<ICommissionPlanRepository, SqlServerCommissionPlanRepository>();
         services.AddScoped<ICommissionRecordRepository, SqlServerCommissionRecordRepository>();
+        services.AddScoped<SalesOrderNumberAllocator>();
 
         return services;
     }
