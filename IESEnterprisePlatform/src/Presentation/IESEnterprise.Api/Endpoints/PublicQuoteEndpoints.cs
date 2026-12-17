@@ -5,32 +5,41 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace IESEnterprise.Api.Endpoints;
 
-/// <summary>SLS-09 — anonymous buyer quote view / accept / reject by public token.</summary>
+/// <summary>
+/// SLS-09 / SLS-10d — anonymous buyer quote view / accept / reject by public token.
+/// Routes include {tenantSlug} so TenantResolutionMiddleware + Pool RLS SESSION_CONTEXT
+/// can resolve without subdomain (email links on bare host / local Aspire).
+/// </summary>
 public static class PublicQuoteEndpoints
 {
     public static void MapPublicQuoteEndpoints(this WebApplication app)
     {
-        var group = app.MapGroup("/api/public/quotes")
+        var group = app.MapGroup("/api/public/t/{tenantSlug}/quotes")
             .WithTags("PublicQuotes")
             .AllowAnonymous();
 
         group.MapGet("/{token}", async (
+            string tenantSlug,
             string token,
             IMediator mediator,
             CancellationToken ct) =>
         {
+            // tenantSlug is consumed by TenantResolutionMiddleware (path priority).
+            _ = tenantSlug;
             var dto = await mediator.Send(new GetPublicQuoteByTokenQuery(token), ct);
             return dto is null ? Results.NotFound() : Results.Ok(dto);
         })
         .WithName("GetPublicQuote")
-        .WithSummary("Read-only public quote summary by access token.");
+        .WithSummary("Read-only public quote summary by access token (tenant-scoped path).");
 
         group.MapPost("/{token}/accept", async (
+            string tenantSlug,
             string token,
             [FromBody] AcceptPublicQuoteApiRequest? req,
             IMediator mediator,
             CancellationToken ct) =>
         {
+            _ = tenantSlug;
             try
             {
                 await mediator.Send(new AcceptPublicQuoteCommand(
@@ -49,11 +58,13 @@ public static class PublicQuoteEndpoints
         .WithName("AcceptPublicQuote");
 
         group.MapPost("/{token}/reject", async (
+            string tenantSlug,
             string token,
             [FromBody] RejectPublicQuoteApiRequest? req,
             IMediator mediator,
             CancellationToken ct) =>
         {
+            _ = tenantSlug;
             try
             {
                 await mediator.Send(new RejectPublicQuoteCommand(

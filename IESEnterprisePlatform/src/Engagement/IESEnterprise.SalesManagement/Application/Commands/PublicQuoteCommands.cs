@@ -1,3 +1,4 @@
+using IESEnterprise.Platform.Multitenancy;
 using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using IESEnterprise.SalesManagement.Application.Services;
@@ -43,7 +44,6 @@ internal sealed class GetPublicQuoteByTokenHandler(
         if (quote is null)
             return null;
 
-        // Hide drafts and other non-shareable states
         if (quote.Status is not (QuoteStatus.Issued or QuoteStatus.Accepted or QuoteStatus.Rejected or QuoteStatus.Expired))
             return null;
 
@@ -65,7 +65,7 @@ internal sealed class GetPublicQuoteByTokenHandler(
     }
 }
 
-/// <summary>Buyer accept via public token (no Quote:Approve). Creates draft SalesOrder (SLS-08a / SLS-10c numbering).</summary>
+/// <summary>Buyer accept via public token (no Quote:Approve). Creates draft SalesOrder.</summary>
 public sealed record AcceptPublicQuoteCommand(
     string Token,
     string BuyerDisplayName) : ISystemCommand;
@@ -83,7 +83,6 @@ internal sealed class AcceptPublicQuoteHandler(
         var quote = await quoteRepository.FindByPublicAccessTokenAsync(command.Token.Trim(), ct)
             ?? throw new SalesDomainException("Quote not found or link is invalid.");
 
-        // Throws unless Issued (and not expired) -> replayed accepts fail here.
         quote.AcceptAsBuyer(command.BuyerDisplayName);
 
         var orderNumber = await numberAllocator.AllocateAsync(
@@ -98,11 +97,10 @@ internal sealed class AcceptPublicQuoteHandler(
 
         try
         {
-            await quoteRepository.UpdateAsync(quote, ct);   // one SaveChanges: quote + order
+            await quoteRepository.UpdateAsync(quote, ct);
         }
         catch (DbUpdateException ex) when (ex.InnerException is Microsoft.Data.SqlClient.SqlException { Number: 2601 or 2627 })
         {
-            // Concurrent accept won the race (UX_SalesOrders_TenantId_SourceQuoteId). Safe to treat as done.
             throw new SalesDomainException("This quote has already been accepted.");
         }
         return Unit.Value;
@@ -131,7 +129,7 @@ internal sealed class RejectPublicQuoteHandler(
     }
 }
 
-/// <summary>Staff: return current public token + relative path for sharing.</summary>
+/// <summary>Staff: return current public token + tenant-scoped relative path for sharing.</summary>
 [Permission("Quote:Create")]
 public sealed record GetQuotePublicLinkCommand(
     Guid TenantId,
@@ -141,7 +139,8 @@ public sealed record GetQuotePublicLinkCommand(
 public sealed record QuotePublicLinkDto(string? Token, string? Path, DateTimeOffset? IssuedAt);
 
 internal sealed class GetQuotePublicLinkHandler(
-    IQuoteRepository quoteRepository) : IRequestHandler<GetQuotePublicLinkCommand, QuotePublicLinkDto>
+    IQuoteRepository quoteRepository,
+    ITenantContext tenantContext) : IRequestHandler<GetQuotePublicLinkCommand, QuotePublicLinkDto>
 {
     public async Task<QuotePublicLinkDto> Handle(GetQuotePublicLinkCommand command, CancellationToken ct)
     {
@@ -155,9 +154,14 @@ internal sealed class GetQuotePublicLinkHandler(
         if (string.IsNullOrEmpty(quote.PublicAccessToken))
             return new QuotePublicLinkDto(null, null, null);
 
+        // SLS-10d — path includes tenant slug so middleware can set SESSION_CONTEXT for RLS.
+        var slug = tenantContext.IsResolved
+            ? tenantContext.CurrentTenantSlug
+            : "{tenantSlug}";
+
         return new QuotePublicLinkDto(
             quote.PublicAccessToken,
-            $"/public/quote/{quote.PublicAccessToken}",
+            $"/api/public/t/{slug}/quotes/{quote.PublicAccessToken}",
             quote.PublicAccessTokenIssuedAt);
     }
 }
