@@ -1,0 +1,177 @@
+@page "/sales/orders"
+@using IESEnterprise.SalesManagement.Application.Queries
+@using IESEnterprise.Web.Services
+@inject IESEnterprise.Web.Services.ApiClient Api
+@inject IESEnterprise.Web.Auth.ICurrentUserContext UserContext
+@inject NotificationService Notifications
+@inject DialogService Dialogs
+@inject NavigationManager Nav
+
+<PageTitle>Sales Orders</PageTitle>
+
+<RadzenStack Gap="1rem">
+
+    <RadzenStack Orientation="Orientation.Horizontal"
+                 AlignItems="AlignItems.Center"
+                 JustifyContent="JustifyContent.SpaceBetween">
+        <RadzenText TextStyle="TextStyle.H5">Sales Orders</RadzenText>
+    </RadzenStack>
+
+    @if (_loading)
+    {
+        <RadzenProgressBar Mode="ProgressBarMode.Indeterminate" />
+    }
+    else if (_error is not null)
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Danger" AllowClose="false">@_error</RadzenAlert>
+    }
+    else if (_orders.Count == 0)
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Info" AllowClose="false">
+            No sales orders for this business unit yet. Orders are created when a quote is accepted (or via API).
+        </RadzenAlert>
+    }
+    else
+    {
+        <RadzenCard>
+            <RadzenDataGrid Data="@_orders" TItem="SalesOrderListItemDto"
+                            AllowSorting="true" AllowPaging="true" PageSize="20"
+                            GridLines="DataGridGridLines.Horizontal">
+                <Columns>
+                    <RadzenDataGridColumn TItem="SalesOrderListItemDto"
+                                          Property="OrderNumber" Title="Order #" Width="160px" />
+                    <RadzenDataGridColumn TItem="SalesOrderListItemDto"
+                                          Property="Status" Title="Status" Width="120px">
+                        <Template Context="o">
+                            <RadzenBadge BadgeStyle="@StatusStyle(o.Status)" Text="@o.Status" />
+                        </Template>
+                    </RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="SalesOrderListItemDto"
+                                          Property="GrandTotal" Title="Grand Total"
+                                          Width="140px" TextAlign="TextAlign.Right">
+                        <Template Context="o">
+                            @(o.BaseCurrencyCode ?? "") @o.GrandTotal.ToString("N2")
+                        </Template>
+                    </RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="SalesOrderListItemDto"
+                                          Property="CreatedAt" Title="Created" Width="130px">
+                        <Template Context="o">@o.CreatedAt.ToString("dd MMM yyyy")</Template>
+                    </RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="SalesOrderListItemDto"
+                                          Property="ConfirmedAt" Title="Confirmed" Width="130px">
+                        <Template Context="o">
+                            @(o.ConfirmedAt?.ToString("dd MMM yyyy") ?? "—")
+                        </Template>
+                    </RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="SalesOrderListItemDto" Width="160px" Title="Actions"
+                                          TextAlign="TextAlign.Center">
+                        <Template Context="o">
+                            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.25rem" JustifyContent="JustifyContent.Center">
+                                <RadzenButton Icon="visibility" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light"
+                                              Click="@(() => Nav.NavigateTo($"/sales/orders/{o.Id}"))"
+                                              title="View" />
+                                @if (o.Status == "Draft")
+                                {
+                                    <RadzenButton Icon="check_circle" Size="ButtonSize.Small"
+                                                  ButtonStyle="ButtonStyle.Success"
+                                                  Click="@(() => ConfirmAsync(o))"
+                                                  title="Confirm" />
+                                }
+                                @if (o.Status is "Draft" or "Confirmed")
+                                {
+                                    <RadzenButton Icon="cancel" Size="ButtonSize.Small"
+                                                  ButtonStyle="ButtonStyle.Danger"
+                                                  Click="@(() => CancelAsync(o))"
+                                                  title="Cancel" />
+                                }
+                            </RadzenStack>
+                        </Template>
+                    </RadzenDataGridColumn>
+                </Columns>
+            </RadzenDataGrid>
+        </RadzenCard>
+    }
+
+</RadzenStack>
+
+@code {
+    [CascadingParameter(Name = "ActiveBusinessUnitId")]
+    private Guid ActiveBusinessUnitId { get; set; }
+
+    private List<SalesOrderListItemDto> _orders = [];
+    private bool _loading;
+    private string? _error;
+    private Guid _loadedBuId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await ((IESEnterprise.Web.Auth.BlazorCurrentUserContext)UserContext).InitialiseAsync();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (ActiveBusinessUnitId == Guid.Empty || ActiveBusinessUnitId == _loadedBuId) return;
+        if (!RendererInfo.IsInteractive) return;
+        _loadedBuId = ActiveBusinessUnitId;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _error = null;
+        try
+        {
+            var list = await Api.ListSalesOrdersAsync(UserContext.TenantId.Value, ActiveBusinessUnitId);
+            _orders = list?.ToList() ?? [];
+        }
+        catch (Exception ex)
+        {
+            _error = $"Couldn't load orders: {ex.Message}";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task ConfirmAsync(SalesOrderListItemDto o)
+    {
+        var ok = await Dialogs.Confirm($"Confirm order {o.OrderNumber}?", "Confirm Sales Order");
+        if (ok != true) return;
+        try
+        {
+            await Api.ConfirmSalesOrderAsync(o.Id, UserContext.TenantId.Value, ActiveBusinessUnitId);
+            Notifications.Notify(NotificationSeverity.Success, "Order confirmed");
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message);
+        }
+    }
+
+    private async Task CancelAsync(SalesOrderListItemDto o)
+    {
+        var ok = await Dialogs.Confirm($"Cancel order {o.OrderNumber}?", "Cancel Sales Order");
+        if (ok != true) return;
+        try
+        {
+            await Api.CancelSalesOrderAsync(o.Id, UserContext.TenantId.Value, ActiveBusinessUnitId, "Cancelled from UI");
+            Notifications.Notify(NotificationSeverity.Success, "Order cancelled");
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message);
+        }
+    }
+
+    private static BadgeStyle StatusStyle(string status) => status switch
+    {
+        "Draft" => BadgeStyle.Secondary,
+        "Confirmed" => BadgeStyle.Success,
+        "Cancelled" => BadgeStyle.Danger,
+        _ => BadgeStyle.Light
+    };
+}
