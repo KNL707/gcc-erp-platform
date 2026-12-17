@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace IESEnterprise.Api.Endpoints;
 
-/// <summary>SLS-07 — SalesOrder create / confirm / cancel / get.</summary>
+/// <summary>SLS-07 / SLS-11 — SalesOrder create / confirm / cancel / list / get.</summary>
 public static class SalesOrderEndpoints
 {
     public static void MapSalesOrderEndpoints(this WebApplication app)
@@ -14,6 +14,22 @@ public static class SalesOrderEndpoints
         var group = app.MapGroup("/api/sales")
             .WithTags("Sales")
             .AllowAnonymous(); // Phase 1 — matches MapSalesEndpoints
+
+        group.MapGet("/orders", async (
+            [FromQuery] Guid tenantId,
+            [FromQuery] Guid businessUnitId,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            if (tenantId == Guid.Empty || businessUnitId == Guid.Empty)
+                return Results.BadRequest("tenantId and businessUnitId are required.");
+
+            var items = await mediator.Send(
+                new ListSalesOrdersByBusinessUnitQuery(tenantId, businessUnitId), ct);
+            return Results.Ok(items);
+        })
+        .WithName("ListSalesOrders")
+        .WithSummary("List SalesOrders for a business unit (SLS-11 raw SQL projection).");
 
         group.MapPost("/orders/from-quote", async (
             [FromBody] CreateSalesOrderFromQuoteApiRequest req,
@@ -25,8 +41,6 @@ public static class SalesOrderEndpoints
                 return Results.BadRequest("tenantId and businessUnitId are required.");
             if (req.QuoteId == Guid.Empty)
                 return Results.BadRequest("quoteId is required.");
-            if (string.IsNullOrWhiteSpace(req.OrderNumber))
-                return Results.BadRequest("orderNumber is required until document numbering is wired.");
 
             var (actorId, actorName) = ResolveActor(http);
 
@@ -36,7 +50,7 @@ public static class SalesOrderEndpoints
                     req.TenantId,
                     req.BusinessUnitId,
                     req.QuoteId,
-                    req.OrderNumber.Trim(),
+                    req.OrderNumber,
                     req.BuyerTaxRegistrationNumber,
                     actorId,
                     actorName), ct);
@@ -49,7 +63,8 @@ public static class SalesOrderEndpoints
             }
         })
         .WithName("CreateSalesOrderFromQuote")
-        .WithSummary("Create Draft SalesOrder from an Accepted Quote.");
+        .WithSummary("Create Draft SalesOrder from an Accepted Quote. OrderNumber optional (allocator).")
+        ;
 
         group.MapPut("/orders/{salesOrderId:guid}/confirm", async (
             Guid salesOrderId,
@@ -126,7 +141,7 @@ public sealed record CreateSalesOrderFromQuoteApiRequest(
     Guid TenantId,
     Guid BusinessUnitId,
     Guid QuoteId,
-    string OrderNumber,
+    string? OrderNumber = null,
     string? BuyerTaxRegistrationNumber = null);
 
 public sealed record SalesOrderActionApiRequest(

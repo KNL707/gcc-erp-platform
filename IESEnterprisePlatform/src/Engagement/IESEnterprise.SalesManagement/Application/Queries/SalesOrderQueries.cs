@@ -1,3 +1,4 @@
+using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using IESEnterprise.SalesManagement.Domain.Ports.Repositories;
 using IESEnterprise.SalesManagement.Domain.ValueObjects;
@@ -5,6 +6,7 @@ using MediatR;
 
 namespace IESEnterprise.SalesManagement.Application.Queries;
 
+[Permission("SalesOrder:Read")]
 public sealed record GetSalesOrderDetailQuery(
     Guid TenantId,
     Guid SalesOrderId) : IRequest<SalesOrderDetailDto?>;
