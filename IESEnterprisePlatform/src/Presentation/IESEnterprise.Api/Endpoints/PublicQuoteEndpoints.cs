@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace IESEnterprise.Api.Endpoints;
 
 /// <summary>
-/// SLS-09 / SLS-10d — anonymous buyer quote view / accept / reject by public token.
+/// SLS-09 / SLS-10d/e — anonymous buyer quote view / accept / reject by public token.
 /// Routes include {tenantSlug} so TenantResolutionMiddleware + Pool RLS SESSION_CONTEXT
 /// can resolve without subdomain (email links on bare host / local Aspire).
 /// </summary>
@@ -24,7 +24,6 @@ public static class PublicQuoteEndpoints
             IMediator mediator,
             CancellationToken ct) =>
         {
-            // tenantSlug is consumed by TenantResolutionMiddleware (path priority).
             _ = tenantSlug;
             var dto = await mediator.Send(new GetPublicQuoteByTokenQuery(token), ct);
             return dto is null ? Results.NotFound() : Results.Ok(dto);
@@ -109,8 +108,32 @@ public static class PublicQuoteEndpoints
             }
         })
         .WithName("GetQuotePublicLink");
+
+        // SLS-10e — mint/re-mint; plaintext returned once
+        sales.MapPost("/quotes/{quoteId:guid}/public-link", async (
+            Guid quoteId,
+            [FromBody] IssuePublicLinkApiRequest req,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            if (req.TenantId == Guid.Empty || req.BusinessUnitId == Guid.Empty)
+                return Results.BadRequest("tenantId and businessUnitId are required.");
+
+            try
+            {
+                var dto = await mediator.Send(new IssueQuotePublicLinkCommand(
+                    req.TenantId, req.BusinessUnitId, quoteId), ct);
+                return Results.Ok(dto);
+            }
+            catch (SalesDomainException ex)
+            {
+                return Results.Problem(detail: ex.Message, statusCode: 400, title: "Issue public link failed");
+            }
+        })
+        .WithName("IssueQuotePublicLink");
     }
 }
 
 public sealed record AcceptPublicQuoteApiRequest(string? BuyerDisplayName);
 public sealed record RejectPublicQuoteApiRequest(string? Reason);
+public sealed record IssuePublicLinkApiRequest(Guid TenantId, Guid BusinessUnitId);

@@ -1,6 +1,7 @@
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using IESEnterprise.SalesManagement.Domain.Aggregates;
 using IESEnterprise.SalesManagement.Domain.Ports.Repositories;
+using IESEnterprise.SalesManagement.Domain.Services;
 using IESEnterprise.SalesManagement.Domain.ValueObjects;
 using Microsoft.EntityFrameworkCore;
 
@@ -145,15 +146,23 @@ internal sealed class SqlServerQuoteRepository(SalesDbContext db) : IQuoteReposi
         await db.SaveChangesAsync(ct);
     }
 
+    /// <summary>
+    /// SLS-10e: match SHA-256 hash (current) or legacy plaintext token (pre-hash rows).
+    /// </summary>
     public async Task<Quote?> FindByPublicAccessTokenAsync(
         string token, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(token))
             return null;
 
+        var trimmed = token.Trim();
+        var hash = QuotePublicTokenHasher.Hash(trimmed);
+
         return await db.Quotes
             .Include(q => q.Lines)
-            .FirstOrDefaultAsync(q => q.PublicAccessToken == token.Trim(), ct);
+            .FirstOrDefaultAsync(
+                q => q.PublicAccessToken == hash || q.PublicAccessToken == trimmed,
+                ct);
     }
 
     private static bool IsDuplicateQuoteNumber(DbUpdateException ex) =>
