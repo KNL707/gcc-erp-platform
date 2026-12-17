@@ -43,7 +43,7 @@ public static class SalesQuoteAssistTools
     [McpServerTool(Name = "sales_issue_public_link"), Description(
         "Mints (or re-mints) a public buyer link for an Issued quote. Returns plaintext token once. " +
         "Does not accept or approve the quote.")]
-    public static Task<QuotePublicLinkDto?> SalesIssuePublicLink(
+    public static Task<QuotePublicLinkDto> SalesIssuePublicLink(
         McpToolContext context, McpApiClient api,
         string tenantSlug, Guid tenantId, Guid businessUnitId, Guid quoteId,
         CancellationToken ct = default) =>
