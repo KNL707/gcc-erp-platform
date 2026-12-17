@@ -1,4 +1,4 @@
-﻿// GlobalSearchEndpoints.cs
+// GlobalSearchEndpoints.cs
 // New, additive endpoint file. Call app.MapGlobalSearchEndpoints() alongside
 // the other MapXxxEndpoints() calls in Program.cs.
 //
@@ -19,7 +19,7 @@
 // IMediator — this file only merges already-materialized, already-scoped
 // results in memory.
 
-using IESEnterprise.CampaignManagement.Application.Commands; 
+using IESEnterprise.CampaignManagement.Application.Commands;
 using IESEnterprise.CustomerRelationship.Application.Queries;
 using IESEnterprise.SalesManagement.Application.Queries;
 using MediatR;
@@ -65,27 +65,11 @@ public sealed record GlobalSearchResult(
 
 internal static class GlobalSearchComposer
 {
-    // Cap per entity type — a v1 guardrail against one noisy type dominating
-    // the result set. Revisit if a real usage pattern demands otherwise.
     private const int PerTypeCap = 5;
 
     public static async Task<IReadOnlyList<GlobalSearchResult>> SearchAsync(
     IMediator mediator, Guid tenantId, Guid businessUnitId, string term, CancellationToken ct)
     {
-        // Sequential, not Task.WhenAll — deliberate. Every one of these shares its
-        // bounded context's single request-scoped DbContext with its siblings
-        // (Account/Contact/Lead/Opportunity all share CrmDbContext; Segments/
-        // SingleSend/Workflow all share CampaignManagementDbContext). Running
-        // them concurrently throws "A second operation was started on this
-        // context instance before a previous operation completed" — confirmed
-        // live, not theoretical (see stack trace, SearchWorkflowCampaignsAsync).
-        // DbContext is not thread-safe for concurrent operations regardless of
-        // which entity each query targets; same scoped instance = same context.
-        // Sequential is the correct fix here, not a per-search DI scope — this
-        // endpoint returns at most PerTypeCap * 9 rows total from queries that
-        // already exist and are already cheap; the milliseconds sequential
-        // execution costs are not worth the added complexity of manufacturing
-        // a fresh scope (and fresh DbContext) per search.
         var results = new List<GlobalSearchResult>();
 
         results.AddRange(await SafeSearchAsync(() => SearchAccountsAsync(mediator, tenantId, businessUnitId, term, ct)));
@@ -93,6 +77,7 @@ internal static class GlobalSearchComposer
         results.AddRange(await SafeSearchAsync(() => SearchLeadsAsync(mediator, tenantId, businessUnitId, term, ct)));
         results.AddRange(await SafeSearchAsync(() => SearchOpportunitiesAsync(mediator, tenantId, businessUnitId, term, ct)));
         results.AddRange(await SafeSearchAsync(() => SearchQuotesAsync(mediator, tenantId, businessUnitId, term, ct)));
+        results.AddRange(await SafeSearchAsync(() => SearchSalesOrdersAsync(mediator, tenantId, businessUnitId, term, ct)));
         results.AddRange(await SafeSearchAsync(() => SearchProductsAsync(mediator, tenantId, businessUnitId, term, ct)));
         results.AddRange(await SafeSearchAsync(() => SearchCampaignSegmentsAsync(mediator, tenantId, businessUnitId, term, ct)));
         results.AddRange(await SafeSearchAsync(() => SearchSingleSendCampaignsAsync(mediator, tenantId, businessUnitId, term, ct)));
@@ -110,16 +95,12 @@ internal static class GlobalSearchComposer
         }
         catch
         {
-            // Intentionally swallowed — one entity type's failure (permission
-            // denial, transient error) must not fail the whole search.
             return Array.Empty<GlobalSearchResult>();
         }
     }
 
     private static bool Matches(string term, params string?[] fields) =>
         fields.Any(f => !string.IsNullOrEmpty(f) && f.Contains(term, StringComparison.OrdinalIgnoreCase));
-
-    // ── CRM ──────────────────────────────────────────────────────────────
 
     private static async Task<IReadOnlyList<GlobalSearchResult>> SearchAccountsAsync(
     IMediator mediator, Guid tenantId, Guid businessUnitId, string term, CancellationToken ct)
@@ -130,7 +111,6 @@ internal static class GlobalSearchComposer
             .Take(PerTypeCap)
             .Select(a => new GlobalSearchResult(
                 "Account", a.AccountId, a.Name, a.Industry,
-                // CONFIRMED route — matches AccountDetail.razor's @page directive.
                 $"/crm/accounts/{a.AccountId}"))
             .ToList();
     }
@@ -144,7 +124,6 @@ internal static class GlobalSearchComposer
             .Take(PerTypeCap)
             .Select(c => new GlobalSearchResult(
                 "Contact", c.ContactId, c.FullName, c.JobTitle,
-                // CONFIRMED route — matches ContactDetail.razor's @page directive.
                 $"/crm/contacts/{c.ContactId}"))
             .ToList();
     }
@@ -160,7 +139,6 @@ internal static class GlobalSearchComposer
                 "Lead", l.LeadId,
                 string.IsNullOrWhiteSpace(l.FirstName) ? l.Description : $"{l.FirstName} {l.LastName}",
                 l.Company,
-                // CONFIRMED route — matches LeadQualify.razor's established pattern.
                 $"/crm/leads/{l.LeadId}/qualify"))
             .ToList();
     }
@@ -174,13 +152,9 @@ internal static class GlobalSearchComposer
             .Take(PerTypeCap)
             .Select(o => new GlobalSearchResult(
                 "Opportunity", o.OpportunityId, o.Title, o.Status,
-                // CONFIRMED route — OpportunityDetail.razor per Opportunity
-                // Stage Attachments plan.
                 $"/crm/opportunities/{o.OpportunityId}"))
             .ToList();
     }
-
-    // ── Sales ────────────────────────────────────────────────────────────
 
     private static async Task<IReadOnlyList<GlobalSearchResult>> SearchQuotesAsync(
         IMediator mediator, Guid tenantId, Guid businessUnitId, string term, CancellationToken ct)
@@ -191,31 +165,36 @@ internal static class GlobalSearchComposer
             .Take(PerTypeCap)
             .Select(q => new GlobalSearchResult(
                 "Quote", q.Id, q.QuoteNumber, $"{q.Status} · {q.TotalAmount:N0}",
-                // CONFIRMED route — graph report: route:/sales/quotes/{QuoteId:guid}
                 $"/sales/quotes/{q.Id}"))
+            .ToList();
+    }
+
+    /// <summary>SLS-11 — SalesOrder in global search.</summary>
+    private static async Task<IReadOnlyList<GlobalSearchResult>> SearchSalesOrdersAsync(
+        IMediator mediator, Guid tenantId, Guid businessUnitId, string term, CancellationToken ct)
+    {
+        var orders = await mediator.Send(new ListSalesOrdersByBusinessUnitQuery(tenantId, businessUnitId), ct);
+        return orders
+            .Where(o => Matches(term, o.OrderNumber, o.Status, o.BaseCurrencyCode))
+            .Take(PerTypeCap)
+            .Select(o => new GlobalSearchResult(
+                "SalesOrder", o.Id, o.OrderNumber, $"{o.Status} · {o.GrandTotal:N0}",
+                $"/sales/orders/{o.Id}"))
             .ToList();
     }
 
     private static async Task<IReadOnlyList<GlobalSearchResult>> SearchProductsAsync(
         IMediator mediator, Guid tenantId, Guid businessUnitId, string term, CancellationToken ct)
     {
-        // NOTE: ListProductsQuery requires "Sales:ManageProducts" (a manage
-        // permission gating a read operation — pre-existing quirk, not
-        // introduced here). Users without it will hit an authorization
-        // exception, caught by SafeSearchAsync — Products simply won't
-        // appear in their results, silently and correctly.
         var products = await mediator.Send(new ListProductsQuery(tenantId, businessUnitId), ct);
         return products
             .Where(p => p.IsActive && Matches(term, p.Name, p.ProductCode, p.CategoryPath))
             .Take(PerTypeCap)
             .Select(p => new GlobalSearchResult(
                 "Product", p.ProductId, p.Name, p.ProductCode,
-                // CONFIRMED route — graph report: route:/sales/products/{ProductId:guid}
                 $"/sales/products/{p.ProductId}"))
             .ToList();
     }
-
-    // ── Campaign ─────────────────────────────────────────────────────────
 
     private static async Task<IReadOnlyList<GlobalSearchResult>> SearchCampaignSegmentsAsync(
         IMediator mediator, Guid tenantId, Guid businessUnitId, string term, CancellationToken ct)
@@ -226,7 +205,6 @@ internal static class GlobalSearchComposer
             .Take(PerTypeCap)
             .Select(s => new GlobalSearchResult(
                 "Segment", s.Id, s.Name, s.SourceType,
-                // BEST-GUESS route — not confirmed.
                 $"/campaigns/segments/{s.Id}"))
             .ToList();
     }
@@ -240,7 +218,6 @@ internal static class GlobalSearchComposer
             .Take(PerTypeCap)
             .Select(c => new GlobalSearchResult(
                 "Campaign", c.Id, c.Name, c.Status,
-                // BEST-GUESS route — not confirmed.
                 $"/campaigns/single-send/{c.Id}"))
             .ToList();
     }
@@ -254,7 +231,6 @@ internal static class GlobalSearchComposer
             .Take(PerTypeCap)
             .Select(w => new GlobalSearchResult(
                 "Workflow", w.Id, w.Name, w.Status,
-                // BEST-GUESS route — not confirmed.
                 $"/campaigns/workflow/{w.Id}"))
             .ToList();
     }
