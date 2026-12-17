@@ -1,0 +1,198 @@
+@page "/public/quote/{TenantSlug}/{Token}"
+@layout EmptyLayout
+@attribute [Microsoft.AspNetCore.Authorization.AllowAnonymous]
+@using IESEnterprise.SalesManagement.Application.Commands
+@using IESEnterprise.Web.Services
+@inject ApiClient Api
+@inject NotificationService Notifications
+
+<PageTitle>Quote @(_quote?.QuoteNumber ?? "")</PageTitle>
+
+@if (_loading)
+{
+    <RadzenProgressBar Mode="ProgressBarMode.Indeterminate" />
+}
+else if (_error is not null)
+{
+    <RadzenAlert AlertStyle="AlertStyle.Danger" AllowClose="false">@_error</RadzenAlert>
+}
+else if (_quote is null)
+{
+    <RadzenAlert AlertStyle="AlertStyle.Warning" AllowClose="false">
+        This quote link is invalid or no longer available.
+    </RadzenAlert>
+}
+else
+{
+    <RadzenStack Gap="1.25rem">
+        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.75rem" Wrap="FlexWrap.Wrap">
+            <RadzenText TextStyle="TextStyle.H4">Quote @_quote.QuoteNumber</RadzenText>
+            <RadzenBadge BadgeStyle="@StatusStyle(_quote.Status)" Text="@_quote.Status" />
+        </RadzenStack>
+
+        <RadzenCard>
+            <RadzenRow Gap="1rem">
+                <RadzenColumn Size="6" SizeMD="3">
+                    <RadzenText TextStyle="TextStyle.Caption">Valid until</RadzenText>
+                    <RadzenText TextStyle="TextStyle.Body1">@_quote.ValidUntil.ToString("dd MMM yyyy")</RadzenText>
+                </RadzenColumn>
+                <RadzenColumn Size="6" SizeMD="3">
+                    <RadzenText TextStyle="TextStyle.Caption">Subtotal</RadzenText>
+                    <RadzenText TextStyle="TextStyle.Body1">
+                        @(_quote.CurrencyCode ?? "") @_quote.TotalAmount.ToString("N2")
+                    </RadzenText>
+                </RadzenColumn>
+                <RadzenColumn Size="6" SizeMD="3">
+                    <RadzenText TextStyle="TextStyle.Caption">Customer total</RadzenText>
+                    <RadzenText TextStyle="TextStyle.Body1" style="font-weight:600">
+                        @(_quote.CurrencyCode ?? "") @_quote.CustomerTotal.ToString("N2")
+                    </RadzenText>
+                </RadzenColumn>
+            </RadzenRow>
+            @if (!string.IsNullOrWhiteSpace(_quote.Notes))
+            {
+                <RadzenText TextStyle="TextStyle.Body2" style="margin-top:0.75rem">@_quote.Notes</RadzenText>
+            }
+        </RadzenCard>
+
+        <RadzenCard>
+            <RadzenText TextStyle="TextStyle.H6">Line items</RadzenText>
+            <RadzenDataGrid Data="@_quote.Lines" TItem="PublicQuoteLineDto"
+                            AllowSorting="false" GridLines="DataGridGridLines.Horizontal">
+                <Columns>
+                    <RadzenDataGridColumn TItem="PublicQuoteLineDto" Property="Description" Title="Description" />
+                    <RadzenDataGridColumn TItem="PublicQuoteLineDto" Property="Quantity" Title="Qty" Width="80px" />
+                    <RadzenDataGridColumn TItem="PublicQuoteLineDto" Property="UnitPrice" Title="Unit price" Width="120px" TextAlign="TextAlign.Right">
+                        <Template Context="l">@l.UnitPrice.ToString("N2")</Template>
+                    </RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="PublicQuoteLineDto" Property="LineTotal" Title="Line total" Width="120px" TextAlign="TextAlign.Right">
+                        <Template Context="l">@l.LineTotal.ToString("N2")</Template>
+                    </RadzenDataGridColumn>
+                </Columns>
+            </RadzenDataGrid>
+        </RadzenCard>
+
+        @if (_quote.Status == "Issued")
+        {
+            <RadzenCard>
+                <RadzenStack Gap="0.75rem">
+                    <RadzenTextBox @bind-Value="_buyerName" Placeholder="Your name (optional)" Style="max-width:20rem" />
+                    <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" Wrap="FlexWrap.Wrap">
+                        <RadzenButton Text="Accept quote" Icon="check_circle" ButtonStyle="ButtonStyle.Success"
+                                      IsBusy="_busy" Click="@AcceptAsync" />
+                        <RadzenButton Text="Decline" Icon="cancel" ButtonStyle="ButtonStyle.Danger"
+                                      IsBusy="_busy" Click="@RejectAsync" />
+                    </RadzenStack>
+                </RadzenStack>
+            </RadzenCard>
+        }
+        else if (_quote.Status == "Accepted")
+        {
+            <RadzenAlert AlertStyle="AlertStyle.Success" AllowClose="false">
+                This quote has been accepted. Thank you.
+            </RadzenAlert>
+        }
+        else if (_quote.Status == "Rejected")
+        {
+            <RadzenAlert AlertStyle="AlertStyle.Info" AllowClose="false">
+                This quote was declined.
+            </RadzenAlert>
+        }
+        else
+        {
+            <RadzenAlert AlertStyle="AlertStyle.Warning" AllowClose="false">
+                This quote is no longer open for response (@_quote.Status).
+            </RadzenAlert>
+        }
+    </RadzenStack>
+}
+
+@code {
+    [Parameter] public string TenantSlug { get; set; } = "";
+    [Parameter] public string Token { get; set; } = "";
+
+    private PublicQuoteDto? _quote;
+    private bool _loading = true;
+    private bool _busy;
+    private string? _error;
+    private string? _buyerName;
+    private string _loadedKey = "";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var key = $"{TenantSlug}|{Token}";
+        if (string.IsNullOrWhiteSpace(TenantSlug) || string.IsNullOrWhiteSpace(Token) || key == _loadedKey)
+            return;
+        if (!RendererInfo.IsInteractive)
+            return;
+
+        _loadedKey = key;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _error = null;
+        try
+        {
+            _quote = await Api.GetPublicQuoteAsync(TenantSlug, Token);
+        }
+        catch (Exception ex)
+        {
+            _error = $"Could not load quote: {ex.Message}";
+            _quote = null;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task AcceptAsync()
+    {
+        _busy = true;
+        try
+        {
+            await Api.AcceptPublicQuoteAsync(TenantSlug, Token, _buyerName);
+            Notifications.Notify(NotificationSeverity.Success, "Quote accepted");
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Accept failed", ex.Message);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task RejectAsync()
+    {
+        _busy = true;
+        try
+        {
+            await Api.RejectPublicQuoteAsync(TenantSlug, Token, "Declined by buyer");
+            Notifications.Notify(NotificationSeverity.Info, "Quote declined");
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Decline failed", ex.Message);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private static BadgeStyle StatusStyle(string status) => status switch
+    {
+        "Issued" => BadgeStyle.Warning,
+        "Accepted" => BadgeStyle.Success,
+        "Rejected" => BadgeStyle.Danger,
+        "Expired" => BadgeStyle.Light,
+        _ => BadgeStyle.Secondary
+    };
+}
