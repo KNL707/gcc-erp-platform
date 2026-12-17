@@ -99,7 +99,6 @@ public static class ApproverRoleResolver
         "roles",
         ClaimTypes.Role,
         "http://schemas.microsoft.com/ws/2008/06/identity/claims/role",
-        OpenIddict.Abstractions.OpenIddictConstants.Claims.Role,
     ];
 
     public static string ResolveHighestApproverRole(IEnumerable<string> roleClaims)
@@ -129,7 +128,6 @@ public static class ApproverRoleResolver
             foreach (var c in user.FindAll(type))
             {
                 if (string.IsNullOrWhiteSpace(c.Value)) continue;
-                // Some issuers put comma-separated roles in one claim.
                 foreach (var part in c.Value.Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
                     roles.Add(part);
             }
@@ -150,8 +148,7 @@ public static class ApproverRoleResolver
         if (!string.IsNullOrEmpty(resolved))
             return resolved;
 
-        // Fallback: permission claim used by BlazorCurrentUserContext (comma-separated).
-        // Tenant operators often have *:* without a ladder role name in the access token.
+        // Fallback: access token often has permissions but not a ladder role name.
         var permissions = user.FindFirst("permissions")?.Value
             ?? user.FindFirst("permission")?.Value
             ?? string.Empty;
