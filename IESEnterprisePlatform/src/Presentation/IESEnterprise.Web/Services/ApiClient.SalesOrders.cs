@@ -4,8 +4,7 @@ using System.Net.Http.Json;
 namespace IESEnterprise.Web.Services;
 
 /// <summary>
-/// SLS-11 — SalesOrder list/detail/confirm/cancel HTTP methods.
-/// Requires <c>public sealed partial class ApiClient</c> in ApiClient.cs.
+/// SLS-11 — SalesOrder HTTP methods. Requires <c>public sealed partial class ApiClient</c>.
 /// </summary>
 public sealed partial class ApiClient
 {
@@ -23,6 +22,15 @@ public sealed partial class ApiClient
         return GetAsync<SalesOrderDetailDto>($"/api/sales/orders/{salesOrderId}{qs}", ct);
     }
 
+    public async Task<Guid?> CreateSalesOrderAsync(
+        CreateSalesOrderClientRequest request, CancellationToken ct = default)
+    {
+        var response = await _http.PostAsJsonAsync("/api/sales/orders", request, ct);
+        await EnsureSuccessAsync(response);
+        var body = await response.Content.ReadFromJsonAsync<CreateSalesOrderClientResponse>(cancellationToken: ct);
+        return body?.SalesOrderId;
+    }
+
     public async Task ConfirmSalesOrderAsync(
         Guid salesOrderId, Guid tenantId, Guid businessUnitId, CancellationToken ct = default)
     {
@@ -30,7 +38,7 @@ public sealed partial class ApiClient
             $"/api/sales/orders/{salesOrderId}/confirm",
             new { tenantId, businessUnitId },
             ct);
-        await EnsureSuccessOrThrowAsync(response, ct);
+        await EnsureSuccessAsync(response);
     }
 
     public async Task CancelSalesOrderAsync(
@@ -40,6 +48,27 @@ public sealed partial class ApiClient
             $"/api/sales/orders/{salesOrderId}/cancel",
             new { tenantId, businessUnitId, reason },
             ct);
-        await EnsureSuccessOrThrowAsync(response, ct);
+        await EnsureSuccessAsync(response);
     }
 }
+
+public sealed record CreateSalesOrderClientRequest(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    string? OrderNumber,
+    Guid? AccountId,
+    Guid? ContactId,
+    Guid? OpportunityId,
+    Guid? SalesRepUserId,
+    string? BaseCurrencyCode,
+    string? BuyerTaxRegistrationNumber,
+    IReadOnlyList<CreateSalesOrderLineClientRequest> Lines);
+
+public sealed record CreateSalesOrderLineClientRequest(
+    string Description,
+    int Quantity,
+    decimal UnitPrice,
+    Guid? ProductId = null,
+    decimal? TaxAmount = null);
+
+public sealed record CreateSalesOrderClientResponse(Guid SalesOrderId);

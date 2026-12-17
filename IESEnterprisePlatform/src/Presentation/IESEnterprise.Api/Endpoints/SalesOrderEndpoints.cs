@@ -6,14 +6,14 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace IESEnterprise.Api.Endpoints;
 
-/// <summary>SLS-07 / SLS-11 — SalesOrder create / confirm / cancel / list / get.</summary>
+/// <summary>SLS-07 / SLS-11 — SalesOrder create (quote or standalone) / confirm / cancel / list / get.</summary>
 public static class SalesOrderEndpoints
 {
     public static void MapSalesOrderEndpoints(this WebApplication app)
     {
         var group = app.MapGroup("/api/sales")
             .WithTags("Sales")
-            .AllowAnonymous(); // Phase 1 — matches MapSalesEndpoints
+            .AllowAnonymous();
 
         group.MapGet("/orders", async (
             [FromQuery] Guid tenantId,
@@ -28,8 +28,43 @@ public static class SalesOrderEndpoints
                 new ListSalesOrdersByBusinessUnitQuery(tenantId, businessUnitId), ct);
             return Results.Ok(items);
         })
-        .WithName("ListSalesOrders")
-        .WithSummary("List SalesOrders for a business unit (SLS-11 raw SQL projection).");
+        .WithName("ListSalesOrders");
+
+        // Standalone create (no quote)
+        group.MapPost("/orders", async (
+            [FromBody] CreateSalesOrderApiRequest req,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            if (req.TenantId == Guid.Empty || req.BusinessUnitId == Guid.Empty)
+                return Results.BadRequest("tenantId and businessUnitId are required.");
+            if (req.Lines is null || req.Lines.Count == 0)
+                return Results.BadRequest("At least one line is required.");
+
+            try
+            {
+                var id = await mediator.Send(new CreateSalesOrderCommand(
+                    req.TenantId,
+                    req.BusinessUnitId,
+                    req.OrderNumber,
+                    req.AccountId,
+                    req.ContactId,
+                    req.OpportunityId,
+                    req.SalesRepUserId,
+                    req.BaseCurrencyCode,
+                    req.BuyerTaxRegistrationNumber,
+                    req.Lines.Select(l => new CreateSalesOrderLineRequest(
+                        l.Description, l.Quantity, l.UnitPrice, l.ProductId, l.TaxAmount)).ToList()), ct);
+                return Results.Ok(new { salesOrderId = id });
+            }
+            catch (SalesDomainException ex)
+            {
+                return Results.Problem(detail: ex.Message, statusCode: StatusCodes.Status400BadRequest,
+                    title: "Create SalesOrder failed");
+            }
+        })
+        .WithName("CreateSalesOrder")
+        .WithSummary("Create Draft SalesOrder without a source quote.");
 
         group.MapPost("/orders/from-quote", async (
             [FromBody] CreateSalesOrderFromQuoteApiRequest req,
@@ -62,9 +97,7 @@ public static class SalesOrderEndpoints
                     title: "Create SalesOrder failed");
             }
         })
-        .WithName("CreateSalesOrderFromQuote")
-        .WithSummary("Create Draft SalesOrder from an Accepted Quote. OrderNumber optional (allocator).")
-        ;
+        .WithName("CreateSalesOrderFromQuote");
 
         group.MapPut("/orders/{salesOrderId:guid}/confirm", async (
             Guid salesOrderId,
@@ -136,6 +169,25 @@ public static class SalesOrderEndpoints
         return (actorId, actorName);
     }
 }
+
+public sealed record CreateSalesOrderApiRequest(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    string? OrderNumber,
+    Guid? AccountId,
+    Guid? ContactId,
+    Guid? OpportunityId,
+    Guid? SalesRepUserId,
+    string? BaseCurrencyCode,
+    string? BuyerTaxRegistrationNumber,
+    IReadOnlyList<CreateSalesOrderLineApiRequest> Lines);
+
+public sealed record CreateSalesOrderLineApiRequest(
+    string Description,
+    int Quantity,
+    decimal UnitPrice,
+    Guid? ProductId = null,
+    decimal? TaxAmount = null);
 
 public sealed record CreateSalesOrderFromQuoteApiRequest(
     Guid TenantId,
