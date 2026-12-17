@@ -5,13 +5,14 @@ using IESEnterprise.SalesManagement.Application.Services;
 using IESEnterprise.SalesManagement.Domain.Aggregates;
 using IESEnterprise.SalesManagement.Domain.Exceptions;
 using IESEnterprise.SalesManagement.Domain.Ports.Repositories;
+using IESEnterprise.SalesManagement.Domain.Services;
 using IESEnterprise.SalesManagement.Domain.ValueObjects;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
 namespace IESEnterprise.SalesManagement.Application.Commands;
 
-// ── SLS-09 public quote DTOs / commands ───────────────────────────────────────
+// ── SLS-09 / SLS-10e public quote DTOs / commands ─────────────────────────────
 
 public sealed record PublicQuoteLineDto(
     string Description,
@@ -129,14 +130,18 @@ internal sealed class RejectPublicQuoteHandler(
     }
 }
 
-/// <summary>Staff: return current public token + tenant-scoped relative path for sharing.</summary>
+/// <summary>Staff: status of public link. Token is never returned when stored as hash.</summary>
 [Permission("Quote:Create")]
 public sealed record GetQuotePublicLinkCommand(
     Guid TenantId,
     Guid BusinessUnitId,
     Guid QuoteId) : ICommand<QuotePublicLinkDto>, IBusinessUnitScoped;
 
-public sealed record QuotePublicLinkDto(string? Token, string? Path, DateTimeOffset? IssuedAt);
+public sealed record QuotePublicLinkDto(
+    string? Token,
+    string? Path,
+    DateTimeOffset? IssuedAt,
+    bool HasToken);
 
 internal sealed class GetQuotePublicLinkHandler(
     IQuoteRepository quoteRepository,
@@ -152,16 +157,58 @@ internal sealed class GetQuotePublicLinkHandler(
             throw new SalesDomainException("Quote does not belong to the requested business unit.");
 
         if (string.IsNullOrEmpty(quote.PublicAccessToken))
-            return new QuotePublicLinkDto(null, null, null);
+            return new QuotePublicLinkDto(null, null, null, HasToken: false);
 
-        // SLS-10d — path includes tenant slug so middleware can set SESSION_CONTEXT for RLS.
-        var slug = tenantContext.IsResolved
-            ? tenantContext.CurrentTenantSlug
-            : "{tenantSlug}";
+        // Hashed row: secret not recoverable — use POST issue-public-link to mint again.
+        if (QuotePublicTokenHasher.LooksLikeHash(quote.PublicAccessToken))
+            return new QuotePublicLinkDto(
+                Token: null,
+                Path: null,
+                IssuedAt: quote.PublicAccessTokenIssuedAt,
+                HasToken: true);
 
+        // Legacy plaintext row (pre SLS-10e)
+        var slug = tenantContext.IsResolved ? tenantContext.CurrentTenantSlug : "{tenantSlug}";
         return new QuotePublicLinkDto(
             quote.PublicAccessToken,
             $"/api/public/t/{slug}/quotes/{quote.PublicAccessToken}",
-            quote.PublicAccessTokenIssuedAt);
+            quote.PublicAccessTokenIssuedAt,
+            HasToken: true);
+    }
+}
+
+/// <summary>
+/// Staff: mint (or re-mint) public token. Returns plaintext once (SLS-10e).
+/// After local MintPublicAccessToken stores hash, only this path can produce a shareable URL.
+/// </summary>
+[Permission("Quote:Create")]
+public sealed record IssueQuotePublicLinkCommand(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    Guid QuoteId) : ICommand<QuotePublicLinkDto>, IBusinessUnitScoped;
+
+internal sealed class IssueQuotePublicLinkHandler(
+    IQuoteRepository quoteRepository,
+    ITenantContext tenantContext) : IRequestHandler<IssueQuotePublicLinkCommand, QuotePublicLinkDto>
+{
+    public async Task<QuotePublicLinkDto> Handle(IssueQuotePublicLinkCommand command, CancellationToken ct)
+    {
+        var tenantId = new TenantId(command.TenantId);
+        var quote = await quoteRepository.FindByIdAsync(new QuoteId(command.QuoteId), tenantId, ct)
+            ?? throw new SalesDomainException($"Quote '{command.QuoteId}' not found.");
+
+        if (quote.BusinessUnitId != command.BusinessUnitId)
+            throw new SalesDomainException("Quote does not belong to the requested business unit.");
+
+        // Plaintext returned once; after local Mint stores hash, DB holds digest only.
+        var plaintext = quote.MintPublicAccessToken();
+        await quoteRepository.UpdateAsync(quote, ct);
+
+        var slug = tenantContext.IsResolved ? tenantContext.CurrentTenantSlug : "{tenantSlug}";
+        return new QuotePublicLinkDto(
+            plaintext,
+            $"/api/public/t/{slug}/quotes/{plaintext}",
+            quote.PublicAccessTokenIssuedAt,
+            HasToken: true);
     }
 }
