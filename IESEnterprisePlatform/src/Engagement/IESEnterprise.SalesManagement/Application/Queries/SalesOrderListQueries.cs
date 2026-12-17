@@ -9,6 +9,7 @@ namespace IESEnterprise.SalesManagement.Application.Queries;
 /// <summary>
 /// SLS-11 — list SalesOrders for a BU. Two-step raw SQL into a flat DTO
 /// (Rules 5.33–5.37; no LINQ over owned lines).
+/// Totals are computed from SalesOrderLines (header Subtotal/TotalTax/GrandTotal are Ignore'd).
 /// </summary>
 [Permission("SalesOrder:Read")]
 public sealed record ListSalesOrdersByBusinessUnitQuery(
@@ -56,7 +57,7 @@ internal sealed class ListSalesOrdersByBusinessUnitQueryHandler(
         ListSalesOrdersByBusinessUnitQuery query,
         CancellationToken ct)
     {
-        // Two-step: SQL in a local, then SqlQueryRaw (rule 5.33).
+        // Header totals are domain-computed (Ignore'd) — aggregate from owned lines.
         var sql = """
             SELECT
                 o.Id,
@@ -66,15 +67,30 @@ internal sealed class ListSalesOrdersByBusinessUnitQueryHandler(
                 o.SourceQuoteId,
                 o.AccountId,
                 o.SalesRepUserId,
-                o.Subtotal,
-                o.TotalTax,
-                o.GrandTotal,
+                CAST(ISNULL(SUM(l.Quantity * l.UnitPrice), 0) AS decimal(18,4)) AS Subtotal,
+                CAST(ISNULL(SUM(ISNULL(l.TaxAmount, 0)), 0) AS decimal(18,4)) AS TotalTax,
+                CAST(
+                    ISNULL(SUM(l.Quantity * l.UnitPrice), 0)
+                    + ISNULL(SUM(ISNULL(l.TaxAmount, 0)), 0)
+                    AS decimal(18,4)) AS GrandTotal,
                 o.BaseCurrencyCode,
                 o.CreatedAt,
                 o.ConfirmedAt
             FROM sales.SalesOrders AS o
+            LEFT JOIN sales.SalesOrderLines AS l ON l.SalesOrderId = o.Id
             WHERE o.TenantId = @tenantId
               AND o.BusinessUnitId = @businessUnitId
+            GROUP BY
+                o.Id,
+                o.OrderNumber,
+                o.Status,
+                o.BusinessUnitId,
+                o.SourceQuoteId,
+                o.AccountId,
+                o.SalesRepUserId,
+                o.BaseCurrencyCode,
+                o.CreatedAt,
+                o.ConfirmedAt
             ORDER BY o.CreatedAt DESC
             """;
 
