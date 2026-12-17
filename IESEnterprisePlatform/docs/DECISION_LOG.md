@@ -15,3 +15,10 @@ Append-only record of architecture and product decisions. Detailed ADRs live und
 - Paths: code lives under `src/Engagement/...` and `src/Presentation/...` (not legacy plan paths).
 - QuoteWorkspace product picker: **not** the v16 empty-picker regression; products load from bound `PriceBookId`.
 - Stage gate: ClosedWon requires attachment Stage tag `Negotiation`.
+
+## SLS-15 program completion (2026-12-18)
+
+- Branch tip includes SLS-08 → SLS-14: Approve→SalesOrder, public buyer API/page, Orders UI, MCP Q2C tools, admin approver aliases, AiToolRegistry Q2C registrations.
+- **In scope complete** for operator Quote-to-Cash and agent assist (issue/link/confirm only).
+- **Deferred:** CommissionPlan accrual/clawback (ADR-023 implementation), full Rule 5.53 redaction audit, deep IdempotencyBehaviour coverage on every agent write.
+- PR readiness: `docs/SLS-15-PR-Readiness.md`.
