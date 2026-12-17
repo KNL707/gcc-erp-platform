@@ -30,7 +30,7 @@ public sealed partial class ApiClient
             $"/api/sales/orders/{salesOrderId}/confirm",
             new { tenantId, businessUnitId },
             ct);
-        await EnsureSuccessAsync(response);
+        await EnsureSuccessOrThrowAsync(response, ct);
     }
 
     public async Task CancelSalesOrderAsync(
@@ -40,6 +40,6 @@ public sealed partial class ApiClient
             $"/api/sales/orders/{salesOrderId}/cancel",
             new { tenantId, businessUnitId, reason },
             ct);
-        await EnsureSuccessAsync(response);
+        await EnsureSuccessOrThrowAsync(response, ct);
     }
 }
