@@ -7,11 +7,11 @@ using IESEnterprise.SalesManagement.Domain.ValueObjects;
 namespace IESEnterprise.SalesManagement.Domain.Aggregates;
 
 /// <summary>
-/// Commercial commitment created from an Accepted Quote (ADR-023).
+/// Commercial commitment created from an Accepted Quote or standalone (ADR-023).
 /// Lifecycle: Draft → Confirmed → Fulfilled | Cancelled.
 /// Lines carry immutable tax snapshot columns (Rule 5.50).
 /// </summary>
-public sealed class SalesOrder : AggregateRoot<SalesOrderId>
+public sealed partial class SalesOrder : AggregateRoot<SalesOrderId>
 {
     private readonly List<SalesOrderLine> _lines = [];
 
@@ -70,7 +70,7 @@ public sealed class SalesOrder : AggregateRoot<SalesOrderId>
     }
 
     /// <summary>
-    /// Factory from an Accepted Quote. Caller supplies order number (DocumentNumbering later).
+    /// Factory from an Accepted Quote. Caller supplies order number (DocumentNumbering / allocator).
     /// </summary>
     public static SalesOrder CreateFromAcceptedQuote(
         Quote quote,
@@ -166,7 +166,7 @@ public sealed class SalesOrder : AggregateRoot<SalesOrderId>
 }
 
 /// <summary>Owned line on SalesOrder — snapshotted price + tax (Rule 5.50).</summary>
-public sealed class SalesOrderLine : Entity<Guid>
+public sealed partial class SalesOrderLine : Entity<Guid>
 {
     public string Description { get; private set; } = null!;
     public int Quantity { get; private set; }
