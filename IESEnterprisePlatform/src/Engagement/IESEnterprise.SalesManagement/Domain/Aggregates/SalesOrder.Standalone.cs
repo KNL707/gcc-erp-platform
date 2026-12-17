@@ -1,5 +1,6 @@
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using IESEnterprise.SalesManagement.Domain.Exceptions;
+using IESEnterprise.SalesManagement.Domain.ValueObjects;
 
 namespace IESEnterprise.SalesManagement.Domain.Aggregates;
 
