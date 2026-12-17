@@ -1,5 +1,6 @@
 using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
+using IESEnterprise.SalesManagement.Application.Services;
 using IESEnterprise.SalesManagement.Domain.Aggregates;
 using IESEnterprise.SalesManagement.Domain.Exceptions;
 using IESEnterprise.SalesManagement.Domain.Ports.Repositories;
@@ -10,7 +11,7 @@ namespace IESEnterprise.SalesManagement.Application.Commands;
 
 /// <summary>
 /// Creates a Draft SalesOrder from an Accepted Quote (SLS-06 / ADR-023).
-/// Order number is client-supplied until DocumentNumbering is wired (EnterpriseStructure).
+/// OrderNumber optional — blank reserves via DocumentType.SalesOrder (SLS-10c).
 /// Idempotent: if a SalesOrder already exists for the quote, returns success (SLS-08a).
 /// </summary>
 [Permission("SalesOrder:Create")]
@@ -18,14 +19,15 @@ public sealed record CreateSalesOrderFromAcceptedQuoteCommand(
     Guid TenantId,
     Guid BusinessUnitId,
     Guid QuoteId,
-    string OrderNumber,
+    string? OrderNumber,
     string? BuyerTaxRegistrationNumber,
     Guid ActorUserId,
     string? ActorDisplayName = null) : ICommand, IBusinessUnitScoped;
 
 internal sealed class CreateSalesOrderFromAcceptedQuoteCommandHandler(
     IQuoteRepository quoteRepository,
-    ISalesOrderRepository salesOrderRepository)
+    ISalesOrderRepository salesOrderRepository,
+    SalesOrderNumberAllocator numberAllocator)
     : ICommandHandler<CreateSalesOrderFromAcceptedQuoteCommand>
 {
     public async Task<Unit> Handle(
@@ -35,6 +37,7 @@ internal sealed class CreateSalesOrderFromAcceptedQuoteCommandHandler(
         await SalesOrderFromAcceptedQuoteCreator.CreateAsync(
             quoteRepository,
             salesOrderRepository,
+            numberAllocator,
             command.TenantId,
             command.BusinessUnitId,
             command.QuoteId,
@@ -54,13 +57,14 @@ public sealed record SystemCreateSalesOrderFromAcceptedQuoteCommand(
     Guid TenantId,
     Guid BusinessUnitId,
     Guid QuoteId,
-    string OrderNumber,
+    string? OrderNumber,
     string? BuyerTaxRegistrationNumber,
     Guid ActorUserId) : ISystemCommand;
 
 internal sealed class SystemCreateSalesOrderFromAcceptedQuoteHandler(
     IQuoteRepository quoteRepository,
-    ISalesOrderRepository salesOrderRepository)
+    ISalesOrderRepository salesOrderRepository,
+    SalesOrderNumberAllocator numberAllocator)
     : IRequestHandler<SystemCreateSalesOrderFromAcceptedQuoteCommand, Unit>
 {
     public async Task<Unit> Handle(
@@ -70,6 +74,7 @@ internal sealed class SystemCreateSalesOrderFromAcceptedQuoteHandler(
         await SalesOrderFromAcceptedQuoteCreator.CreateAsync(
             quoteRepository,
             salesOrderRepository,
+            numberAllocator,
             command.TenantId,
             command.BusinessUnitId,
             command.QuoteId,
@@ -80,16 +85,17 @@ internal sealed class SystemCreateSalesOrderFromAcceptedQuoteHandler(
     }
 }
 
-/// <summary>Shared create logic for permissioned and system commands (SLS-08a).</summary>
+/// <summary>Shared create logic for permissioned and system commands (SLS-08a / SLS-10c).</summary>
 internal static class SalesOrderFromAcceptedQuoteCreator
 {
     internal static async Task CreateAsync(
         IQuoteRepository quoteRepository,
         ISalesOrderRepository salesOrderRepository,
+        SalesOrderNumberAllocator numberAllocator,
         Guid tenantIdValue,
         Guid businessUnitId,
         Guid quoteIdValue,
-        string orderNumber,
+        string? orderNumber,
         string? buyerTaxRegistrationNumber,
         CancellationToken ct)
     {
@@ -105,9 +111,16 @@ internal static class SalesOrderFromAcceptedQuoteCreator
         if (quote.BusinessUnitId != businessUnitId)
             throw new SalesDomainException("Quote does not belong to the requested business unit.");
 
+        var resolvedNumber = await numberAllocator.AllocateAsync(
+            tenantIdValue,
+            businessUnitId,
+            orderNumber,
+            fallbackKey: quote.QuoteNumber,
+            ct);
+
         var order = SalesOrder.CreateFromAcceptedQuote(
             quote,
-            orderNumber,
+            resolvedNumber,
             buyerTaxRegistrationNumber);
 
         await salesOrderRepository.AddAsync(order, ct);

@@ -1,5 +1,6 @@
 using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
+using IESEnterprise.SalesManagement.Application.Services;
 using IESEnterprise.SalesManagement.Domain.Aggregates;
 using IESEnterprise.SalesManagement.Domain.Exceptions;
 using IESEnterprise.SalesManagement.Domain.Ports.Repositories;
@@ -64,14 +65,15 @@ internal sealed class GetPublicQuoteByTokenHandler(
     }
 }
 
-/// <summary>Buyer accept via public token (no Quote:Approve). Creates draft SalesOrder (SLS-08a).</summary>
+/// <summary>Buyer accept via public token (no Quote:Approve). Creates draft SalesOrder (SLS-08a / SLS-10c numbering).</summary>
 public sealed record AcceptPublicQuoteCommand(
     string Token,
     string BuyerDisplayName) : ISystemCommand;
 
 internal sealed class AcceptPublicQuoteHandler(
     IQuoteRepository quoteRepository,
-    ISalesOrderRepository salesOrderRepository) : IRequestHandler<AcceptPublicQuoteCommand, Unit>
+    ISalesOrderRepository salesOrderRepository,
+    SalesOrderNumberAllocator numberAllocator) : IRequestHandler<AcceptPublicQuoteCommand, Unit>
 {
     public async Task<Unit> Handle(AcceptPublicQuoteCommand command, CancellationToken ct)
     {
@@ -84,8 +86,14 @@ internal sealed class AcceptPublicQuoteHandler(
         // Throws unless Issued (and not expired) -> replayed accepts fail here.
         quote.AcceptAsBuyer(command.BuyerDisplayName);
 
-        // Interim number (one order per quote, so unique). Replace with DocumentNumbering (SLS-10c).
-        var order = SalesOrder.CreateFromAcceptedQuote(quote, $"SO-{quote.QuoteNumber}", buyerTaxRegistrationNumber: null);
+        var orderNumber = await numberAllocator.AllocateAsync(
+            quote.TenantId.Value,
+            quote.BusinessUnitId,
+            explicitOrderNumber: null,
+            fallbackKey: quote.QuoteNumber,
+            ct);
+
+        var order = SalesOrder.CreateFromAcceptedQuote(quote, orderNumber, buyerTaxRegistrationNumber: null);
         salesOrderRepository.Stage(order);
 
         try
