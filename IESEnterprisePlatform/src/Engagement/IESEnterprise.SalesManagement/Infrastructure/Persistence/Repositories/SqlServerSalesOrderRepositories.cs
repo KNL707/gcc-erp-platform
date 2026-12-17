@@ -9,22 +9,23 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Repositories;
 public sealed class SqlServerSalesOrderRepository(SalesDbContext db) : ISalesOrderRepository
 {
     public async Task<SalesOrder?> FindByIdAsync(SalesOrderId id, TenantId tenantId, CancellationToken ct = default) =>
-        await db.SalesOrders
-            .FirstOrDefaultAsync(
-                o => o.Id == id && EF.Property<Guid>(o, "TenantId") == tenantId.Value,
-                ct);
+        await db.SalesOrders.FirstOrDefaultAsync(
+            o => EF.Property<Guid>(o, "Id") == id.Value
+              && EF.Property<Guid>(o, "TenantId") == tenantId.Value, ct);
 
     public async Task<SalesOrder?> FindBySourceQuoteIdAsync(Guid quoteId, TenantId tenantId, CancellationToken ct = default) =>
-        await db.SalesOrders
-            .FirstOrDefaultAsync(
-                o => o.SourceQuoteId == quoteId && EF.Property<Guid>(o, "TenantId") == tenantId.Value,
-                ct);
+        await db.SalesOrders.FirstOrDefaultAsync(
+            o => o.SourceQuoteId == quoteId
+              && EF.Property<Guid>(o, "TenantId") == tenantId.Value, ct);
 
     public async Task<IReadOnlyList<SalesOrder>> FindByBusinessUnitAsync(
         Guid businessUnitId, TenantId tenantId, CancellationToken ct = default) =>
         await db.SalesOrders
             .Where(o => o.BusinessUnitId == businessUnitId && EF.Property<Guid>(o, "TenantId") == tenantId.Value)
             .ToListAsync(ct);
+
+    /// <summary>Tracks the order without saving - lets the caller commit it atomically with the quote.</summary>
+    public void Stage(SalesOrder order) => db.SalesOrders.Add(order);
 
     public async Task AddAsync(SalesOrder order, CancellationToken ct = default)
     {

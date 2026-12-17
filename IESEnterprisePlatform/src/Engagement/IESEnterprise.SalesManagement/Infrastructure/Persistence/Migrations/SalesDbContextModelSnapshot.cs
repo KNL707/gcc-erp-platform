@@ -886,6 +886,11 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
                     b.HasIndex("TenantId", "OrderNumber")
                         .IsUnique();
 
+                    b.HasIndex("TenantId", "SourceQuoteId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_SalesOrders_TenantId_SourceQuoteId")
+                        .HasFilter("[SourceQuoteId] IS NOT NULL");
+
                     b.ToTable("SalesOrders", "sales");
                 });
 

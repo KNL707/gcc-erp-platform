@@ -11,6 +11,8 @@ public interface ISalesOrderRepository
     Task<IReadOnlyList<SalesOrder>> FindByBusinessUnitAsync(Guid businessUnitId, TenantId tenantId, CancellationToken ct = default);
     Task AddAsync(SalesOrder order, CancellationToken ct = default);
     Task UpdateAsync(SalesOrder order, CancellationToken ct = default);
+    void Stage(SalesOrder order);
+
 }
 
 public interface ICommissionPlanRepository

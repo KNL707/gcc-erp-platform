@@ -1,9 +1,11 @@
 using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
+using IESEnterprise.SalesManagement.Domain.Aggregates;
 using IESEnterprise.SalesManagement.Domain.Exceptions;
 using IESEnterprise.SalesManagement.Domain.Ports.Repositories;
 using IESEnterprise.SalesManagement.Domain.ValueObjects;
 using MediatR;
+using Microsoft.EntityFrameworkCore;
 
 namespace IESEnterprise.SalesManagement.Application.Commands;
 
@@ -69,7 +71,7 @@ public sealed record AcceptPublicQuoteCommand(
 
 internal sealed class AcceptPublicQuoteHandler(
     IQuoteRepository quoteRepository,
-    IMediator mediator) : IRequestHandler<AcceptPublicQuoteCommand, Unit>
+    ISalesOrderRepository salesOrderRepository) : IRequestHandler<AcceptPublicQuoteCommand, Unit>
 {
     public async Task<Unit> Handle(AcceptPublicQuoteCommand command, CancellationToken ct)
     {
@@ -79,17 +81,22 @@ internal sealed class AcceptPublicQuoteHandler(
         var quote = await quoteRepository.FindByPublicAccessTokenAsync(command.Token.Trim(), ct)
             ?? throw new SalesDomainException("Quote not found or link is invalid.");
 
+        // Throws unless Issued (and not expired) -> replayed accepts fail here.
         quote.AcceptAsBuyer(command.BuyerDisplayName);
-        await quoteRepository.UpdateAsync(quote, ct);
 
-        await mediator.Send(new SystemCreateSalesOrderFromAcceptedQuoteCommand(
-            quote.TenantId.Value,
-            quote.BusinessUnitId,
-            quote.Id.Value,
-            $"SO-{quote.QuoteNumber}",
-            BuyerTaxRegistrationNumber: null,
-            ActorUserId: Guid.Empty), ct);
+        // Interim number (one order per quote, so unique). Replace with DocumentNumbering (SLS-10c).
+        var order = SalesOrder.CreateFromAcceptedQuote(quote, $"SO-{quote.QuoteNumber}", buyerTaxRegistrationNumber: null);
+        salesOrderRepository.Stage(order);
 
+        try
+        {
+            await quoteRepository.UpdateAsync(quote, ct);   // one SaveChanges: quote + order
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is Microsoft.Data.SqlClient.SqlException { Number: 2601 or 2627 })
+        {
+            // Concurrent accept won the race (UX_SalesOrders_TenantId_SourceQuoteId). Safe to treat as done.
+            throw new SalesDomainException("This quote has already been accepted.");
+        }
         return Unit.Value;
     }
 }

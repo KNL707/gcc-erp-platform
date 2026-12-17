@@ -35,7 +35,10 @@ internal sealed class SalesOrderConfiguration : IEntityTypeConfiguration<SalesOr
             .HasConversion(StatusConverter)
             .HasMaxLength(30);
 
-        builder.Property(x => x.SourceQuoteId);
+        builder.HasIndex(x => new { x.TenantId, x.SourceQuoteId })
+         .IsUnique()
+         .HasFilter("[SourceQuoteId] IS NOT NULL")
+         .HasDatabaseName("UX_SalesOrders_TenantId_SourceQuoteId");
         builder.Property(x => x.OpportunityId);
         builder.Property(x => x.AccountId);
         builder.Property(x => x.ContactId);
