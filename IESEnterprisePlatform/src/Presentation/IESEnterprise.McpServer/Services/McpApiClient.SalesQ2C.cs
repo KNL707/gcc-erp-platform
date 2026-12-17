@@ -16,7 +16,7 @@ public sealed partial class McpApiClient
         CancellationToken ct = default) =>
         PostAsync(bearerToken, tenantSlug, $"/api/sales/quotes/{quoteId}/bundles", request, ct);
 
-    public Task<QuotePublicLinkDto?> IssueQuotePublicLinkAsync(
+    public Task<QuotePublicLinkDto> IssueQuotePublicLinkAsync(
         string bearerToken, string tenantSlug, Guid quoteId, IssuePublicLinkRequest request,
         CancellationToken ct = default) =>
         PostAsync<IssuePublicLinkRequest, QuotePublicLinkDto>(
