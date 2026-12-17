@@ -58,6 +58,11 @@ public sealed class TenantResolutionMiddleware
         "/swagger",
     ];
 
+    /// <summary>
+    /// Initialises the middleware with the next delegate and a logger.
+    /// </summary>
+    /// <param name="next">The next middleware in the pipeline.</param>
+    /// <param name="logger">Logger for resolution diagnostics.</param>
     public TenantResolutionMiddleware(
         RequestDelegate next,
         ILogger<TenantResolutionMiddleware> logger)
@@ -66,6 +71,16 @@ public sealed class TenantResolutionMiddleware
         _logger = logger;
     }
 
+    /// <summary>
+    /// Resolves the current tenant from the HTTP request and populates
+    /// <see cref="TenantContext"/> before passing control to the next middleware.
+    /// Returns HTTP 400 when the tenant slug cannot be resolved for a
+    /// tenant-bearing endpoint.
+    /// Returns HTTP 404 when the slug is resolved but the tenant does not exist.
+    /// </summary>
+    /// <param name="context">Current HTTP context.</param>
+    /// <param name="tenantContext">Scoped tenant context to populate.</param>
+    /// <param name="tenantStore">Tenant directory lookup.</param>
     public async Task InvokeAsync(
         HttpContext context,
         TenantContext tenantContext,
@@ -166,23 +181,19 @@ public sealed class TenantResolutionMiddleware
 
     private static string? ResolveSlug(HttpContext context)
     {
-        // Priority 1: Subdomain (production routing)
         var host = context.Request.Host.Host;
         var parts = host.Split('.');
         if (parts.Length >= 3)
             return parts[0].ToLowerInvariant();
 
-        // Priority 2: X-Tenant-Slug header (dev, API clients, integration tests)
         if (context.Request.Headers.TryGetValue("X-Tenant-Slug", out var headerSlug)
             && !string.IsNullOrWhiteSpace(headerSlug))
             return headerSlug.ToString().ToLowerInvariant().Trim();
 
-        // Priority 3: JWT claim "tenant_slug" (available post-authentication)
         var claim = context.User.FindFirst("tenant_slug");
         if (claim is not null && !string.IsNullOrWhiteSpace(claim.Value))
             return claim.Value.ToLowerInvariant().Trim();
 
-        // Priority 4: public buyer path /api/public/t/{slug}/... (SLS-10d)
         var path = context.Request.Path.Value ?? string.Empty;
         var publicSlug = TryGetPublicPathSlug(path);
         if (publicSlug is not null)
@@ -194,6 +205,8 @@ public sealed class TenantResolutionMiddleware
     /// <summary>
     /// Matches /api/public/t/{tenantSlug}/... (case-insensitive). Returns slug or null.
     /// </summary>
+    /// <param name="path">Request path.</param>
+    /// <returns>Tenant slug when the public path pattern matches; otherwise null.</returns>
     internal static string? TryGetPublicPathSlug(string path)
     {
         const string prefix = "/api/public/t/";
