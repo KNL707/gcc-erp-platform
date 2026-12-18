@@ -7,24 +7,31 @@ using Microsoft.EntityFrameworkCore;
 
 namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Repositories;
 
+/// <summary>
+/// SalesOrder / commission persistence.
+/// Rule 5.22: never compare value-object keys as Guid via EF.Property&lt;Guid&gt; — that
+/// triggers EF Core ValueConverter.Sanitize IConvertible failures on TenantId/Id.
+/// Use EF.Property&lt;TenantId&gt; / EF.Property&lt;SalesOrderId&gt; (same pattern as Quote repo).
+/// </summary>
 public sealed class SqlServerSalesOrderRepository(
     SalesDbContext db,
     IOutboxDispatcher dispatcher) : ISalesOrderRepository
 {
     public async Task<SalesOrder?> FindByIdAsync(SalesOrderId id, TenantId tenantId, CancellationToken ct = default) =>
         await db.SalesOrders.FirstOrDefaultAsync(
-            o => EF.Property<Guid>(o, "Id") == id.Value
-              && EF.Property<Guid>(o, "TenantId") == tenantId.Value, ct);
+            o => EF.Property<SalesOrderId>(o, "Id") == id
+              && EF.Property<TenantId>(o, "TenantId") == tenantId, ct);
 
     public async Task<SalesOrder?> FindBySourceQuoteIdAsync(Guid quoteId, TenantId tenantId, CancellationToken ct = default) =>
         await db.SalesOrders.FirstOrDefaultAsync(
             o => o.SourceQuoteId == quoteId
-              && EF.Property<Guid>(o, "TenantId") == tenantId.Value, ct);
+              && EF.Property<TenantId>(o, "TenantId") == tenantId, ct);
 
     public async Task<IReadOnlyList<SalesOrder>> FindByBusinessUnitAsync(
         Guid businessUnitId, TenantId tenantId, CancellationToken ct = default) =>
         await db.SalesOrders
-            .Where(o => o.BusinessUnitId == businessUnitId && EF.Property<Guid>(o, "TenantId") == tenantId.Value)
+            .Where(o => o.BusinessUnitId == businessUnitId
+                     && EF.Property<TenantId>(o, "TenantId") == tenantId)
             .ToListAsync(ct);
 
     /// <summary>Tracks the order without saving — caller commits atomically with the quote.</summary>
@@ -52,14 +59,15 @@ public sealed class SqlServerCommissionPlanRepository(SalesDbContext db) : IComm
     public async Task<CommissionPlan?> FindByIdAsync(CommissionPlanId id, TenantId tenantId, CancellationToken ct = default) =>
         await db.CommissionPlans
             .FirstOrDefaultAsync(
-                p => p.Id == id && EF.Property<Guid>(p, "TenantId") == tenantId.Value,
+                p => EF.Property<CommissionPlanId>(p, "Id") == id
+                  && EF.Property<TenantId>(p, "TenantId") == tenantId,
                 ct);
 
     public async Task<CommissionPlan?> FindActiveForBusinessUnitAsync(
         Guid businessUnitId, TenantId tenantId, DateOnly asOf, CancellationToken ct = default) =>
         await db.CommissionPlans
             .Where(p =>
-                EF.Property<Guid>(p, "TenantId") == tenantId.Value &&
+                EF.Property<TenantId>(p, "TenantId") == tenantId &&
                 p.IsActive &&
                 p.EffectiveFrom <= asOf &&
                 (p.EffectiveTo == null || p.EffectiveTo >= asOf) &&
@@ -85,13 +93,15 @@ public sealed class SqlServerCommissionRecordRepository(SalesDbContext db) : ICo
     public async Task<CommissionRecord?> FindByIdAsync(CommissionRecordId id, TenantId tenantId, CancellationToken ct = default) =>
         await db.CommissionRecords
             .FirstOrDefaultAsync(
-                r => r.Id == id && EF.Property<Guid>(r, "TenantId") == tenantId.Value,
+                r => EF.Property<CommissionRecordId>(r, "Id") == id
+                  && EF.Property<TenantId>(r, "TenantId") == tenantId,
                 ct);
 
     public async Task<IReadOnlyList<CommissionRecord>> FindBySalesOrderAsync(
         Guid salesOrderId, TenantId tenantId, CancellationToken ct = default) =>
         await db.CommissionRecords
-            .Where(r => r.SalesOrderId == salesOrderId && EF.Property<Guid>(r, "TenantId") == tenantId.Value)
+            .Where(r => r.SalesOrderId == salesOrderId
+                     && EF.Property<TenantId>(r, "TenantId") == tenantId)
             .ToListAsync(ct);
 
     public async Task AddAsync(CommissionRecord record, CancellationToken ct = default)
