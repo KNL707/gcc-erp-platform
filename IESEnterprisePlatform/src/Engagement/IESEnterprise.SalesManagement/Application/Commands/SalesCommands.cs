@@ -1,82 +1,21 @@
+using IESEnterprise.AuditLog.Application.Commands;
+using IESEnterprise.CustomerRelationship.Application.Commands;
+using IESEnterprise.CustomerRelationship.Domain.Exceptions;
+using IESEnterprise.EnterpriseStructure.Application.Queries;
+using IESEnterprise.Platform.Multitenancy;
 using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
+using IESEnterprise.SalesManagement.Application.Queries;
 using IESEnterprise.SalesManagement.Domain.Aggregates;
 using IESEnterprise.SalesManagement.Domain.Exceptions;
 using IESEnterprise.SalesManagement.Domain.Ports.Repositories;
 using IESEnterprise.SalesManagement.Domain.Services;
 using IESEnterprise.SalesManagement.Domain.ValueObjects;
-using IESEnterprise.SalesManagement.Application.Queries;
-using IESEnterprise.AuditLog.Application.Commands;
-using IESEnterprise.EnterpriseStructure.Application.Queries;
-using IESEnterprise.Platform.Multitenancy;
 using MediatR;
 
 namespace IESEnterprise.SalesManagement.Application.Commands;
 
-// RESTORE IN PROGRESS - if this is all you see, pull artifacts/SalesCommands_RESTORE.cs from the agent and replace this file locally.
-// Full restore attempted; if truncated see docs.
 
-internal static class DiscountAuthority
-{
-    internal const string SalesRep = "SalesRepresentative";
-    internal const string SalesManager = "Sales Manager / Director";
-    internal const string RevenueOps = "Financial Controller";
-    internal const string Executive = "EnterpriseAdministrator";
-
-    // Ordered from lowest to highest authority
-    internal static readonly string[] RoleHierarchy =
-    [
-        SalesRep,
-        SalesManager,
-        RevenueOps,
-        Executive
-    ];
-
-    internal static string RequiredRoleForDiscount(decimal maxDiscountPercent) =>
-        maxDiscountPercent switch
-        {
-            <= 10m => SalesRep,
-            <= 25m => SalesManager,
-            <= 40m => RevenueOps,
-            _ => Executive
-        };
-
-    /// <summary>
-    /// Index of a role in <see cref="RoleHierarchy"/>, or -1 when the role is not a recognised approver role.
-    /// Comparison ignores case and spaces so the seeded "Sales Representative" matches "SalesRepresentative".
-    /// </summary>
-    internal static int IndexOfRole(string? role)
-    {
-        if (string.IsNullOrWhiteSpace(role)) return -1;
-        var wanted = role.Replace(" ", string.Empty);
-        for (var i = 0; i < RoleHierarchy.Length; i++)
-        {
-            if (string.Equals(RoleHierarchy[i].Replace(" ", string.Empty), wanted, StringComparison.OrdinalIgnoreCase))
-                return i;
-        }
-        return -1;
-    }
-}
-
-/// <summary>
-/// Resolves the caller's effective approver role from ALL of their role claims (a user can hold several),
-/// returning the highest recognised role in the discount-authority hierarchy, or an empty string when
-/// none of their roles is an approver role. Used by the API so the approval check never depends on
-/// which role claim happens to be listed first.
-/// </summary>
-public static class ApproverRoleResolver
-{
-    public static string ResolveHighestApproverRole(IEnumerable<string> roleClaims)
-    {
-        var best = -1;
-        foreach (var claim in roleClaims)
-        {
-            var index = DiscountAuthority.IndexOfRole(claim);
-            if (index > best) best = index;
-        }
-        return best >= 0 ? DiscountAuthority.RoleHierarchy[best] : string.Empty;
-    }
-}
 
 // ── CreateSalesMethodCommand ──────────────────────────────────────────────────
 
@@ -537,7 +476,8 @@ public sealed record ApproveQuoteCommand(
 }
 
 internal sealed class ApproveQuoteHandler(
-    IQuoteRepository quoteRepository) : IRequestHandler<ApproveQuoteCommand, Unit>
+    IQuoteRepository quoteRepository,
+    IMediator mediator) : IRequestHandler<ApproveQuoteCommand, Unit>
 {
     public async Task<Unit> Handle(ApproveQuoteCommand command, CancellationToken ct)
     {
@@ -547,14 +487,11 @@ internal sealed class ApproveQuoteHandler(
         var quote = await quoteRepository.FindByIdAsync(quoteId, tenantId, ct)
             ?? throw new QuoteNotFoundException(quoteId);
 
-        // Discount authority check — computed from the QUOTE'S OWN DATA now,
-        // not a caller-supplied number (the real fix this session delivers).
         var actualDiscountPercent = quote.TotalDiscountPercent;
         var requiredRole = DiscountAuthority.RequiredRoleForDiscount(actualDiscountPercent);
         var approverIndex = DiscountAuthority.IndexOfRole(command.ApproverRole);
         var requiredIndex = DiscountAuthority.IndexOfRole(requiredRole);
 
-        // P1-08: fail closed. An unrecognised role used to slip through (index -1 skipped the check).
         if (approverIndex < 0)
             throw new SalesDomainException(
                 $"Approver role '{command.ApproverRole}' is not a recognised quote-approval role; " +
@@ -565,17 +502,50 @@ internal sealed class ApproveQuoteHandler(
                 $"A discount of {actualDiscountPercent:0.##}% requires approval by " +
                 $"'{requiredRole}' or above. Approver role is '{command.ApproverRole}'.");
 
-        var triggeredByThreshold = actualDiscountPercent > 10m; // SalesRep auto-approve ceiling
+        var triggeredByThreshold = actualDiscountPercent > 10m;
 
         quote.Approve(
             command.ApproverId,
             command.ApproverName,
-            DiscountAuthority.RoleHierarchy[approverIndex], // canonical name for the audit record
+            DiscountAuthority.RoleHierarchy[approverIndex],
             actualDiscountPercent,
             triggeredByThreshold,
             requiredRole);
 
         await quoteRepository.UpdateAsync(quote, ct);
+
+        // SLS-08a: draft SalesOrder from accepted quote (idempotent system command).
+        var orderNumber = $"SO-{quote.QuoteNumber}";
+        await mediator.Send(new SystemCreateSalesOrderFromAcceptedQuoteCommand(
+            command.TenantId,
+            command.BusinessUnitId,
+            command.QuoteId,
+            orderNumber,
+            BuyerTaxRegistrationNumber: null,
+            command.ApproverId), ct);
+
+        // SLS-08b: close linked Opportunity when present. Stage-gate
+        // (Negotiation-tagged attachment for ClosedWon) must not fail Accept.
+        if (quote.OpportunityId is Guid opportunityId)
+        {
+            try
+            {
+                await mediator.Send(new MarkOpportunityWonCommand(
+                    command.TenantId,
+                    command.BusinessUnitId,
+                    opportunityId,
+                    CloseReason: nameof(IESEnterprise.CustomerRelationship.Domain.ValueObjects.CloseReason.CustomerDecision),
+                    CloseNotes: $"Accepted quote {quote.QuoteNumber}",
+                    ClosedByUserId: command.ApproverId,
+                    ClosedByUserName: command.ApproverName), ct);
+            }
+            catch (CrmDomainException)
+            {
+                // Document stage-gate or other CRM validation — quote already Accepted
+                // and SalesOrder already created. Operator can upload docs and mark Won later.
+            }
+        }
+
         return Unit.Value;
     }
 }

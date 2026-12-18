@@ -9,17 +9,20 @@ namespace IESEnterprise.SalesManagement.Application.Commands;
 
 // P2-06 — domain already has Quote.Reject / Quote.Expire; application commands were missing.
 // IssueQuoteCommand already lives in SalesCommands.cs.
+// SLS-04 — structured rejection reason.
 
 /// <summary>
-/// Rejects an Issued quote. Requires Quote:Reject.
+/// Rejects an Issued quote with a structured reason (SLS-04).
+/// Requires Quote:Reject.
 /// </summary>
 [Permission("Quote:Reject")]
 public sealed record RejectQuoteCommand(
     Guid TenantId,
     Guid BusinessUnitId,
     Guid QuoteId,
-    string Reason,
+    QuoteRejectionReason ReasonCode,
     Guid ActorUserId,
+    string? Notes = null,
     string? ActorDisplayName = null) : ICommand, IBusinessUnitScoped;
 
 internal sealed class RejectQuoteCommandHandler(
@@ -34,7 +37,8 @@ internal sealed class RejectQuoteCommandHandler(
         if (quote.BusinessUnitId != command.BusinessUnitId)
             throw new SalesDomainException("Quote does not belong to the requested business unit.");
 
-        quote.Reject(command.Reason);
+        var reason = QuoteRejectionReasonFormatting.ToAuditString(command.ReasonCode, command.Notes);
+        quote.Reject(reason);
         await quoteRepository.UpdateAsync(quote, ct);
         return Unit.Value;
     }

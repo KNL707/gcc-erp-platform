@@ -32,6 +32,11 @@ public static class McpToolCatalogSync
         "sales_create_quote",
         "sales_add_quote_line",
         "sales_set_quote_price_book",
+        "sales_issue_quote",
+        "sales_issue_public_link",
+        "sales_list_orders",
+        "sales_get_order",
+        "sales_confirm_order",
         "campaign_list_email_templates",
         "campaign_get_email_template",
         "campaign_list_segments",
@@ -43,12 +48,6 @@ public static class McpToolCatalogSync
         "campaign_create_email_template",
         "campaign_archive_email_template",
         "campaign_unarchive_email_template",
-        // P2-09 activity timestamps
-        "activity_create_task",
-        "activity_log_call",
-        "activity_schedule_call",
-        "activity_log_meeting",
-        "activity_create_note",
     };
 
     /// <summary>

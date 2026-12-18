@@ -30,6 +30,7 @@ public interface IQuoteRepository
     Task<IReadOnlyList<Quote>> FindByBusinessUnitAsync(Guid businessUnitId, TenantId tenantId, CancellationToken ct = default);
     Task AddAsync(Quote quote, CancellationToken ct = default);
     Task UpdateAsync(Quote quote, CancellationToken ct = default);
+    Task<Quote?> FindByPublicAccessTokenAsync(string token, CancellationToken ct = default);
 }
 
 public interface IPriceBookRepository

@@ -323,6 +323,12 @@ internal sealed class QuoteConfiguration : IEntityTypeConfiguration<Quote>
 
         builder.Property(x => x.ValidUntil).IsRequired();
         builder.Property(x => x.Notes).HasMaxLength(2000);
+        // SLS-09 — public buyer token
+        builder.Property(x => x.PublicAccessToken).HasMaxLength(64);
+        builder.HasIndex(x => x.PublicAccessToken)
+            .IsUnique()
+            .HasFilter("[PublicAccessToken] IS NOT NULL");
+        builder.Property(x => x.PublicAccessTokenIssuedAt);
 
         builder.OwnsMany(x => x.Lines, line =>
         {

@@ -1,0 +1,9 @@
+@page "/sales/orders/{OrderId:guid}"
+
+@* Thin wrapper — detail content lives in OrderWorkspace.razor (SLS-11). *@
+
+<OrderWorkspace OrderId="@OrderId" ShowBreadcrumbAndBack="true" />
+
+@code {
+    [Parameter] public Guid OrderId { get; set; }
+}

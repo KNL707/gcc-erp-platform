@@ -1,4 +1,6 @@
+using DocumentFormat.OpenXml.ExtendedProperties;
 using IESEnterprise.SalesManagement.Application.Commands;
+using IESEnterprise.SalesManagement.Domain.ValueObjects;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
 
@@ -18,12 +20,21 @@ public static class SalesQuoteLifecycleEndpoints
             .AddEndpointFilter<TenantIdConsistencyFilter>();
 
         group.MapPut("/quotes/{quoteId:guid}/reject", async (
-            Guid quoteId,
-            RejectQuoteApiRequest req,
-            HttpContext http,
-            IMediator mediator,
-            CancellationToken ct) =>
+    Guid quoteId,
+    RejectQuoteApiRequest req,
+    HttpContext http,
+    IMediator mediator,
+    CancellationToken ct) =>
         {
+            if (!Enum.TryParse<QuoteRejectionReason>(req.Reason, ignoreCase: true, out var reasonCode)
+                || !Enum.IsDefined(reasonCode))
+            {
+                return Results.Problem(
+                    detail: $"Invalid rejection reason '{req.Reason}'.",
+                    statusCode: StatusCodes.Status400BadRequest,
+                    title: "Quote reject failed");
+            }
+
             var actorName = http.User.Claims
                 .FirstOrDefault(c => c.Type == "name")?.Value ?? "Unknown";
             var actorIdRaw = http.User.Claims
@@ -33,8 +44,13 @@ public static class SalesQuoteLifecycleEndpoints
             try
             {
                 await mediator.Send(new RejectQuoteCommand(
-                    req.TenantId, req.BusinessUnitId, quoteId,
-                    req.Reason, actorId, actorName), ct);
+                    TenantId: req.TenantId,
+                    BusinessUnitId: req.BusinessUnitId,
+                    QuoteId: quoteId,
+                    ReasonCode: reasonCode,
+                    ActorUserId: actorId,
+                    Notes: req.Notes,
+                    ActorDisplayName: actorName), ct);
                 return Results.Ok();
             }
             catch (IESEnterprise.SalesManagement.Domain.Exceptions.SalesDomainException ex)
@@ -45,6 +61,7 @@ public static class SalesQuoteLifecycleEndpoints
                     title: "Quote reject failed");
             }
         });
+
 
         group.MapPut("/quotes/{quoteId:guid}/expire", async (
             Guid quoteId,
@@ -79,7 +96,8 @@ public static class SalesQuoteLifecycleEndpoints
 public sealed record RejectQuoteApiRequest(
     Guid TenantId,
     Guid BusinessUnitId,
-    string Reason);
+    string Reason,
+    string? Notes = null);
 
 public sealed record ExpireQuoteApiRequest(
     Guid TenantId,

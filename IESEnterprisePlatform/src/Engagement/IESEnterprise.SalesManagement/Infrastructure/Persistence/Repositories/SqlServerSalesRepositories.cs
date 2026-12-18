@@ -1,6 +1,7 @@
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using IESEnterprise.SalesManagement.Domain.Aggregates;
 using IESEnterprise.SalesManagement.Domain.Ports.Repositories;
+using IESEnterprise.SalesManagement.Domain.Services;
 using IESEnterprise.SalesManagement.Domain.ValueObjects;
 using Microsoft.EntityFrameworkCore;
 
@@ -9,24 +10,8 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Repositories;
 // NOTE: SalesDbContext has NO global query filters (removed to prevent
 // IConvertible/Sanitize crash in EF Core 10 — v9 rule 5.11).
 // Every repository method therefore includes explicit TenantId comparisons
-// using EF.Property<Guid> for defence-in-depth tenant isolation.
-//
-// This revision (genuinely verified line-by-line, not just claimed in a
-// header comment): every EF.Property<VOType>(x, "Column") == voInstance
-// call site in this file has been converted to
-// EF.Property<Guid>(x, "Column") == voParam.Value. A prior revision's header
-// made this same "FIX APPLIED" claim while every method except
-// SqlServerUnitOfMeasureRepository (added later, written correctly from the
-// start) still had the bug. Do not trust this comment either — verify
-// against the actual method bodies below if picking this file up again.
-//
-// No IOutboxDispatcher here — Sales has no outbound cross-context events
-// yet; that infrastructure is built properly when the approval-routing
-// event is actually introduced, following CampaignOutboxDispatcher's
-// Stage-before-SaveChanges pattern — not a generic dispatcher.
+// using EF.Property for defence-in-depth tenant isolation.
 
-
-// ── SalesMethod ───────────────────────────────────────────────────────────────
 internal sealed class SqlServerSalesMethodRepository(SalesDbContext db) : ISalesMethodRepository
 {
     public async Task<SalesMethod?> FindByIdAsync(
@@ -64,8 +49,6 @@ internal sealed class SqlServerSalesMethodRepository(SalesDbContext db) : ISales
     }
 }
 
-// ── SalesTerritory ────────────────────────────────────────────────────────────
-
 internal sealed class SqlServerSalesTerritoryRepository(SalesDbContext db) : ISalesTerritoryRepository
 {
     public async Task<SalesTerritory?> FindByIdAsync(
@@ -102,8 +85,6 @@ internal sealed class SqlServerSalesTerritoryRepository(SalesDbContext db) : ISa
         await db.SaveChangesAsync(ct);
     }
 }
-
-// ── Quote ─────────────────────────────────────────────────────────────────────
 
 internal sealed class SqlServerQuoteRepository(SalesDbContext db) : IQuoteRepository
 {
@@ -143,10 +124,6 @@ internal sealed class SqlServerQuoteRepository(SalesDbContext db) : IQuoteReposi
 
     public async Task AddAsync(Quote quote, CancellationToken ct = default)
     {
-        // Retry-on-duplicate-key: QuoteNumber is currently supplied by the
-        // caller and can collide under rapid/duplicate submission (double
-        // 500 seen in prod logs — see N5/N6). This is a safety net, not the
-        // root-cause fix; the real fix moves numbering server-side/atomic.
         for (var attempt = 1; attempt <= 3; attempt++)
         {
             try
@@ -169,11 +146,28 @@ internal sealed class SqlServerQuoteRepository(SalesDbContext db) : IQuoteReposi
         await db.SaveChangesAsync(ct);
     }
 
+    /// <summary>
+    /// SLS-10e: match SHA-256 hash (current) or legacy plaintext token (pre-hash rows).
+    /// </summary>
+    public async Task<Quote?> FindByPublicAccessTokenAsync(
+        string token, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(token))
+            return null;
+
+        var trimmed = token.Trim();
+        var hash = QuotePublicTokenHasher.Hash(trimmed);
+
+        return await db.Quotes
+            .Include(q => q.Lines)
+            .FirstOrDefaultAsync(
+                q => q.PublicAccessToken == hash || q.PublicAccessToken == trimmed,
+                ct);
+    }
+
     private static bool IsDuplicateQuoteNumber(DbUpdateException ex) =>
         ex.InnerException is Microsoft.Data.SqlClient.SqlException { Number: 2601 or 2627 };
 }
-
-// ── PriceBook ─────────────────────────────────────────────────────────────────
 
 internal sealed class SqlServerPriceBookRepository(SalesDbContext db) : IPriceBookRepository
 {
@@ -213,8 +207,6 @@ internal sealed class SqlServerPriceBookRepository(SalesDbContext db) : IPriceBo
     }
 }
 
-// ── PriceRule ─────────────────────────────────────────────────────────────────
-
 internal sealed class SqlServerPriceRuleRepository(SalesDbContext db) : IPriceRuleRepository
 {
     public async Task<PriceRule?> FindByIdAsync(
@@ -230,12 +222,6 @@ internal sealed class SqlServerPriceRuleRepository(SalesDbContext db) : IPriceRu
     public async Task<IReadOnlyList<PriceRule>> FindActiveByBusinessUnitAsync(
         Guid businessUnitId, TenantId tenantId, CancellationToken ct = default)
     {
-        // AsSplitQuery() retained — HYPOTHESIS, not a confirmed root cause,
-        // per the original note here. Left in place; the actual crash class
-        // this whole pass fixes turned out to be the VO-typed EF.Property
-        // pattern below, not the owned-collection JOIN shape this was
-        // originally aimed at. Not reverting without a reason to — if this
-        // method still misbehaves after this fix, split-query is not it.
         var results = await db.PriceRules
             .AsSplitQuery()
             .Include(r => r.Conditions)
@@ -259,8 +245,6 @@ internal sealed class SqlServerPriceRuleRepository(SalesDbContext db) : IPriceRu
         await db.SaveChangesAsync(ct);
     }
 }
-
-// ── DiscountSchedule ──────────────────────────────────────────────────────────
 
 internal sealed class SqlServerDiscountScheduleRepository(SalesDbContext db) : IDiscountScheduleRepository
 {
@@ -300,8 +284,6 @@ internal sealed class SqlServerDiscountScheduleRepository(SalesDbContext db) : I
     }
 }
 
-// ── SalesPipeline ─────────────────────────────────────────────────────────────
-
 internal sealed class SqlServerSalesPipelineRepository(SalesDbContext db) : ISalesPipelineRepository
 {
     public async Task<SalesPipelineEntry?> FindByOpportunityIdAsync(
@@ -316,9 +298,6 @@ internal sealed class SqlServerSalesPipelineRepository(SalesDbContext db) : ISal
     public async Task<IReadOnlyList<SalesPipelineEntry>> FindOpenByBusinessUnitAsync(
         Guid businessUnitId, TenantId tenantId, CancellationToken ct = default)
     {
-        // GetPipelineQueryHandler uses Database.SqlQuery directly for this query
-        // to avoid the IConvertible crash. This method exists for interface
-        // compliance only and is not called by the query handlers.
         var results = await db.PipelineEntries
             .Where(e => e.BusinessUnitId == businessUnitId
                      && EF.Property<TenantId>(e, "TenantId") == tenantId
@@ -341,10 +320,6 @@ internal sealed class SqlServerSalesPipelineRepository(SalesDbContext db) : ISal
         await db.SaveChangesAsync(ct);
     }
 }
-
-// ── UnitOfMeasure ────────────────────────────────────────────────────────────
-// Already written correctly against the safe pattern when added — no change
-// needed here, kept as-is for completeness of this file's full replacement.
 
 internal sealed class SqlServerUnitOfMeasureRepository(SalesDbContext db) : IUnitOfMeasureRepository
 {

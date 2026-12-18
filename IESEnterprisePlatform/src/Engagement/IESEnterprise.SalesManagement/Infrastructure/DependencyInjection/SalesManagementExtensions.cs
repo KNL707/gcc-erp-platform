@@ -1,5 +1,6 @@
 using IESEnterprise.CustomerRelationship.Domain.DomainEvents;
 using IESEnterprise.Platform.Multitenancy;
+using IESEnterprise.SalesManagement.Application.Services;
 using IESEnterprise.SalesManagement.Domain.Ports.Repositories;
 using IESEnterprise.SalesManagement.Domain.Services;
 using IESEnterprise.SalesManagement.Infrastructure.Messaging;
@@ -56,7 +57,6 @@ public static class SalesManagementExtensions
         services.AddScoped<IQuoteRepository, SqlServerQuoteRepository>();
         services.AddScoped<ISalesPipelineRepository, SqlServerSalesPipelineRepository>();
 
-
         // CPQ (Session 1) — no IOutboxDispatcher, no cross-context events yet.
         services.AddScoped<IProductRepository, SqlServerProductRepository>();
         services.AddScoped<IProductFamilyRepository, SqlServerProductFamilyRepository>();
@@ -72,15 +72,25 @@ public static class SalesManagementExtensions
         services.AddScoped<IPricingStrategy, AttributeBasedStrategy>();
         services.AddScoped<PricingEngine>();
 
+        // SLS-04 — margin floor + discount approver role ladder (ADR-024 Phase-1)
+        services.Configure<MarginFloorOptions>(configuration.GetSection(MarginFloorOptions.SectionName));
+        services.AddSingleton<ApproverRoleResolver>();
+        services.AddScoped<MarginFloorEvaluator>();
+
         services.AddScoped<IProductCategoryRepository, SqlServerProductCategoryRepository>();
         services.AddScoped<ITagRepository, SqlServerTagRepository>();
         services.AddScoped<IProductTagRepository, SqlServerProductTagRepository>();
         services.AddScoped<IProductBundleLookupRepository, SqlServerProductBundleLookupRepository>();
-        services.AddScoped<IUnitOfMeasureRepository, SqlServerUnitOfMeasureRepository>();  
+        services.AddScoped<IUnitOfMeasureRepository, SqlServerUnitOfMeasureRepository>();
+
+        // SLS-06 / SLS-10c
+        services.AddScoped<ISalesOrderRepository, SqlServerSalesOrderRepository>();
+        services.AddScoped<ICommissionPlanRepository, SqlServerCommissionPlanRepository>();
+        services.AddScoped<ICommissionRecordRepository, SqlServerCommissionRecordRepository>();
+        services.AddScoped<SalesOrderNumberAllocator>();
 
         return services;
     }
-
 
     /// <summary>
     /// Registers the Sales MassTransit consumers into the bus configurator.
@@ -93,6 +103,9 @@ public static class SalesManagementExtensions
         configurator.AddConsumer<OpportunityWonConsumer>();
         configurator.AddConsumer<OpportunityLostConsumer>(); // P2-05
         configurator.AddConsumer<OpportunityStageAdvancedConsumer>();
+        // SLS-07 — commission on order confirm / clawback on cancel
+        configurator.AddConsumer<SalesOrderConfirmedConsumer>();
+        configurator.AddConsumer<SalesOrderCancelledConsumer>();
         return configurator;
     }
 }

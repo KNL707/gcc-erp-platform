@@ -4,6 +4,7 @@ using IESEnterprise.SalesManagement.Domain.DomainEvents;
 using IESEnterprise.SalesManagement.Domain.Exceptions;
 using IESEnterprise.SalesManagement.Domain.ValueObjects;
 using System.Numerics;
+using System.Security.Cryptography;
 
 namespace IESEnterprise.SalesManagement.Domain.Aggregates;
 
@@ -19,7 +20,7 @@ namespace IESEnterprise.SalesManagement.Domain.Aggregates;
 /// bundle nesting, per the doc's own distinction between parentItemKey and
 /// parentGroupKey).
 /// </summary>
-public sealed class QuoteLine : Entity<Guid>
+public sealed partial class QuoteLine : Entity<Guid>
 {
     public string Description { get; private set; } = null!;
     public int Quantity { get; private set; }
@@ -31,9 +32,27 @@ public sealed class QuoteLine : Entity<Guid>
     public Guid? PriceBookEntryId { get; private set; }
     public decimal? ListUnitPrice { get; private set; }
 
+    /// <summary>Immutable VAT snapshot fields at write time (ADR-022 / Rule 5.50). All null until tax is applied.</summary>
+    public decimal? TaxRate { get; private set; }
+    public string? TaxJurisdiction { get; private set; }
+    public VatCategory? TaxVatCategory { get; private set; }
+    public bool? TaxIsInclusive { get; private set; }
+    public TaxRoundingMethod? TaxRoundingMethod { get; private set; }
+    public decimal? TaxAmount { get; private set; }
+
+    /// <summary>Domain view of persisted tax columns (not mapped separately).</summary>
+    public TaxSnapshot? TaxSnapshot =>
+        TaxRate is null || TaxJurisdiction is null || TaxVatCategory is null
+            || TaxIsInclusive is null || TaxRoundingMethod is null || TaxAmount is null
+            ? null
+            : new TaxSnapshot(
+                TaxRate.Value, TaxJurisdiction, TaxVatCategory.Value,
+                TaxIsInclusive.Value, TaxRoundingMethod.Value, TaxAmount.Value);
+
     // PHASE B
     public Guid? ParentQuoteLineId { get; private set; }
     public Guid? QuoteLineGroupId { get; private set; }
+
 
     private QuoteLine() : base(Guid.NewGuid()) { }
 
@@ -81,6 +100,17 @@ public sealed class QuoteLine : Entity<Guid>
         if (quantity < 1)
             throw new ArgumentException("Quantity must be at least 1.", nameof(quantity));
         Quantity = quantity;
+    }
+
+    internal void ApplyTaxSnapshot(TaxSnapshot snapshot)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        TaxRate = snapshot.Rate;
+        TaxJurisdiction = snapshot.Jurisdiction;
+        TaxVatCategory = snapshot.VatCategory;
+        TaxIsInclusive = snapshot.IsTaxInclusive;
+        TaxRoundingMethod = snapshot.RoundingMethod;
+        TaxAmount = snapshot.TaxAmount;
     }
 
     // PHASE B — bundle-aware constructor. Used ONLY by Quote.AddPricedLine()
@@ -181,7 +211,7 @@ public sealed class QuoteApprovalAudit
 ///                           → Rejected
 ///             Any open status → Expired
 /// </summary>
-public sealed class Quote : AggregateRoot<QuoteId>
+public sealed partial class Quote : AggregateRoot<QuoteId>
 {
     private readonly List<QuoteLine> _lines = [];
     private readonly List<QuoteLineGroup> _groups = [];
@@ -200,6 +230,13 @@ public sealed class Quote : AggregateRoot<QuoteId>
     public decimal? AdditionalDiscountPercent { get; private set; }
     public decimal? MarkupPercent { get; private set; }
     public Guid? PriceBookId { get; private set; }
+
+    /// <summary>ISO 4217 quote currency (ADR-022). Nullable for legacy quotes.</summary>
+    public string? BaseCurrencyCode { get; private set; }
+
+    /// <summary>FX rate from base currency to reporting currency at write time. Nullable until set.</summary>
+    public decimal? ExchangeRate { get; private set; }
+
     // FIXED — was `_lines.Sum(l => l.LineTotal)`, which summed EVERY line
     // including bundle-component children. A bundle's own line already
     // represents its components' combined value (RollUpPricingBehavior.Sum
@@ -212,6 +249,14 @@ public sealed class Quote : AggregateRoot<QuoteId>
     // a live quote: bundle £10,500 (= its two children summed) + those same
     // two children (£7,000 + £3,500) again = £21,000 shown instead of the
     // correct £10,500.
+
+
+    /// <summary>Unguessable token for buyer-facing public link (SLS-09 / ADR-024).</summary>
+    public string? PublicAccessToken { get; private set; }
+
+    /// <summary>When the public token was last minted. Null if never issued publicly.</summary>
+    public DateTimeOffset? PublicAccessTokenIssuedAt { get; private set; }
+
     public decimal TotalAmount => _lines.Where(l => l.ParentQuoteLineId is null).Sum(l => l.LineTotal);
 
     public decimal CustomerTotal
@@ -545,6 +590,24 @@ public sealed class Quote : AggregateRoot<QuoteId>
 
         PriceBookId = priceBookId;
     }
+
+    /// <summary>
+    /// Sets quote currency and optional FX rate (ADR-022). Draft only.
+    /// </summary>
+    public void SetCurrencyContext(string baseCurrencyCode, decimal? exchangeRate = null)
+    {
+        EnsureEditable();
+        if (string.IsNullOrWhiteSpace(baseCurrencyCode))
+            throw new ArgumentException("Base currency code is required.", nameof(baseCurrencyCode));
+        var upper = baseCurrencyCode.Trim().ToUpperInvariant();
+        // Validate via Money scale map (throws if unsupported).
+        _ = Money.ScaleFor(upper);
+        if (exchangeRate is < 0)
+            throw new ArgumentOutOfRangeException(nameof(exchangeRate), "Exchange rate cannot be negative.");
+        BaseCurrencyCode = upper;
+        ExchangeRate = exchangeRate;
+    }
+
     /// <summary>
     /// PHASE B — bundle-aware line addition. Returns the new line's Id so
     /// the caller (AddBundleToQuoteCommand's handler) can use it as
@@ -620,9 +683,69 @@ public sealed class Quote : AggregateRoot<QuoteId>
             throw new SalesDomainException("Cannot issue a Quote with no lines.");
 
         Status = QuoteStatus.Issued;
+        MintPublicAccessToken();
+
         RaiseDomainEvent(new QuoteIssued(
             Id.Value, TenantId.Value, OpportunityId ?? Guid.Empty,
             TotalAmount, DateTimeOffset.UtcNow));
+    }
+
+    /// <summary>Rotates the public buyer token. Call from Issue or explicit “resend link”.</summary>
+    public string MintPublicAccessToken()
+    {
+        // 32 bytes → 43 char base64url; not a secret hash store in v1 (token IS the capability)
+        var bytes = RandomNumberGenerator.GetBytes(32);
+        PublicAccessToken = Convert.ToBase64String(bytes)
+            .TrimEnd('=')
+            .Replace('+', '-')
+            .Replace('/', '_');
+        PublicAccessTokenIssuedAt = DateTimeOffset.UtcNow;
+
+        return PublicAccessToken;
+    }
+
+    /// <summary>
+    /// Buyer accept via public link (SLS-09). No internal discount-role check —
+    /// that was enforced when the quote was Issued / internally approved for issue.
+    /// </summary>
+    public void AcceptAsBuyer(string buyerDisplayName)
+    {
+        if (Status != QuoteStatus.Issued)
+            throw new SalesDomainException(
+                $"Only an Issued Quote can be Accepted. Current status: {Status}.");
+
+        if (ValidUntil < DateOnly.FromDateTime(DateTime.UtcNow))
+            throw new SalesDomainException("This quote has passed its ValidUntil date.");
+
+        var name = string.IsNullOrWhiteSpace(buyerDisplayName) ? "Buyer" : buyerDisplayName.Trim();
+
+        Status = QuoteStatus.Accepted;
+        ApprovalAudit = new QuoteApprovalAudit(
+            approverId: Guid.Empty,
+            approverName: name,
+            approverRole: "Buyer",
+            maxDiscountPercent: TotalDiscountPercent,
+            approvedAt: DateTimeOffset.UtcNow,
+            triggeredByDiscountThreshold: false,
+            requiredApproverRole: "Buyer");
+
+        RaiseDomainEvent(new QuoteAccepted(
+            Id.Value, TenantId.Value, OpportunityId ?? Guid.Empty,
+            TotalAmount, DateTimeOffset.UtcNow));
+    }
+
+    /// <summary>Buyer reject via public link.</summary>
+    public void RejectAsBuyer(string reason)
+    {
+        if (Status != QuoteStatus.Issued)
+            throw new SalesDomainException(
+                $"Only an Issued Quote can be Rejected. Current status: {Status}.");
+
+        var r = string.IsNullOrWhiteSpace(reason) ? "Declined by buyer" : reason.Trim();
+        Status = QuoteStatus.Rejected;
+        RaiseDomainEvent(new QuoteRejected(
+            Id.Value, TenantId.Value, OpportunityId ?? Guid.Empty,
+            r, DateTimeOffset.UtcNow));
     }
 
     public void Approve(

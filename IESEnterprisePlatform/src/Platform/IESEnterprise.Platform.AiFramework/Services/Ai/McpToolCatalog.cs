@@ -139,40 +139,23 @@ public static class McpToolCatalog
         new("campaign_get_workflow_campaign", "Gets full detail for a single workflow campaign, including its steps and transitions.",
             Schema(("campaignId", "string", true))),
 
-        // P2-09 — activity timestamps required. createdByUserId is SERVER-INJECTED
-        // (current user / workflow requester), not part of the LLM schema — same pattern
-        // as crm_advance_opportunity_stage.changedByUserId.
-        new("activity_create_task",
-            "Creates a Task linked to Lead/Account/Contact/Opportunity. dueAt is REQUIRED (ISO-8601).",
-            Schema(("relatedEntityType", "string", true), ("relatedEntityId", "string", true),
-                   ("subject", "string", true), ("dueAt", "string", true),
-                   ("assignedToUserId", "string", true),
-                   ("description", "string", false))),
+        new("sales_issue_quote",
+            "Issues a Draft quote (status becomes Issued). Does NOT approve discounts.",
+            Schema(("quoteId", "string", true))),
 
-        new("activity_log_call",
-            "Logs a completed Call. occurredAt is REQUIRED (when the call happened).",
-            Schema(("relatedEntityType", "string", true), ("relatedEntityId", "string", true),
-                   ("subject", "string", true), ("occurredAt", "string", true),
-                   ("description", "string", false), ("durationMinutes", "integer", false))),
+        new("sales_issue_public_link",
+            "Mints a public buyer link for an Issued quote. Does not accept or approve.",
+            Schema(("quoteId", "string", true))),
 
-        new("activity_schedule_call",
-            "Schedules a future Call. scheduledAt is REQUIRED (ISO-8601).",
-            Schema(("relatedEntityType", "string", true), ("relatedEntityId", "string", true),
-                   ("subject", "string", true), ("scheduledAt", "string", true),
-                   ("assignedToUserId", "string", true),
-                   ("description", "string", false))),
+        new("sales_list_orders", "Lists sales orders for the active business unit.",
+            Schema()),
 
-        new("activity_log_meeting",
-            "Logs a completed Meeting. occurredAt is REQUIRED.",
-            Schema(("relatedEntityType", "string", true), ("relatedEntityId", "string", true),
-                   ("subject", "string", true), ("occurredAt", "string", true),
-                   ("description", "string", false), ("durationMinutes", "integer", false))),
+        new("sales_get_order", "Gets sales order detail including lines.",
+            Schema(("salesOrderId", "string", true))),
 
-        new("activity_create_note",
-            "Creates a Note activity linked to an entity (no due/occurred timestamp).",
-            Schema(("relatedEntityType", "string", true), ("relatedEntityId", "string", true),
-                   ("subject", "string", true),
-                   ("description", "string", false))),
+        new("sales_confirm_order",
+            "Confirms a Draft sales order (may create commission when a plan applies).",
+            Schema(("salesOrderId", "string", true))),
     ];
 
     /// <summary>Tool names that mutate data — mirrors AiToolRegistry.IsWriteTool's source list.</summary>
@@ -181,9 +164,8 @@ public static class McpToolCatalog
         "crm_create_lead", "crm_convert_lead", "crm_set_lead_qualification",
         "crm_advance_opportunity_stage", "crm_upload_opportunity_attachment",
         "sales_create_quote", "sales_add_quote_line", "sales_set_quote_price_book",
+        "sales_issue_quote", "sales_issue_public_link", "sales_confirm_order",
         "campaign_create_email_template", "campaign_archive_email_template", "campaign_unarchive_email_template",
-        "activity_create_task", "activity_log_call", "activity_schedule_call",
-        "activity_log_meeting", "activity_create_note",
     };
 
     private static string Schema(params (string Name, string Type, bool Required)[] props)

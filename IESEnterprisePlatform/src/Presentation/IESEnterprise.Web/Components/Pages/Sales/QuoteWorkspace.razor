@@ -10,6 +10,9 @@
 @inject AiToolRegistry ToolRegistry
 @inject IAiCompletionService Completion
 @inject IAiWriteConfirmationService Confirmation
+@inject NavigationManager NavigationManager
+@inject IESEnterprise.Web.Auth.ICurrentUserContext UserContext
+
 
 
 <div class="quote-workspace">
@@ -68,6 +71,11 @@ else
             <RadzenButton Text="Submit for Approval" ButtonStyle="ButtonStyle.Light"
                           Disabled="@(_quote.Status != "Draft" || !_quote.Lines.Any())"
                           Click="@SubmitForApprovalAsync" />
+
+           <RadzenButton Text="Share public link" Icon="link" ButtonStyle="ButtonStyle.Light"
+                            Disabled="@(_quote.Status != "Issued")"
+                            IsBusy="@_shareBusy"
+                            Click="@SharePublicLinkAsync" />
 
             <RadzenButton Text="Clone" Icon="content_copy" ButtonStyle="ButtonStyle.Light"
                           Click="@CloneAsync" />
@@ -389,6 +397,9 @@ else
     private string _naturalLanguageInput = string.Empty;
     private bool _resolvingSuggestion=false;
     private string? _suggestionError;
+
+    private bool _shareBusy;
+    private string? _lastShareUrl;
 
     // Deterministic quote-health checks. Pure C#, no LLM involved, reproducible
     // on every render. Only checks confirmed fields on QuoteDetailDto — do not
@@ -777,5 +788,41 @@ else
         var start = text.IndexOf('{');
         var end = text.LastIndexOf('}');
         return (start >= 0 && end > start) ? text[start..(end + 1)] : null;
+    }
+
+    private async Task SharePublicLinkAsync()
+    {
+        _shareBusy = true;
+        try
+        {
+            var slug = UserContext.TenantSlug; // or however slug is exposed on ICurrentUserContext
+            if (string.IsNullOrWhiteSpace(slug))
+            {
+                NotificationService.Notify(NotificationSeverity.Error, "Error", "Tenant slug is not available.");
+                return;
+            }
+
+            var link = await Api.IssueQuotePublicLinkAsync(TenantId, BusinessUnitId, QuoteId);
+            if (link?.Token is null)
+            {
+                NotificationService.Notify(NotificationSeverity.Warning, "No token",
+                    "Could not mint a public token. Ensure the quote is Issued.");
+                return;
+            }
+
+            // Buyer UI path (not the API path returned by the server).
+            _lastShareUrl = $"/public/quote/{slug}/{link.Token}";
+            var absolute = NavigationManager.ToAbsoluteUri(_lastShareUrl).ToString();
+            NotificationService.Notify(NotificationSeverity.Success, "Public link ready",
+                absolute + " — copy from the address or log/clipboard as needed.");
+        }
+        catch (Exception ex)
+        {
+            NotificationService.Notify(NotificationSeverity.Error, "Share failed", ex.Message);
+        }
+        finally
+        {
+            _shareBusy = false;
+        }
     }
 }

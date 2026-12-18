@@ -8,35 +8,6 @@ namespace IESEnterprise.SecurityAndAccess.Infrastructure;
 /// Called during ProvisioningJob after the security schema is created.
 /// These roles cannot be deleted — IsSystemRole = true.
 ///
-/// REVISION NOTE (this version): every permission string below was
-/// cross-checked against the actual [Permission("Resource:Action")]
-/// attributes present in the codebase (verified via grep across
-/// CrmCommands.cs, SalesCommands.cs, SecurityCommandsAndQueries.cs,
-/// EnterpriseStructureCommandsAndQueries.cs, CampaignCommandsAndQueries.cs,
-/// and others). The PREVIOUS version of this file (and the live
-/// production role data it diverged from) used an older "Context:Action"
-/// naming convention (e.g. "CRM:ViewAccounts") that does not match any
-/// real [Permission] attribute — those roles were granting effectively
-/// nothing. See inline comments on individual roles for permissions that
-/// have no current backend equivalent (flagged, not silently dropped).
-///
-/// WILDCARD SEMANTICS (PermissionSet.Satisfies) — confirmed from source:
-///   "Resource:*" stored on a role DOES satisfy any "Resource:Action"
-///   check — this works correctly and is used deliberately below
-///   (EnterpriseAdministrator, AccountManager, ChartOfAccountsOwner).
-///   A stored "*:*" or "*:Read" does NOT work — Satisfies() only ever
-///   builds a wildcard key from the REQUIRED permission's resource, never
-///   treats a stored "*" as a true universal match. Tenant / Platform Admin
-///   and ReadOnlyAnalyst below enumerate real permissions explicitly for
-///   this reason, rather than relying on "*:*" / "*:Read".
-///
-/// EXCLUDED FROM THIS SEEDER: Tenant:Approve, Tenant:Deprovision,
-///   Tenant:Export, Tenant:Provision, Tenant:Reactivate, Tenant:Suspend,
-///   Tenant:Read, Platform:BootstrapOperator — these gate tenant
-///   lifecycle/provisioning actions and appear to belong to a
-///   PlatformOperator-level role (OpsPortal), not a per-tenant
-///   ApplicationRole. Confirm before adding to any tenant-scoped role.
-///
 /// IMPORTANT — argument order matches ApplicationRole.Create signature exactly:
 ///   ApplicationRole.Create(tenantId, name, contextName, description, isSystemRole, permissions)
 /// </summary>
@@ -94,10 +65,9 @@ public static class SystemRoleSeeder
                 contextName: "Platform",
                 description: "Read access across all contexts, filtered by data scope.",
                 permissions: ["Account:Read", "Contact:Read", "Lead:Read", "Opportunity:Read",
-                              "Quote:Read", "Ledger:Read", "ChartOfAccounts:Read", "BusinessUnit:Read",
+                              "Quote:Read", "SalesOrder:Read", "Ledger:Read", "ChartOfAccounts:Read", "BusinessUnit:Read",
                               "LegalEntity:Read", "Campaign:Read", "SalesTerritory:Read",
                               "DataAccessPolicy:Read", "ApplicationRole:Read", "User:Read",
-                              // RPT-A: report view (no export)
                               "Report:CRM.LeadPipeline"]),
 
             Create(tid,
@@ -134,7 +104,7 @@ public static class SystemRoleSeeder
                     "Product:Tag", "Product:TransitionLifecycle", "Product:Untag",
                     "ProductCategory:Create", "ProductCategory:Deactivate",
                     "Quote:Approve", "Quote:Create", "Quote:Read",
-                    // RPT-A: all report permissions for admin
+                    "SalesOrder:Read", "SalesOrder:Create", "SalesOrder:Confirm", "SalesOrder:Cancel",
                     "Report:Export", "Report:CRM.LeadPipeline",
                     "Sales:ManageDiscountSchedules", "Sales:ManagePriceBooks", "Sales:ManagePriceRules", "Sales:ManageProducts",
                     "SalesMethod:Manage",
@@ -182,6 +152,7 @@ public static class SystemRoleSeeder
                 description: "Configures product catalogs, manages pricing lists, tracks sales forecasting data, and optimizes workflows.",
                 permissions: ["Sales:ManagePriceBooks", "Sales:ManageProducts", "Sales:ManagePriceRules",
                               "SalesTerritory:Manage", "SalesTerritory:Read",
+                              "SalesOrder:Read",
                               "Account:Read", "Contact:Read"]),
 
             Create(tid,
@@ -207,6 +178,7 @@ public static class SystemRoleSeeder
                               "Opportunity:Create", "Opportunity:Update", "Opportunity:Read", "Opportunity:Close",
                               "Account:Read", "Contact:Read",
                               "Quote:Create", "Quote:Read",
+                              "SalesOrder:Read", "SalesOrder:Create", "SalesOrder:Confirm", "SalesOrder:Cancel",
                               "Opportunity:UploadAttachments", "Opportunity:ViewAttachments",
                               "DocumentNumbering:Generate",
                               "Campaign:ViewSdrNotifications"]),
@@ -247,6 +219,7 @@ public static class SystemRoleSeeder
                 description: "Oversees quotas, assigns territories, reviews sales pipelines, and analyzes performance metrics.",
                 permissions: ["Account:Read", "Contact:Read", "Lead:Read", "Opportunity:Read",
                               "Quote:Read", "Quote:Approve",
+                              "SalesOrder:Read", "SalesOrder:Create", "SalesOrder:Confirm", "SalesOrder:Cancel",
                               "SalesTerritory:Manage", "SalesTerritory:Read",
                               "Report:CRM.LeadPipeline", "Report:Export"])
         ];

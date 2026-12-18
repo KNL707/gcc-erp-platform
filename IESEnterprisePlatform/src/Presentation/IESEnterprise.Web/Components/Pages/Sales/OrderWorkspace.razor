@@ -1,0 +1,206 @@
+@using IESEnterprise.SalesManagement.Application.Queries
+@using IESEnterprise.Web.Services
+@inject IESEnterprise.Web.Services.ApiClient Api
+@inject IESEnterprise.Web.Auth.ICurrentUserContext UserContext
+@inject NotificationService Notifications
+@inject DialogService Dialogs
+@inject NavigationManager Nav
+
+@if (_loading)
+{
+    <RadzenProgressBar Mode="ProgressBarMode.Indeterminate" />
+}
+else if (_error is not null)
+{
+    <RadzenAlert AlertStyle="AlertStyle.Danger" AllowClose="false">@_error</RadzenAlert>
+}
+else if (_order is null)
+{
+    <RadzenAlert AlertStyle="AlertStyle.Warning" AllowClose="false">Order not found.</RadzenAlert>
+}
+else
+{
+    <RadzenStack Gap="1rem">
+        @if (ShowBreadcrumbAndBack)
+        {
+            <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
+                <RadzenButton Icon="arrow_back" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                              Click="@(() => Nav.NavigateTo("/sales/orders"))" />
+                <RadzenText TextStyle="TextStyle.H5">@_order.OrderNumber</RadzenText>
+                <RadzenBadge BadgeStyle="@StatusStyle(_order.Status)" Text="@_order.Status" />
+            </RadzenStack>
+        }
+        else
+        {
+            <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
+                <RadzenText TextStyle="TextStyle.H6">@_order.OrderNumber</RadzenText>
+                <RadzenBadge BadgeStyle="@StatusStyle(_order.Status)" Text="@_order.Status" />
+            </RadzenStack>
+        }
+
+        <RadzenCard>
+            <RadzenRow Gap="1rem">
+                <RadzenColumn Size="6" SizeMD="3">
+                    <RadzenText TextStyle="TextStyle.Caption">Subtotal</RadzenText>
+                    <RadzenText TextStyle="TextStyle.Body1">
+                        @(_order.BaseCurrencyCode ?? "") @_order.Subtotal.ToString("N2")
+                    </RadzenText>
+                </RadzenColumn>
+                <RadzenColumn Size="6" SizeMD="3">
+                    <RadzenText TextStyle="TextStyle.Caption">Tax</RadzenText>
+                    <RadzenText TextStyle="TextStyle.Body1">@_order.TotalTax.ToString("N2")</RadzenText>
+                </RadzenColumn>
+                <RadzenColumn Size="6" SizeMD="3">
+                    <RadzenText TextStyle="TextStyle.Caption">Grand total</RadzenText>
+                    <RadzenText TextStyle="TextStyle.Body1" style="font-weight:600">
+                        @(_order.BaseCurrencyCode ?? "") @_order.GrandTotal.ToString("N2")
+                    </RadzenText>
+                </RadzenColumn>
+                <RadzenColumn Size="6" SizeMD="3">
+                    <RadzenText TextStyle="TextStyle.Caption">Created</RadzenText>
+                    <RadzenText TextStyle="TextStyle.Body1">@_order.CreatedAt.ToString("dd MMM yyyy HH:mm")</RadzenText>
+                </RadzenColumn>
+            </RadzenRow>
+            @if (_order.SourceQuoteId is Guid qid)
+            {
+                <RadzenText TextStyle="TextStyle.Caption" style="margin-top:0.75rem">
+                    Source quote:
+                    <a href="javascript:void(0)" @onclick="@(() => Nav.NavigateTo($"/sales/quotes/{qid}"))">
+                        @qid.ToString()[..8]…
+                    </a>
+                </RadzenText>
+            }
+        </RadzenCard>
+
+        <RadzenCard>
+            <RadzenText TextStyle="TextStyle.H6">Lines</RadzenText>
+            <RadzenDataGrid Data="@_order.Lines" TItem="SalesOrderLineDto"
+                            AllowSorting="true" GridLines="DataGridGridLines.Horizontal">
+                <Columns>
+                    <RadzenDataGridColumn TItem="SalesOrderLineDto" Property="Description" Title="Description" />
+                    <RadzenDataGridColumn TItem="SalesOrderLineDto" Property="Quantity" Title="Qty" Width="80px" />
+                    <RadzenDataGridColumn TItem="SalesOrderLineDto" Property="UnitPrice" Title="Unit price" Width="120px" TextAlign="TextAlign.Right">
+                        <Template Context="l">@l.UnitPrice.ToString("N2")</Template>
+                    </RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="SalesOrderLineDto" Property="LineTotal" Title="Line total" Width="120px" TextAlign="TextAlign.Right">
+                        <Template Context="l">@l.LineTotal.ToString("N2")</Template>
+                    </RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="SalesOrderLineDto" Property="TaxAmount" Title="Tax" Width="100px" TextAlign="TextAlign.Right">
+                        <Template Context="l">@(l.TaxAmount?.ToString("N2") ?? "—")</Template>
+                    </RadzenDataGridColumn>
+                </Columns>
+            </RadzenDataGrid>
+        </RadzenCard>
+
+        <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem">
+            @if (_order.Status == "Draft")
+            {
+                <RadzenButton Text="Confirm" Icon="check_circle" ButtonStyle="ButtonStyle.Success"
+                              IsBusy="_busy" Click="@ConfirmAsync" />
+            }
+            @if (_order.Status is "Draft" or "Confirmed")
+            {
+                <RadzenButton Text="Cancel order" Icon="cancel" ButtonStyle="ButtonStyle.Danger"
+                              IsBusy="_busy" Click="@CancelAsync" />
+            }
+        </RadzenStack>
+    </RadzenStack>
+}
+
+@code {
+    [Parameter] public Guid OrderId { get; set; }
+    [Parameter] public bool ShowBreadcrumbAndBack { get; set; } = true;
+
+    [CascadingParameter(Name = "ActiveBusinessUnitId")]
+    private Guid ActiveBusinessUnitId { get; set; }
+
+    private SalesOrderDetailDto? _order;
+    private bool _loading = true;
+    private bool _busy;
+    private string? _error;
+    private Guid _loadedId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await ((IESEnterprise.Web.Auth.BlazorCurrentUserContext)UserContext).InitialiseAsync();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (OrderId == Guid.Empty || OrderId == _loadedId) return;
+        if (!RendererInfo.IsInteractive) return;
+        _loadedId = OrderId;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _error = null;
+        try
+        {
+            _order = await Api.GetSalesOrderAsync(UserContext.TenantId.Value, OrderId);
+        }
+        catch (Exception ex)
+        {
+            _error = $"Couldn't load order: {ex.Message}";
+            _order = null;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task ConfirmAsync()
+    {
+        if (_order is null) return;
+        var ok = await Dialogs.Confirm($"Confirm order {_order.OrderNumber}?", "Confirm");
+        if (ok != true) return;
+        _busy = true;
+        try
+        {
+            await Api.ConfirmSalesOrderAsync(_order.Id, UserContext.TenantId.Value, ActiveBusinessUnitId);
+            Notifications.Notify(NotificationSeverity.Success, "Order confirmed");
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task CancelAsync()
+    {
+        if (_order is null) return;
+        var ok = await Dialogs.Confirm($"Cancel order {_order.OrderNumber}?", "Cancel");
+        if (ok != true) return;
+        _busy = true;
+        try
+        {
+            await Api.CancelSalesOrderAsync(_order.Id, UserContext.TenantId.Value, ActiveBusinessUnitId, "Cancelled from UI");
+            Notifications.Notify(NotificationSeverity.Success, "Order cancelled");
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Error", ex.Message);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private static BadgeStyle StatusStyle(string status) => status switch
+    {
+        "Draft" => BadgeStyle.Secondary,
+        "Confirmed" => BadgeStyle.Success,
+        "Cancelled" => BadgeStyle.Danger,
+        _ => BadgeStyle.Light
+    };
+}

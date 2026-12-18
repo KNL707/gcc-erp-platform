@@ -135,7 +135,7 @@ internal sealed class GetDocumentNumberingConfigHandler(
     }
 }
 
-// ── Generate next number — called by Sales' New Quote panel (and, later, SO/Invoice) ──
+// ── Generate next number — called by Sales' New Quote panel (and SO/Invoice) ──
 
 [Permission("DocumentNumbering:Generate")]
 public sealed record GenerateDocumentNumberCommand(
@@ -154,6 +154,38 @@ internal sealed class GenerateDocumentNumberHandler(
 {
     public async Task<GenerateDocumentNumberResult> Handle(
         GenerateDocumentNumberCommand command, CancellationToken ct)
+    {
+        var tenantId = new TenantId(command.TenantId);
+        if (!Enum.TryParse<DocumentType>(command.DocumentType, ignoreCase: true, out var documentType))
+            throw new ArgumentException($"Unknown DocumentType '{command.DocumentType}'.");
+
+        var costCenterCode = await repository.FindCostCenterCodeForBusinessUnitAsync(
+            command.BusinessUnitId, tenantId, ct);
+
+        var (numberBase, revisionLabel, fullNumber) = await repository.UpdateWithRetryAsync(
+            tenantId, documentType, cfg => cfg.ReserveNext(costCenterCode), ct);
+
+        return new GenerateDocumentNumberResult(fullNumber, numberBase, revisionLabel);
+    }
+}
+
+/// <summary>
+/// Internal reserve for Sales/public accept / Approve side-effects (SLS-10c).
+/// Same logic as GenerateDocumentNumberCommand but ISystemCommand — no
+/// DocumentNumbering:Generate permission (buyer has no principal).
+/// </summary>
+public sealed record ReserveDocumentNumberSystemCommand(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    string DocumentType) : ISystemCommand<GenerateDocumentNumberResult>;
+
+internal sealed class ReserveDocumentNumberSystemHandler(
+    IDocumentNumberingConfigRepository repository)
+    : IRequestHandler<ReserveDocumentNumberSystemCommand, GenerateDocumentNumberResult>
+{
+    public async Task<GenerateDocumentNumberResult> Handle(
+        ReserveDocumentNumberSystemCommand command,
+        CancellationToken ct)
     {
         var tenantId = new TenantId(command.TenantId);
         if (!Enum.TryParse<DocumentType>(command.DocumentType, ignoreCase: true, out var documentType))

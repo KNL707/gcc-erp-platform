@@ -31,6 +31,12 @@ public sealed class Account : AggregateRoot<AccountId>
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset LastModifiedAt { get; private set; }
 
+    /// <summary>
+    /// Buyer tax registration number (UAE TRN / KSA VAT number, etc.).
+    /// Nullable (Rule 5.24 / ADR-022). Snapshotted onto SalesOrder at confirmation.
+    /// </summary>
+    public string? TaxRegistrationNumber { get; private set; }
+
     // EF Core constructor
     private Account() : base(new AccountId(Guid.NewGuid())) { }
 
@@ -96,13 +102,28 @@ public sealed class Account : AggregateRoot<AccountId>
         RaiseDomainEvent(new AccountUpdated(
             Id.Value, TenantId.Value, Name, DateTimeOffset.UtcNow));
     }
+
     /// <summary>
-    /// Updates the account's contact email and phone.
-    /// Raises <see cref="AccountContactInfoUpdated"/> so downstream services
-    /// (notification, communication) can react to contact detail changes.
-    /// Either value may be null — callers may clear one without affecting the other
-    /// by passing the existing value unchanged.
+    /// Sets or clears the buyer tax registration number (ADR-022).
+    /// Pass null or whitespace to clear.
     /// </summary>
+    public void SetTaxRegistrationNumber(string? taxRegistrationNumber)
+    {
+        if (string.IsNullOrWhiteSpace(taxRegistrationNumber))
+        {
+            TaxRegistrationNumber = null;
+        }
+        else
+        {
+            var trimmed = taxRegistrationNumber.Trim();
+            if (trimmed.Length > 50)
+                throw new CrmDomainException("Tax registration number cannot exceed 50 characters.");
+            TaxRegistrationNumber = trimmed;
+        }
+
+        LastModifiedAt = DateTimeOffset.UtcNow;
+    }
+
     public void SetContactInfo(EmailAddress? email, PhoneNumber? phone)
     {
         Email = email;
@@ -116,12 +137,6 @@ public sealed class Account : AggregateRoot<AccountId>
             DateTimeOffset.UtcNow));
     }
 
-    /// <summary>
-    /// Promotes the account type to Customer.
-    /// Idempotent — no-op and no event if already a Customer.
-    /// Raises <see cref="AccountConvertedToCustomer"/> so SalesManagement can
-    /// react to the Prospect → Customer transition independently of OpportunityWon.
-    /// </summary>
     public void ConvertToCustomer()
     {
         if (AccountType == AccountType.Customer) return;
@@ -133,11 +148,6 @@ public sealed class Account : AggregateRoot<AccountId>
             Id.Value, TenantId.Value, Name, DateTimeOffset.UtcNow));
     }
 
-    /// <summary>
-    /// Deactivates the account. Idempotent — no-op and no event if already inactive.
-    /// Raises <see cref="AccountDeactivated"/> so SalesManagement can suspend
-    /// active pipeline entries and the UI can reflect the inactive state.
-    /// </summary>
     public void Deactivate()
     {
         if (!IsActive) return;
@@ -151,17 +161,6 @@ public sealed class Account : AggregateRoot<AccountId>
 
     public Guid? MergedIntoAccountId { get; private set; }
 
-    /// <summary>
-    /// Marks this Account as merged into a survivor. Sets IsActive=false
-    /// directly (not via Deactivate()) — deliberate: Deactivate() raises its
-    /// own AccountDeactivated event whose downstream contract (per v9's
-    /// cross-context map) is "suspend open pipeline entries for THIS account."
-    /// After a merge, this account's Opportunities have already been
-    /// re-pointed to the survivor by the same handler, so firing that event
-    /// here would be misleading (there's nothing left to suspend) — flagging
-    /// this as an explicit decision, not an oversight, in case product wants
-    /// AccountDeactivated fired anyway for audit-trail completeness.
-    /// </summary>
     public void MarkMergedInto(Guid survivorAccountId, string survivorAccountName)
     {
         if (MergedIntoAccountId is not null)
