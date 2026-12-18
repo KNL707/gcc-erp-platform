@@ -12,12 +12,21 @@ internal static class ToolCatalogAllowlist
             // Binary download — not safe/useful as an agent-planned JSON tool.
             ["crm_download_opportunity_attachment"] =
                 "Returns file bytes; agents use list metadata only. Keep as MCP helper, not planner catalog.",
+            ["activity_create_task"] =
+                "P2-09 MCP tool. Not yet wired into AiToolRegistry or the workflow executor; remove from here when both are implemented and re-add the assignedToUserId identity allowlist.",
+            ["activity_log_call"] =
+                "P2-09 MCP tool. Not yet wired into AiToolRegistry or the workflow executor; remove from here when both are implemented and re-add the assignedToUserId identity allowlist.",
+            ["activity_schedule_call"] =
+                "P2-09 MCP tool. Not yet wired into AiToolRegistry or the workflow executor; remove from here when both are implemented and re-add the assignedToUserId identity allowlist.",
+            ["activity_log_meeting"] =
+                "P2-09 MCP tool. Not yet wired into AiToolRegistry or the workflow executor; remove from here when both are implemented and re-add the assignedToUserId identity allowlist.",
+            ["activity_create_note"] =
+                "P2-09 MCP tool. Not yet wired into AiToolRegistry or the workflow executor; remove from here when both are implemented and re-add the assignedToUserId identity allowlist.",
+            ["sales_add_bundle_to_quote"] =
+                "Write tool with no registry diff builder or executor branch yet; MCP-only until bundle pending-action UX exists.",
         },
         CatalogNotExecutable: new Dictionary<string, string>
         {
-            // Local/WIP P5-05 until executor + registry are wired.
-            ["crm_find_duplicate_candidates"] =
-                "P5-05 dedup assist — catalog entry may land before executor/registry; remove this when fully wired.",
         },
         ExecutorOnly: new Dictionary<string, string>
         {
@@ -34,9 +43,5 @@ internal static class ToolCatalogAllowlist
                 "Server-injected display name; never supplied by the model.",
             [("sales_create_quote", "salesRepUserId")] =
                 "Assignment target (sales rep on the quote), not the acting principal.",
-            [("activity_create_task", "assignedToUserId")] =
-                "Assignment target (who owns the task), not the acting principal.",
-            [("activity_schedule_call", "assignedToUserId")] =
-                "Assignment target (who should make the call), not the acting principal.",
-        });
+});
 }

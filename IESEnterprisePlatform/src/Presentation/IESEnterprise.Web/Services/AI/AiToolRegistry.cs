@@ -613,42 +613,6 @@ public sealed class AiToolRegistry(
                 campaignId: a.GetProperty("campaignId").GetGuid(), ct: ct));
 
         Register("sales_issue_quote",
-            "Issues a Draft quote (does not approve discounts).",
-            isWrite: true,
-            Schema(("quoteId", "string", true)),
-            async (a, ct) =>
-            {
-                await SalesQuoteAssistTools.SalesIssueQuote(
-                    Ctx(), _api, Slug(), Tenant(), Bu(), a.GetProperty("quoteId").GetGuid(), ct);
-                return null;
-            },
-            buildPendingAction: async (a, ct) => new AiPendingAction(
-                "sales_issue_quote",
-                [new AiEntityDiffGroup("Quote", a.GetProperty("quoteId").GetGuid(), false,
-                    [new AiFieldDiff("Status", "Draft", "Issued")])],
-                "Issues this draft quote. Does not approve discounts."));
-
-        Register("sales_list_orders", "Lists sales orders for the active BU.",
-            isWrite: false, Schema(),
-            async (a, ct) => await SalesOrderTools.SalesListOrders(Ctx(), _api, Slug(), Tenant(), Bu(), ct));
-
-        Register("sales_confirm_order",
-            "Confirms a Draft sales order (may create commission).",
-            isWrite: true,
-            Schema(("salesOrderId", "string", true)),
-            async (a, ct) =>
-            {
-                await SalesOrderTools.SalesConfirmOrder(
-                    Ctx(), _api, Slug(), Tenant(), Bu(), a.GetProperty("salesOrderId").GetGuid(), ct);
-                return null;
-            },
-            buildPendingAction: async (a, ct) => new AiPendingAction(
-                "sales_confirm_order",
-                [new AiEntityDiffGroup("SalesOrder", a.GetProperty("salesOrderId").GetGuid(), false,
-            [new AiFieldDiff("Status", "Draft", "Confirmed")])],
-                "Confirms this draft order. Commission may be created if a plan applies."));
-
-        Register("sales_issue_quote",
     "Issues a Draft quote (status becomes Issued). Does NOT approve discounts.",
     isWrite: true,
     Schema(("quoteId", "string", true)),

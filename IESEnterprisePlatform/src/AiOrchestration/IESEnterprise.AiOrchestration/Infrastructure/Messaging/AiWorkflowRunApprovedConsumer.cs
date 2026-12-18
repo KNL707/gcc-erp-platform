@@ -1,4 +1,4 @@
-﻿using IESEnterprise.AiOrchestration.Domain.Aggregates;
+using IESEnterprise.AiOrchestration.Domain.Aggregates;
 using IESEnterprise.AiOrchestration.Domain.Ports.Repositories;
 using IESEnterprise.AiOrchestration.Domain.DomainEvents;
 using IESEnterprise.AuditLog.Application.Commands;
@@ -427,6 +427,47 @@ public sealed class AiWorkflowRunApprovedConsumer(
             var request = new SetQuotePriceBookRequest(
                 TenantId: tenantId, BusinessUnitId: businessUnitId, PriceBookId: priceBookId);
             await mcpApiClient.SetQuotePriceBookAsync(bearerToken, tenantSlug, quoteId, request, ct);
+            return "{}";
+        }
+
+        if (toolName == "sales_issue_quote")
+        {
+            var quoteId = args.GetProperty("quoteId").GetGuid();
+            await mcpApiClient.IssueQuoteAsync(bearerToken, tenantSlug, quoteId,
+                new IssueQuoteRequest(tenantId, businessUnitId), ct);
+            return "{}";
+        }
+
+        if (toolName == "sales_issue_public_link")
+        {
+            // Mints/rotates the buyer link. The plaintext token is deliberately NOT returned: step results are
+            // persisted on the workflow run. Staff retrieve the link from the quote screen.
+            var quoteId = args.GetProperty("quoteId").GetGuid();
+            await mcpApiClient.IssueQuotePublicLinkAsync(bearerToken, tenantSlug, quoteId,
+                new IssuePublicLinkRequest(tenantId, businessUnitId), ct);
+            return "{\"issued\":true}";
+        }
+
+        if (toolName == "sales_list_orders")
+        {
+            var result = await mcpApiClient.ListSalesOrdersAsync(
+                bearerToken, tenantSlug, tenantId, businessUnitId, ct);
+            return JsonSerializer.Serialize(result ?? []);
+        }
+
+        if (toolName == "sales_get_order")
+        {
+            var salesOrderId = args.GetProperty("salesOrderId").GetGuid();
+            var result = await mcpApiClient.GetSalesOrderAsync(
+                bearerToken, tenantSlug, tenantId, salesOrderId, ct);
+            return JsonSerializer.Serialize(result);
+        }
+
+        if (toolName == "sales_confirm_order")
+        {
+            var salesOrderId = args.GetProperty("salesOrderId").GetGuid();
+            await mcpApiClient.ConfirmSalesOrderAsync(bearerToken, tenantSlug, salesOrderId,
+                new SalesOrderActionRequest(tenantId, businessUnitId), ct);
             return "{}";
         }
 
