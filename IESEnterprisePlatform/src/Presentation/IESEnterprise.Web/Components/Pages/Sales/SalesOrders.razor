@@ -15,6 +15,8 @@
                  AlignItems="AlignItems.Center"
                  JustifyContent="JustifyContent.SpaceBetween">
         <RadzenText TextStyle="TextStyle.H5">Sales Orders</RadzenText>
+        <RadzenButton Text="New Order" Icon="add" ButtonStyle="ButtonStyle.Primary"
+                      Click="@OpenCreatePanel" />
     </RadzenStack>
 
     @if (_loading)
@@ -25,13 +27,14 @@
     {
         <RadzenAlert AlertStyle="AlertStyle.Danger" AllowClose="false">@_error</RadzenAlert>
     }
-    else if (_orders.Count == 0)
+    else if (_orders.Count == 0 && !_showCreate)
     {
         <RadzenAlert AlertStyle="AlertStyle.Info" AllowClose="false">
-            No sales orders for this business unit yet. Orders are created when a quote is accepted (or via API).
+            No sales orders for this business unit yet. Use <strong>New Order</strong> for a standalone order,
+            or accept/approve a quote (orders are also created from accepted quotes).
         </RadzenAlert>
     }
-    else
+    else if (_orders.Count > 0)
     {
         <RadzenCard>
             <RadzenDataGrid Data="@_orders" TItem="SalesOrderListItemDto"
@@ -92,6 +95,57 @@
         </RadzenCard>
     }
 
+    @if (_showCreate)
+    {
+        <RadzenCard>
+            <RadzenStack Gap="1rem">
+                <RadzenText TextStyle="TextStyle.H6">New sales order (standalone)</RadzenText>
+                <RadzenText TextStyle="TextStyle.Body2" class="rz-text-secondary">
+                    Creates a Draft order with no source quote. Order number is allocated automatically if left blank.
+                </RadzenText>
+
+                <RadzenRow Gap="1rem">
+                    <RadzenColumn Size="6">
+                        <RadzenLabel Text="Currency (ISO)" />
+                        <RadzenTextBox @bind-Value="_currency" Style="width:100%" Placeholder="AED" />
+                    </RadzenColumn>
+                    <RadzenColumn Size="6">
+                        <RadzenLabel Text="Order number (optional)" />
+                        <RadzenTextBox @bind-Value="_orderNumber" Style="width:100%" Placeholder="Auto" />
+                    </RadzenColumn>
+                </RadzenRow>
+
+                <RadzenText TextStyle="TextStyle.Subtitle2">Line 1</RadzenText>
+                <RadzenRow Gap="1rem">
+                    <RadzenColumn Size="6">
+                        <RadzenLabel Text="Description" />
+                        <RadzenTextBox @bind-Value="_lineDesc" Style="width:100%" />
+                    </RadzenColumn>
+                    <RadzenColumn Size="3">
+                        <RadzenLabel Text="Qty" />
+                        <RadzenNumeric @bind-Value="_lineQty" Min="1" Style="width:100%" />
+                    </RadzenColumn>
+                    <RadzenColumn Size="3">
+                        <RadzenLabel Text="Unit price" />
+                        <RadzenNumeric @bind-Value="_linePrice" Min="0" Style="width:100%" />
+                    </RadzenColumn>
+                </RadzenRow>
+
+                @if (_formError is not null)
+                {
+                    <RadzenAlert AlertStyle="AlertStyle.Danger" AllowClose="false">@_formError</RadzenAlert>
+                }
+
+                <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem">
+                    <RadzenButton Text="Create" ButtonStyle="ButtonStyle.Primary"
+                                  IsBusy="_creating" Click="@CreateStandaloneAsync" />
+                    <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
+                                  Click="@(() => _showCreate = false)" />
+                </RadzenStack>
+            </RadzenStack>
+        </RadzenCard>
+    }
+
 </RadzenStack>
 
 @code {
@@ -102,6 +156,15 @@
     private bool _loading;
     private string? _error;
     private Guid _loadedBuId;
+
+    private bool _showCreate;
+    private bool _creating;
+    private string? _formError;
+    private string? _currency = "AED";
+    private string? _orderNumber;
+    private string _lineDesc = "";
+    private int _lineQty = 1;
+    private decimal _linePrice;
 
     protected override async Task OnInitializedAsync()
     {
@@ -132,6 +195,65 @@
         finally
         {
             _loading = false;
+        }
+    }
+
+    private void OpenCreatePanel()
+    {
+        _formError = null;
+        _lineDesc = "";
+        _lineQty = 1;
+        _linePrice = 0;
+        _orderNumber = null;
+        _currency = "AED";
+        _showCreate = true;
+    }
+
+    private async Task CreateStandaloneAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_lineDesc))
+        {
+            _formError = "Line description is required.";
+            return;
+        }
+        if (_lineQty < 1)
+        {
+            _formError = "Quantity must be at least 1.";
+            return;
+        }
+
+        _formError = null;
+        _creating = true;
+        try
+        {
+            var id = await Api.CreateSalesOrderAsync(new CreateSalesOrderClientRequest(
+                UserContext.TenantId.Value,
+                ActiveBusinessUnitId,
+                string.IsNullOrWhiteSpace(_orderNumber) ? null : _orderNumber.Trim(),
+                AccountId: null,
+                ContactId: null,
+                OpportunityId: null,
+                SalesRepUserId: null,
+                BaseCurrencyCode: string.IsNullOrWhiteSpace(_currency) ? "AED" : _currency.Trim(),
+                BuyerTaxRegistrationNumber: null,
+                Lines:
+                [
+                    new CreateSalesOrderLineClientRequest(_lineDesc.Trim(), _lineQty, _linePrice)
+                ]));
+
+            Notifications.Notify(NotificationSeverity.Success, "Sales order created");
+            _showCreate = false;
+            await LoadAsync();
+            if (id is Guid oid)
+                Nav.NavigateTo($"/sales/orders/{oid}");
+        }
+        catch (Exception ex)
+        {
+            _formError = $"Couldn't create order: {ex.Message}";
+        }
+        finally
+        {
+            _creating = false;
         }
     }
 

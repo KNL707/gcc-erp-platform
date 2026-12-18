@@ -31,6 +31,29 @@ public sealed partial class ApiClient
         return body?.SalesOrderId;
     }
 
+    /// <summary>Backfill SO from an already-Accepted quote (idempotent).</summary>
+    public async Task CreateSalesOrderFromAcceptedQuoteAsync(
+        Guid tenantId,
+        Guid businessUnitId,
+        Guid quoteId,
+        string? orderNumber = null,
+        string? buyerTaxRegistrationNumber = null,
+        CancellationToken ct = default)
+    {
+        var response = await _http.PostAsJsonAsync(
+            "/api/sales/orders/from-quote",
+            new
+            {
+                tenantId,
+                businessUnitId,
+                quoteId,
+                orderNumber,
+                buyerTaxRegistrationNumber
+            },
+            ct);
+        await EnsureSuccessOrThrowAsync(response, ct);
+    }
+
     public async Task ConfirmSalesOrderAsync(
         Guid salesOrderId, Guid tenantId, Guid businessUnitId, CancellationToken ct = default)
     {
