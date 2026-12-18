@@ -8,103 +8,241 @@
 
 @if (_loading)
 {
-    <RadzenProgressBar Mode="ProgressBarMode.Indeterminate" />
+    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem" class="rz-p-4">
+        <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate" Size="ProgressBarCircularSize.Small" />
+        <RadzenText TextStyle="TextStyle.Body2">Loading order…</RadzenText>
+    </RadzenStack>
 }
 else if (_error is not null)
 {
-    <RadzenAlert AlertStyle="AlertStyle.Danger" AllowClose="false">@_error</RadzenAlert>
+    <RadzenAlert AlertStyle="AlertStyle.Danger" Variant="Variant.Flat" Shade="Shade.Lighter" AllowClose="false">@_error</RadzenAlert>
 }
 else if (_order is null)
 {
-    <RadzenAlert AlertStyle="AlertStyle.Warning" AllowClose="false">Order not found.</RadzenAlert>
+    <RadzenAlert AlertStyle="AlertStyle.Warning" Variant="Variant.Flat" Shade="Shade.Lighter" AllowClose="false">Order not found.</RadzenAlert>
 }
 else
 {
-    <RadzenStack Gap="1rem">
+    <div class="order-workspace">
+
         @if (ShowBreadcrumbAndBack)
         {
-            <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
-                <RadzenButton Icon="arrow_back" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
-                              Click="@(() => Nav.NavigateTo("/sales/orders"))" />
-                <RadzenText TextStyle="TextStyle.H5">@_order.OrderNumber</RadzenText>
-                <RadzenBadge BadgeStyle="@StatusStyle(_order.Status)" Text="@_order.Status" />
-            </RadzenStack>
-        }
-        else
-        {
-            <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
-                <RadzenText TextStyle="TextStyle.H6">@_order.OrderNumber</RadzenText>
-                <RadzenBadge BadgeStyle="@StatusStyle(_order.Status)" Text="@_order.Status" />
-            </RadzenStack>
+            <RadzenBreadCrumb class="rz-mb-2">
+                <RadzenBreadCrumbItem Text="Orders" Path="/sales/orders" />
+                <RadzenBreadCrumbItem Text="@_order.OrderNumber" />
+            </RadzenBreadCrumb>
         }
 
-        <RadzenCard>
+        @* ── Header bar (mirrors QuoteWorkspace) ─────────────────────────── *@
+        <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween"
+                     AlignItems="AlignItems.Center" class="rz-mb-3" Wrap="FlexWrap.Wrap" Gap="0.75rem">
+
+            <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.75rem">
+                <RadzenIcon Icon="receipt_long" Style="font-size:2rem;color:var(--rz-primary);" />
+                <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem" Wrap="FlexWrap.Wrap">
+                    <RadzenText TextStyle="TextStyle.H4" class="rz-my-0">@_order.OrderNumber</RadzenText>
+                    <RadzenBadge BadgeStyle="@StatusStyle(_order.Status)" Text="@_order.Status" />
+                </RadzenStack>
+            </RadzenStack>
+
+            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" Wrap="FlexWrap.Wrap">
+                @if (_order.Status == "Draft")
+                {
+                    <RadzenButton Text="Confirm" Icon="check_circle" ButtonStyle="ButtonStyle.Success"
+                                  IsBusy="@_busy" Click="@ConfirmAsync" />
+                }
+                @if (_order.Status is "Draft" or "Confirmed")
+                {
+                    <RadzenButton Text="Cancel order" Icon="cancel" ButtonStyle="ButtonStyle.Danger" Variant="Variant.Outlined"
+                                  IsBusy="@_busy" Click="@CancelAsync" />
+                }
+                @if (_order.SourceQuoteId is Guid qid)
+                {
+                    <RadzenButton Text="Open quote" Icon="description" ButtonStyle="ButtonStyle.Light"
+                                  Click="@(() => Nav.NavigateTo($"/sales/quotes/{qid}"))" />
+                }
+            </RadzenStack>
+        </RadzenStack>
+
+        @* ── Context strip: customer / quote / currency ──────────────────── *@
+        <RadzenCard class="rz-mb-3">
             <RadzenRow Gap="1rem">
-                <RadzenColumn Size="6" SizeMD="3">
-                    <RadzenText TextStyle="TextStyle.Caption">Subtotal</RadzenText>
-                    <RadzenText TextStyle="TextStyle.Body1">
-                        @(_order.BaseCurrencyCode ?? "") @_order.Subtotal.ToString("N2")
+                <RadzenColumn Size="12" SizeMD="3">
+                    <RadzenText TextStyle="TextStyle.Caption" class="rz-mb-0">Account</RadzenText>
+                    <RadzenText TextStyle="TextStyle.Body1" class="rz-my-0">
+                        @if (_order.AccountId is Guid aid)
+                        {
+                            <RadzenLink Path="@($"/crm/accounts/{aid}")" Text="@ShortGuid(aid)" />
+                        }
+                        else
+                        {
+                            <span class="rz-text-secondary">—</span>
+                        }
                     </RadzenText>
                 </RadzenColumn>
-                <RadzenColumn Size="6" SizeMD="3">
-                    <RadzenText TextStyle="TextStyle.Caption">Tax</RadzenText>
-                    <RadzenText TextStyle="TextStyle.Body1">@_order.TotalTax.ToString("N2")</RadzenText>
-                </RadzenColumn>
-                <RadzenColumn Size="6" SizeMD="3">
-                    <RadzenText TextStyle="TextStyle.Caption">Grand total</RadzenText>
-                    <RadzenText TextStyle="TextStyle.Body1" style="font-weight:600">
-                        @(_order.BaseCurrencyCode ?? "") @_order.GrandTotal.ToString("N2")
+                <RadzenColumn Size="12" SizeMD="3">
+                    <RadzenText TextStyle="TextStyle.Caption" class="rz-mb-0">Source quote</RadzenText>
+                    <RadzenText TextStyle="TextStyle.Body1" class="rz-my-0">
+                        @if (_order.SourceQuoteId is Guid sq)
+                        {
+                            <RadzenLink Path="@($"/sales/quotes/{sq}")" Text="@ShortGuid(sq)" />
+                        }
+                        else
+                        {
+                            <span class="rz-text-secondary">Standalone</span>
+                        }
                     </RadzenText>
                 </RadzenColumn>
-                <RadzenColumn Size="6" SizeMD="3">
-                    <RadzenText TextStyle="TextStyle.Caption">Created</RadzenText>
-                    <RadzenText TextStyle="TextStyle.Body1">@_order.CreatedAt.ToString("dd MMM yyyy HH:mm")</RadzenText>
+                <RadzenColumn Size="12" SizeMD="3">
+                    <RadzenText TextStyle="TextStyle.Caption" class="rz-mb-0">Sales rep</RadzenText>
+                    <RadzenText TextStyle="TextStyle.Body1" class="rz-my-0">
+                        @(_order.SalesRepUserId is Guid rid ? ShortGuid(rid) : "—")
+                    </RadzenText>
+                </RadzenColumn>
+                <RadzenColumn Size="12" SizeMD="3">
+                    <RadzenText TextStyle="TextStyle.Caption" class="rz-mb-0">Currency</RadzenText>
+                    <RadzenText TextStyle="TextStyle.Body1" class="rz-my-0">
+                        @(_order.BaseCurrencyCode ?? "—")
+                        @if (_order.ExchangeRate is decimal fx)
+                        {
+                            <span class="rz-text-secondary"> · FX @fx.ToString("N6")</span>
+                        }
+                    </RadzenText>
                 </RadzenColumn>
             </RadzenRow>
-            @if (_order.SourceQuoteId is Guid qid)
-            {
-                <RadzenText TextStyle="TextStyle.Caption" style="margin-top:0.75rem">
-                    Source quote:
-                    <a href="javascript:void(0)" @onclick="@(() => Nav.NavigateTo($"/sales/quotes/{qid}"))">
-                        @qid.ToString()[..8]…
-                    </a>
-                </RadzenText>
-            }
         </RadzenCard>
 
-        <RadzenCard>
-            <RadzenText TextStyle="TextStyle.H6">Lines</RadzenText>
+        @* ── KPI cards (same role as quote Subtotal / Tax / Total) ───────── *@
+        <RadzenRow Gap="0.75rem" class="rz-mb-3">
+            <RadzenColumn Size="6" SizeMD="2">
+                <RadzenCard Style="height:100%">
+                    <RadzenText TextStyle="TextStyle.Caption" class="rz-mb-1">Subtotal</RadzenText>
+                    <RadzenText TextStyle="TextStyle.H5" class="rz-my-0">@Money(_order.Subtotal)</RadzenText>
+                </RadzenCard>
+            </RadzenColumn>
+            <RadzenColumn Size="6" SizeMD="2">
+                <RadzenCard Style="height:100%">
+                    <RadzenText TextStyle="TextStyle.Caption" class="rz-mb-1">Tax</RadzenText>
+                    <RadzenText TextStyle="TextStyle.H5" class="rz-my-0">@Money(_order.TotalTax)</RadzenText>
+                </RadzenCard>
+            </RadzenColumn>
+            <RadzenColumn Size="6" SizeMD="2">
+                <RadzenCard Style="height:100%">
+                    <RadzenText TextStyle="TextStyle.Caption" class="rz-mb-1">Grand total</RadzenText>
+                    <RadzenText TextStyle="TextStyle.H5" class="rz-my-0" Style="color:var(--rz-success);">@Money(_order.GrandTotal)</RadzenText>
+                </RadzenCard>
+            </RadzenColumn>
+            <RadzenColumn Size="6" SizeMD="2">
+                <RadzenCard Style="height:100%">
+                    <RadzenText TextStyle="TextStyle.Caption" class="rz-mb-1">Status</RadzenText>
+                    <RadzenBadge BadgeStyle="@StatusStyle(_order.Status)" Text="@_order.Status" />
+                </RadzenCard>
+            </RadzenColumn>
+            <RadzenColumn Size="6" SizeMD="2">
+                <RadzenCard Style="height:100%">
+                    <RadzenText TextStyle="TextStyle.Caption" class="rz-mb-1">Created</RadzenText>
+                    <Radzen coText TextStyle="TextStyle.Body1" class="rz-my-0">@_order.CreatedAt.ToString("dd MMM yyyy HH:mm")</RadzenText>
+                </RadzenCard>
+            </RadzenColumn>
+            <RadzenColumn Size="6" SizeMD="2">
+                <RadzenCard Style="height:100%">
+                    <RadzenText TextStyle="TextStyle.Caption" class="rz-mb-1">Confirmed</RadzenText>
+                    <RadzenText TextStyle="TextStyle.Body1" class="rz-my-0">
+                        @(_order.ConfirmedAt?.ToString("dd MMM yyyy HH:mm") ?? "—")
+                    </RadzenText>
+                </RadzenCard>
+            </RadzenColumn>
+        </RadzenRow>
+
+        @* ── Order health / facts ────────────────────────────────────────── *@
+        <RadzenCard class="rz-mb-3">
+            <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween"
+                         AlignItems="AlignItems.Center" class="rz-mb-2">
+                <RadzenText TextStyle="TextStyle.H6" class="rz-my-0">Order facts</RadzenText>
+            </RadzenStack>
+            <RadzenStack Gap="0.35rem">
+                <Fact RowPassed="@_order.Lines.Count > 0" Message="@($"{_order.Lines.Count} line(s)")" />
+                <Fact RowPassed="@_order.SourceQuoteId is not null"
+                      Message="@(_order.SourceQuoteId is not null ? "Linked to source quote" : "Standalone order (no source quote)")" />
+                <Fact RowPassed="@(!string.IsNullOrWhiteSpace(_order.BaseCurrencyCode))"
+                      Message="@(string.IsNullOrWhiteSpace(_order.BaseCurrencyCode) ? "Currency not set" : $"Currency {_order.BaseCurrencyCode}")" />
+                @if (!string.IsNullOrWhiteSpace(_order.BuyerTaxRegistrationNumber))
+                {
+                    <Fact RowPassed="true" Message="@($"Buyer TRN {_order.BuyerTaxRegistrationNumber}")" />
+                }
+            </RadzenStack>
+        </RadzenCard>
+
+        @* ── Lines ──────────────────────────────────────────────────────── *@
+        <RadzenCard class="rz-mb-3">
+            <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween"
+                         AlignItems="AlignItems.Center" class="rz-mb-2">
+                <RadzenText TextStyle="TextStyle.H6" class="rz-my-0">Order lines (@_order.Lines.Count)</RadzenText>
+            </RadzenStack>
+
             <RadzenDataGrid Data="@_order.Lines" TItem="SalesOrderLineDto"
-                            AllowSorting="true" GridLines="DataGridGridLines.Horizontal">
+                            AllowSorting="true" AllowPaging="false"
+                            GridLines="DataGridGridLines.Horizontal" Density="Density.Compact">
                 <Columns>
-                    <RadzenDataGridColumn TItem="SalesOrderLineDto" Property="Description" Title="Description" />
-                    <RadzenDataGridColumn TItem="SalesOrderLineDto" Property="Quantity" Title="Qty" Width="80px" />
+                    <RadzenDataGridColumn TItem="SalesOrderLineDto" Property="Description" Title="Product / description" />
+                    <RadzenDataGridColumn TItem="SalesOrderLineDto" Property="Quantity" Title="Qty" Width="80px" TextAlign="TextAlign.Right" />
                     <RadzenDataGridColumn TItem="SalesOrderLineDto" Property="UnitPrice" Title="Unit price" Width="120px" TextAlign="TextAlign.Right">
-                        <Template Context="l">@l.UnitPrice.ToString("N2")</Template>
+                        <Template Context="l">@Money(l.UnitPrice)</Template>
                     </RadzenDataGridColumn>
                     <RadzenDataGridColumn TItem="SalesOrderLineDto" Property="LineTotal" Title="Line total" Width="120px" TextAlign="TextAlign.Right">
-                        <Template Context="l">@l.LineTotal.ToString("N2")</Template>
+                        <Template Context="l">@Money(l.LineTotal)</Template>
                     </RadzenDataGridColumn>
                     <RadzenDataGridColumn TItem="SalesOrderLineDto" Property="TaxAmount" Title="Tax" Width="100px" TextAlign="TextAlign.Right">
-                        <Template Context="l">@(l.TaxAmount?.ToString("N2") ?? "—")</Template>
+                        <Template Context="l">@(l.TaxAmount is decimal t ? Money(t) : "—")</Template>
+                    </RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="SalesOrderLineDto" Property="TaxRate" Title="Tax %" Width="90px" TextAlign="TextAlign.Right">
+                        <Template Context="l">@(l.TaxRate is decimal r ? $"{r:0.##}%" : "—")</Template>
                     </RadzenDataGridColumn>
                 </Columns>
             </RadzenDataGrid>
         </RadzenCard>
 
-        <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem">
-            @if (_order.Status == "Draft")
-            {
-                <RadzenButton Text="Confirm" Icon="check_circle" ButtonStyle="ButtonStyle.Success"
-                              IsBusy="_busy" Click="@ConfirmAsync" />
-            }
-            @if (_order.Status is "Draft" or "Confirmed")
-            {
-                <RadzenButton Text="Cancel order" Icon="cancel" ButtonStyle="ButtonStyle.Danger"
-                              IsBusy="_busy" Click="@CancelAsync" />
-            }
-        </RadzenStack>
-    </RadzenStack>
+        @* ── Tabs (pricing summary + placeholders) ──────────────────────── *@
+        <RadzenTabs RenderMode="TabRenderMode.Client">
+            <Tabs>
+                <RadzenTabsItem Text="Pricing">
+                    <RadzenRow Gap="2rem" class="rz-pt-3">
+                        <RadzenColumn Size="12" SizeMD="6">
+                            <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-mb-2">Pricing summary</RadzenText>
+                            <RadzenDataList Data="@_pricingRows" TItem="PricingRow" class="rz-border-0">
+                                <Template Context="row">
+                                    <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" class="rz-py-1">
+                                        <RadzenText TextStyle="TextStyle.Body2" class="rz-my-0">@row.Label</RadzenText>
+                                        <RadzenText TextStyle="TextStyle.Body2" class="rz-my-0" style="@(row.Emphasize ? "font-weight:600;color:var(--rz-success);" : null)">
+                                            @row.Value
+                                        </RadzenText>
+                                    </RadzenStack>
+                                </Template>
+                            </RadzenDataList>
+                        </RadzenColumn>
+                        <RadzenColumn Size="12" SizeMD="6">
+                            <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-mb-2">Total</RadzenText>
+                            <RadzenText TextStyle="TextStyle.H3" class="rz-my-0" Style="color:var(--rz-success);">
+                                @Money(_order.GrandTotal)
+                            </RadzenText>
+                            <RadzenText TextStyle="TextStyle.Caption" class="rz-mt-1">
+                                Snapshot at order creation · lines are immutable (ADR-023)
+                            </RadzenText>
+                        </RadzenColumn>
+                    </RadzenRow>
+                </RadzenTabsItem>
+                <RadzenTabsItem Text="Details">
+                    <RadzenStack Gap="0.5rem" class="rz-pt-3">
+                        <DetailRow Label="Order id" Value="@_order.Id.ToString()" />
+                        <DetailRow Label="Business unit" Value="@_order.BusinessUnitId.ToString()" />
+                        <DetailRow Label="Buyer TRN" Value="@(_order.BuyerTaxRegistrationNumber ?? "—")" />
+                        <DetailRow Label="Exchange rate" Value="@(_order.ExchangeRate?.ToString("N8") ?? "—")" />
+                    </RadzenStack>
+                </RadzenTabsItem>
+            </Tabs>
+        </RadzenTabs>
+
+    </div>
 }
 
 @code {
@@ -115,10 +253,19 @@ else
     private Guid ActiveBusinessUnitId { get; set; }
 
     private SalesOrderDetailDto? _order;
-    private bool _loading = true;
+    private bool _loading;
     private bool _busy;
     private string? _error;
     private Guid _loadedId;
+
+    private IEnumerable<PricingRow> _pricingRows => _order is null
+        ? []
+        :
+        [
+            new("Subtotal", Money(_order.Subtotal)),
+            new("Tax", Money(_order.TotalTax)),
+            new("Grand total", Money(_order.GrandTotal), Emphasize: true)
+        ];
 
     protected override async Task OnInitializedAsync()
     {
@@ -155,13 +302,14 @@ else
     private async Task ConfirmAsync()
     {
         if (_order is null) return;
-        var ok = await Dialogs.Confirm($"Confirm order {_order.OrderNumber}?", "Confirm");
+        var ok = await Dialogs.Confirm($"Confirm order {_order.OrderNumber}?", "Confirm sales order");
         if (ok != true) return;
         _busy = true;
         try
         {
             await Api.ConfirmSalesOrderAsync(_order.Id, UserContext.TenantId.Value, ActiveBusinessUnitId);
             Notifications.Notify(NotificationSeverity.Success, "Order confirmed");
+            _loadedId = Guid.Empty;
             await LoadAsync();
         }
         catch (Exception ex)
@@ -177,13 +325,14 @@ else
     private async Task CancelAsync()
     {
         if (_order is null) return;
-        var ok = await Dialogs.Confirm($"Cancel order {_order.OrderNumber}?", "Cancel");
+        var ok = await Dialogs.Confirm($"Cancel order {_order.OrderNumber}?", "Cancel sales order");
         if (ok != true) return;
         _busy = true;
         try
         {
             await Api.CancelSalesOrderAsync(_order.Id, UserContext.TenantId.Value, ActiveBusinessUnitId, "Cancelled from UI");
             Notifications.Notify(NotificationSeverity.Success, "Order cancelled");
+            _loadedId = Guid.Empty;
             await LoadAsync();
         }
         catch (Exception ex)
@@ -196,11 +345,66 @@ else
         }
     }
 
+    private string Money(decimal amount) =>
+        $"{_order?.BaseCurrencyCode ?? ""} {amount:N2}".Trim();
+
+    private static string ShortGuid(Guid id)
+    {
+        var s = id.ToString("N");
+        return s.Length > 8 ? s[..8] + "…" : s;
+    }
+
     private static BadgeStyle StatusStyle(string status) => status switch
     {
         "Draft" => BadgeStyle.Secondary,
         "Confirmed" => BadgeStyle.Success,
+        "Fulfilled" => BadgeStyle.Info,
         "Cancelled" => BadgeStyle.Danger,
         _ => BadgeStyle.Light
+    };
+
+    private sealed record PricingRow(string Label, string Value, bool Emphasize = false);
+
+    private static RenderFragment Fact(bool RowPassed, string Message) => __builder =>
+    {
+        __builder.OpenComponent<RadzenStack>(0);
+        __builder.AddAttribute(1, "Orientation", Orientation.Horizontal);
+        __builder.AddAttribute(2, "AlignItems", AlignItems.Center);
+        __builder.AddAttribute(3, "Gap", "0.5rem");
+        __builder.AddAttribute(4, "ChildContent", (RenderFragment)(b =>
+        {
+            b.OpenComponent<RadzenIcon>(10);
+            b.AddAttribute(11, "Icon", RowPassed ? "check_circle" : "info");
+            b.AddAttribute(12, "Style", $"color:{(RowPassed ? "var(--rz-success)" : "var(--rz-text-secondary-color)")};font-size:1.1rem;");
+            b.CloseComponent();
+            b.OpenComponent<RadzenText>(20);
+            b.AddAttribute(21, "TextStyle", TextStyle.Body2);
+            b.AddAttribute(22, "class", "rz-my-0");
+            b.AddAttribute(23, "Text", Message);
+            b.CloseComponent();
+        }));
+        __builder.CloseComponent();
+    };
+
+    private static RenderFragment DetailRow(string Label, string Value) => __builder =>
+    {
+        __builder.OpenComponent<RadzenStack>(0);
+        __builder.AddAttribute(1, "Orientation", Orientation.Horizontal);
+        __builder.AddAttribute(2, "JustifyContent", JustifyContent.SpaceBetween);
+        __builder.AddAttribute(3, "Gap", "1rem");
+        __builder.AddAttribute(4, "ChildContent", (RenderFragment)(b =>
+        {
+            b.OpenComponent<RadzenText>(10);
+            b.AddAttribute(11, "TextStyle", TextStyle.Body2);
+            b.AddAttribute(12, "class", "rz-my-0 rz-text-secondary");
+            b.AddAttribute(13, "Text", Label);
+            b.CloseComponent();
+            b.OpenComponent<RadzenText>(20);
+            b.AddAttribute(21, "TextStyle", TextStyle.Body2);
+            b.AddAttribute(22, "class", "rz-my-0");
+            b.AddAttribute(23, "Text", Value);
+            b.CloseComponent();
+        }));
+        __builder.CloseComponent();
     };
 }
