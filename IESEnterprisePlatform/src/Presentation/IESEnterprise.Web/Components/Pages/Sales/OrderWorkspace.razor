@@ -33,14 +33,13 @@ else
             </RadzenBreadCrumb>
         }
 
-        @* Header *@
         <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween"
                      AlignItems="AlignItems.Center" class="rz-mb-3" Wrap="FlexWrap.Wrap" Gap="0.75rem">
 
             <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.75rem">
                 <RadzenIcon Icon="receipt_long" Style="font-size:2rem;color:var(--rz-primary);" />
                 <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem" Wrap="FlexWrap.Wrap">
-                    <RadzenText TextStyle="TextStyle.H4" class="rz-my-0">@_order.Order modNumber</RadzenText>
+                    <RadzenText TextStyle="TextStyle.H4" class="rz-my-0">@_order.OrderNumber</RadzenText>
                     <RadzenBadge BadgeStyle="@StatusStyle(_order.Status)" Text="@_order.Status" />
                 </RadzenStack>
             </RadzenStack>
@@ -64,7 +63,6 @@ else
             </RadzenStack>
         </RadzenStack>
 
-        @* Context strip *@
         <RadzenCard class="rz-mb-3">
             <RadzenRow Gap="1rem">
                 <RadzenColumn Size="12" SizeMD="3">
@@ -112,7 +110,6 @@ else
             </RadzenRow>
         </RadzenCard>
 
-        @* KPI cards *@
         <RadzenRow Gap="0.75rem" class="rz-mb-3">
             <RadzenColumn Size="6" SizeMD="2">
                 <RadzenCard Style="height:100%">
@@ -154,7 +151,6 @@ else
             </RadzenColumn>
         </RadzenRow>
 
-        @* Facts *@
         <RadzenCard class="rz-mb-3">
             <RadzenText TextStyle="TextStyle.H6" class="rz-mb-2">Order facts</RadzenText>
             <RadzenStack Gap="0.35rem">
@@ -176,7 +172,7 @@ else
                         @(string.IsNullOrWhiteSpace(_order.BaseCurrencyCode) ? "Currency not set" : $"Currency {_order.BaseCurrencyCode}")
                     </RadzenText>
                 </RadzenStack>
-                @if (!string.IsNullOrWhiteSpace Hom(_order.BuyerTaxRegistrationNumber))
+                @if (!string.IsNullOrWhiteSpace(_order.BuyerTaxRegistrationNumber))
                 {
                     <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
                         <RadzenIcon Icon="check_circle" Style="color:var(--rz-success);font-size:1.1rem;" />
@@ -186,7 +182,6 @@ else
             </RadzenStack>
         </RadzenCard>
 
-        @* Lines *@
         <RadzenCard class="rz-mb-3">
             <RadzenText TextStyle="TextStyle.H6" class="rz-mb-2">Order lines (@_order.Lines.Count)</RadzenText>
             <RadzenDataGrid Data="@_order.Lines" TItem="SalesOrderLineDto"
@@ -211,7 +206,6 @@ else
             </RadzenDataGrid>
         </RadzenCard>
 
-        @* Tabs *@
         <RadzenTabs RenderMode="TabRenderMode.Client">
             <Tabs>
                 <RadzenTabsItem Text="Pricing">
@@ -224,7 +218,7 @@ else
                                     <RadzenText TextStyle="TextStyle.Body2" class="rz-my-0">@Money(_order.Subtotal)</RadzenText>
                                 </RadzenStack>
                                 <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween">
-                                    <RadzenText TextStyle="TextStyle.Body2" class="rz-myrz-my-0">Tax</RadzenText>
+                                    <RadzenText TextStyle="TextStyle.Body2" class="rz-my-0">Tax</RadzenText>
                                     <RadzenText TextStyle="TextStyle.Body2" class="rz-my-0">@Money(_order.TotalTax)</RadzenText>
                                 </RadzenStack>
                                 <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween">
@@ -246,7 +240,7 @@ else
                     <RadzenStack Gap="0.5rem" class="rz-pt-3">
                         <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" Gap="1rem">
                             <RadzenText TextStyle="TextStyle.Body2" class="rz-my-0 rz-text-secondary">Order id</RadzenText>
-                            <RadzenText TextStyle="TextStyle..Body2" class="rz-my-0">@_order.Id</RadzenText>
+                            <RadzenText TextStyle="TextStyle.Body2" class="rz-my-0">@_order.Id</RadzenText>
                         </RadzenStack>
                         <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" Gap="1rem">
                             <RadzenText TextStyle="TextStyle.Body2" class="rz-my-0 rz-text-secondary">Business unit</RadzenText>
@@ -265,7 +259,7 @@ else
             </Tabs>
         </RadzenTabs>
 
-  </div>
+    </div>
 }
 
 @code {
