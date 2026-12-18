@@ -532,6 +532,21 @@ app.MapOpenIddictEndpoints();
 app.UseHttpsRedirection();
 app.UseAuthentication();
 
+app.Use(async (ctx, next) =>
+{
+    if (ctx.User.Identity?.IsAuthenticated != true
+        && ctx.Request.Headers.Authorization.ToString()
+               .StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
+        && !ctx.Request.Path.StartsWithSegments("/connect"))
+    {
+        var result = await ctx.AuthenticateAsync(
+            OpenIddict.Validation.AspNetCore.OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme);
+        if (result.Succeeded && result.Principal is not null)
+            ctx.User = result.Principal;
+    }
+    await next();
+});
+
 app.UseWhen(
     ctx => !ctx.Request.Path.StartsWithSegments("/connect")
         && !ctx.Request.Path.StartsWithSegments("/.well-known")
