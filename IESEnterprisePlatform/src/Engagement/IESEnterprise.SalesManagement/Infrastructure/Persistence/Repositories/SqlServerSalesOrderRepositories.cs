@@ -8,10 +8,8 @@ using Microsoft.EntityFrameworkCore;
 namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Repositories;
 
 /// <summary>
-/// SalesOrder / commission persistence.
-/// Rule 5.22: never compare value-object keys as Guid via EF.Property&lt;Guid&gt; — that
-/// triggers EF Core ValueConverter.Sanitize IConvertible failures on TenantId/Id.
-/// Use EF.Property&lt;TenantId&gt; / EF.Property&lt;SalesOrderId&gt; (same pattern as Quote repo).
+/// Rule 5.22: use EF.Property&lt;TenantId&gt; / EF.Property&lt;SalesOrderId&gt; — never
+/// EF.Property&lt;Guid&gt; on converted keys (IConvertible Sanitize crash).
 /// </summary>
 public sealed class SqlServerSalesOrderRepository(
     SalesDbContext db,
@@ -34,7 +32,6 @@ public sealed class SqlServerSalesOrderRepository(
                      && EF.Property<TenantId>(o, "TenantId") == tenantId)
             .ToListAsync(ct);
 
-    /// <summary>Tracks the order without saving — caller commits atomically with the quote.</summary>
     public void Stage(SalesOrder order) => db.SalesOrders.Add(order);
 
     public async Task AddAsync(SalesOrder order, CancellationToken ct = default)
