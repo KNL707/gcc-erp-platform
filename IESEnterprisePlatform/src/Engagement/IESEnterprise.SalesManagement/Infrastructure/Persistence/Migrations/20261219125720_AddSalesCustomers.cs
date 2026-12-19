@@ -42,7 +42,6 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
                 columns: table => new
                 {
                     Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
-                    CustomerId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
                     AddressType = table.Column<string>(type: "nvarchar(30)", maxLength: 30, nullable: false),
                     Line1 = table.Column<string>(type: "nvarchar(300)", maxLength: 300, nullable: false),
                     Line2 = table.Column<string>(type: "nvarchar(300)", maxLength: 300, nullable: true),
@@ -50,7 +49,8 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
                     Region = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: true),
                     PostalCode = table.Column<string>(type: "nvarchar(30)", maxLength: 30, nullable: true),
                     CountryCode = table.Column<string>(type: "nvarchar(3)", maxLength: 3, nullable: false),
-                    IsDefault = table.Column<bool>(type: "bit", nullable: false)
+                    IsDefault = table.Column<bool>(type: "bit", nullable: false),
+                    CustomerId = table.Column<Guid>(type: "uniqueidentifier", nullable: false)
                 },
                 constraints: table =>
                 {
@@ -70,11 +70,11 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
                 columns: table => new
                 {
                     Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
-                    CustomerId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
                     FullName = table.Column<string>(type: "nvarchar(300)", maxLength: 300, nullable: false),
                     Email = table.Column<string>(type: "nvarchar(320)", maxLength: 320, nullable: true),
                     Phone = table.Column<string>(type: "nvarchar(50)", maxLength: 50, nullable: true),
-                    IsPrimary = table.Column<bool>(type: "bit", nullable: false)
+                    IsPrimary = table.Column<bool>(type: "bit", nullable: false),
+                    CustomerId = table.Column<Guid>(type: "uniqueidentifier", nullable: false)
                 },
                 constraints: table =>
                 {
@@ -87,6 +87,18 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
                         principalColumn: "Id",
                         onDelete: ReferentialAction.Cascade);
                 });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_CustomerAddresses_CustomerId",
+                schema: "sales",
+                table: "CustomerAddresses",
+                column: "CustomerId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_CustomerContacts_CustomerId",
+                schema: "sales",
+                table: "CustomerContacts",
+                column: "CustomerId");
 
             migrationBuilder.CreateIndex(
                 name: "IX_Customers_TenantId",
@@ -114,81 +126,22 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
                 columns: new[] { "TenantId", "SourceCrmAccountId" },
                 unique: true,
                 filter: "[SourceCrmAccountId] IS NOT NULL");
-
-            migrationBuilder.CreateIndex(
-                name: "IX_CustomerAddresses_CustomerId",
-                schema: "sales",
-                table: "CustomerAddresses",
-                column: "CustomerId");
-
-            migrationBuilder.CreateIndex(
-                name: "IX_CustomerContacts_CustomerId",
-                schema: "sales",
-                table: "CustomerContacts",
-                column: "CustomerId");
-
-            // RLS — header TenantId + join-based children (same pattern as QuoteLines)
-            migrationBuilder.Sql(@"
-IF OBJECT_ID(N'sales.fn_TenantAccessPredicate_ByCustomer', N'IF') IS NULL
-BEGIN
-    EXEC(N'
-    CREATE FUNCTION sales.fn_TenantAccessPredicate_ByCustomer(@CustomerId uniqueidentifier)
-    RETURNS TABLE WITH SCHEMABINDING
-    AS RETURN SELECT 1 AS fn_result
-       WHERE IS_MEMBER(''db_owner'') = 1
-          OR EXISTS (SELECT 1 FROM sales.Customers c
-                     WHERE c.Id = @CustomerId
-                       AND c.TenantId = CAST(SESSION_CONTEXT(N''TenantId'') AS uniqueidentifier));
-    ');
-END
-");
-
-            migrationBuilder.Sql(@"
-IF EXISTS (SELECT 1 FROM sys.security_policies WHERE name = N'TenantAccessPolicy' AND schema_id = SCHEMA_ID(N'sales'))
-BEGIN
-    ALTER SECURITY POLICY sales.TenantAccessPolicy
-        ADD FILTER PREDICATE sales.fn_TenantAccessPredicate(TenantId) ON sales.Customers,
-        ADD BLOCK PREDICATE sales.fn_TenantAccessPredicate(TenantId) ON sales.Customers AFTER INSERT,
-        ADD BLOCK PREDICATE sales.fn_TenantAccessPredicate(TenantId) ON sales.Customers AFTER UPDATE,
-        ADD FILTER PREDICATE sales.fn_TenantAccessPredicate_ByCustomer(CustomerId) ON sales.CustomerContacts,
-        ADD BLOCK PREDICATE sales.fn_TenantAccessPredicate_ByCustomer(CustomerId) ON sales.CustomerContacts AFTER INSERT,
-        ADD BLOCK PREDICATE sales.fn_TenantAccessPredicate_ByCustomer(CustomerId) ON sales.CustomerContacts AFTER UPDATE,
-        ADD FILTER PREDICATE sales.fn_TenantAccessPredicate_ByCustomer(CustomerId) ON sales.CustomerAddresses,
-        ADD BLOCK PREDICATE sales.fn_TenantAccessPredicate_ByCustomer(CustomerId) ON sales.CustomerAddresses AFTER INSERT,
-        ADD BLOCK PREDICATE sales.fn_TenantAccessPredicate_ByCustomer(CustomerId) ON sales.CustomerAddresses AFTER UPDATE;
-END
-");
         }
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.Sql(@"
-IF EXISTS (SELECT 1 FROM sys.security_policies WHERE name = N'TenantAccessPolicy' AND schema_id = SCHEMA_ID(N'sales'))
-BEGIN
-    BEGIN TRY
-        ALTER SECURITY POLICY sales.TenantAccessPolicy
-            DROP FILTER PREDICATE ON sales.CustomerAddresses,
-            DROP BLOCK PREDICATE ON sales.CustomerAddresses AFTER INSERT,
-            DROP BLOCK PREDICATE ON sales.CustomerAddresses AFTER UPDATE,
-            DROP FILTER PREDICATE ON sales.CustomerContacts,
-            DROP BLOCK PREDICATE ON sales.CustomerContacts AFTER INSERT,
-            DROP BLOCK PREDICATE ON sales.CustomerContacts AFTER UPDATE,
-            DROP FILTER PREDICATE ON sales.Customers,
-            DROP BLOCK PREDICATE ON sales.Customers AFTER INSERT,
-            DROP BLOCK PREDICATE ON sales.Customers AFTER UPDATE;
-    END TRY BEGIN CATCH END CATCH
-END
-");
+            migrationBuilder.DropTable(
+                name: "CustomerAddresses",
+                schema: "sales");
 
-            migrationBuilder.DropTable(name: "CustomerAddresses", schema: "sales");
-            migrationBuilder.DropTable(name: "CustomerContacts", schema: "sales");
-            migrationBuilder.DropTable(name: "Customers", schema: "sales");
+            migrationBuilder.DropTable(
+                name: "CustomerContacts",
+                schema: "sales");
 
-            migrationBuilder.Sql(@"
-IF OBJECT_ID(N'sales.fn_TenantAccessPredicate_ByCustomer', N'IF') IS NOT NULL
-    DROP FUNCTION sales.fn_TenantAccessPredicate_ByCustomer;
-");
+            migrationBuilder.DropTable(
+                name: "Customers",
+                schema: "sales");
         }
     }
 }
