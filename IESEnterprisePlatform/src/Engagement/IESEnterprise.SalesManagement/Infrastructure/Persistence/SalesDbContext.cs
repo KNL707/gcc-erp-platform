@@ -36,6 +36,8 @@ public sealed class SalesDbContext : DbContext
     public DbSet<CommissionRecord> CommissionRecords => Set<CommissionRecord>();
     // SLS-15A durable outbox
     public DbSet<SalesOutboxMessage> SalesOutboxMessages => Set<SalesOutboxMessage>();
+    // SLS-15B-1
+    public DbSet<Customer> Customers => Set<Customer>();
 
     public SalesDbContext(
         DbContextOptions<SalesDbContext> options,
@@ -74,6 +76,7 @@ public sealed class SalesDbContext : DbContext
         modelBuilder.ApplyConfiguration(new CommissionPlanConfiguration());
         modelBuilder.ApplyConfiguration(new CommissionRecordConfiguration());
         modelBuilder.ApplyConfiguration(new SalesOutboxMessageConfiguration());
+        modelBuilder.ApplyConfiguration(new CustomerConfiguration());
 
         // No global query filters — removed to prevent IConvertible / Sanitize
         // crash in EF Core 10 when TenantId VO passes through ValueConverter.
