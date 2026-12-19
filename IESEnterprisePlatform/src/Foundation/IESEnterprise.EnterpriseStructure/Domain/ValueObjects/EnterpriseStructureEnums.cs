@@ -88,7 +88,8 @@ public enum DocumentType
 {
     Quotation = 1,
     SalesOrder = 2,
-    Invoice = 3
+    Invoice = 3,
+    Customer = 4
 }
 
 /// <summary>

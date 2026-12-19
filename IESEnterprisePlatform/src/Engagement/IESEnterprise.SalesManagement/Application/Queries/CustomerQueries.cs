@@ -1,0 +1,116 @@
+﻿using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
+using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
+using IESEnterprise.SalesManagement.Domain.Ports.Repositories;
+using IESEnterprise.SalesManagement.Domain.ValueObjects;
+using MediatR;
+
+namespace IESEnterprise.SalesManagement.Application.Queries;
+
+public sealed record CustomerContactDto(
+    Guid ContactId,
+    string FullName,
+    string? Email,
+    string? Phone,
+    bool IsPrimary);
+
+public sealed record CustomerAddressDto(
+    Guid AddressId,
+    string AddressType,
+    string Line1,
+    string? Line2,
+    string? City,
+    string? Region,
+    string? PostalCode,
+    string CountryCode,
+    bool IsDefault);
+
+public sealed record CustomerSummaryDto(
+    Guid CustomerId,
+    string CustomerNumber,
+    string LegalName,
+    string? TradingName,
+    string Status,
+    Guid BusinessUnitId,
+    Guid? SourceCrmAccountId);
+
+public sealed record CustomerDetailDto(
+    Guid CustomerId,
+    string CustomerNumber,
+    string LegalName,
+    string? TradingName,
+    string Status,
+    Guid BusinessUnitId,
+    Guid? SourceCrmAccountId,
+    decimal? CreditLimit,
+    string? PaymentTerms,
+    string? TaxRegistrationNumber,
+    string? DefaultCurrencyCode,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt,
+    IReadOnlyList<CustomerContactDto> Contacts,
+    IReadOnlyList<CustomerAddressDto> Addresses);
+
+// ── GetCustomerDetailQuery ────────────────────────────────────────────────────
+
+[Permission("Customer:Read")]
+public sealed record GetCustomerDetailQuery(
+    Guid TenantId,
+    Guid CustomerId) : IRequest<CustomerDetailDto?>;
+
+internal sealed class GetCustomerDetailHandler(
+    ICustomerRepository customerRepository) : IRequestHandler<GetCustomerDetailQuery, CustomerDetailDto?>
+{
+    public async Task<CustomerDetailDto?> Handle(GetCustomerDetailQuery query, CancellationToken ct)
+    {
+        var customer = await customerRepository.FindByIdAsync(
+            new CustomerId(query.CustomerId), new TenantId(query.TenantId), ct);
+        if (customer is null) return null;
+
+        return new CustomerDetailDto(
+            customer.Id.Value,
+            customer.CustomerNumber,
+            customer.LegalName,
+            customer.TradingName,
+            customer.Status.ToString(),
+            customer.BusinessUnitId,
+            customer.SourceCrmAccountId,
+            customer.CreditLimit,
+            customer.PaymentTerms,
+            customer.TaxRegistrationNumber,
+            customer.DefaultCurrencyCode,
+            customer.CreatedAt,
+            customer.UpdatedAt,
+            customer.Contacts.Select(c => new CustomerContactDto(
+                c.Id.Value, c.FullName, c.Email, c.Phone, c.IsPrimary)).ToList(),
+            customer.Addresses.Select(a => new CustomerAddressDto(
+                a.Id.Value, a.AddressType.ToString(), a.Line1, a.Line2, a.City, a.Region,
+                a.PostalCode, a.CountryCode, a.IsDefault)).ToList());
+    }
+}
+
+// ── ListCustomersByBusinessUnitQuery ──────────────────────────────────────────
+
+[Permission("Customer:Read")]
+public sealed record ListCustomersByBusinessUnitQuery(
+    Guid TenantId,
+    Guid BusinessUnitId) : IRequest<IReadOnlyList<CustomerSummaryDto>>;
+
+internal sealed class ListCustomersByBusinessUnitHandler(
+    ICustomerRepository customerRepository) : IRequestHandler<ListCustomersByBusinessUnitQuery, IReadOnlyList<CustomerSummaryDto>>
+{
+    public async Task<IReadOnlyList<CustomerSummaryDto>> Handle(
+        ListCustomersByBusinessUnitQuery query, CancellationToken ct)
+    {
+        var list = await customerRepository.FindByBusinessUnitAsync(
+            query.BusinessUnitId, new TenantId(query.TenantId), ct);
+
+        return list.Select(c => new CustomerSummaryDto(
+            c.Id.Value,
+            c.CustomerNumber,
+            c.LegalName,
+            c.TradingName,
+            c.Status.ToString(),
+            c.BusinessUnitId,
+            c.SourceCrmAccountId)).ToList();
+    }
+}

@@ -754,6 +754,93 @@ public static class SalesEndpoints
         });
 
         app.MapSalesQuoteLifecycleEndpoints();
+
+        // ── Customers ─────────────────────────────────────────────────────────
+
+        group.MapGet("/customers", async (
+            [FromQuery] Guid tenantId,
+            [FromQuery] Guid businessUnitId,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            if (tenantId == Guid.Empty || businessUnitId == Guid.Empty)
+                return Results.BadRequest("tenantId and businessUnitId are required.");
+
+            var result = await mediator.Send(
+                new ListCustomersByBusinessUnitQuery(tenantId, businessUnitId), ct);
+            return Results.Ok(result);
+        });
+
+        group.MapGet("/customers/{customerId:guid}", async (
+            Guid customerId,
+            [FromQuery] Guid tenantId,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            if (tenantId == Guid.Empty)
+                return Results.BadRequest("tenantId is required.");
+
+            var result = await mediator.Send(new GetCustomerDetailQuery(tenantId, customerId), ct);
+            return result is null ? Results.NotFound() : Results.Ok(result);
+        });
+
+        group.MapPost("/customers", async (
+            [FromBody] CreateCustomerCommand command,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            var id = await mediator.Send(command, ct);
+            return Results.Created($"/api/sales/customers/{id}", new { id });
+        });
+
+        group.MapPut("/customers/{customerId:guid}", async (
+            Guid customerId,
+            [FromBody] UpdateCustomerCommand body,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            if (customerId != body.CustomerId)
+                return Results.BadRequest("Route customerId must match body.");
+            await mediator.Send(body, ct);
+            return Results.NoContent();
+        });
+
+        group.MapPost("/customers/{customerId:guid}/contacts", async (
+            Guid customerId,
+            [FromBody] AddCustomerContactCommand body,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            if (customerId != body.CustomerId)
+                return Results.BadRequest("Route customerId must match body.");
+            var contactId = await mediator.Send(body, ct);
+            return Results.Created($"/api/sales/customers/{customerId}/contacts/{contactId}", new { contactId });
+        });
+
+        group.MapPost("/customers/{customerId:guid}/contacts/{contactId:guid}/set-primary", async (
+            Guid customerId,
+            Guid contactId,
+            [FromBody] SetPrimaryContactCommand body,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            if (customerId != body.CustomerId || contactId != body.ContactId)
+                return Results.BadRequest("Route ids must match body.");
+            await mediator.Send(body, ct);
+            return Results.NoContent();
+        });
+
+        group.MapPost("/customers/{customerId:guid}/addresses", async (
+            Guid customerId,
+            [FromBody] AddCustomerAddressCommand body,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            if (customerId != body.CustomerId)
+                return Results.BadRequest("Route customerId must match body.");
+            var addressId = await mediator.Send(body, ct);
+            return Results.Created($"/api/sales/customers/{customerId}/addresses/{addressId}", new { addressId });
+        });
     }
     
 }
