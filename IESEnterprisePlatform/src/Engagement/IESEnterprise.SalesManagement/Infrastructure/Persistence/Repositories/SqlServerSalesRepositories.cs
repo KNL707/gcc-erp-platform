@@ -86,7 +86,14 @@ internal sealed class SqlServerSalesTerritoryRepository(SalesDbContext db) : ISa
     }
 }
 
-internal sealed class SqlServerQuoteRepository(SalesDbContext db) : IQuoteRepository
+/// <summary>
+/// SLS-15A: optional outbox Stage before SaveChanges. Quote events are not on the
+/// whitelist yet (no cross-context consumers); Stage is still called so future
+/// whitelist additions do not require another repository rewrite.
+/// </summary>
+internal sealed class SqlServerQuoteRepository(
+    SalesDbContext db,
+    SalesOutboxDispatcher outbox) : IQuoteRepository
 {
     public async Task<Quote?> FindByIdAsync(
         QuoteId id, TenantId tenantId, CancellationToken ct = default)
@@ -129,12 +136,21 @@ internal sealed class SqlServerQuoteRepository(SalesDbContext db) : IQuoteReposi
             try
             {
                 await db.Quotes.AddAsync(quote, ct);
+                outbox.Stage(quote.DomainEvents);
                 await db.SaveChangesAsync(ct);
+                quote.ClearDomainEvents();
                 return;
             }
             catch (DbUpdateException ex) when (IsDuplicateQuoteNumber(ex) && attempt < 3)
             {
                 db.Entry(quote).State = EntityState.Detached;
+                // Detach any staged outbox rows from the failed attempt
+                foreach (var entry in db.ChangeTracker.Entries<Domain.Entities.SalesOutboxMessage>()
+                             .Where(e => e.State == EntityState.Added)
+                             .ToList())
+                {
+                    entry.State = EntityState.Detached;
+                }
                 quote.ForceRenumberOnConflict($"-DUP{attempt}");
             }
         }
@@ -143,7 +159,9 @@ internal sealed class SqlServerQuoteRepository(SalesDbContext db) : IQuoteReposi
     public async Task UpdateAsync(Quote quote, CancellationToken ct = default)
     {
         db.Quotes.Update(quote);
+        outbox.Stage(quote.DomainEvents);
         await db.SaveChangesAsync(ct);
+        quote.ClearDomainEvents();
     }
 
     /// <summary>
