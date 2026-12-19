@@ -112,7 +112,7 @@ public sealed partial class SalesOrder : AggregateRoot<SalesOrderId>
         return order;
     }
 
-    /// <summary>SLS-15B-2 — link or re-link commercial customer (idempotent if same id).</summary>
+    /// <summary>SLS-15B-2 — link or re-link commercial customer.</summary>
     public void AssignCustomer(Guid customerId)
     {
         if (customerId == Guid.Empty)
@@ -169,5 +169,43 @@ public sealed partial class SalesOrder : AggregateRoot<SalesOrderId>
                 $"Only a Confirmed SalesOrder can be Fulfilled. Current status: {Status}.");
 
         Status = SalesOrderStatus.Fulfilled;
+    }
+}
+
+public sealed partial class SalesOrderLine : Entity<Guid>
+{
+    public string Description { get; private set; } = null!;
+    public int Quantity { get; private set; }
+    public decimal UnitPrice { get; private set; }
+    public decimal LineTotal => Quantity * UnitPrice;
+    public Guid? ProductId { get; private set; }
+    public Guid? SourceQuoteLineId { get; private set; }
+
+    public decimal? TaxRate { get; private set; }
+    public string? TaxJurisdiction { get; private set; }
+    public string? TaxVatCategory { get; private set; }
+    public bool? TaxIsInclusive { get; private set; }
+    public string? TaxRoundingMethod { get; private set; }
+    public decimal? TaxAmount { get; private set; }
+
+    private SalesOrderLine() : base(Guid.NewGuid()) { }
+
+    internal static SalesOrderLine FromQuoteLine(QuoteLine line)
+    {
+        var orderLine = new SalesOrderLine
+        {
+            Description = line.Description,
+            Quantity = line.Quantity,
+            UnitPrice = line.UnitPrice,
+            ProductId = line.ProductId,
+            SourceQuoteLineId = line.Id,
+            TaxRate = line.TaxRate,
+            TaxJurisdiction = line.TaxJurisdiction,
+            TaxVatCategory = line.TaxVatCategory?.ToString(),
+            TaxIsInclusive = line.TaxIsInclusive,
+            TaxRoundingMethod = line.TaxRoundingMethod?.ToString(),
+            TaxAmount = line.TaxAmount
+        };
+        return orderLine;
     }
 }
