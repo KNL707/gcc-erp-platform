@@ -9,7 +9,7 @@ using MediatR;
 namespace IESEnterprise.SalesManagement.Application.Commands;
 
 /// <summary>
-/// Create a Draft SalesOrder independently of any quote (SLS-11).
+/// Create a Draft SalesOrder independently of any quote (SLS-11 / SLS-15B-2 Customer).
 /// </summary>
 [Permission("SalesOrder:Create")]
 public sealed record CreateSalesOrderCommand(
@@ -22,7 +22,8 @@ public sealed record CreateSalesOrderCommand(
     Guid? SalesRepUserId,
     string? BaseCurrencyCode,
     string? BuyerTaxRegistrationNumber,
-    IReadOnlyList<CreateSalesOrderLineRequest> Lines) : ICommand<Guid>, IBusinessUnitScoped;
+    IReadOnlyList<CreateSalesOrderLineRequest> Lines,
+    Guid? CustomerId = null) : ICommand<Guid>, IBusinessUnitScoped;
 
 public sealed record CreateSalesOrderLineRequest(
     string Description,
@@ -33,7 +34,8 @@ public sealed record CreateSalesOrderLineRequest(
 
 internal sealed class CreateSalesOrderCommandHandler(
     ISalesOrderRepository salesOrderRepository,
-    SalesOrderNumberAllocator numberAllocator)
+    SalesOrderNumberAllocator numberAllocator,
+    CustomerFromCrmResolver customerResolver)
     : IRequestHandler<CreateSalesOrderCommand, Guid>
 {
     public async Task<Guid> Handle(CreateSalesOrderCommand command, CancellationToken ct)
@@ -50,6 +52,17 @@ internal sealed class CreateSalesOrderCommandHandler(
             fallbackKey: Guid.NewGuid().ToString("N")[..8],
             ct);
 
+        var customerId = command.CustomerId;
+        if (customerId is null)
+        {
+            customerId = await customerResolver.ResolveOrCreateAsync(
+                command.TenantId,
+                command.BusinessUnitId,
+                command.AccountId,
+                legalNameHint: null,
+                ct);
+        }
+
         var lineInputs = command.Lines
             .Select(l => new StandaloneOrderLineInput(
                 l.Description, l.Quantity, l.UnitPrice, l.ProductId, l.TaxAmount))
@@ -65,7 +78,8 @@ internal sealed class CreateSalesOrderCommandHandler(
             command.SalesRepUserId,
             command.BaseCurrencyCode,
             command.BuyerTaxRegistrationNumber,
-            lineInputs);
+            lineInputs,
+            customerId);
 
         await salesOrderRepository.AddAsync(order, ct);
         return order.Id.Value;

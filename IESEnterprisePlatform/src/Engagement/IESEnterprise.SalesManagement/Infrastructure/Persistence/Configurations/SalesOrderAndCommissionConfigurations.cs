@@ -42,6 +42,8 @@ internal sealed class SalesOrderConfiguration : IEntityTypeConfiguration<SalesOr
         builder.Property(x => x.OpportunityId);
         builder.Property(x => x.AccountId);
         builder.Property(x => x.ContactId);
+        builder.Property(x => x.CustomerId);
+        builder.HasIndex(x => x.CustomerId);
         builder.Property(x => x.SalesRepUserId);
         builder.Property(x => x.BuyerTaxRegistrationNumber).HasMaxLength(50);
         builder.Property(x => x.BaseCurrencyCode).HasMaxLength(3);

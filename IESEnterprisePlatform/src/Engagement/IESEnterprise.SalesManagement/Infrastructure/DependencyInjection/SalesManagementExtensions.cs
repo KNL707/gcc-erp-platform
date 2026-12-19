@@ -95,6 +95,7 @@ public static class SalesManagementExtensions
         // SLS-15B-1 Customer master
         services.AddScoped<ICustomerRepository, SqlServerCustomerRepository>();
         services.AddScoped<CustomerNumberAllocator>();
+        services.AddScoped<CustomerFromCrmResolver>();
 
         return services;
     }

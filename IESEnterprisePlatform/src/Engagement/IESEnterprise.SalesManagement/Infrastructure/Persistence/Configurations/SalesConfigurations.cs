@@ -30,7 +30,7 @@ internal static class SalesValueConverters
                  v => v.ToString(),
                  v => Enum.Parse<PriceRuleOperator>(v));
 
-    
+
     public static readonly ValueConverter<TenantId, Guid> TenantIdConverter =
         new(id => id.Value, v => new TenantId(v));
 
@@ -45,7 +45,7 @@ internal static class SalesValueConverters
         new(id => id.Value, v => new ProductAttributeId(v));
 
     public static readonly ValueConverter<ProductFamilyId, Guid> ProductFamilyIdConverter =
-        new(id => id.Value, v => new ProductFamilyId(v));    
+        new(id => id.Value, v => new ProductFamilyId(v));
 
     public static readonly ValueConverter<ProductFamilyId?, Guid?> NullableProductFamilyIdConverter =
         new(id => id == null ? (Guid?)null : id.Value,
@@ -96,7 +96,7 @@ internal static class SalesValueConverters
         new(id => id == null ? (Guid?)null : id.Value,
             v => v == null ? null : new ProductBundleComponentId(v.Value));
 
-    public static readonly ValueConverter<TagId?, Guid?>  TagIdConverter =
+    public static readonly ValueConverter<TagId?, Guid?> TagIdConverter =
         new(id => id == null ? (Guid?)null : id.Value,
             v => v == null ? null : new TagId(v.Value));
     public static readonly ValueConverter<TagId, Guid> NullableTagIdConverter =
@@ -148,7 +148,7 @@ internal static class SalesValueConverters
     public static readonly ValueConverter<ProductCategoryId?, Guid?> NullableProductCategoryIdConverter =
     new(id => id == null ? (Guid?)null : id.Value,
         v => v == null ? null : new ProductCategoryId(v.Value));
-    
+
     public static readonly ValueConverter<PriceBookId, Guid> PriceBookIdConverter =
         new(id => id.Value, v => new PriceBookId(v));
     public static readonly ValueConverter<PriceBookId?, Guid?> NullablePriceBookIdConverter =
@@ -160,7 +160,7 @@ internal static class SalesValueConverters
     public static readonly ValueConverter<PriceBookEntryId?, Guid?> NullablePriceBookEntryIdConverter =
         new(id => id == null ? (Guid?)null : id.Value,
             v => v == null ? null : new PriceBookEntryId(v.Value));
-    
+
     public static readonly ValueConverter<ProductTagId, Guid> ProductTagIdConverter =
         new(id => id.Value, v => new ProductTagId(v));
     public static readonly ValueConverter<ProductTagId?, Guid?> NullableProductTagIdConverter =
@@ -305,6 +305,7 @@ internal sealed class QuoteConfiguration : IEntityTypeConfiguration<Quote>
 
 
         builder.Property(x => x.AccountId);
+        builder.Property(x => x.CustomerId);
         builder.Property(x => x.ContactId);
         builder.Property(x => x.SalesRepUserId);
         builder.Property(x => x.AdditionalDiscountPercent).HasPrecision(5, 2);

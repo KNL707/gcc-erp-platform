@@ -226,6 +226,8 @@ public sealed partial class Quote : AggregateRoot<QuoteId>
 
     public Guid? AccountId { get; private set; }
     public Guid? ContactId { get; private set; }
+    /// <summary>SLS-15B-2 — optional link to Sales Customer master.</summary>
+    public Guid? CustomerId { get; private set; }
     public Guid? SalesRepUserId { get; private set; }
     public decimal? AdditionalDiscountPercent { get; private set; }
     public decimal? MarkupPercent { get; private set; }
@@ -579,6 +581,14 @@ public sealed partial class Quote : AggregateRoot<QuoteId>
     /// user from selecting a different price book" — enforced here, not just in
     /// the UI, so a direct API call can't bypass it either).
     /// </summary>
+    /// <summary>SLS-15B-2 — link commercial customer (does not clear AccountId).</summary>
+    public void AssignCustomer(Guid customerId)
+    {
+        if (customerId == Guid.Empty)
+            throw new ArgumentException("CustomerId is required.", nameof(customerId));
+        CustomerId = customerId;
+    }
+
     public void SetPriceBook(Guid priceBookId)
     {
         EnsureEditable();

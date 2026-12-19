@@ -23,6 +23,7 @@ public sealed record SalesOrderListItemDto(
     Guid BusinessUnitId,
     Guid? SourceQuoteId,
     Guid? AccountId,
+    Guid? CustomerId,
     Guid? SalesRepUserId,
     decimal Subtotal,
     decimal TotalTax,
@@ -40,6 +41,7 @@ public sealed class SalesOrderListRow
     public Guid BusinessUnitId { get; set; }
     public Guid? SourceQuoteId { get; set; }
     public Guid? AccountId { get; set; }
+    public Guid? CustomerId { get; set; }
     public Guid? SalesRepUserId { get; set; }
     public decimal Subtotal { get; set; }
     public decimal TotalTax { get; set; }
@@ -65,7 +67,7 @@ internal sealed class ListSalesOrdersByBusinessUnitQueryHandler(
                 o.Status,
                 o.BusinessUnitId,
                 o.SourceQuoteId,
-                o.AccountId,
+                o.AccountId, o.CustomerId,
                 o.SalesRepUserId,
                 CAST(ISNULL(SUM(l.Quantity * l.UnitPrice), 0) AS decimal(18,4)) AS Subtotal,
                 CAST(ISNULL(SUM(ISNULL(l.TaxAmount, 0)), 0) AS decimal(18,4)) AS TotalTax,
@@ -87,6 +89,7 @@ internal sealed class ListSalesOrdersByBusinessUnitQueryHandler(
                 o.BusinessUnitId,
                 o.SourceQuoteId,
                 o.AccountId,
+                o.CustomerId,
                 o.SalesRepUserId,
                 o.BaseCurrencyCode,
                 o.CreatedAt,
@@ -109,6 +112,7 @@ internal sealed class ListSalesOrdersByBusinessUnitQueryHandler(
                 r.BusinessUnitId,
                 r.SourceQuoteId,
                 r.AccountId,
+                r.CustomerId,
                 r.SalesRepUserId,
                 r.Subtotal,
                 r.TotalTax,

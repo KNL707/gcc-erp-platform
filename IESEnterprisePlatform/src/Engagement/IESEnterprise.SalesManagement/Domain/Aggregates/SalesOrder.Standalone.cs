@@ -20,7 +20,8 @@ public sealed partial class SalesOrder
         Guid? salesRepUserId,
         string? baseCurrencyCode,
         string? buyerTaxRegistrationNumber,
-        IReadOnlyList<StandaloneOrderLineInput> lines)
+        IReadOnlyList<StandaloneOrderLineInput> lines,
+        Guid? customerId = null)
     {
         if (businessUnitId == Guid.Empty)
             throw new ArgumentException("BusinessUnitId is required.", nameof(businessUnitId));
@@ -41,7 +42,8 @@ public sealed partial class SalesOrder
             salesRepUserId,
             buyerTaxRegistrationNumber,
             string.IsNullOrWhiteSpace(baseCurrencyCode) ? null : baseCurrencyCode.Trim().ToUpperInvariant(),
-            exchangeRate: null);
+            exchangeRate: null,
+            customerId: customerId);
 
         foreach (var line in lines)
         {

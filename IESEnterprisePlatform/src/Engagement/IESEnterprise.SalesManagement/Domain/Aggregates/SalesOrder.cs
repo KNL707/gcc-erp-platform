@@ -73,6 +73,9 @@ public sealed partial class SalesOrder : AggregateRoot<SalesOrderId>
         CreatedAt = DateTimeOffset.UtcNow;
     }
 
+    /// <summary>
+    /// Factory from an Accepted Quote. Caller supplies order number (DocumentNumbering / allocator).
+    /// </summary>
     public static SalesOrder CreateFromAcceptedQuote(
         Quote quote,
         string orderNumber,
@@ -107,12 +110,12 @@ public sealed partial class SalesOrder : AggregateRoot<SalesOrderId>
         }
 
         if (order._lines.Count == 0)
-            throw new SalesDomainException("Cannot create a SalesOrder with no top-level lines.");
+            throw new SalesDomainException("Cannot create SalesOrder with no lines.");
 
         return order;
     }
 
-    /// <summary>SLS-15B-2 — link or re-link commercial customer.</summary>
+    /// <summary>SLS-15B-2 — link or re-link commercial customer (idempotent if same id).</summary>
     public void AssignCustomer(Guid customerId)
     {
         if (customerId == Guid.Empty)
@@ -133,22 +136,26 @@ public sealed partial class SalesOrder : AggregateRoot<SalesOrderId>
             Id.Value,
             TenantId.Value,
             BusinessUnitId,
-            OrderNumber,
-            AccountId,
+            SourceQuoteId ?? Guid.Empty,
             GrandTotal,
-            ConfirmedAt.Value));
+            BaseCurrencyCode ?? "AED",
+            SalesRepUserId,
+            DateTimeOffset.UtcNow));
     }
 
     public void Cancel(string reason)
     {
         if (Status is SalesOrderStatus.Cancelled or SalesOrderStatus.Fulfilled)
             throw new SalesDomainException(
-                $"Cannot cancel a SalesOrder in status {Status}.");
+                $"Cannot cancel SalesOrder in status {Status}.");
+
+        if (string.IsNullOrWhiteSpace(reason))
+            throw new ArgumentException("Cancel reason is required.", nameof(reason));
 
         var wasConfirmed = Status == SalesOrderStatus.Confirmed;
         Status = SalesOrderStatus.Cancelled;
         CancelledAt = DateTimeOffset.UtcNow;
-        CancelReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
+        CancelReason = reason.Trim();
 
         if (wasConfirmed)
         {
@@ -156,9 +163,9 @@ public sealed partial class SalesOrder : AggregateRoot<SalesOrderId>
                 Id.Value,
                 TenantId.Value,
                 BusinessUnitId,
-                OrderNumber,
+                GrandTotal,
                 CancelReason,
-                CancelledAt.Value));
+                DateTimeOffset.UtcNow));
         }
     }
 
@@ -172,6 +179,7 @@ public sealed partial class SalesOrder : AggregateRoot<SalesOrderId>
     }
 }
 
+/// <summary>Owned line on SalesOrder — snapshotted price + tax (Rule 5.50).</summary>
 public sealed partial class SalesOrderLine : Entity<Guid>
 {
     public string Description { get; private set; } = null!;
@@ -192,7 +200,7 @@ public sealed partial class SalesOrderLine : Entity<Guid>
 
     internal static SalesOrderLine FromQuoteLine(QuoteLine line)
     {
-        var orderLine = new SalesOrderLine
+        return new SalesOrderLine
         {
             Description = line.Description,
             Quantity = line.Quantity,
@@ -204,8 +212,8 @@ public sealed partial class SalesOrderLine : Entity<Guid>
             TaxVatCategory = line.TaxVatCategory?.ToString(),
             TaxIsInclusive = line.TaxIsInclusive,
             TaxRoundingMethod = line.TaxRoundingMethod?.ToString(),
-            TaxAmount = line.TaxAmount
+            TaxAmount = line.TaxAmount,
         };
-        return orderLine;
     }
 }
+    
