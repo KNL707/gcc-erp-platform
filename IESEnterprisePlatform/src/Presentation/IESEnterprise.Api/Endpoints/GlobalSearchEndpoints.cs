@@ -183,6 +183,20 @@ internal static class GlobalSearchComposer
             .ToList();
     }
 
+    /// <summary>SLS-15B-3 — Sales Customer master in global search.</summary>
+    private static async Task<IReadOnlyList<GlobalSearchResult>> SearchCustomersAsync(
+        IMediator mediator, Guid tenantId, Guid businessUnitId, string term, CancellationToken ct)
+    {
+        var customers = await mediator.Send(new ListCustomersByBusinessUnitQuery(tenantId, businessUnitId), ct);
+        return customers
+            .Where(c => Matches(term, c.CustomerNumber, c.LegalName, c.TradingName, c.Status))
+            .Take(PerTypeCap)
+            .Select(c => new GlobalSearchResult(
+                "Customer", c.CustomerId, c.LegalName, $"{c.CustomerNumber} · {c.Status}",
+                $"/sales/customers/{c.CustomerId}"))
+            .ToList();
+    }
+
     private static async Task<IReadOnlyList<GlobalSearchResult>> SearchProductsAsync(
         IMediator mediator, Guid tenantId, Guid businessUnitId, string term, CancellationToken ct)
     {

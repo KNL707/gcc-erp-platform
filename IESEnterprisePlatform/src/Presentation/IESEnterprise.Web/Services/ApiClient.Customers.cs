@@ -76,7 +76,7 @@ public sealed partial class ApiClient
         }, ct);
         await EnsureSuccessOrThrowAsync(response, ct);
         var body = await response.Content.ReadFromJsonAsync<CreateCustomerClientResponse>(cancellationToken: ct);
-        return body?.Id != Guid.Empty ? body.Id : body?.ContactId;
+        return body is null ? null : body.Id != Guid.Empty ? body.Id : body.ContactId;
     }
 }
 

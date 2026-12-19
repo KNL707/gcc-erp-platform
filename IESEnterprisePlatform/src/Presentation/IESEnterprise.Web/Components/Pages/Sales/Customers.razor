@@ -1,0 +1,195 @@
+@page "/sales/customers"
+@using IESEnterprise.SalesManagement.Application.Queries
+@using IESEnterprise.Web.Services
+@inject IESEnterprise.Web.Services.ApiClient Api
+@inject IESEnterprise.Web.Auth.ICurrentUserContext UserContext
+@inject NotificationService Notifications
+@inject NavigationManager Nav
+
+<PageTitle>Customers</PageTitle>
+
+<RadzenStack Gap="1rem">
+
+    <RadzenStack Orientation="Orientation.Horizontal"
+                 AlignItems="AlignItems.Center"
+                 JustifyContent="JustifyContent.SpaceBetween">
+        <RadzenText TextStyle="TextStyle.H5">Customers</RadzenText>
+        <RadzenButton Text="New Customer" Icon="person_add" ButtonStyle="ButtonStyle.Primary"
+                      Click="@OpenCreatePanel" />
+    </RadzenStack>
+
+    @if (_loading)
+    {
+        <RadzenProgressBar Mode="ProgressBarMode.Indeterminate" />
+    }
+    else if (!string.IsNullOrEmpty(_error))
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Danger" Variant="Variant.Flat" Shade="Shade.Lighter">@_error</RadzenAlert>
+    }
+    else
+    {
+        <RadzenDataGrid TItem="CustomerSummaryDto" Data="@_customers"
+                        AllowSorting="true" AllowPaging="true" PageSize="20"
+                        GridLines="DataGridGridLines.Horizontal"
+                        Density="Density.Compact">
+            <Columns>
+                <RadzenDataGridColumn TItem="CustomerSummaryDto" Property="CustomerNumber" Title="Number" Width="140px" />
+                <RadzenDataGridColumn TItem="CustomerSummaryDto" Property="LegalName" Title="Legal name" />
+                <RadzenDataGridColumn TItem="CustomerSummaryDto" Property="TradingName" Title="Trading name" Width="180px">
+                    <Template Context="c">@(c.TradingName ?? "—")</Template>
+                </RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="CustomerSummaryDto" Property="Status" Title="Status" Width="110px">
+                    <Template Context="c">
+                        <RadzenBadge BadgeStyle="@StatusStyle(c.Status)" Text="@c.Status" />
+                    </Template>
+                </RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="CustomerSummaryDto" Property="SourceCrmAccountId" Title="CRM Account" Width="160px">
+                    <Template Context="c">
+                        @(c.SourceCrmAccountId is null ? "—" : c.SourceCrmAccountId.Value.ToString("N")[..8] + "…")
+                    </Template>
+                </RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="CustomerSummaryDto" Width="100px" Title="" TextAlign="TextAlign.Center">
+                    <Template Context="c">
+                        <RadzenButton Icon="visibility" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light"
+                                      Click="@(() => Nav.NavigateTo($"/sales/customers/{c.CustomerId}"))"
+                                      title="Open" />
+                    </Template>
+                </RadzenDataGridColumn>
+            </Columns>
+        </RadzenDataGrid>
+    }
+</RadzenStack>
+
+@if (_showCreate)
+{
+    <RadzenDialog>
+        <RadzenStack Gap="1rem" class="rz-p-3" Style="min-width: 360px;">
+            <RadzenText TextStyle="TextStyle.H6">New customer</RadzenText>
+            @if (!string.IsNullOrEmpty(_formError))
+            {
+                <RadzenAlert AlertStyle="AlertStyle.Warning" Variant="Variant.Flat">@_formError</RadzenAlert>
+            }
+            <RadzenFormField Text="Legal name *">
+                <RadzenTextBox @bind-Value="_legalName" Style="width:100%" />
+            </RadzenFormField>
+            <RadzenFormField Text="Trading name">
+                <RadzenTextBox @bind-Value="_tradingName" Style="width:100%" />
+            </RadzenFormField>
+            <RadzenFormField Text="Primary contact">
+                <RadzenTextBox @bind-Value="_contactName" Style="width:100%" Placeholder="Optional" />
+            </RadzenFormField>
+            <RadzenFormField Text="Contact email">
+                <RadzenTextBox @bind-Value="_contactEmail" Style="width:100%" />
+            </RadzenFormField>
+            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" JustifyContent="JustifyContent.End">
+                <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Click="@(() => _showCreate = false)" />
+                <RadzenButton Text="Create" ButtonStyle="ButtonStyle.Primary" Click="@CreateAsync" IsBusy="_creating" />
+            </RadzenStack>
+        </RadzenStack>
+    </RadzenDialog>
+}
+
+@code {
+    [CascadingParameter(Name = "ActiveBusinessUnitId")]
+    private Guid ActiveBusinessUnitId { get; set; }
+
+    private List<CustomerSummaryDto> _customers = [];
+    private bool _loading;
+    private string? _error;
+    private Guid _loadedBuId;
+
+    private bool _showCreate;
+    private bool _creating;
+    private string? _formError;
+    private string _legalName = "";
+    private string? _tradingName;
+    private string? _contactName;
+    private string? _contactEmail;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await ((IESEnterprise.Web.Auth.BlazorCurrentUserContext)UserContext).InitialiseAsync();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (ActiveBusinessUnitId == Guid.Empty || ActiveBusinessUnitId == _loadedBuId) return;
+        if (!RendererInfo.IsInteractive) return;
+        _loadedBuId = ActiveBusinessUnitId;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _error = null;
+        try
+        {
+            var list = await Api.ListCustomersAsync(UserContext.TenantId.Value, ActiveBusinessUnitId);
+            _customers = list?.ToList() ?? [];
+        }
+        catch (Exception ex)
+        {
+            _error = $"Couldn't load customers: {ex.Message}";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void OpenCreatePanel()
+    {
+        _formError = null;
+        _legalName = "";
+        _tradingName = null;
+        _contactName = null;
+        _contactEmail = null;
+        _showCreate = true;
+    }
+
+    private async Task CreateAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_legalName))
+        {
+            _formError = "Legal name is required.";
+            return;
+        }
+
+        _creating = true;
+        _formError = null;
+        try
+        {
+            var id = await Api.CreateCustomerAsync(new CreateCustomerClientRequest(
+                UserContext.TenantId.Value,
+                ActiveBusinessUnitId,
+                _legalName.Trim(),
+                string.IsNullOrWhiteSpace(_tradingName) ? null : _tradingName.Trim(),
+                PrimaryContactName: string.IsNullOrWhiteSpace(_contactName) ? null : _contactName.Trim(),
+                PrimaryContactEmail: string.IsNullOrWhiteSpace(_contactEmail) ? null : _contactEmail.Trim()));
+
+            _showCreate = false;
+            Notifications.Notify(NotificationSeverity.Success, "Customer created");
+            if (id is not null)
+                Nav.NavigateTo($"/sales/customers/{id}");
+            else
+                await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _creating = false;
+        }
+    }
+
+    private static BadgeStyle StatusStyle(string status) => status switch
+    {
+        "Active" => BadgeStyle.Success,
+        "Blocked" => BadgeStyle.Danger,
+        "Inactive" => BadgeStyle.Secondary,
+        _ => BadgeStyle.Light
+    };
+}
