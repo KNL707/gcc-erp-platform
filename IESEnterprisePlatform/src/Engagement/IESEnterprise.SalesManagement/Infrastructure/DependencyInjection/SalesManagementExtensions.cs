@@ -20,7 +20,7 @@ public static class SalesManagementExtensions
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        // ── DbContext ──────────────────────────────────────────────────────────
+        // ── DbContext ────────────────────────────────────────────────────────── 
         services.AddDbContext<SalesDbContext>((sp, opts) =>
         {
             var resolver = sp.GetRequiredService<ITenantConnectionResolver>();
