@@ -1,4 +1,3 @@
-﻿using IESEnterprise.Platform.SharedKernel.Application;
 using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using IESEnterprise.SalesManagement.Application.Services;
