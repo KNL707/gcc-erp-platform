@@ -23,6 +23,8 @@ public sealed partial class SalesOrder : AggregateRoot<SalesOrderId>
     public Guid? OpportunityId { get; private set; }
     public Guid? AccountId { get; private set; }
     public Guid? ContactId { get; private set; }
+    /// <summary>SLS-15B-2 — Sales customer master (nullable until promotion complete).</summary>
+    public Guid? CustomerId { get; private set; }
     public Guid? SalesRepUserId { get; private set; }
     public string? BuyerTaxRegistrationNumber { get; private set; }
     public string? BaseCurrencyCode { get; private set; }
@@ -52,7 +54,8 @@ public sealed partial class SalesOrder : AggregateRoot<SalesOrderId>
         Guid? salesRepUserId,
         string? buyerTrn,
         string? baseCurrencyCode,
-        decimal? exchangeRate) : base(id)
+        decimal? exchangeRate,
+        Guid? customerId = null) : base(id)
     {
         TenantId = tenantId;
         BusinessUnitId = businessUnitId;
@@ -66,16 +69,15 @@ public sealed partial class SalesOrder : AggregateRoot<SalesOrderId>
         BuyerTaxRegistrationNumber = buyerTrn;
         BaseCurrencyCode = baseCurrencyCode;
         ExchangeRate = exchangeRate;
+        CustomerId = customerId;
         CreatedAt = DateTimeOffset.UtcNow;
     }
 
-    /// <summary>
-    /// Factory from an Accepted Quote. Caller supplies order number (DocumentNumbering / allocator).
-    /// </summary>
     public static SalesOrder CreateFromAcceptedQuote(
         Quote quote,
         string orderNumber,
-        string? buyerTaxRegistrationNumber = null)
+        string? buyerTaxRegistrationNumber = null,
+        Guid? customerId = null)
     {
         if (quote.Status != QuoteStatus.Accepted)
             throw new SalesDomainException(
@@ -96,7 +98,8 @@ public sealed partial class SalesOrder : AggregateRoot<SalesOrderId>
             quote.SalesRepUserId,
             buyerTaxRegistrationNumber ?? null,
             quote.BaseCurrencyCode,
-            quote.ExchangeRate);
+            quote.ExchangeRate,
+            customerId ?? quote.CustomerId);
 
         foreach (var line in quote.Lines.Where(l => l.ParentQuoteLineId is null))
         {
@@ -104,9 +107,17 @@ public sealed partial class SalesOrder : AggregateRoot<SalesOrderId>
         }
 
         if (order._lines.Count == 0)
-            throw new SalesDomainException("Cannot create SalesOrder with no lines.");
+            throw new SalesDomainException("Cannot create a SalesOrder with no top-level lines.");
 
         return order;
+    }
+
+    /// <summary>SLS-15B-2 — link or re-link commercial customer (idempotent if same id).</summary>
+    public void AssignCustomer(Guid customerId)
+    {
+        if (customerId == Guid.Empty)
+            throw new ArgumentException("CustomerId is required.", nameof(customerId));
+        CustomerId = customerId;
     }
 
     public void Confirm()
@@ -122,26 +133,22 @@ public sealed partial class SalesOrder : AggregateRoot<SalesOrderId>
             Id.Value,
             TenantId.Value,
             BusinessUnitId,
-            SourceQuoteId ?? Guid.Empty,
+            OrderNumber,
+            AccountId,
             GrandTotal,
-            BaseCurrencyCode ?? "AED",
-            SalesRepUserId,
-            DateTimeOffset.UtcNow));
+            ConfirmedAt.Value));
     }
 
     public void Cancel(string reason)
     {
         if (Status is SalesOrderStatus.Cancelled or SalesOrderStatus.Fulfilled)
             throw new SalesDomainException(
-                $"Cannot cancel SalesOrder in status {Status}.");
-
-        if (string.IsNullOrWhiteSpace(reason))
-            throw new ArgumentException("Cancel reason is required.", nameof(reason));
+                $"Cannot cancel a SalesOrder in status {Status}.");
 
         var wasConfirmed = Status == SalesOrderStatus.Confirmed;
         Status = SalesOrderStatus.Cancelled;
         CancelledAt = DateTimeOffset.UtcNow;
-        CancelReason = reason.Trim();
+        CancelReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
 
         if (wasConfirmed)
         {
@@ -149,9 +156,9 @@ public sealed partial class SalesOrder : AggregateRoot<SalesOrderId>
                 Id.Value,
                 TenantId.Value,
                 BusinessUnitId,
-                GrandTotal,
+                OrderNumber,
                 CancelReason,
-                DateTimeOffset.UtcNow));
+                CancelledAt.Value));
         }
     }
 
@@ -162,43 +169,5 @@ public sealed partial class SalesOrder : AggregateRoot<SalesOrderId>
                 $"Only a Confirmed SalesOrder can be Fulfilled. Current status: {Status}.");
 
         Status = SalesOrderStatus.Fulfilled;
-    }
-}
-
-/// <summary>Owned line on SalesOrder — snapshotted price + tax (Rule 5.50).</summary>
-public sealed partial class SalesOrderLine : Entity<Guid>
-{
-    public string Description { get; private set; } = null!;
-    public int Quantity { get; private set; }
-    public decimal UnitPrice { get; private set; }
-    public decimal LineTotal => Quantity * UnitPrice;
-    public Guid? ProductId { get; private set; }
-    public Guid? SourceQuoteLineId { get; private set; }
-
-    public decimal? TaxRate { get; private set; }
-    public string? TaxJurisdiction { get; private set; }
-    public string? TaxVatCategory { get; private set; }
-    public bool? TaxIsInclusive { get; private set; }
-    public string? TaxRoundingMethod { get; private set; }
-    public decimal? TaxAmount { get; private set; }
-
-    private SalesOrderLine() : base(Guid.NewGuid()) { }
-
-    internal static SalesOrderLine FromQuoteLine(QuoteLine line)
-    {
-        return new SalesOrderLine
-        {
-            Description = line.Description,
-            Quantity = line.Quantity,
-            UnitPrice = line.UnitPrice,
-            ProductId = line.ProductId,
-            SourceQuoteLineId = line.Id,
-            TaxRate = line.TaxRate,
-            TaxJurisdiction = line.TaxJurisdiction,
-            TaxVatCategory = line.TaxVatCategory?.ToString(),
-            TaxIsInclusive = line.TaxIsInclusive,
-            TaxRoundingMethod = line.TaxRoundingMethod?.ToString(),
-            TaxAmount = line.TaxAmount,
-        };
     }
 }
