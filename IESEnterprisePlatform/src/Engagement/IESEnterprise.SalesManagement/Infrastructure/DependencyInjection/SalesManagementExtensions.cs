@@ -92,6 +92,10 @@ public static class SalesManagementExtensions
         services.AddScoped<ICommissionRecordRepository, SqlServerCommissionRecordRepository>();
         services.AddScoped<SalesOrderNumberAllocator>();
 
+        // SLS-15B-1 Customer master
+        services.AddScoped<ICustomerRepository, SqlServerCustomerRepository>();
+        services.AddScoped<CustomerNumberAllocator>();
+
         return services;
     }
 
