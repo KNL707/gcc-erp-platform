@@ -2,7 +2,6 @@ using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using IESEnterprise.SalesManagement.Domain.Aggregates;
 using IESEnterprise.SalesManagement.Domain.Ports.Repositories;
 using IESEnterprise.SalesManagement.Domain.ValueObjects;
-using IESEnterprise.SecurityAndAccess.Infrastructure.Persistence.Outbox;
 using Microsoft.EntityFrameworkCore;
 
 namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Repositories;
@@ -10,10 +9,11 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Repositories;
 /// <summary>
 /// Rule 5.22: use EF.Property&lt;TenantId&gt; / EF.Property&lt;SalesOrderId&gt; — never
 /// EF.Property&lt;Guid&gt; on converted keys (IConvertible Sanitize crash).
+/// SLS-15A: Stage outbox BEFORE SaveChanges (atomic with aggregate).
 /// </summary>
 public sealed class SqlServerSalesOrderRepository(
     SalesDbContext db,
-    IOutboxDispatcher dispatcher) : ISalesOrderRepository
+    SalesOutboxDispatcher outbox) : ISalesOrderRepository
 {
     public async Task<SalesOrder?> FindByIdAsync(SalesOrderId id, TenantId tenantId, CancellationToken ct = default) =>
         await db.SalesOrders.FirstOrDefaultAsync(
@@ -37,16 +37,16 @@ public sealed class SqlServerSalesOrderRepository(
     public async Task AddAsync(SalesOrder order, CancellationToken ct = default)
     {
         db.SalesOrders.Add(order);
+        outbox.Stage(order.DomainEvents);
         await db.SaveChangesAsync(ct);
-        await dispatcher.DispatchAsync(order.DomainEvents, ct);
         order.ClearDomainEvents();
     }
 
     public async Task UpdateAsync(SalesOrder order, CancellationToken ct = default)
     {
         db.SalesOrders.Update(order);
+        outbox.Stage(order.DomainEvents);
         await db.SaveChangesAsync(ct);
-        await dispatcher.DispatchAsync(order.DomainEvents, ct);
         order.ClearDomainEvents();
     }
 }

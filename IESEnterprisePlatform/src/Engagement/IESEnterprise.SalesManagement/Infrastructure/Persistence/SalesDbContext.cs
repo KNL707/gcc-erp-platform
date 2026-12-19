@@ -1,5 +1,6 @@
 using IESEnterprise.Platform.Multitenancy;
 using IESEnterprise.SalesManagement.Domain.Aggregates;
+using IESEnterprise.SalesManagement.Domain.Entities;
 using IESEnterprise.SalesManagement.Infrastructure.Persistence.Configurations;
 using Microsoft.EntityFrameworkCore;
 
@@ -11,7 +12,7 @@ public sealed class SalesDbContext : DbContext
 
     // ITenantContext deliberately NOT stored — global query filters using the
     // TenantId VO trigger IConvertible / Sanitize crash in EF Core 10 (v9 rule 5.11).
-    // Tenant isolation is enforced at repository level via EF.Property<Guid> comparisons.
+    // Tenant isolation is enforced at repository level via EF.Property comparisons.
 
     private string Schema => _schemaResolver.Resolve("sales");
 
@@ -25,7 +26,6 @@ public sealed class SalesDbContext : DbContext
     public DbSet<PriceBook> PriceBooks => Set<PriceBook>();
     public DbSet<PriceRule> PriceRules => Set<PriceRule>();
     public DbSet<DiscountSchedule> DiscountSchedules => Set<DiscountSchedule>();
-    // NEW — Product Category / Tag additions
     public DbSet<ProductCategory> ProductCategories => Set<ProductCategory>();
     public DbSet<Tag> Tags => Set<Tag>();
     public DbSet<ProductTag> ProductTags => Set<ProductTag>();
@@ -34,6 +34,8 @@ public sealed class SalesDbContext : DbContext
     public DbSet<SalesOrder> SalesOrders => Set<SalesOrder>();
     public DbSet<CommissionPlan> CommissionPlans => Set<CommissionPlan>();
     public DbSet<CommissionRecord> CommissionRecords => Set<CommissionRecord>();
+    // SLS-15A durable outbox
+    public DbSet<SalesOutboxMessage> SalesOutboxMessages => Set<SalesOutboxMessage>();
 
     public SalesDbContext(
         DbContextOptions<SalesDbContext> options,
@@ -52,7 +54,6 @@ public sealed class SalesDbContext : DbContext
         modelBuilder.ApplyConfiguration(new SalesMethodConfiguration());
         modelBuilder.ApplyConfiguration(new SalesTerritoryConfiguration());
         modelBuilder.ApplyConfiguration(new QuoteConfiguration());
-        // SLS-03 header currency (after QuoteConfiguration; no second OwnsMany)
         modelBuilder.ApplyConfiguration(new QuoteCurrencyAndTaxConfiguration());
         modelBuilder.ApplyConfiguration(new PriceBookConfiguration());
         modelBuilder.ApplyConfiguration(new SalesPipelineEntryConfiguration());
@@ -65,20 +66,19 @@ public sealed class SalesDbContext : DbContext
         modelBuilder.ApplyConfiguration(new ProductBundleComponentConfiguration());
         modelBuilder.ApplyConfiguration(new PriceRuleConfiguration());
         modelBuilder.ApplyConfiguration(new DiscountScheduleConfiguration());
-        // NEW — Product Category / Tag additions
         modelBuilder.ApplyConfiguration(new ProductCategoryConfiguration());
         modelBuilder.ApplyConfiguration(new TagConfiguration());
         modelBuilder.ApplyConfiguration(new ProductTagConfiguration());
         modelBuilder.ApplyConfiguration(new UnitOfMeasureConfiguration());
-        // SLS-06
         modelBuilder.ApplyConfiguration(new SalesOrderConfiguration());
         modelBuilder.ApplyConfiguration(new CommissionPlanConfiguration());
         modelBuilder.ApplyConfiguration(new CommissionRecordConfiguration());
+        modelBuilder.ApplyConfiguration(new SalesOutboxMessageConfiguration());
 
         // No global query filters — removed to prevent IConvertible / Sanitize
         // crash in EF Core 10 when TenantId VO passes through ValueConverter.
         // Every repository method includes explicit TenantId + BusinessUnitId
-        // WHERE clauses using EF.Property<Guid> for defence-in-depth.
+        // WHERE clauses using EF.Property for defence-in-depth.
 
         base.OnModelCreating(modelBuilder);
     }

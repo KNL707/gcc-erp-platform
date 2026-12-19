@@ -51,13 +51,16 @@ public static class SalesManagementExtensions
                     sp.GetRequiredService<ILoggerFactory>().CreateLogger<PoolTenantConnectionInterceptor>()));
         });
 
+        // ── SLS-15A durable outbox (Campaign/CRM shape — not MassTransit EF outbox) ─
+        services.AddScoped<SalesOutboxDispatcher>();
+        services.AddHostedService<SalesOutboxPublisher>();
+
         // ── Repositories ───────────────────────────────────────────────────────
         services.AddScoped<ISalesMethodRepository, SqlServerSalesMethodRepository>();
         services.AddScoped<ISalesTerritoryRepository, SqlServerSalesTerritoryRepository>();
         services.AddScoped<IQuoteRepository, SqlServerQuoteRepository>();
         services.AddScoped<ISalesPipelineRepository, SqlServerSalesPipelineRepository>();
 
-        // CPQ (Session 1) — no IOutboxDispatcher, no cross-context events yet.
         services.AddScoped<IProductRepository, SqlServerProductRepository>();
         services.AddScoped<IProductFamilyRepository, SqlServerProductFamilyRepository>();
         services.AddScoped<IProductBundleRepository, SqlServerProductBundleRepository>();
