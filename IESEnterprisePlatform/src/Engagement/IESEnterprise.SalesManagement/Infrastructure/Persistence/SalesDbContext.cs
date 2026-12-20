@@ -89,6 +89,7 @@ public sealed class SalesDbContext : DbContext
         modelBuilder.ApplyConfiguration(new ExchangeRateConfiguration());
         modelBuilder.ApplyConfiguration(new TerritoryAssignmentRuleConfiguration());
         modelBuilder.ApplyConfiguration(new SalesContractConfiguration());
+        modelBuilder.ApplyConfiguration(new ContractCallOffEntryConfiguration());
         // No global query filters — removed to prevent IConvertible / Sanitize
         // crash in EF Core 10 when TenantId VO passes through ValueConverter.
         // Every repository method includes explicit TenantId + BusinessUnitId

@@ -98,6 +98,51 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
                     b.ToTable("CommissionRecords", "sales");
                 });
 
+            modelBuilder.Entity("IESEnterprise.SalesManagement.Domain.Aggregates.ContractCallOffEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("EntryType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<decimal?>("Quantity")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)");
+
+                    b.Property<Guid>("SalesContractId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("SalesOrderId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "SalesContractId");
+
+                    b.HasIndex("TenantId", "SalesOrderId");
+
+                    b.ToTable("ContractCallOffEntries", "sales");
+                });
+
             modelBuilder.Entity("IESEnterprise.SalesManagement.Domain.Aggregates.Customer", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1074,6 +1119,9 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
+
+                    b.Property<Guid?>("SalesContractId")
+                        .HasColumnType("uniqueidentifier");
 
                     b.Property<Guid?>("SalesRepUserId")
                         .HasColumnType("uniqueidentifier");
