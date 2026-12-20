@@ -141,7 +141,8 @@ public sealed record ConfirmSalesOrderCommand(
 
 internal sealed class ConfirmSalesOrderCommandHandler(
     ISalesOrderRepository salesOrderRepository,
-    ICustomerRepository customerRepository) : ICommandHandler<ConfirmSalesOrderCommand>
+    ICustomerRepository customerRepository,
+    ContractCallOffService callOff) : ICommandHandler<ConfirmSalesOrderCommand>
 {
     public async Task<Unit> Handle(ConfirmSalesOrderCommand command, CancellationToken ct)
     {
@@ -159,13 +160,23 @@ internal sealed class ConfirmSalesOrderCommandHandler(
                 ?? throw new SalesDomainException($"Customer '{customerId}' linked to order was not found.");
             customer.EnsureNotBlockedForConfirm();
         }
+
+        // SLS-23 — consume contract call-off before confirming order
+        if (order.SalesContractId is { } contractId && contractId != Guid.Empty)
+        {
+            await callOff.EnsureCanConsumeAsync(
+                command.TenantId, contractId, order.GrandTotal, ct: ct);
+            await callOff.PostConsumeAsync(
+                command.TenantId, contractId, order.Id.Value, order.GrandTotal, ct: ct);
+        }
+
         order.Confirm();
         await salesOrderRepository.UpdateAsync(order, ct);
-
 
         return Unit.Value;
     }
 }
+
 
 /// <summary>Cancels order; if was Confirmed, raises SalesOrderCancelled for clawback consumer.</summary>
 [Permission("SalesOrder:Cancel")]
@@ -178,7 +189,8 @@ public sealed record CancelSalesOrderCommand(
     string? ActorDisplayName = null) : ICommand, IBusinessUnitScoped;
 
 internal sealed class CancelSalesOrderCommandHandler(
-    ISalesOrderRepository salesOrderRepository) : ICommandHandler<CancelSalesOrderCommand>
+    ISalesOrderRepository salesOrderRepository,
+    ContractCallOffService callOff) : ICommandHandler<CancelSalesOrderCommand>
 {
     public async Task<Unit> Handle(CancelSalesOrderCommand command, CancellationToken ct)
     {
@@ -189,8 +201,16 @@ internal sealed class CancelSalesOrderCommandHandler(
         if (order.BusinessUnitId != command.BusinessUnitId)
             throw new SalesDomainException("SalesOrder does not belong to the requested business unit.");
 
+        // SLS-23 — capture confirmed status before cancelling, then release call-off
+        var wasConfirmed = order.Status == SalesOrderStatus.Confirmed;
         order.Cancel(command.Reason);
+        if (wasConfirmed && order.SalesContractId is { } cid && cid != Guid.Empty)
+        {
+            await callOff.PostReleaseAsync(command.TenantId, cid, order.Id.Value, ct);
+        }
+
         await salesOrderRepository.UpdateAsync(order, ct);
         return Unit.Value;
     }
 }
+
