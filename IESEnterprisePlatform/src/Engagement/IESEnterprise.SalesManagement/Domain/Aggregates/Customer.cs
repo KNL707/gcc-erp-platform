@@ -91,8 +91,8 @@ public sealed class CustomerAddress : Entity<CustomerAddressId>
 }
 
 /// <summary>
-/// Sales customer master (SLS-15B-1). Standalone commercial party; optional CRM account link.
-/// Does not replace CRM Account — SourceCrmAccountId is a soft reference only.
+/// Sales customer master (SLS-15B-1 / SLS-16b). Standalone commercial party; optional CRM account link.
+/// Hierarchy + commercial blocks added in SLS-16b (Rule 5.60).
 /// </summary>
 public sealed class Customer : AggregateRoot<CustomerId>
 {
@@ -111,6 +111,15 @@ public sealed class Customer : AggregateRoot<CustomerId>
     public string? PaymentTerms { get; private set; }
     public string? TaxRegistrationNumber { get; private set; }
     public string? DefaultCurrencyCode { get; private set; }
+
+    /// <summary>SLS-16b — parent in customer hierarchy. Null = top-level.</summary>
+    public Guid? ParentCustomerId { get; private set; }
+
+    /// <summary>SLS-16b / Rule 5.60 — blocks commercial documents when true.</summary>
+    public bool OrderBlock { get; private set; }
+    public bool DeliveryBlock { get; private set; }
+    public bool BillingBlock { get; private set; }
+    public string? CommercialBlockReason { get; private set; }
 
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
@@ -144,6 +153,9 @@ public sealed class Customer : AggregateRoot<CustomerId>
         TradingName = string.IsNullOrWhiteSpace(tradingName) ? null : tradingName.Trim();
         SourceCrmAccountId = sourceCrmAccountId;
         Status = CustomerStatus.Active;
+        OrderBlock = false;
+        DeliveryBlock = false;
+        BillingBlock = false;
         CreatedAt = now;
         UpdatedAt = now;
     }
@@ -221,6 +233,112 @@ public sealed class Customer : AggregateRoot<CustomerId>
     {
         Status = CustomerStatus.Blocked;
         Touch();
+    }
+
+    /// <summary>
+    /// SLS-16b — set or clear parent customer. Caller supplies ancestor chain of
+    /// the proposed parent (including the parent) so cycles can be rejected.
+    /// </summary>
+    public void SetParent(Guid? parentCustomerId, IReadOnlySet<Guid>? ancestorIdsOfParent)
+    {
+        if (parentCustomerId is null)
+        {
+            ParentCustomerId = null;
+            Touch();
+            return;
+        }
+
+        if (parentCustomerId.Value == Guid.Empty)
+            throw new SalesDomainException("ParentCustomerId cannot be empty.");
+
+        if (parentCustomerId.Value == Id.Value)
+            throw new SalesDomainException("A customer cannot be its own parent.");
+
+        if (ancestorIdsOfParent is not null && ancestorIdsOfParent.Contains(Id.Value))
+            throw new SalesDomainException(
+                "Setting this parent would create a cycle in the customer hierarchy.");
+
+        ParentCustomerId = parentCustomerId.Value;
+        Touch();
+    }
+
+    /// <summary>
+    /// SLS-16b / Rule 5.60 — set commercial blocks. Any true block prevents
+    /// Quote.Issue (when Customer set) and SalesOrder.Confirm.
+    /// </summary>
+    public void SetCommercialBlocks(
+        bool orderBlock,
+        bool deliveryBlock,
+        bool billingBlock,
+        string? reason = null)
+    {
+        OrderBlock = orderBlock;
+        DeliveryBlock = deliveryBlock;
+        BillingBlock = billingBlock;
+        CommercialBlockReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
+        Touch();
+    }
+
+    public void ClearCommercialBlocks()
+    {
+        OrderBlock = false;
+        DeliveryBlock = false;
+        BillingBlock = false;
+        CommercialBlockReason = null;
+        Touch();
+    }
+
+    /// <summary>True when any commercial block is active or Status is Blocked.</summary>
+    public bool IsCommerciallyBlocked =>
+        Status == CustomerStatus.Blocked || OrderBlock || DeliveryBlock || BillingBlock;
+
+    /// <summary>
+    /// Rule 5.60 — call before Quote.Issue when CustomerId is present.
+    /// OrderBlock and BillingBlock block issue; DeliveryBlock is advisory at issue time.
+    /// </summary>
+    public void EnsureNotBlockedForIssue()
+    {
+        if (Status == CustomerStatus.Blocked)
+            throw new SalesDomainException(
+                $"Customer '{CustomerNumber}' is blocked and cannot have quotes issued." +
+                (CommercialBlockReason is { } r ? $" Reason: {r}" : ""));
+
+        if (OrderBlock)
+            throw new SalesDomainException(
+                $"Customer '{CustomerNumber}' has an Order block and cannot have quotes issued." +
+                (CommercialBlockReason is { } r ? $" Reason: {r}" : ""));
+
+        if (BillingBlock)
+            throw new SalesDomainException(
+                $"Customer '{CustomerNumber}' has a Billing block and cannot have quotes issued." +
+                (CommercialBlockReason is { } r ? $" Reason: {r}" : ""));
+    }
+
+    /// <summary>
+    /// Rule 5.60 — call before SalesOrder.Confirm when CustomerId is present.
+    /// All three blocks (and Status.Blocked) prevent confirm.
+    /// </summary>
+    public void EnsureNotBlockedForConfirm()
+    {
+        if (Status == CustomerStatus.Blocked)
+            throw new SalesDomainException(
+                $"Customer '{CustomerNumber}' is blocked and cannot confirm orders." +
+                (CommercialBlockReason is { } r ? $" Reason: {r}" : ""));
+
+        if (OrderBlock)
+            throw new SalesDomainException(
+                $"Customer '{CustomerNumber}' has an Order block and cannot confirm orders." +
+                (CommercialBlockReason is { } r ? $" Reason: {r}" : ""));
+
+        if (DeliveryBlock)
+            throw new SalesDomainException(
+                $"Customer '{CustomerNumber}' has a Delivery block and cannot confirm orders." +
+                (CommercialBlockReason is { } r ? $" Reason: {r}" : ""));
+
+        if (BillingBlock)
+            throw new SalesDomainException(
+                $"Customer '{CustomerNumber}' has a Billing block and cannot confirm orders." +
+                (CommercialBlockReason is { } r ? $" Reason: {r}" : ""));
     }
 
     public CustomerContactId AddContact(string fullName, string? email, string? phone, bool setAsPrimary = false)
