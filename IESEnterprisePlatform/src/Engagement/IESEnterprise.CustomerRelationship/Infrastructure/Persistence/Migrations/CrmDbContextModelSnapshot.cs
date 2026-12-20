@@ -67,6 +67,9 @@ namespace IESEnterprise.CustomerRelationship.Infrastructure.Persistence.Migratio
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
 
+                    b.Property<Guid?>("ParentAccountId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("TaxRegistrationNumber")
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
@@ -86,6 +89,9 @@ namespace IESEnterprise.CustomerRelationship.Infrastructure.Persistence.Migratio
 
                     b.HasIndex("Name")
                         .HasDatabaseName("IX_Accounts_Name");
+
+                    b.HasIndex("ParentAccountId")
+                        .HasDatabaseName("IX_Accounts_ParentAccountId");
 
                     b.HasIndex("TenantId", "BusinessUnitId")
                         .HasDatabaseName("IX_Accounts_Tenant_BU");
@@ -551,6 +557,110 @@ namespace IESEnterprise.CustomerRelationship.Infrastructure.Persistence.Migratio
                     b.HasIndex("TenantId");
 
                     b.ToTable("OpportunityStageHistories", "crm");
+                });
+
+            modelBuilder.Entity("IESEnterprise.CustomerRelationship.Domain.Entities.AccountTeamMember", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("AccountId");
+
+                    b.Property<Guid>("BusinessUnitId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateOnly>("EffectiveFrom")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("EffectiveTo")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("TenantId");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "AccountId")
+                        .HasDatabaseName("IX_AccountTeamMembers_Tenant_Account");
+
+                    b.HasIndex("TenantId", "UserId")
+                        .HasDatabaseName("IX_AccountTeamMembers_Tenant_User");
+
+                    b.HasIndex("AccountId", "UserId", "Role")
+                        .HasDatabaseName("IX_AccountTeamMembers_Account_User_Role");
+
+                    b.ToTable("AccountTeamMembers", "crm");
+                });
+
+            modelBuilder.Entity("IESEnterprise.CustomerRelationship.Domain.Entities.BuyingCenterRelationship", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("AccountId");
+
+                    b.Property<Guid>("BusinessUnitId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("BuyingRole")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<Guid>("ContactId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("ContactId");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("InfluenceLevel")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<DateTimeOffset>("LastModifiedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("Sentiment")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("TenantId");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AccountId", "ContactId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_BuyingCenter_Account_Contact");
+
+                    b.HasIndex("TenantId", "AccountId")
+                        .HasDatabaseName("IX_BuyingCenter_Tenant_Account");
+
+                    b.ToTable("BuyingCenterRelationships", "crm");
                 });
 
             modelBuilder.Entity("IESEnterprise.CustomerRelationship.Domain.Entities.CrmOutboxMessage", b =>
