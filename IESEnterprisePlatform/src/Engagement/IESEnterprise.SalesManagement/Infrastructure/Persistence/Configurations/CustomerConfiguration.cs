@@ -1,4 +1,4 @@
-﻿using IESEnterprise.SalesManagement.Domain.Aggregates;
+using IESEnterprise.SalesManagement.Domain.Aggregates;
 using IESEnterprise.SalesManagement.Domain.ValueObjects;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -54,7 +54,6 @@ internal sealed class CustomerConfiguration : IEntityTypeConfiguration<Customer>
             .HasMaxLength(30);
 
         builder.Property(x => x.SourceCrmAccountId);
-        // Filtered unique: one CRM account → one Customer per tenant
         builder.HasIndex(x => new { x.TenantId, x.SourceCrmAccountId })
             .IsUnique()
             .HasFilter("[SourceCrmAccountId] IS NOT NULL")
@@ -64,6 +63,15 @@ internal sealed class CustomerConfiguration : IEntityTypeConfiguration<Customer>
         builder.Property(x => x.PaymentTerms).HasMaxLength(100);
         builder.Property(x => x.TaxRegistrationNumber).HasMaxLength(64);
         builder.Property(x => x.DefaultCurrencyCode).HasMaxLength(3);
+
+        // SLS-16b hierarchy + commercial blocks
+        builder.Property(x => x.ParentCustomerId);
+        builder.HasIndex(x => x.ParentCustomerId).HasDatabaseName("IX_Customers_ParentCustomerId");
+
+        builder.Property(x => x.OrderBlock).IsRequired().HasDefaultValue(false);
+        builder.Property(x => x.DeliveryBlock).IsRequired().HasDefaultValue(false);
+        builder.Property(x => x.BillingBlock).IsRequired().HasDefaultValue(false);
+        builder.Property(x => x.CommercialBlockReason).HasMaxLength(500);
 
         builder.Property(x => x.CreatedAt).IsRequired();
         builder.Property(x => x.UpdatedAt).IsRequired();
