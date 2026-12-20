@@ -455,6 +455,9 @@ namespace IESEnterprise.CustomerRelationship.Infrastructure.Persistence.Migratio
                         .HasColumnType("uniqueidentifier")
                         .HasColumnName("LeadId");
 
+                    b.Property<DateTimeOffset>("StageEnteredAt")
+                        .HasColumnType("datetimeoffset");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(20)

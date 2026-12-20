@@ -50,6 +50,7 @@ public sealed class Opportunity : AggregateRoot<OpportunityId>
     public DateTimeOffset? ExpectedCloseDate { get; private set; }
     public Guid? AssignedToUserId { get; private set; }
     public string? AssignedToUserName { get; private set; }
+    public DateTimeOffset StageEnteredAt { get; private set; }
 
 
     // EF Core constructor
@@ -80,6 +81,7 @@ public sealed class Opportunity : AggregateRoot<OpportunityId>
         EstimatedValue = estimatedValue;
         Currency = string.IsNullOrWhiteSpace(currency) ? null : currency.ToUpperInvariant();
         ExpectedCloseDate = expectedCloseDate;
+        StageEnteredAt = DateTimeOffset.UtcNow;
     }
 
     /// <summary>
@@ -183,6 +185,7 @@ public sealed class Opportunity : AggregateRoot<OpportunityId>
 
         var previousStatus = Status;
         Status = nextStatus;
+        StageEnteredAt = DateTimeOffset.UtcNow;
 
         RaiseDomainEvent(new OpportunityStageAdvanced(
             Id.Value,
@@ -207,6 +210,7 @@ public sealed class Opportunity : AggregateRoot<OpportunityId>
         CloseNotes = notes?.Trim();
         ClosedByUserId = closedByUserId;
         ClosedAt = DateTimeOffset.UtcNow;
+        StageEnteredAt = DateTimeOffset.UtcNow;
 
         RaiseDomainEvent(new OpportunityWon(
             Id.Value,
@@ -234,6 +238,7 @@ public sealed class Opportunity : AggregateRoot<OpportunityId>
         CloseNotes = notes?.Trim();
         ClosedByUserId = closedByUserId;
         ClosedAt = DateTimeOffset.UtcNow;
+        StageEnteredAt = DateTimeOffset.UtcNow;
 
         RaiseDomainEvent(new OpportunityLost(
             Id.Value,

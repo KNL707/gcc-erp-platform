@@ -260,6 +260,42 @@
                         }
                     </div>
                 </RadzenTabsItem>
+                @if (_advisor is not null)
+                {
+                    <div class="od-advisor">
+                        <RadzenText TextStyle="TextStyle.H6">Stage advisor</RadzenText>
+                        <p class="od-muted">
+                            @_advisor.DaysInCurrentStage day(s) in @_advisor.Status
+                            (since @_advisor.StageEnteredAt.LocalDateTime.ToString("d"))
+                        </p>
+
+                        @if (_advisor.HealthScore is int score)
+                        {
+                            <span class="od-status-badge">Health: @score — @_advisor.HealthBand</span>
+                            <ul>
+                                @foreach (var f in _advisor.HealthFactors.Take(5))
+                                {
+                                    <li>@f</li>
+                                }
+                            </ul>
+                        }
+
+                        <RadzenText TextStyle="TextStyle.Subtitle2">Checklist</RadzenText>
+                        <ul>
+                            @foreach (var item in _advisor.Checklist)
+                            {
+                                <li>
+                                    @(item.Completed ? "✓" : "○")
+                                    @item.Label
+                                    @if (item.RequiredForAdvance)
+                                    {
+                                        <strong> (required)</strong>
+                                    }
+                                </li>
+                            }
+                        </ul>
+                    </div>
+                }
 
                 @* ══════════════ TAB 2 — DOCUMENTS ══════════════ *@
                 <RadzenTabsItem Text="Documents">
@@ -1011,10 +1047,13 @@
     UserContext.HasPermission("Opportunity:DeleteAttachments");
 
     protected override async Task OnTenantLoadAsync() => await LoadAsync();
-
+    private OpportunityStageAdvisorDto? _advisor;
+    
+    
     private async Task LoadAsync()
     {
         _loading = true;
+        _advisor = await Api.GetOpportunityStageAdvisorAsync(OpportunityId);
         StateHasChanged();
         try
         {
