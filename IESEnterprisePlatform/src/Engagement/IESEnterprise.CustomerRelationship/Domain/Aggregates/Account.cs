@@ -14,6 +14,7 @@ namespace IESEnterprise.CustomerRelationship.Domain.Aggregates;
 /// Invariants:
 /// - Name is required and cannot be empty
 /// - AccountType cannot be changed to a lower tier without explicit domain method
+/// - ParentAccountId must not introduce a cycle (SLS-16a)
 /// </summary>
 public sealed class Account : AggregateRoot<AccountId>
 {
@@ -36,6 +37,9 @@ public sealed class Account : AggregateRoot<AccountId>
     /// Nullable (Rule 5.24 / ADR-022). Snapshotted onto SalesOrder at confirmation.
     /// </summary>
     public string? TaxRegistrationNumber { get; private set; }
+
+    /// <summary>SLS-16a — parent in account hierarchy. Null = top-level.</summary>
+    public Guid? ParentAccountId { get; private set; }
 
     // EF Core constructor
     private Account() : base(new AccountId(Guid.NewGuid())) { }
@@ -174,5 +178,34 @@ public sealed class Account : AggregateRoot<AccountId>
 
         RaiseDomainEvent(new AccountMerged(
             Id.Value, TenantId.Value, survivorAccountId, survivorAccountName, DateTimeOffset.UtcNow));
+    }
+
+    /// <summary>
+    /// SLS-16a — set or clear parent account. Caller must supply the full ancestor
+    /// chain of the proposed parent (including the parent itself) so the aggregate
+    /// can reject cycles without loading the graph.
+    /// Pass null parentAccountId to clear hierarchy.
+    /// </summary>
+    public void SetParent(Guid? parentAccountId, IReadOnlySet<Guid>? ancestorIdsOfParent)
+    {
+        if (parentAccountId is null)
+        {
+            ParentAccountId = null;
+            LastModifiedAt = DateTimeOffset.UtcNow;
+            return;
+        }
+
+        if (parentAccountId.Value == Guid.Empty)
+            throw new CrmDomainException("ParentAccountId cannot be empty.");
+
+        if (parentAccountId.Value == Id.Value)
+            throw new CrmDomainException("An account cannot be its own parent.");
+
+        if (ancestorIdsOfParent is not null && ancestorIdsOfParent.Contains(Id.Value))
+            throw new CrmDomainException(
+                "Setting this parent would create a cycle in the account hierarchy.");
+
+        ParentAccountId = parentAccountId.Value;
+        LastModifiedAt = DateTimeOffset.UtcNow;
     }
 }
