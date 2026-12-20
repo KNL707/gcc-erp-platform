@@ -1,10 +1,12 @@
 using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
+using IESEnterprise.SalesManagement.Domain.ValueObjects;
 
 namespace IESEnterprise.SalesManagement.Domain.Aggregates;
 
 /// <summary>
 /// SLS-18 — priority-ordered rule that maps lead signals → SalesTerritory (+ optional owner).
+/// Match fields are optional; null means "any". Country/city compared case-insensitive.
 /// </summary>
 public sealed class TerritoryAssignmentRule : AggregateRoot<TerritoryAssignmentRuleId>
 {
@@ -13,11 +15,16 @@ public sealed class TerritoryAssignmentRule : AggregateRoot<TerritoryAssignmentR
     public string Name { get; private set; } = null!;
     public int Priority { get; private set; }
     public bool IsActive { get; private set; }
+
+    /// <summary>ISO country or free-text region; null = wildcard.</summary>
     public string? MatchCountry { get; private set; }
     public string? MatchCity { get; private set; }
+    /// <summary>Substring match on company name (case-insensitive).</summary>
     public string? MatchCompanyContains { get; private set; }
+
     public Guid TargetSalesTerritoryId { get; private set; }
     public Guid? DefaultOwnerUserId { get; private set; }
+
     public DateTimeOffset CreatedAt { get; private set; }
 
     private TerritoryAssignmentRule() : base(TerritoryAssignmentRuleId.New()) { }

@@ -70,6 +70,10 @@ public sealed class Lead : AggregateRoot<LeadId>
     // after creation — purely provenance, not something a rep edits.
     public Guid? CampaignResponseId { get; private set; }
 
+    public Guid? SalesTerritoryId { get; private set; }
+    public Guid? OwnerUserId { get; private set; }
+    public DateTimeOffset? SlaEscalatedAt { get; private set; }
+
     // EF Core constructor
     private Lead() : base(new LeadId(Guid.NewGuid())) { }
 
@@ -167,8 +171,8 @@ public sealed class Lead : AggregateRoot<LeadId>
             whatsAppOptIn);
 
         lead.RaiseDomainEvent(new LeadCreated(
-            lead.Id.Value, tenantId.Value, accountId?.Value,
-            description, source.ToString(), DateTimeOffset.UtcNow,
+            lead.Id.Value, tenantId.Value, businessUnitId,
+            accountId?.Value, description, source.ToString(), DateTimeOffset.UtcNow,
             firstName, lastName, email, company));
 
         return lead;
@@ -355,6 +359,18 @@ public sealed class Lead : AggregateRoot<LeadId>
         RaiseDomainEvent(new LeadContactReassigned(
             Id.Value, TenantId.Value, previousContactId, newContactId.Value, DateTimeOffset.UtcNow));
     }
+
+    public void AssignTerritory(Guid salesTerritoryId, Guid? ownerUserId)
+    {
+        if (salesTerritoryId == Guid.Empty)
+            throw new ArgumentException("SalesTerritoryId is required.", nameof(salesTerritoryId));
+        SalesTerritoryId = salesTerritoryId;
+        if (ownerUserId is { } o && o != Guid.Empty)
+            OwnerUserId = o;
+    }
+
+    public void MarkSlaEscalated() => SlaEscalatedAt = DateTimeOffset.UtcNow;
+
 }
 
 public enum LeadStatus

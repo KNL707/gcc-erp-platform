@@ -1,10 +1,3 @@
-// Stages durable SalesOutboxMessage rows on the current SalesDbContext.
-// Call Stage() BEFORE SaveChangesAsync so aggregate + outbox commit atomically.
-// Delivery is handled by SalesOutboxPublisher (BackgroundService).
-//
-// Replaces the previous post-commit MassTransitOutboxDispatcher path on
-// SqlServerSalesOrderRepository (crash between SaveChanges and Publish lost events).
-
 using System.Text.Json;
 using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
 using IESEnterprise.SalesManagement.Domain.DomainEvents;

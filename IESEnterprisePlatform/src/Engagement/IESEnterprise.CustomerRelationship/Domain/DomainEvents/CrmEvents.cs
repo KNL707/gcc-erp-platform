@@ -75,6 +75,7 @@ public sealed record OpportunityReassigned(
 public sealed record LeadCreated(
     Guid LeadId,
     Guid TenantId,
+    Guid BusinessUnitId,
     Guid? AccountId,
     string Description,
     string Source,
@@ -276,3 +277,13 @@ public sealed record LeadContactReassigned(
 public sealed record OpportunityContactReassigned(
     Guid OpportunityId, Guid TenantId, Guid PreviousContactId, Guid NewContactId,
     DateTimeOffset OccurredAt) : IDomainEvent;
+
+
+public sealed record LeadTerritoryAssigned(
+    Guid LeadId,
+    Guid TenantId,
+    Guid SalesTerritoryId,
+    Guid? OwnerUserId,
+    Guid RuleId,
+    string RuleName,
+    DateTimeOffset OccurredAt) : IDomainEvent, ITenantScopedMessage;

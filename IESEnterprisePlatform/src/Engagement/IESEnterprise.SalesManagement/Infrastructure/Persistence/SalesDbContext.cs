@@ -39,6 +39,7 @@ public sealed class SalesDbContext : DbContext
     // SLS-15B-1
     public DbSet<Customer> Customers => Set<Customer>();
 
+
     public SalesDbContext(
         DbContextOptions<SalesDbContext> options,
         ITenantSchemaResolver schemaResolver)

@@ -1,6 +1,7 @@
 using IESEnterprise.CustomerRelationship.Domain.DomainEvents;
 using IESEnterprise.SalesManagement.Application.Services;
 using IESEnterprise.SalesManagement.Infrastructure.Persistence;
+using IESEnterprise.SalesManagement.Infrastructure.Persistence.Repositories;
 using MassTransit;
 using Microsoft.Extensions.Logging;
 
@@ -18,7 +19,7 @@ public sealed class LeadCreatedTerritoryRoutingConsumer(
     public async Task Consume(ConsumeContext<LeadCreated> context)
     {
         var msg = context.Message;
-        if (msg.BusinessUnitId is null || msg.BusinessUnitId == Guid.Empty)
+        if (msg.BusinessUnitId == Guid.Empty)
         {
             logger.LogDebug("LeadCreated {LeadId} has no BusinessUnitId — skip territory routing", msg.LeadId);
             return;
@@ -26,7 +27,7 @@ public sealed class LeadCreatedTerritoryRoutingConsumer(
 
         var route = await evaluator.EvaluateAsync(
             msg.TenantId,
-            msg.BusinessUnitId.Value,
+            msg.BusinessUnitId,
             msg.Country,
             msg.City,
             msg.Company,
