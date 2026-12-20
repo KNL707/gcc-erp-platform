@@ -27,6 +27,9 @@ public sealed class CrmDbContext : DbContext
     public DbSet<OpportunityStageAttachment> OpportunityStageAttachments => Set<OpportunityStageAttachment>();
     // AI Platform Upgrade — Track A pilot (crm.AiFieldValues)
     public DbSet<AiFieldValue> AiFieldValues => Set<AiFieldValue>();
+    // SLS-16a hierarchy / buying center
+    public DbSet<AccountTeamMember> AccountTeamMembers => Set<AccountTeamMember>();
+    public DbSet<BuyingCenterRelationship> BuyingCenterRelationships => Set<BuyingCenterRelationship>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -39,5 +42,9 @@ public sealed class CrmDbContext : DbContext
         modelBuilder.ApplyConfiguration(new OpportunityStageHistoryConfiguration());
         modelBuilder.ApplyConfiguration(new CrmOutboxMessageConfiguration());
         modelBuilder.ApplyConfiguration(new AiFieldValueConfiguration());
+        // SLS-16a
+        modelBuilder.ApplyConfiguration(new AccountHierarchyConfiguration());
+        modelBuilder.ApplyConfiguration(new AccountTeamMemberConfiguration());
+        modelBuilder.ApplyConfiguration(new BuyingCenterRelationshipConfiguration());
     }
 }
