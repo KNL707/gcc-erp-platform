@@ -739,8 +739,37 @@ public static class CrmEndpoints
             return Results.Ok(result);
         }).WithName("GetOpportunityStageHistory");
 
+        // Catalog
+        group.MapGet("/competitors", async (Guid businessUnitId, Guid tenantId, IMediator m, CancellationToken ct) =>
+            Results.Ok(await m.Send(new ListCompetitorsQuery(tenantId, businessUnitId), ct)));
+
+        group.MapPost("/competitors", async (CreateCompetitorCommand cmd, IMediator m, CancellationToken ct) =>
+            Results.Ok(await m.Send(cmd, ct)));
+
+        // Opportunity links + revenue (19a)
+        group.MapGet("/opportunities/{id:guid}/competitors", async (Guid id, Guid tenantId, IMediator m, CancellationToken ct) =>
+            Results.Ok(await m.Send(new ListOpportunityCompetitorsQuery(tenantId, id), ct)));
+
+        group.MapPost("/opportunities/{id:guid}/competitors", async (LinkOpportunityCompetitorCommand cmd, IMediator m, CancellationToken ct) =>
+            Results.Ok(await m.Send(cmd, ct)));
+
+        group.MapDelete("/opportunities/{id:guid}/competitors/{linkId:guid}", async (
+            Guid id, Guid linkId, Guid tenantId, Guid businessUnitId, IMediator m, CancellationToken ct) =>
+        {
+            await m.Send(new UnlinkOpportunityCompetitorCommand(tenantId, businessUnitId, id, linkId), ct);
+            return Results.NoContent();
+        });
+
+        group.MapGet("/opportunities/{id:guid}/revenue", async (Guid id, Guid tenantId, IMediator m, CancellationToken ct) =>
+        {
+            var dto = await m.Send(new GetOpportunityRevenueQuery(tenantId, id), ct);
+            return dto is null ? Results.NotFound() : Results.Ok(dto);
+        });
+
+
         return app;
     }
+
 
 }
 

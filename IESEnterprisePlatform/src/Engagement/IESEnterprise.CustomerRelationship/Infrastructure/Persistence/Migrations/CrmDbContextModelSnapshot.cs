@@ -155,6 +155,47 @@ namespace IESEnterprise.CustomerRelationship.Infrastructure.Persistence.Migratio
                     b.ToTable("AiFieldValues", "crm");
                 });
 
+            modelBuilder.Entity("IESEnterprise.CustomerRelationship.Domain.Aggregates.Competitor", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("BusinessUnitId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Website")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "BusinessUnitId");
+
+                    b.HasIndex("TenantId", "BusinessUnitId", "Name");
+
+                    b.ToTable("Competitors", "crm");
+                });
+
             modelBuilder.Entity("IESEnterprise.CustomerRelationship.Domain.Aggregates.Contact", b =>
                 {
                     b.Property<Guid>("Id")
@@ -443,6 +484,46 @@ namespace IESEnterprise.CustomerRelationship.Infrastructure.Persistence.Migratio
                         .HasDatabaseName("IX_Opportunities_Tenant_Status");
 
                     b.ToTable("Opportunities", "crm");
+                });
+
+            modelBuilder.Entity("IESEnterprise.CustomerRelationship.Domain.Aggregates.OpportunityCompetitor", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CompetitorId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<Guid>("OpportunityId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Outcome")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("Strength")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "OpportunityId");
+
+                    b.HasIndex("TenantId", "OpportunityId", "CompetitorId")
+                        .IsUnique();
+
+                    b.ToTable("OpportunityCompetitors", "crm");
                 });
 
             modelBuilder.Entity("IESEnterprise.CustomerRelationship.Domain.Aggregates.OpportunityLine", b =>

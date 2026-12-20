@@ -1,3 +1,4 @@
+using IESEnterprise.CustomerRelationship.Domain.ValueObjects;
 using IESEnterprise.CustomerRelationship.Infrastructure.Persistence;
 using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
@@ -5,21 +6,6 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 
 namespace IESEnterprise.CustomerRelationship.Application.Queries;
-
-public sealed record CompetitorDto(
-    Guid CompetitorId,
-    string Name,
-    string? Website,
-    string? Notes,
-    bool IsActive);
-
-public sealed record OpportunityCompetitorDto(
-    Guid LinkId,
-    Guid CompetitorId,
-    string CompetitorName,
-    string Strength,
-    string Outcome,
-    string? Notes);
 
 [Permission("Competitor:Read")]
 public sealed record ListCompetitorsQuery(Guid TenantId, Guid BusinessUnitId, bool ActiveOnly = true)
@@ -77,3 +63,18 @@ internal sealed class ListOpportunityCompetitorsHandler(CrmDbContext db)
         return rows;
     }
 }
+
+public sealed record CompetitorDto(
+    Guid CompetitorId,
+    string Name,
+    string? Website,
+    string? Notes,
+    bool IsActive);
+
+public sealed record OpportunityCompetitorDto(
+    Guid LinkId,
+    Guid CompetitorId,
+    string CompetitorName,
+    string Strength,
+    string Outcome,
+    string? Notes);

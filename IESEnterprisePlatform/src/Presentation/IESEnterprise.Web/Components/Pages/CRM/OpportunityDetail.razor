@@ -160,6 +160,107 @@
                     </div>
                 </RadzenTabsItem>
 
+                <RadzenTabsItem Text="Lines">
+                    <div class="od-panel">
+                        <div class="od-section-head">
+                            <h3>Product lines</h3>
+                            <RadzenButton Text="Add line" ButtonStyle="ButtonStyle.Secondary" Size="ButtonSize.Small"
+                                          Click="@OpenAddLine" Disabled="@IsClosed(_opp.Status)" />
+                        </div>
+                        @if (_revenue is null)
+                        {
+                            <p class="od-muted">Loading…</p>
+                        }
+                        else if (_revenue.Lines.Count == 0)
+                        {
+                            <p class="od-muted">No lines yet. Add a product/service line with a price snapshot.</p>
+                        }
+                        else
+                        {
+                            <RadzenDataGrid Data="@_revenue.Lines" TItem="OpportunityLineItemDto" AllowSorting="true">
+                                <Columns>
+                                    <RadzenDataGridColumn Property="@nameof(OpportunityLineItemDto.Description)" Title="Description" />
+                                    <RadzenDataGridColumn Property="@nameof(OpportunityLineItemDto.Quantity)" Title="Qty" Width="80px" />
+                                    <RadzenDataGridColumn Property="@nameof(OpportunityLineItemDto.UnitPrice)" Title="Unit" Width="100px" />
+                                    <RadzenDataGridColumn Property="@nameof(OpportunityLineItemDto.LineTotal)" Title="Total" Width="100px" />
+                                    <RadzenDataGridColumn Property="@nameof(OpportunityLineItemDto.CurrencyCode)" Title="CCY" Width="60px" />
+                                </Columns>
+                            </RadzenDataGrid>
+                        }
+                    </div>
+                </RadzenTabsItem>
+
+                <RadzenTabsItem Text="Revenue split">
+                    <div class="od-panel">
+                        <h3>Revenue split</h3>
+                        <p class="od-muted">Shares must total 100%.</p>
+                        @if (_revenue?.Splits is { Count: > 0 } splits)
+                        {
+                            <RadzenDataGrid Data="@splits" TItem="OpportunitySplitItemDto">
+                                <Columns>
+                                    <RadzenDataGridColumn Property="@nameof(OpportunitySplitItemDto.UserDisplayName)" Title="Rep" />
+                                    <RadzenDataGridColumn Property="@nameof(OpportunitySplitItemDto.PercentShare)" Title="%" Width="80px" />
+                                </Columns>
+                            </RadzenDataGrid>
+                            <p><strong>Total:</strong> @_revenue.Splits.Sum(s => s.PercentShare)%</p>
+                        }
+                        else
+                        {
+                            <p class="od-muted">No splits configured.</p>
+                        }
+                    </div>
+                </RadzenTabsItem>
+
+                <RadzenTabsItem Text="Schedule">
+                    <div class="od-panel">
+                        <h3>Revenue schedule</h3>
+                        @if (_revenue?.Schedule is { Count: > 0 } sched)
+                        {
+                            <RadzenDataGrid Data="@sched" TItem="OpportunityScheduleItemDto">
+                                <Columns>
+                                    <RadzenDataGridColumn Property="@nameof(OpportunityScheduleItemDto.ScheduleDate)" Title="Date" />
+                                    <RadzenDataGridColumn Property="@nameof(OpportunityScheduleItemDto.Amount)" Title="Amount" />
+                                    <RadzenDataGridColumn Property="@nameof(OpportunityScheduleItemDto.CurrencyCode)" Title="CCY" Width="60px" />
+                                    <RadzenDataGridColumn Property="@nameof(OpportunityScheduleItemDto.Notes)" Title="Notes" />
+                                </Columns>
+                            </RadzenDataGrid>
+                        }
+                        else
+                        {
+                            <p class="od-muted">No schedule entries.</p>
+                        }
+                    </div>
+                </RadzenTabsItem>
+
+                <RadzenTabsItem Text="Competitors">
+                    <div class="od-panel">
+                        <div class="od-section-head">
+                            <h3>Competitors</h3>
+                            <RadzenButton Text="Link competitor" ButtonStyle="ButtonStyle.Secondary" Size="ButtonSize.Small"
+                                          Click="@OpenLinkCompetitor" Disabled="@IsClosed(_opp.Status)" />
+                        </div>
+                        @if (_competitors is null)
+                        {
+                            <p class="od-muted">Loading…</p>
+                        }
+                        else if (_competitors.Count == 0)
+                        {
+                            <p class="od-muted">No competitors linked.</p>
+                        }
+                        else
+                        {
+                            <RadzenDataGrid Data="@_competitors" TItem="OpportunityCompetitorItemDto">
+                                <Columns>
+                                    <RadzenDataGridColumn Property="@nameof(OpportunityCompetitorItemDto.CompetitorName)" Title="Name" />
+                                    <RadzenDataGridColumn Property="@nameof(OpportunityCompetitorItemDto.Strength)" Title="Strength" Width="100px" />
+                                    <RadzenDataGridColumn Property="@nameof(OpportunityCompetitorItemDto.Outcome)" Title="Outcome" Width="100px" />
+                                    <RadzenDataGridColumn Property="@nameof(OpportunityCompetitorItemDto.Notes)" Title="Notes" />
+                                </Columns>
+                            </RadzenDataGrid>
+                        }
+                    </div>
+                </RadzenTabsItem>
+
                 @* ══════════════ TAB 2 — DOCUMENTS ══════════════ *@
                 <RadzenTabsItem Text="Documents">
                     <div class="od-panel">
@@ -930,6 +1031,9 @@
 
             await LoadDocumentsAsync();
             await LoadHistoryAsync();
+            // In LoadAsync after loading _opp:
+            await LoadRevenueAsync();
+            await LoadCompetitorsAsync();
         }
         catch (Exception ex)
         {
@@ -1450,4 +1554,22 @@
     // tab / History tab never show stale state after a write the user
     // approved mid-conversation.
     private async Task HandleAssistantReplyAsync(string reply) => await LoadAsync();
+
+    private OpportunityRevenueBundleDto? _revenue;
+    private IReadOnlyList<OpportunityCompetitorItemDto>? _competitors;
+
+    
+    private async Task LoadRevenueAsync()
+    {
+        _revenue = await Api.GetOpportunityRevenueAsync(OpportunityId);
+    }
+
+    private async Task LoadCompetitorsAsync()
+    {
+        _competitors = await Api.ListOpportunityCompetitorsAsync(OpportunityId)
+                       ?? Array.Empty<OpportunityCompetitorItemDto>();
+    }
+
+    private void OpenAddLine() { /* dialog → Api.AddOpportunityLineAsync */ }
+    private void OpenLinkCompetitor() { /* dialog → Api.LinkOpportunityCompetitorAsync */ }
 }
