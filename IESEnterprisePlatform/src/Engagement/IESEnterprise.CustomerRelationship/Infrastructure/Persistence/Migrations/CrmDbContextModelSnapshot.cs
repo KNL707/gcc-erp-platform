@@ -286,6 +286,9 @@ namespace IESEnterprise.CustomerRelationship.Infrastructure.Persistence.Migratio
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
+                    b.Property<Guid?>("OwnerUserId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("Phone")
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
@@ -308,6 +311,12 @@ namespace IESEnterprise.CustomerRelationship.Infrastructure.Persistence.Migratio
 
                     b.Property<int?>("ReadinessScore")
                         .HasColumnType("int");
+
+                    b.Property<Guid?>("SalesTerritoryId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("SlaEscalatedAt")
+                        .HasColumnType("datetimeoffset");
 
                     b.Property<string>("Source")
                         .IsRequired()

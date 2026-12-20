@@ -173,7 +173,7 @@ public sealed class Lead : AggregateRoot<LeadId>
         lead.RaiseDomainEvent(new LeadCreated(
             lead.Id.Value, tenantId.Value, businessUnitId,
             accountId?.Value, description, source.ToString(), DateTimeOffset.UtcNow,
-            firstName, lastName, email, company));
+            firstName, lastName, email, company, country,city));
 
         return lead;
     }
