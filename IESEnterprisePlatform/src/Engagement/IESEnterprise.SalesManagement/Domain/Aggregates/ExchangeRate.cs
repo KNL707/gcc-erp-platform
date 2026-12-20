@@ -4,7 +4,9 @@ using IESEnterprise.SalesManagement.Domain.Exceptions;
 
 namespace IESEnterprise.SalesManagement.Domain.Aggregates;
 
-/// <summary>SLS-21a — date-effective FX rate (from → to). Latest EffectiveDate ≤ as-of wins.</summary>
+/// <summary>
+/// SLS-21a — date-effective FX rate (from → to). Latest EffectiveDate ≤ as-of wins.
+/// </summary>
 public sealed class ExchangeRate : AggregateRoot<Guid>
 {
     public TenantId TenantId { get; private set; } = null!;

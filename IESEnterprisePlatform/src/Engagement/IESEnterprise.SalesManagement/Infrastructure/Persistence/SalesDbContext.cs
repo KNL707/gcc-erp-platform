@@ -40,6 +40,9 @@ public sealed class SalesDbContext : DbContext
     public DbSet<Customer> Customers => Set<Customer>();
     // SLS-18
     public DbSet<TerritoryAssignmentRule> TerritoryAssignmentRules => Set<TerritoryAssignmentRule>();
+    public DbSet<TenantFiscalSettings> TenantFiscalSettings => Set<TenantFiscalSettings>();
+    public DbSet<ExchangeRate> ExchangeRates => Set<ExchangeRate>();
+    public DbSet<StageProbabilitySetting> StageProbabilitySetting => Set<StageProbabilitySetting>();
 
     public SalesDbContext(
         DbContextOptions<SalesDbContext> options,
@@ -79,8 +82,10 @@ public sealed class SalesDbContext : DbContext
         modelBuilder.ApplyConfiguration(new CommissionRecordConfiguration());
         modelBuilder.ApplyConfiguration(new SalesOutboxMessageConfiguration());
         modelBuilder.ApplyConfiguration(new CustomerConfiguration());
+        modelBuilder.ApplyConfiguration(new StageProbabilitySettingConfiguration());
+        modelBuilder.ApplyConfiguration(new TenantFiscalSettingsConfiguration());
+        modelBuilder.ApplyConfiguration(new ExchangeRateConfiguration());
         modelBuilder.ApplyConfiguration(new TerritoryAssignmentRuleConfiguration());
-
         // No global query filters — removed to prevent IConvertible / Sanitize
         // crash in EF Core 10 when TenantId VO passes through ValueConverter.
         // Every repository method includes explicit TenantId + BusinessUnitId

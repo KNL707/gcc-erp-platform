@@ -11,7 +11,9 @@ using IESEnterprise.SalesManagement.Domain.Exceptions;
 using IESEnterprise.SalesManagement.Domain.Ports.Repositories;
 using IESEnterprise.SalesManagement.Domain.Services;
 using IESEnterprise.SalesManagement.Domain.ValueObjects;
+using IESEnterprise.SalesManagement.Infrastructure.Persistence;
 using MediatR;
+using Microsoft.EntityFrameworkCore;
 
 namespace IESEnterprise.SalesManagement.Application.Commands;
 
@@ -1486,5 +1488,172 @@ internal static class BundlePriceBookRecalculator
         }
 
         return updatedCount;
+    }
+}
+
+
+// ── Exchange rates ────────────────────────────────────────────────────────────
+
+[Permission("ExchangeRate:Manage")]
+public sealed record UpsertExchangeRateCommand(
+    Guid TenantId,
+    string FromCurrency,
+    string ToCurrency,
+    decimal Rate,
+    DateOnly EffectiveDate) : ICommand<Guid>;
+
+internal sealed class UpsertExchangeRateHandler(SalesDbContext db)
+    : IRequestHandler<UpsertExchangeRateCommand, Guid>
+{
+    public async Task<Guid> Handle(UpsertExchangeRateCommand command, CancellationToken ct)
+    {
+        var rate = ExchangeRate.Create(
+            new TenantId(command.TenantId),
+            command.FromCurrency,
+            command.ToCurrency,
+            command.Rate,
+            command.EffectiveDate);
+        await db.ExchangeRates.AddAsync(rate, ct);
+        await db.SaveChangesAsync(ct);
+        return rate.Id;
+    }
+}
+
+[Permission("ExchangeRate:Read")]
+public sealed record GetExchangeRateOnDateQuery(
+    Guid TenantId,
+    string FromCurrency,
+    string ToCurrency,
+    DateOnly AsOf) : IRequest<decimal?>;
+
+internal sealed class GetExchangeRateOnDateHandler(SalesDbContext db)
+    : IRequestHandler<GetExchangeRateOnDateQuery, decimal?>
+{
+    public async Task<decimal?> Handle(GetExchangeRateOnDateQuery query, CancellationToken ct)
+    {
+        var from = query.FromCurrency.Trim().ToUpperInvariant();
+        var to = query.ToCurrency.Trim().ToUpperInvariant();
+        if (from == to) return 1m;
+
+        var tenantId = new TenantId(query.TenantId);
+        var row = await db.ExchangeRates
+            .Where(r => EF.Property<TenantId>(r, "TenantId") == tenantId
+                     && r.FromCurrency == from
+                     && r.ToCurrency == to
+                     && r.EffectiveDate <= query.AsOf)
+            .OrderByDescending(r => r.EffectiveDate)
+            .FirstOrDefaultAsync(ct);
+        return row?.Rate;
+    }
+}
+
+// ── Stage probability ─────────────────────────────────────────────────────────
+
+[Permission("StageProbability:Manage")]
+public sealed record SetStageProbabilityCommand(
+    Guid TenantId,
+    string StageName,
+    decimal Probability,
+    Guid? BusinessUnitId = null) : ICommand<Guid>;
+
+internal sealed class SetStageProbabilityHandler(SalesDbContext db)
+    : IRequestHandler<SetStageProbabilityCommand, Guid>
+{
+    public async Task<Guid> Handle(SetStageProbabilityCommand command, CancellationToken ct)
+    {
+        var tenantId = new TenantId(command.TenantId);
+        var existing = await db.StageProbabilitySetting.FirstOrDefaultAsync(
+            s => EF.Property<TenantId>(s, "TenantId") == tenantId
+              && s.StageName == command.StageName.Trim()
+              && s.BusinessUnitId == command.BusinessUnitId, ct);
+
+        if (existing is not null)
+        {
+            existing.SetProbability(command.Probability);
+            await db.SaveChangesAsync(ct);
+            return existing.Id;
+        }
+
+        var created = StageProbabilitySetting.Create(
+            tenantId, command.StageName, command.Probability, command.BusinessUnitId);
+        await db.StageProbabilitySetting.AddAsync(created, ct);
+        await db.SaveChangesAsync(ct);
+        return created.Id;
+    }
+}
+
+[Permission("StageProbability:Read")]
+public sealed record ListStageProbabilitiesQuery(Guid TenantId, Guid? BusinessUnitId = null)
+    : IRequest<IReadOnlyList<StageProbabilityDto>>;
+
+public sealed record StageProbabilityDto(string StageName, decimal Probability, Guid? BusinessUnitId);
+
+internal sealed class ListStageProbabilitiesHandler(SalesDbContext db)
+    : IRequestHandler<ListStageProbabilitiesQuery, IReadOnlyList<StageProbabilityDto>>
+{
+    public async Task<IReadOnlyList<StageProbabilityDto>> Handle(
+        ListStageProbabilitiesQuery query, CancellationToken ct)
+    {
+        var tenantId = new TenantId(query.TenantId);
+        var q = db.StageProbabilitySetting.Where(s =>
+            EF.Property<TenantId>(s, "TenantId") == tenantId);
+        if (query.BusinessUnitId is { } bu)
+            q = q.Where(s => s.BusinessUnitId == null || s.BusinessUnitId == bu);
+
+        return await q.OrderBy(s => s.StageName)
+            .Select(s => new StageProbabilityDto(s.StageName, s.Probability, s.BusinessUnitId))
+            .ToListAsync(ct);
+    }
+}
+
+// ── Fiscal settings / period ──────────────────────────────────────────────────
+
+[Permission("FiscalSettings:Manage")]
+public sealed record UpsertTenantFiscalSettingsCommand(
+    Guid TenantId,
+    int FiscalYearStartMonth,
+    string ReportingCurrency) : ICommand<Guid>;
+
+internal sealed class UpsertTenantFiscalSettingsHandler(SalesDbContext db)
+    : IRequestHandler<UpsertTenantFiscalSettingsCommand, Guid>
+{
+    public async Task<Guid> Handle(UpsertTenantFiscalSettingsCommand command, CancellationToken ct)
+    {
+        var tenantId = new TenantId(command.TenantId);
+        var existing = await db.TenantFiscalSettings.FirstOrDefaultAsync(
+            s => EF.Property<TenantId>(s, "TenantId") == tenantId, ct);
+        if (existing is not null)
+        {
+            existing.Update(command.FiscalYearStartMonth, command.ReportingCurrency);
+            await db.SaveChangesAsync(ct);
+            return existing.Id;
+        }
+
+        var created = TenantFiscalSettings.Create(
+            tenantId, command.FiscalYearStartMonth, command.ReportingCurrency);
+        await db.TenantFiscalSettings.AddAsync(created, ct);
+        await db.SaveChangesAsync(ct);
+        return created.Id;
+    }
+}
+
+[Permission("FiscalSettings:Read")]
+public sealed record GetCurrentFiscalQuarterQuery(Guid TenantId, DateOnly? AsOf = null)
+    : IRequest<FiscalQuarterDto>;
+
+public sealed record FiscalQuarterDto(DateOnly Start, DateOnly End, string Label, int FiscalYearStartMonth);
+
+internal sealed class GetCurrentFiscalQuarterHandler(SalesDbContext db)
+    : IRequestHandler<GetCurrentFiscalQuarterQuery, FiscalQuarterDto>
+{
+    public async Task<FiscalQuarterDto> Handle(GetCurrentFiscalQuarterQuery query, CancellationToken ct)
+    {
+        var tenantId = new TenantId(query.TenantId);
+        var settings = await db.TenantFiscalSettings.FirstOrDefaultAsync(
+            s => EF.Property<TenantId>(s, "TenantId") == tenantId, ct);
+        var startMonth = settings?.FiscalYearStartMonth ?? 1;
+        var asOf = query.AsOf ?? DateOnly.FromDateTime(DateTime.UtcNow);
+        var bounds = FiscalPeriodCalculator.QuarterContaining(asOf, startMonth);
+        return new FiscalQuarterDto(bounds.Start, bounds.End, bounds.Label, startMonth);
     }
 }

@@ -4,10 +4,14 @@ using IESEnterprise.SalesManagement.Domain.Exceptions;
 
 namespace IESEnterprise.SalesManagement.Domain.Aggregates;
 
-/// <summary>SLS-21a — tenant fiscal settings (FY start month + reporting currency).</summary>
+/// <summary>
+/// SLS-21a decision: tenant fiscal settings (not full AccountingCalendar).
+/// Fiscal year starts on FiscalYearStartMonth / day 1.
+/// </summary>
 public sealed class TenantFiscalSettings : AggregateRoot<Guid>
 {
     public TenantId TenantId { get; private set; } = null!;
+    /// <summary>1–12. Default 1 (calendar year).</summary>
     public int FiscalYearStartMonth { get; private set; }
     public string ReportingCurrency { get; private set; } = null!;
     public DateTimeOffset UpdatedAt { get; private set; }
@@ -45,6 +49,7 @@ public sealed class TenantFiscalSettings : AggregateRoot<Guid>
     }
 }
 
+/// <summary>Pure period math for fiscal quarters / months.</summary>
 public static class FiscalPeriodCalculator
 {
     public sealed record PeriodBounds(DateOnly Start, DateOnly End, string Label);
@@ -53,6 +58,8 @@ public static class FiscalPeriodCalculator
     {
         var fyStartYear = date.Month >= fiscalYearStartMonth ? date.Year : date.Year - 1;
         var fyStart = new DateOnly(fyStartYear, fiscalYearStartMonth, 1);
+
+        // Quarter index 0..3 within fiscal year
         var monthsFromStart = (date.Year - fyStart.Year) * 12 + (date.Month - fyStart.Month);
         var q = monthsFromStart / 3;
         var qStart = fyStart.AddMonths(q * 3);
