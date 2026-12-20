@@ -127,7 +127,10 @@ internal static class SalesOrderFromAcceptedQuoteCreator
     }
 }
 
-/// <summary>Confirms a Draft SalesOrder and raises SalesOrderConfirmed (commission consumer later).</summary>
+/// <summary>
+/// Confirms a Draft SalesOrder and raises SalesOrderConfirmed (commission consumer later).
+/// SLS-16b / Rule 5.60 — when CustomerId is set, commercial blocks are enforced.
+/// </summary>
 [Permission("SalesOrder:Confirm")]
 public sealed record ConfirmSalesOrderCommand(
     Guid TenantId,
@@ -137,7 +140,8 @@ public sealed record ConfirmSalesOrderCommand(
     string? ActorDisplayName = null) : ICommand, IBusinessUnitScoped;
 
 internal sealed class ConfirmSalesOrderCommandHandler(
-    ISalesOrderRepository salesOrderRepository) : ICommandHandler<ConfirmSalesOrderCommand>
+    ISalesOrderRepository salesOrderRepository,
+    ICustomerRepository customerRepository) : ICommandHandler<ConfirmSalesOrderCommand>
 {
     public async Task<Unit> Handle(ConfirmSalesOrderCommand command, CancellationToken ct)
     {
@@ -147,6 +151,14 @@ internal sealed class ConfirmSalesOrderCommandHandler(
 
         if (order.BusinessUnitId != command.BusinessUnitId)
             throw new SalesDomainException("SalesOrder does not belong to the requested business unit.");
+
+        // Rule 5.60 — enforce commercial blocks when Customer is linked
+        if (order.CustomerId is { } customerId && customerId != Guid.Empty)
+        {
+            var customer = await customerRepository.FindByIdAsync(new CustomerId(customerId), tenantId, ct)
+                ?? throw new SalesDomainException($"Customer '{customerId}' linked to order was not found.");
+            customer.EnsureNotBlockedForConfirm();
+        }
 
         order.Confirm();
         await salesOrderRepository.UpdateAsync(order, ct);
