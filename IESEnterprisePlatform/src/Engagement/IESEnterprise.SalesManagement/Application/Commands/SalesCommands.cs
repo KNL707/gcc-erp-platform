@@ -6,6 +6,7 @@ using IESEnterprise.Platform.Multitenancy;
 using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using IESEnterprise.SalesManagement.Application.Queries;
+using IESEnterprise.SalesManagement.Application.Services;
 using IESEnterprise.SalesManagement.Domain.Aggregates;
 using IESEnterprise.SalesManagement.Domain.Exceptions;
 using IESEnterprise.SalesManagement.Domain.Ports.Repositories;
@@ -1655,5 +1656,88 @@ internal sealed class GetCurrentFiscalQuarterHandler(SalesDbContext db)
         var asOf = query.AsOf ?? DateOnly.FromDateTime(DateTime.UtcNow);
         var bounds = FiscalPeriodCalculator.QuarterContaining(asOf, startMonth);
         return new FiscalQuarterDto(bounds.Start, bounds.End, bounds.Label, startMonth);
+    }
+}
+
+
+[Permission("Pipeline:Reconcile")]
+public sealed record RunPipelineReconcileCommand(
+    Guid TenantId,
+    Guid? BusinessUnitId,
+    IReadOnlyList<CrmOpportunitySnapshot> Opportunities) : ICommand<PipelineReconcileResult>;
+
+internal sealed class RunPipelineReconcileHandler(PipelineReconcileService reconcile)
+    : IRequestHandler<RunPipelineReconcileCommand, PipelineReconcileResult>
+{
+    public Task<PipelineReconcileResult> Handle(RunPipelineReconcileCommand command, CancellationToken ct) =>
+        reconcile.ReconcileAsync(command.TenantId, command.BusinessUnitId, command.Opportunities, ct);
+}
+
+[Permission("Forecast:Read")]
+public sealed record GetForecastRollupQuery(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    DateOnly? PeriodStart = null,
+    DateOnly? PeriodEnd = null,
+    bool PersistSnapshot = false) : IRequest<ForecastRollupDto>, IBusinessUnitScoped
+{
+    Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
+}
+
+internal sealed class GetForecastRollupHandler(
+    ForecastRollupService rollup,
+    SalesDbContext db) : IRequestHandler<GetForecastRollupQuery, ForecastRollupDto>
+{
+    public async Task<ForecastRollupDto> Handle(GetForecastRollupQuery query, CancellationToken ct)
+    {
+        DateOnly start, end;
+        if (query.PeriodStart is { } s && query.PeriodEnd is { } e)
+        {
+            start = s;
+            end = e;
+        }
+        else
+        {
+            var tid = new Platform.SharedKernel.Domain.ValueObjects.TenantId(query.TenantId);
+            var fiscal = await db.Set<TenantFiscalSettings>()
+                .FirstOrDefaultAsync(x =>
+                    EF.Property<Platform.SharedKernel.Domain.ValueObjects.TenantId>(x, "TenantId") == tid, ct);
+            var month = fiscal?.FiscalYearStartMonth ?? 1;
+            var bounds = FiscalPeriodCalculator.CurrentQuarter(
+                DateOnly.FromDateTime(DateTime.UtcNow), month);
+            start = bounds.Start;
+            end = bounds.End;
+        }
+
+        return await rollup.BuildAsync(
+            query.TenantId, query.BusinessUnitId, start, end,
+            persist: query.PersistSnapshot, ct: ct);
+    }
+}
+
+[Permission("Forecast:Manage")]
+public sealed record AddForecastAdjustmentCommand(
+    Guid TenantId,
+    Guid ForecastId,
+    string Bucket,
+    decimal DeltaAmount,
+    string? Reason = null,
+    Guid? AdjustedByUserId = null) : ICommand<Guid>;
+
+internal sealed class AddForecastAdjustmentHandler(SalesDbContext db)
+    : IRequestHandler<AddForecastAdjustmentCommand, Guid>
+{
+    public async Task<Guid> Handle(AddForecastAdjustmentCommand command, CancellationToken ct)
+    {
+        var adj = ForecastAdjustment.Create(
+            new Platform.SharedKernel.Domain.ValueObjects.TenantId(command.TenantId),
+            command.ForecastId,
+            command.Bucket,
+            command.DeltaAmount,
+            command.Reason,
+            command.AdjustedByUserId);
+        await db.Set<ForecastAdjustment>().AddAsync(adj, ct);
+        await db.SaveChangesAsync(ct);
+        return adj.Id;
     }
 }

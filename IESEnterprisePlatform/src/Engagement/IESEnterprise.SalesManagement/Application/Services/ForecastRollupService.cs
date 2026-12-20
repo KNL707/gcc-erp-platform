@@ -32,6 +32,10 @@ public sealed record ForecastStageLineDto(
     decimal WeightedTotal,
     decimal ProbabilityPercentUsed);
 
+/// <summary>
+/// SLS-21c — explainable rollup from SalesPipelineEntries + StageProbabilitySettings
+/// + ForecastAdjustments. Optional FX via reporting currency (1.0 if rate missing).
+/// </summary>
 public sealed class ForecastRollupService(SalesDbContext db)
 {
     public async Task<ForecastRollupDto> BuildAsync(
@@ -53,6 +57,7 @@ public sealed class ForecastRollupService(SalesDbContext db)
             .Where(s => EF.Property<TenantId>(s, "TenantId") == tid
                      && (s.BusinessUnitId == null || s.BusinessUnitId == businessUnitId))
             .ToListAsync(ct);
+        // BU-specific overrides tenant-wide
         var probMap = probs
             .GroupBy(p => p.StageName, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(
@@ -83,10 +88,15 @@ public sealed class ForecastRollupService(SalesDbContext db)
             stageLines.Add(new ForecastStageLineDto(stage, open.Count, est, weighted, probPct));
 
             pipeline += weighted;
-            if (probPct >= 40m) bestCase += weighted;
-            if (probPct >= 70m) committed += weighted;
+            if (probPct >= 40m)
+                bestCase += weighted;
+            if (probPct >= 70m)
+                committed += weighted;
             closedWon += won.Sum(e => e.EstimatedValue);
         }
+
+        // Optional FX: if rates exist for entry currency — entries currently have no currency; use 1.0
+        // Future: multiply by ExchangeRate when CurrencyCode is on pipeline entry.
 
         Guid? forecastId = null;
         decimal adjPipe = 0, adjBest = 0, adjComm = 0, adjWon = 0;
@@ -102,6 +112,7 @@ public sealed class ForecastRollupService(SalesDbContext db)
         }
         else
         {
+            // Load latest forecast in period for adjustments
             var latest = await db.Set<SalesForecast>()
                 .Where(f => EF.Property<TenantId>(f, "TenantId") == tid
                          && f.BusinessUnitId == businessUnitId
@@ -124,14 +135,19 @@ public sealed class ForecastRollupService(SalesDbContext db)
         }
 
         var explanation =
-            "Projection from SalesPipelineEntries; stage % from StageProbabilitySettings " +
-            "(fallback defaults). BestCase = stages ≥40%; Committed ≥70%. " +
+            $"Projection from SalesPipelineEntries; stage % from StageProbabilitySettings " +
+            $"(fallback defaults). BestCase = stages ≥40%; Committed ≥70%. " +
             $"Adjustments applied to forecast {(forecastId?.ToString() ?? "none")}.";
 
         return new ForecastRollupDto(
-            forecastId, periodStart, periodEnd, ccy,
-            Math.Round(pipeline, 4), Math.Round(bestCase, 4),
-            Math.Round(committed, 4), Math.Round(closedWon, 4),
+            forecastId,
+            periodStart,
+            periodEnd,
+            ccy,
+            Math.Round(pipeline, 4),
+            Math.Round(bestCase, 4),
+            Math.Round(committed, 4),
+            Math.Round(closedWon, 4),
             adjPipe, adjBest, adjComm, adjWon,
             Math.Round(pipeline + adjPipe, 4),
             Math.Round(bestCase + adjBest, 4),

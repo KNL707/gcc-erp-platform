@@ -1,11 +1,16 @@
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using IESEnterprise.SalesManagement.Domain.Aggregates;
+using IESEnterprise.SalesManagement.Domain.ValueObjects;
 using IESEnterprise.SalesManagement.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace IESEnterprise.SalesManagement.Application.Services;
 
+/// <summary>
+/// CRM opportunity row used by reconcile (avoid Sales → CRM project reference).
+/// Host/worker fills this from crm.Opportunities or an integration feed.
+/// </summary>
 public sealed record CrmOpportunitySnapshot(
     Guid OpportunityId,
     Guid TenantId,
@@ -27,7 +32,10 @@ public sealed record PipelineReconcileResult(
     int Unchanged,
     DateTimeOffset RanAt);
 
-/// <summary>SLS-21c — idempotent reconcile of SalesPipelineEntry vs CRM snapshots.</summary>
+/// <summary>
+/// SLS-21c — idempotent reconcile of SalesPipelineEntry vs CRM opportunity snapshots.
+/// Safe to re-run: keyed by TenantId + OpportunityId.
+/// </summary>
 public sealed class PipelineReconcileService(
     SalesDbContext db,
     ILogger<PipelineReconcileService> logger)
@@ -55,7 +63,7 @@ public sealed class PipelineReconcileService(
                 if (row.IsWon || row.IsLost)
                 {
                     unchanged++;
-                    continue;
+                    continue; // no open projection for already-closed never-projected deals
                 }
 
                 entry = SalesPipelineEntry.CreateFromLeadQualified(
@@ -101,9 +109,15 @@ public sealed class PipelineReconcileService(
                     entry.UpdateStage(stage, prob, value);
                     updated++;
                 }
-                else unchanged++;
+                else
+                {
+                    unchanged++;
+                }
             }
-            else unchanged++;
+            else
+            {
+                unchanged++;
+            }
         }
 
         await db.SaveChangesAsync(ct);
@@ -115,6 +129,7 @@ public sealed class PipelineReconcileService(
             crmRows.Count, inserted, updated, closed, unchanged, DateTimeOffset.UtcNow);
     }
 
+    /// <summary>Fallback when StageProbabilitySettings has no row (21a overrides preferred in rollup).</summary>
     public static decimal DefaultProbabilityForStage(string stage) => stage switch
     {
         "Prospecting" => 5m,

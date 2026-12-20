@@ -96,7 +96,8 @@ public static class SalesManagementExtensions
         services.AddScoped<ICustomerRepository, SqlServerCustomerRepository>();
         services.AddScoped<CustomerNumberAllocator>();
         services.AddScoped<CustomerFromCrmResolver>();
-
+        services.AddScoped<PipelineReconcileService>();
+        services.AddScoped<ForecastRollupService>();
         return services;
     }
 
