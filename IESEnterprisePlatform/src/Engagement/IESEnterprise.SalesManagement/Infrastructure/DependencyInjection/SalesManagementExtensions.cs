@@ -98,6 +98,7 @@ public static class SalesManagementExtensions
         services.AddScoped<CustomerFromCrmResolver>();
         services.AddScoped<PipelineReconcileService>();
         services.AddScoped<ForecastRollupService>();
+        services.AddScoped<ContractCallOffService>();
         return services;
     }
 
@@ -117,8 +118,7 @@ public static class SalesManagementExtensions
         configurator.AddConsumer<SalesOrderCancelledConsumer>();
         configurator.AddConsumer<AccountMergedSalesConsumer>(); // 17a
         configurator.AddConsumer<CustomerMergedSalesConsumer>(); // 17b
-
-
+        
         return configurator;
     }
 }

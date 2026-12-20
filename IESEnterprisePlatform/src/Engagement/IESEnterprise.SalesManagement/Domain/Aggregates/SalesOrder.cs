@@ -39,6 +39,8 @@ public sealed partial class SalesOrder : AggregateRoot<SalesOrderId>
     public decimal Subtotal => _lines.Sum(l => l.LineTotal);
     public decimal TotalTax => _lines.Sum(l => l.TaxAmount ?? 0m);
     public decimal GrandTotal => Subtotal + TotalTax;
+    /// <summary>Optional link to an Active SalesContract for call-off (SLS-23).</summary>
+    public Guid? SalesContractId { get; private set; }
 
     private SalesOrder() : base(SalesOrderId.New()) { }
 
@@ -176,6 +178,16 @@ public sealed partial class SalesOrder : AggregateRoot<SalesOrderId>
                 $"Only a Confirmed SalesOrder can be Fulfilled. Current status: {Status}.");
 
         Status = SalesOrderStatus.Fulfilled;
+    }
+
+
+    public void AssignSalesContract(Guid salesContractId)
+    {
+        if (salesContractId == Guid.Empty)
+            throw new ArgumentException("SalesContractId is required.", nameof(salesContractId));
+        if (Status != SalesOrderStatus.Draft)
+            throw new SalesDomainException("SalesContract can only be assigned on Draft orders.");
+        SalesContractId = salesContractId;
     }
 }
 

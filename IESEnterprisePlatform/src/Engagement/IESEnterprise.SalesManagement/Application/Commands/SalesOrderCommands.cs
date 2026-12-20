@@ -159,9 +159,10 @@ internal sealed class ConfirmSalesOrderCommandHandler(
                 ?? throw new SalesDomainException($"Customer '{customerId}' linked to order was not found.");
             customer.EnsureNotBlockedForConfirm();
         }
-
         order.Confirm();
         await salesOrderRepository.UpdateAsync(order, ct);
+
+
         return Unit.Value;
     }
 }

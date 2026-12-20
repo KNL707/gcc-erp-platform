@@ -1,4 +1,5 @@
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
+using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
 using IESEnterprise.SalesManagement.Domain.Aggregates;
 using IESEnterprise.SalesManagement.Infrastructure.Persistence;
 using MediatR;

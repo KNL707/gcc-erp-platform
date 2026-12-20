@@ -44,7 +44,7 @@ public sealed class SalesDbContext : DbContext
     public DbSet<ExchangeRate> ExchangeRates => Set<ExchangeRate>();
     public DbSet<StageProbabilitySetting> StageProbabilitySetting => Set<StageProbabilitySetting>();
     public DbSet<SalesContract> SalesContracts => Set<SalesContract>();
-
+    public DbSet<ContractCallOffEntry> ContractCallOffEntries => Set<ContractCallOffEntry>();
 
     public SalesDbContext(
         DbContextOptions<SalesDbContext> options,
