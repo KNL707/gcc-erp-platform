@@ -1,4 +1,4 @@
-﻿namespace IESEnterprise.EnterpriseStructure.Domain.ValueObjects;
+namespace IESEnterprise.EnterpriseStructure.Domain.ValueObjects;
 
 // ── GCC Jurisdiction ──────────────────────────────────────────────────────────
 
@@ -89,7 +89,8 @@ public enum DocumentType
     Quotation = 1,
     SalesOrder = 2,
     Invoice = 3,
-    Customer = 4
+    Customer = 4,
+    SalesContract = 5 // SLS-22
 }
 
 /// <summary>
