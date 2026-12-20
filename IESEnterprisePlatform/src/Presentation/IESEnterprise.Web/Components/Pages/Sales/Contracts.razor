@@ -1,0 +1,61 @@
+@page "/sales/contracts"
+@attribute [Authorize]
+@inherits IESEnterprise.Web.Components.TenantAwareComponentBase
+@inject IESEnterprise.Web.Services.ApiClient Api
+@inject NavigationManager Nav
+
+<PageTitle>Contracts — Sales</PageTitle>
+
+<RadzenStack Gap="1rem">
+    <RadzenText TextStyle="TextStyle.H5">Sales contracts</RadzenText>
+
+    @if (_loading)
+    {
+        <RadzenProgressBar Mode="ProgressBarMode.Indeterminate" />
+    }
+    else if (_error is not null)
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Danger">@_error</RadzenAlert>
+    }
+    else
+    {
+        <RadzenDataGrid Data="@_rows" TItem="SalesContractListItem" AllowSorting="true"
+                        RowSelect="@(async (SalesContractListItem r) => Nav.NavigateTo($"/sales/contracts/{r.ContractId}"))">
+            <Columns>
+                <RadzenDataGridColumn Property="@nameof(SalesContractListItem.ContractNumber)" Title="Number" />
+                <RadzenDataGridColumn Property="@nameof(SalesContractListItem.Status)" Title="Status" Width="100px" />
+                <RadzenDataGridColumn Property="@nameof(SalesContractListItem.TotalValue)" Title="Value" Width="120px" />
+                <RadzenDataGridColumn Property="@nameof(SalesContractListItem.CurrencyCode)" Title="CCY" Width="60px" />
+                <RadzenDataGridColumn Property="@nameof(SalesContractListItem.ExpiryDate)" Title="Expiry" Width="110px" />
+            </Columns>
+        </RadzenDataGrid>
+    }
+</RadzenStack>
+
+@code {
+    private bool _loading = true;
+    private string? _error;
+    private List<SalesContractListItem> _rows = [];
+
+    protected override async Task OnTenantLoadAsync()
+    {
+        try
+        {
+            _loading = true;
+            // TODO: Api.ListSalesContractsAsync when endpoint wired
+            _rows = [];
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private sealed record SalesContractListItem(
+        Guid ContractId, string ContractNumber, string Status,
+        decimal TotalValue, string CurrencyCode, DateOnly? ExpiryDate);
+}

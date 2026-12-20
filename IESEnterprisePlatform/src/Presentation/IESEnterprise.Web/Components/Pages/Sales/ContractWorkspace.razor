@@ -1,0 +1,51 @@
+@page "/sales/contracts/{ContractId:guid}"
+@attribute [Authorize]
+@inherits IESEnterprise.Web.Components.TenantAwareComponentBase
+@inject IESEnterprise.Web.Services.ApiClient Api
+
+<PageTitle>Contract — Sales</PageTitle>
+
+@if (_loading)
+{
+    <RadzenProgressBar Mode="ProgressBarMode.Indeterminate" />
+}
+else if (_notFound)
+{
+    <RadzenAlert AlertStyle="AlertStyle.Danger">Contract not found.</RadzenAlert>
+}
+else
+{
+    <RadzenStack Gap="1rem">
+        <RadzenText TextStyle="TextStyle.H5">@_number</RadzenText>
+        <div>Status: <strong>@_status</strong></div>
+        <RadzenCard>
+            <RadzenText TextStyle="TextStyle.H6">Call-off balance</RadzenText>
+            <div>Consumed (net): @_consumed.ToString("N2")</div>
+            <div>Remaining: <strong>@_remaining.ToString("N2")</strong></div>
+        </RadzenCard>
+        <RadzenText TextStyle="TextStyle.Caption">Wire GetSalesContract + GetContractBalance API clients locally.</RadzenText>
+    </RadzenStack>
+}
+
+@code {
+    [Parameter] public Guid ContractId { get; set; }
+    private bool _loading = true;
+    private bool _notFound;
+    private string _number = "";
+    private string _status = "";
+    private decimal _consumed;
+    private decimal _remaining;
+
+    protected override async Task OnTenantLoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            // Placeholder until ApiClient.Contracts is wired
+            _notFound = false;
+            _number = ContractId.ToString("N")[..8];
+            _status = "—";
+        }
+        finally { _loading = false; }
+    }
+}
