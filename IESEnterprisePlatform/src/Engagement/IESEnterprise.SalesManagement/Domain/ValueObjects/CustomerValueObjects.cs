@@ -22,7 +22,8 @@ public enum CustomerStatus
 {
     Active = 0,
     Inactive = 1,
-    Blocked = 2
+    Blocked = 2,
+    Merged = 3
 }
 
 /// <summary>Address role. Persist with explicit ValueConverter.</summary>

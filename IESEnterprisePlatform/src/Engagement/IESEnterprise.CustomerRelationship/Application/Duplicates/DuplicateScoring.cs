@@ -216,4 +216,5 @@ public static class DuplicateNormalizer
             if (char.IsDigit(ch)) sb.Append((char)('0' + (int)char.GetNumericValue(ch))); // maps Arabic-Indic digits too
         return sb.ToString();
     }
+
 }

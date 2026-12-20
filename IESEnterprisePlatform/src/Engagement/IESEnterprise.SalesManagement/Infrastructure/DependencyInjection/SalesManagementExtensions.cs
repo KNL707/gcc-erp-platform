@@ -114,6 +114,10 @@ public static class SalesManagementExtensions
         // SLS-07 — commission on order confirm / clawback on cancel
         configurator.AddConsumer<SalesOrderConfirmedConsumer>();
         configurator.AddConsumer<SalesOrderCancelledConsumer>();
+        configurator.AddConsumer<AccountMergedSalesConsumer>(); // 17a
+        configurator.AddConsumer<CustomerMergedSalesConsumer>(); // 17b
+
+
         return configurator;
     }
 }

@@ -141,6 +141,9 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
                         .HasMaxLength(300)
                         .HasColumnType("nvarchar(300)");
 
+                    b.Property<Guid?>("MergedIntoCustomerId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<bool>("OrderBlock")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("bit")

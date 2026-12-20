@@ -1,5 +1,6 @@
 using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
+using IESEnterprise.SalesManagement.Domain.DomainEvents;
 using IESEnterprise.SalesManagement.Domain.Exceptions;
 using IESEnterprise.SalesManagement.Domain.ValueObjects;
 
@@ -126,7 +127,7 @@ public sealed class Customer : AggregateRoot<CustomerId>
 
     public IReadOnlyList<CustomerContact> Contacts => _contacts.AsReadOnly();
     public IReadOnlyList<CustomerAddress> Addresses => _addresses.AsReadOnly();
-
+    public Guid? MergedIntoCustomerId { get; private set; }
     private Customer() : base(CustomerId.New()) { }
 
     private Customer(
@@ -215,6 +216,27 @@ public sealed class Customer : AggregateRoot<CustomerId>
             ? null
             : defaultCurrencyCode.Trim().ToUpperInvariant();
         Touch();
+    }
+
+    public void MarkMergedInto(Guid survivorCustomerId, string survivorLegalName)
+    {
+        if (survivorCustomerId == Guid.Empty)
+            throw new ArgumentException("Survivor is required.", nameof(survivorCustomerId));
+        if (survivorCustomerId == Id.Value)
+            throw new SalesDomainException("Cannot merge a customer into itself.");
+        if (MergedIntoCustomerId is not null)
+            throw new SalesDomainException($"Customer '{Id.Value}' has already been merged.");
+
+        MergedIntoCustomerId = survivorCustomerId;
+        Status = CustomerStatus.Merged;
+        UpdatedAt = DateTimeOffset.UtcNow;
+
+        RaiseDomainEvent(new CustomerMerged(
+            Id.Value,
+            TenantId.Value,
+            survivorCustomerId,
+            survivorLegalName,
+            DateTimeOffset.UtcNow));
     }
 
     public void Activate()

@@ -120,9 +120,36 @@ public static class CrmEndpoints
             return Results.Text(csv, "text/csv");
         }).WithName("DownloadAccountImportTemplate");
 
+        group.MapGet("/duplicates/accounts/ranked", async (
+            [FromQuery] Guid tenantId,
+            [FromQuery] Guid businessUnitId,
+            [FromQuery] int? minScore,
+            IMediator mediator,
+            CancellationToken ct) =>
+                {
+                    var result = await mediator.Send(
+                        new FindRankedDuplicateAccountsQuery(tenantId, businessUnitId, minScore ?? 40), ct);
+                    return Results.Ok(result);
+                }
+        );
+
+
         // =====================================================================
         // CONTACTS
         // =====================================================================
+
+
+        group.MapGet("/duplicates/contacts/ranked", async (
+            [FromQuery] Guid tenantId,
+            [FromQuery] Guid businessUnitId,
+            [FromQuery] int? minScore,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            var result = await mediator.Send(
+                new FindRankedDuplicateContactsQuery(tenantId, businessUnitId, minScore ?? 40), ct);
+            return Results.Ok(result);
+        });
 
         group.MapGet("/contacts", async (
             [FromQuery] Guid tenantId, [FromQuery] Guid businessUnitId,
