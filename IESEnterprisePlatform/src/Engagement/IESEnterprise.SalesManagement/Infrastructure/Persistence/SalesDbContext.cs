@@ -38,7 +38,8 @@ public sealed class SalesDbContext : DbContext
     public DbSet<SalesOutboxMessage> SalesOutboxMessages => Set<SalesOutboxMessage>();
     // SLS-15B-1
     public DbSet<Customer> Customers => Set<Customer>();
-
+    // SLS-18
+    public DbSet<TerritoryAssignmentRule> TerritoryAssignmentRules => Set<TerritoryAssignmentRule>();
 
     public SalesDbContext(
         DbContextOptions<SalesDbContext> options,
@@ -78,6 +79,7 @@ public sealed class SalesDbContext : DbContext
         modelBuilder.ApplyConfiguration(new CommissionRecordConfiguration());
         modelBuilder.ApplyConfiguration(new SalesOutboxMessageConfiguration());
         modelBuilder.ApplyConfiguration(new CustomerConfiguration());
+        modelBuilder.ApplyConfiguration(new TerritoryAssignmentRuleConfiguration());
 
         // No global query filters — removed to prevent IConvertible / Sanitize
         // crash in EF Core 10 when TenantId VO passes through ValueConverter.
