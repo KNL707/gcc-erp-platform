@@ -30,6 +30,9 @@ public sealed class CrmDbContext : DbContext
     // SLS-16a hierarchy / buying center
     public DbSet<AccountTeamMember> AccountTeamMembers => Set<AccountTeamMember>();
     public DbSet<BuyingCenterRelationship> BuyingCenterRelationships => Set<BuyingCenterRelationship>();
+    public DbSet<OpportunityLine> OpportunityLines => Set<OpportunityLine>();
+    public DbSet<OpportunityRevenueSplit> OpportunityRevenueSplits => Set<OpportunityRevenueSplit>();
+    public DbSet<OpportunityRevenueScheduleEntry> OpportunityRevenueSchedule => Set<OpportunityRevenueScheduleEntry>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -46,5 +49,9 @@ public sealed class CrmDbContext : DbContext
         modelBuilder.ApplyConfiguration(new AccountHierarchyConfiguration());
         modelBuilder.ApplyConfiguration(new AccountTeamMemberConfiguration());
         modelBuilder.ApplyConfiguration(new BuyingCenterRelationshipConfiguration());
+
+        modelBuilder.ApplyConfiguration(new OpportunityLineConfiguration());
+        modelBuilder.ApplyConfiguration(new OpportunityRevenueSplitConfiguration());
+        modelBuilder.ApplyConfiguration(new OpportunityRevenueScheduleEntryConfiguration());
     }
 }
