@@ -1,13 +1,22 @@
 @page "/sales/contracts"
 @attribute [Authorize]
 @inherits IESEnterprise.Web.Components.TenantAwareComponentBase
+@using IESEnterprise.SalesManagement.Application.Queries
+@using IESEnterprise.Web.Services
 @inject IESEnterprise.Web.Services.ApiClient Api
+@inject NotificationService Notifications
 @inject NavigationManager Nav
 
 <PageTitle>Contracts — Sales</PageTitle>
 
 <RadzenStack Gap="1rem">
-    <RadzenText TextStyle="TextStyle.H5">Sales contracts</RadzenText>
+    <RadzenStack Orientation="Orientation.Horizontal"
+                 AlignItems="AlignItems.Center"
+                 JustifyContent="JustifyContent.SpaceBetween">
+        <RadzenText TextStyle="TextStyle.H5">Sales contracts</RadzenText>
+        <RadzenButton Text="New Contract" Icon="add" ButtonStyle="ButtonStyle.Primary"
+                      Click="@OpenCreatePanel" />
+    </RadzenStack>
 
     @if (_loading)
     {
@@ -17,33 +26,140 @@
     {
         <RadzenAlert AlertStyle="AlertStyle.Danger">@_error</RadzenAlert>
     }
-    else
+    else if (_rows.Count == 0 && !_showCreate)
     {
-        <RadzenDataGrid Data="@_rows" TItem="SalesContractListItem" AllowSorting="true"
-                        RowSelect="@(async (SalesContractListItem r) => Nav.NavigateTo($"/sales/contracts/{r.ContractId}"))">
+        <RadzenAlert AlertStyle="AlertStyle.Info" AllowClose="false">
+            No contracts for this business unit yet. Create a <strong>Customer</strong> first, then use
+            <strong>New Contract</strong>. Contracts require a commercial Customer (SLS-22).
+        </RadzenAlert>
+    }
+    else if (_rows.Count > 0)
+    {
+        <RadzenDataGrid Data="@_rows" TItem="SalesContractSummaryDto" AllowSorting="true"
+                        AllowPaging="true" PageSize="20"
+                        RowSelect="@(async (SalesContractSummaryDto r) => Nav.NavigateTo($"/sales/contracts/{r.ContractId}"))">
             <Columns>
-                <RadzenDataGridColumn Property="@nameof(SalesContractListItem.ContractNumber)" Title="Number" />
-                <RadzenDataGridColumn Property="@nameof(SalesContractListItem.Status)" Title="Status" Width="100px" />
-                <RadzenDataGridColumn Property="@nameof(SalesContractListItem.TotalValue)" Title="Value" Width="120px" />
-                <RadzenDataGridColumn Property="@nameof(SalesContractListItem.CurrencyCode)" Title="CCY" Width="60px" />
-                <RadzenDataGridColumn Property="@nameof(SalesContractListItem.ExpiryDate)" Title="Expiry" Width="110px" />
+                <RadzenDataGridColumn Property="@nameof(SalesContractSummaryDto.ContractNumber)" Title="Number" />
+                <RadzenDataGridColumn Property="@nameof(SalesContractSummaryDto.Status)" Title="Status" Width="100px" />
+                <RadzenDataGridColumn Property="@nameof(SalesContractSummaryDto.TotalValue)" Title="Value" Width="120px" />
+                <RadzenDataGridColumn Property="@nameof(SalesContractSummaryDto.CurrencyCode)" Title="CCY" Width="60px" />
+                <RadzenDataGridColumn Property="@nameof(SalesContractSummaryDto.ExpiryDate)" Title="Expiry" Width="110px" />
             </Columns>
         </RadzenDataGrid>
+    }
+
+    @if (_showCreate)
+    {
+        <RadzenCard>
+            <RadzenStack Gap="1rem">
+                <RadzenText TextStyle="TextStyle.H6">New sales contract</RadzenText>
+                <RadzenText TextStyle="TextStyle.Body2" class="rz-text-secondary">
+                    Creates a Draft contract bound to a Customer. Activate later from the workspace when ready.
+                </RadzenText>
+
+                @if (_customers.Count == 0)
+                {
+                    <RadzenAlert AlertStyle="AlertStyle.Warning" AllowClose="false">
+                        No customers in this business unit.
+                        <RadzenLink Path="/sales/customers" Text="Create a customer" /> first.
+                    </RadzenAlert>
+                }
+
+                <RadzenFormField Text="Customer *">
+                    <RadzenDropDown @bind-Value="_customerId"
+                                    Data="@_customers"
+                                    TextProperty="LegalName"
+                                    ValueProperty="CustomerId"
+                                    Placeholder="Select customer"
+                                    Style="width:100%"
+                                    AllowClear="false" />
+                </RadzenFormField>
+
+                <RadzenRow Gap="1rem">
+                    <RadzenColumn Size="4">
+                        <RadzenLabel Text="Currency (ISO) *" />
+                        <RadzenTextBox @bind-Value="_currency" Style="width:100%" Placeholder="AED" />
+                    </RadzenColumn>
+                    <RadzenColumn Size="4">
+                        <RadzenLabel Text="Effective date" />
+                        <RadzenDatePicker @bind-Value="_effective" Style="width:100%" DateFormat="dd MMM yyyy" />
+                    </RadzenColumn>
+                    <RadzenColumn Size="4">
+                        <RadzenLabel Text="Expiry date" />
+                        <RadzenDatePicker @bind-Value="_expiry" Style="width:100%" DateFormat="dd MMM yyyy" />
+                    </RadzenColumn>
+                </RadzenRow>
+
+                <RadzenText TextStyle="TextStyle.Subtitle2">Line 1 (optional)</RadzenText>
+                <RadzenRow Gap="1rem">
+                    <RadzenColumn Size="6">
+                        <RadzenLabel Text="Description" />
+                        <RadzenTextBox @bind-Value="_lineDesc" Style="width:100%" />
+                    </RadzenColumn>
+                    <RadzenColumn Size="3">
+                        <RadzenLabel Text="Qty" />
+                        <RadzenNumeric @bind-Value="_lineQty" Min="0" Style="width:100%" />
+                    </RadzenColumn>
+                    <RadzenColumn Size="3">
+                        <RadzenLabel Text="Unit price" />
+                        <RadzenNumeric @bind-Value="_linePrice" Min="0" Style="width:100%" />
+                    </RadzenColumn>
+                </RadzenRow>
+
+                <RadzenFormField Text="Notes">
+                    <RadzenTextArea @bind-Value="_notes" Style="width:100%" Rows="2" />
+                </RadzenFormField>
+
+                @if (_formError is not null)
+                {
+                    <RadzenAlert AlertStyle="AlertStyle.Danger" AllowClose="false">@_formError</RadzenAlert>
+                }
+
+                <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem">
+                    <RadzenButton Text="Create" ButtonStyle="ButtonStyle.Primary"
+                                  IsBusy="_creating" Click="@CreateAsync"
+                                  Disabled="@(_customerId == Guid.Empty)" />
+                    <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light"
+                                  Click="@(() => _showCreate = false)" />
+                </RadzenStack>
+            </RadzenStack>
+        </RadzenCard>
     }
 </RadzenStack>
 
 @code {
     private bool _loading = true;
     private string? _error;
-    private List<SalesContractListItem> _rows = [];
+    private List<SalesContractSummaryDto> _rows = [];
+    private List<CustomerSummaryDto> _customers = [];
+
+    private bool _showCreate;
+    private bool _creating;
+    private string? _formError;
+    private Guid _customerId;
+    private string _currency = "AED";
+    private DateTime? _effective;
+    private DateTime? _expiry;
+    private string _lineDesc = "";
+    private decimal _lineQty = 1;
+    private decimal _linePrice;
+    private string? _notes;
 
     protected override async Task OnTenantLoadAsync()
     {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _error = null;
         try
         {
-            _loading = true;
-            // TODO: Api.ListSalesContractsAsync when endpoint wired
-            _rows = [];
+            var list = await Api.ListSalesContractsAsync(TenantId, BusinessUnitId);
+            _rows = list?.ToList() ?? [];
+            var custs = await Api.ListCustomersAsync(TenantId, BusinessUnitId);
+            _customers = custs?.ToList() ?? [];
         }
         catch (Exception ex)
         {
@@ -55,7 +171,71 @@
         }
     }
 
-    private sealed record SalesContractListItem(
-        Guid ContractId, string ContractNumber, string Status,
-        decimal TotalValue, string CurrencyCode, DateOnly? ExpiryDate);
+    private void OpenCreatePanel()
+    {
+        _formError = null;
+        _customerId = _customers.Count == 1 ? _customers[0].CustomerId : Guid.Empty;
+        _currency = "AED";
+        _effective = DateTime.Today;
+        _expiry = null;
+        _lineDesc = "";
+        _lineQty = 1;
+        _linePrice = 0;
+        _notes = null;
+        _showCreate = true;
+    }
+
+    private async Task CreateAsync()
+    {
+        if (_customerId == Guid.Empty)
+        {
+            _formError = "Select a customer.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_currency))
+        {
+            _formError = "Currency is required.";
+            return;
+        }
+
+        _creating = true;
+        _formError = null;
+        try
+        {
+            List<CreateSalesContractLineClientRequest>? lines = null;
+            if (!string.IsNullOrWhiteSpace(_lineDesc) && _lineQty > 0)
+            {
+                lines =
+                [
+                    new CreateSalesContractLineClientRequest(
+                        _lineDesc.Trim(), _lineQty, _linePrice)
+                ];
+            }
+
+            var id = await Api.CreateSalesContractAsync(new CreateSalesContractClientRequest(
+                TenantId,
+                BusinessUnitId,
+                _customerId,
+                _currency.Trim(),
+                lines,
+                SourceQuoteId: null,
+                EffectiveDate: _effective is { } e ? DateOnly.FromDateTime(e) : null,
+                ExpiryDate: _expiry is { } x ? DateOnly.FromDateTime(x) : null,
+                Notes: string.IsNullOrWhiteSpace(_notes) ? null : _notes.Trim()));
+
+            Notifications.Notify(NotificationSeverity.Success, "Contract created");
+            _showCreate = false;
+            await LoadAsync();
+            if (id is Guid cid)
+                Nav.NavigateTo($"/sales/contracts/{cid}");
+        }
+        catch (Exception ex)
+        {
+            _formError = $"Couldn't create contract: {ex.Message}";
+        }
+        finally
+        {
+            _creating = false;
+        }
+    }
 }
