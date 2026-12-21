@@ -1,7 +1,12 @@
 @page "/sales/contracts/{ContractId:guid}"
 @attribute [Authorize]
 @inherits IESEnterprise.Web.Components.TenantAwareComponentBase
+@using IESEnterprise.SalesManagement.Application.Queries
+@using IESEnterprise.SalesManagement.Application.Services
+@using IESEnterprise.Web.Services
 @inject IESEnterprise.Web.Services.ApiClient Api
+@inject NotificationService Notifications
+@inject NavigationManager Nav
 
 <PageTitle>Contract — Sales</PageTitle>
 
@@ -9,43 +14,157 @@
 {
     <RadzenProgressBar Mode="ProgressBarMode.Indeterminate" />
 }
-else if (_notFound)
+else if (_error is not null)
+{
+    <RadzenAlert AlertStyle="AlertStyle.Danger">@_error</RadzenAlert>
+}
+else if (_detail is null)
 {
     <RadzenAlert AlertStyle="AlertStyle.Danger">Contract not found.</RadzenAlert>
 }
 else
 {
     <RadzenStack Gap="1rem">
-        <RadzenText TextStyle="TextStyle.H5">@_number</RadzenText>
-        <div>Status: <strong>@_status</strong></div>
+        <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center">
+            <div>
+                <RadzenText TextStyle="TextStyle.H5" class="rz-mb-0">@_detail.ContractNumber</RadzenText>
+                <RadzenBadge BadgeStyle="@StatusStyle(_detail.Status)" Text="@_detail.Status" />
+            </div>
+            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem">
+                @if (_detail.Status == "Draft")
+                {
+                    <RadzenButton Text="Activate" Icon="check_circle" ButtonStyle="ButtonStyle.Success"
+                                  IsBusy="_busy" Click="@ActivateAsync" />
+                }
+                @if (_detail.Status is "Draft" or "Active")
+                {
+                    <RadzenButton Text="Cancel contract" Icon="cancel" ButtonStyle="ButtonStyle.Danger"
+                                  IsBusy="_busy" Click="@CancelAsync" />
+                }
+                <RadzenButton Text="Back" ButtonStyle="ButtonStyle.Light"
+                              Click="@(() => Nav.NavigateTo("/sales/contracts"))" />
+            </RadzenStack>
+        </RadzenStack>
+
         <RadzenCard>
-            <RadzenText TextStyle="TextStyle.H6">Call-off balance</RadzenText>
-            <div>Consumed (net): @_consumed.ToString("N2")</div>
-            <div>Remaining: <strong>@_remaining.ToString("N2")</strong></div>
+            <RadzenStack Gap="0.5rem">
+                <div><strong>Customer:</strong> @_detail.CustomerId</div>
+                <div><strong>Value:</strong> @_detail.CurrencyCode @_detail.TotalValue.ToString("N2")</div>
+                <div><strong>Effective:</strong> @(_detail.EffectiveDate?.ToString("dd MMM yyyy") ?? "—")</div>
+                <div><strong>Expiry:</strong> @(_detail.ExpiryDate?.ToString("dd MMM yyyy") ?? "—")</div>
+                @if (!string.IsNullOrWhiteSpace(_detail.Notes))
+                {
+                    <div><strong>Notes:</strong> @_detail.Notes</div>
+                }
+            </RadzenStack>
         </RadzenCard>
-        <RadzenText TextStyle="TextStyle.Caption">Wire GetSalesContract + GetContractBalance API clients locally.</RadzenText>
+
+        <RadzenCard>
+            <RadzenText TextStyle="TextStyle.H6">Call-off balance (SLS-23)</RadzenText>
+            @if (_balance is null)
+            {
+                <RadzenText TextStyle="TextStyle.Body2">Balance unavailable.</RadzenText>
+            }
+            else
+            {
+                <RadzenStack Orientation="Orientation.Horizontal" Gap="2rem" class="rz-mt-2">
+                    <div>
+                        <div class="rz-text-secondary">Contract total</div>
+                        <strong>@_balance.TotalValue.ToString("N2")</strong>
+                    </div>
+                    <div>
+                        <div class="rz-text-secondary">Consumed (net)</div>
+                        <strong>@_balance.ConsumedNet.ToString("N2")</strong>
+                    </div>
+                    <div>
+                        <div class="rz-text-secondary">Remaining</div>
+                        <strong style="color: var(--rz-success);">@_balance.Remaining.ToString("N2")</strong>
+                    </div>
+                </RadzenStack>
+                <RadzenText TextStyle="TextStyle.Caption" class="rz-mt-2">
+                    Confirming a sales order linked to this contract consumes remaining commitment.
+                    Cancelling a confirmed order releases the call-off.
+                </RadzenText>
+            }
+        </RadzenCard>
+
+        @if (_detail.Lines.Count > 0)
+        {
+            <RadzenCard>
+                <RadzenText TextStyle="TextStyle.H6">Lines</RadzenText>
+                <RadzenDataGrid Data="@_detail.Lines" TItem="SalesContractLineDto" AllowSorting="true">
+                    <Columns>
+                        <RadzenDataGridColumn Property="@nameof(SalesContractLineDto.Description)" Title="Description" />
+                        <RadzenDataGridColumn Property="@nameof(SalesContractLineDto.Quantity)" Title="Qty" Width="80px" />
+                        <RadzenDataGridColumn Property="@nameof(SalesContractLineDto.UnitPrice)" Title="Unit" Width="100px" />
+                        <RadzenDataGridColumn Property="@nameof(SalesContractLineDto.LineTotal)" Title="Total" Width="100px" />
+                    </Columns>
+                </RadzenDataGrid>
+            </RadzenCard>
+        }
     </RadzenStack>
 }
 
 @code {
     [Parameter] public Guid ContractId { get; set; }
-    private bool _loading = true;
-    private bool _notFound;
-    private string _number = "";
-    private string _status = "";
-    private decimal _consumed=0;
-    private decimal _remaining=0;
 
-    protected override async Task OnTenantLoadAsync()
+    private bool _loading = true;
+    private bool _busy;
+    private string? _error;
+    private SalesContractDetailDto? _detail;
+    private ContractBalanceDto? _balance;
+
+    protected override async Task OnTenantLoadAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
     {
         _loading = true;
+        _error = null;
         try
         {
-            // Placeholder until ApiClient.Contracts is wired
-            _notFound = false;
-            _number = ContractId.ToString("N")[..8];
-            _status = "—";
+            _detail = await Api.GetSalesContractAsync(TenantId, ContractId);
+            if (_detail is not null)
+            {
+                try { _balance = await Api.GetSalesContractBalanceAsync(TenantId, ContractId); }
+                catch { _balance = null; }
+            }
         }
+        catch (Exception ex) { _error = ex.Message; }
         finally { _loading = false; }
     }
+
+    private async Task ActivateAsync()
+    {
+        _busy = true;
+        try
+        {
+            await Api.ActivateSalesContractAsync(ContractId, TenantId, BusinessUnitId);
+            Notifications.Notify(NotificationSeverity.Success, "Contract activated");
+            await LoadAsync();
+        }
+        catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Activate failed", ex.Message); }
+        finally { _busy = false; }
+    }
+
+    private async Task CancelAsync()
+    {
+        _busy = true;
+        try
+        {
+            await Api.CancelSalesContractAsync(ContractId, TenantId, BusinessUnitId, "Cancelled from UI");
+            Notifications.Notify(NotificationSeverity.Success, "Contract cancelled");
+            await LoadAsync();
+        }
+        catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, "Cancel failed", ex.Message); }
+        finally { _busy = false; }
+    }
+
+    private static BadgeStyle StatusStyle(string status) => status switch
+    {
+        "Draft" => BadgeStyle.Secondary,
+        "Active" => BadgeStyle.Success,
+        "Expired" => BadgeStyle.Warning,
+        "Cancelled" => BadgeStyle.Danger,
+        _ => BadgeStyle.Light
+    };
 }
