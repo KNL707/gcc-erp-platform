@@ -99,6 +99,12 @@ public static class SalesManagementExtensions
         services.AddScoped<PipelineReconcileService>();
         services.AddScoped<ForecastRollupService>();
         services.AddScoped<ContractCallOffService>();
+
+        // SLS-18 — territory routing rules
+        services.AddScoped<ITerritoryAssignmentRuleRepository, SqlServerTerritoryAssignmentRuleRepository>();
+        // SLS-22 — contract numbering (same lifetime as SalesOrderNumberAllocator; match it)
+        services.AddScoped<ContractNumberAllocator>();
+
         return services;
     }
 
