@@ -182,6 +182,8 @@ else
             </RadzenStack>
         </RadzenCard>
 
+        <OrderContractLinkPanel Order="@_order" OnChanged="LoadAsync" />
+
         <RadzenCard class="rz-mb-3">
             <RadzenText TextStyle="TextStyle.H6" class="rz-mb-2">Order lines (@_order.Lines.Count)</RadzenText>
             <RadzenDataGrid Data="@_order.Lines" TItem="SalesOrderLineDto"

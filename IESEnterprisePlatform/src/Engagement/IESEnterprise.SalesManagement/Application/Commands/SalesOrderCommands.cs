@@ -162,7 +162,8 @@ internal sealed class ConfirmSalesOrderCommandHandler(
         }
 
         // SLS-23 — consume contract call-off before confirming order
-        if (order.SalesContractId is { } contractId && contractId != Guid.Empty)
+        if (order.SalesContractId is { } contractId && contractId != Guid.Empty
+            && order.GrandTotal > 0m)   
         {
             await callOff.EnsureCanConsumeAsync(
                 command.TenantId, contractId, order.GrandTotal, ct: ct);
