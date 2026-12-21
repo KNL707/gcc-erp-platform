@@ -1,0 +1,87 @@
+@using IESEnterprise.SalesManagement.Application.Queries
+
+@* SLS-23 — place in OrderWorkspace before Order lines:
+   <OrderContractLinkPanel Order="@_order" OnChanged="LoadAsync" />
+*@
+
+<RadzenCard class="rz-mb-3">
+    <RadzenText TextStyle="TextStyle.H6" class="rz-mb-2">Sales contract (call-off)</RadzenText>
+    @if (Order.SalesContractId is Guid cid)
+    {
+        <RadzenText TextStyle="TextStyle.Body2">
+            Linked: <a href="@($"/sales/contracts/{cid}")">@cid.ToString("N")[..8]</a>
+        </RadzenText>
+        <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary">
+            Confirm consumes remaining commitment; cancel after confirm releases it.
+        </RadzenText>
+    }
+    else
+    {
+        <RadzenText TextStyle="TextStyle.Body2" class="rz-text-secondary">No contract linked.</RadzenText>
+    }
+    @if (Order.Status == "Draft")
+    {
+        <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" AlignItems="AlignItems.Center" Wrap="FlexWrap.Wrap" class="rz-mt-2">
+            <RadzenDropDown Data="@_contracts" @bind-Value="@_selectedId"
+                            TextProperty="ContractNumber" ValueProperty="ContractId"
+                            Placeholder="Select Active contract\u2026" Style="min-width:220px;"
+                            AllowClear="true" />
+            <RadzenButton Text="Link" Icon="link" ButtonStyle="ButtonStyle.Primary" Size="ButtonSize.Small"
+                          Disabled="@(_selectedId == Guid.Empty)" IsBusy="@_busy" Click="@LinkAsync" />
+            <RadzenButton Text="Refresh" Icon="refresh" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                          Click="@LoadAsync" />
+        </RadzenStack>
+    }
+</RadzenCard>
+
+@code {
+    [Parameter, EditorRequired] public SalesOrderDetailDto Order { get; set; } = null!;
+    [Parameter] public EventCallback OnChanged { get; set; }
+    [CascadingParameter(Name = "ActiveBusinessUnitId")] private Guid ActiveBusinessUnitId { get; set; }
+
+    [Inject] private IESEnterprise.Web.Services.ApiClient Api { get; set; } = null!;
+    [Inject] private IESEnterprise.Web.Auth.ICurrentUserContext UserContext { get; set; } = null!;
+    [Inject] private NotificationService Notifications { get; set; } = null!;
+
+    private IReadOnlyList<SalesContractSummaryDto> _contracts = Array.Empty<SalesContractSummaryDto>();
+    private Guid _selectedId;
+    private bool _busy;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Order.SalesContractId is Guid linked)
+            _selectedId = linked;
+        if (Order.Status == "Draft" && _contracts.Count == 0)
+            await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _contracts = await Api.ListSalesContractsAsync(
+                UserContext.TenantId.Value, ActiveBusinessUnitId, status: "Active")
+                ?? Array.Empty<SalesContractSummaryDto>();
+        }
+        catch { _contracts = Array.Empty<SalesContractSummaryDto>(); }
+    }
+
+    private async Task LinkAsync()
+    {
+        if (_selectedId == Guid.Empty) return;
+        _busy = true;
+        try
+        {
+            await Api.AssignSalesContractAsync(
+                Order.Id, UserContext.TenantId.Value, ActiveBusinessUnitId, _selectedId);
+            Notifications.Notify(NotificationSeverity.Success, "Contract linked",
+                "Call-off applies when you Confirm.");
+            await OnChanged.InvokeAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Link failed", ex.Message);
+        }
+        finally { _busy = false; }
+    }
+}
