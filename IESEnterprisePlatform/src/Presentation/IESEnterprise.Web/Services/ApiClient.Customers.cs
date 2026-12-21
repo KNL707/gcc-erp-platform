@@ -1,11 +1,8 @@
-using IESEnterprise.SalesManagement.Application.Commands;
-using IESEnterprise.SalesManagement.Application.Queries;
-using System.Net.Http.Json;
-
 namespace IESEnterprise.Web.Services;
 
 /// <summary>
 /// SLS-15B-3 — Customer HTTP methods. Requires <c>public sealed partial class ApiClient</c>.
+/// Uses authenticated helpers (Bearer + X-Tenant-Slug) — bare PostAsJsonAsync causes 302.
 /// </summary>
 public sealed partial class ApiClient
 {
@@ -26,27 +23,27 @@ public sealed partial class ApiClient
     public async Task<Guid?> CreateCustomerAsync(
         CreateCustomerClientRequest request, CancellationToken ct = default)
     {
-        var response = await _http.PostAsJsonAsync("/api/sales/customers", new
-        {
-            request.TenantId,
-            request.BusinessUnitId,
-            request.LegalName,
-            request.TradingName,
-            request.CustomerNumber,
-            request.SourceCrmAccountId,
-            request.PrimaryContactName,
-            request.PrimaryContactEmail,
-            request.PrimaryContactPhone
-        }, ct);
-        await EnsureSuccessOrThrowAsync(response, ct);
-        var body = await response.Content.ReadFromJsonAsync<CreateCustomerClientResponse>(cancellationToken: ct);
+        var body = await PostClassAsync<object, CreateCustomerClientResponse>(
+            "/api/sales/customers",
+            new
+            {
+                request.TenantId,
+                request.BusinessUnitId,
+                request.LegalName,
+                request.TradingName,
+                request.CustomerNumber,
+                request.SourceCrmAccountId,
+                request.PrimaryContactName,
+                request.PrimaryContactEmail,
+                request.PrimaryContactPhone
+            },
+            ct);
         return body?.Id;
     }
 
-    public async Task UpdateCustomerAsync(
-        Guid customerId, UpdateCustomerClientRequest request, CancellationToken ct = default)
-    {
-        var response = await _http.PutAsJsonAsync($"/api/sales/customers/{customerId}", new
+    public Task UpdateCustomerAsync(
+        Guid customerId, UpdateCustomerClientRequest request, CancellationToken ct = default) =>
+        PutAsync($"/api/sales/customers/{customerId}", new
         {
             request.TenantId,
             request.BusinessUnitId,
@@ -58,25 +55,25 @@ public sealed partial class ApiClient
             request.TaxRegistrationNumber,
             request.DefaultCurrencyCode
         }, ct);
-        await EnsureSuccessOrThrowAsync(response, ct);
-    }
 
     public async Task<Guid?> AddCustomerContactAsync(
         Guid customerId, AddCustomerContactClientRequest request, CancellationToken ct = default)
     {
-        var response = await _http.PostAsJsonAsync($"/api/sales/customers/{customerId}/contacts", new
-        {
-            request.TenantId,
-            request.BusinessUnitId,
-            CustomerId = customerId,
-            request.FullName,
-            request.Email,
-            request.Phone,
-            request.SetAsPrimary
-        }, ct);
-        await EnsureSuccessOrThrowAsync(response, ct);
-        var body = await response.Content.ReadFromJsonAsync<CreateCustomerClientResponse>(cancellationToken: ct);
-        return body is null ? null : body.Id != Guid.Empty ? body.Id : body.ContactId;
+        var body = await PostClassAsync<object, CreateCustomerClientResponse>(
+            $"/api/sales/customers/{customerId}/contacts",
+            new
+            {
+                request.TenantId,
+                request.BusinessUnitId,
+                CustomerId = customerId,
+                request.FullName,
+                request.Email,
+                request.Phone,
+                request.SetAsPrimary
+            },
+            ct);
+        if (body is null) return null;
+        return body.Id != Guid.Empty ? body.Id : body.ContactId;
     }
 }
 

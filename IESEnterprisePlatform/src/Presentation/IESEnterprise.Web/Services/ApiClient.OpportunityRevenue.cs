@@ -1,13 +1,14 @@
 namespace IESEnterprise.Web.Services;
 
 // SLS-19a/19b — Opportunity revenue + competitors
+// All GETs must pass tenantId (API requires it from query string).
 
 public sealed partial class ApiClient
 {
     public Task<OpportunityRevenueBundleDto?> GetOpportunityRevenueAsync(
-        Guid opportunityId, CancellationToken ct = default) =>
+        Guid tenantId, Guid opportunityId, CancellationToken ct = default) =>
         GetAsync<OpportunityRevenueBundleDto>(
-            $"/api/crm/opportunities/{opportunityId}/revenue", ct);
+            $"/api/crm/opportunities/{opportunityId}/revenue?tenantId={tenantId}", ct);
 
     public Task<Guid> AddOpportunityLineAsync(
         Guid opportunityId, AddOpportunityLineRequest request, CancellationToken ct = default) =>
@@ -24,18 +25,18 @@ public sealed partial class ApiClient
             $"/api/crm/opportunities/{opportunityId}/revenue-schedule", request, ct);
 
     public Task<IReadOnlyList<CompetitorListItemDto>?> ListCompetitorsAsync(
-        Guid businessUnitId, CancellationToken ct = default) =>
+        Guid tenantId, Guid businessUnitId, CancellationToken ct = default) =>
         GetAsync<IReadOnlyList<CompetitorListItemDto>>(
-            $"/api/crm/competitors?businessUnitId={businessUnitId}", ct);
+            $"/api/crm/competitors?tenantId={tenantId}&businessUnitId={businessUnitId}", ct);
 
     public Task<Guid> CreateCompetitorAsync(
         CreateCompetitorRequest request, CancellationToken ct = default) =>
         PostStructAsync<CreateCompetitorRequest, Guid>("/api/crm/competitors", request, ct);
 
     public Task<IReadOnlyList<OpportunityCompetitorItemDto>?> ListOpportunityCompetitorsAsync(
-        Guid opportunityId, CancellationToken ct = default) =>
+        Guid tenantId, Guid opportunityId, CancellationToken ct = default) =>
         GetAsync<IReadOnlyList<OpportunityCompetitorItemDto>>(
-            $"/api/crm/opportunities/{opportunityId}/competitors", ct);
+            $"/api/crm/opportunities/{opportunityId}/competitors?tenantId={tenantId}", ct);
 
     public Task<Guid> LinkOpportunityCompetitorAsync(
         Guid opportunityId, LinkOpportunityCompetitorRequest request, CancellationToken ct = default) =>
@@ -43,8 +44,13 @@ public sealed partial class ApiClient
             $"/api/crm/opportunities/{opportunityId}/competitors", request, ct);
 
     public Task UnlinkOpportunityCompetitorAsync(
-        Guid opportunityId, Guid linkId, CancellationToken ct = default) =>
-        DeleteAsync($"/api/crm/opportunities/{opportunityId}/competitors/{linkId}", ct);
+        Guid opportunityId, Guid linkId, Guid tenantId, CancellationToken ct = default) =>
+        DeleteAsync($"/api/crm/opportunities/{opportunityId}/competitors/{linkId}?tenantId={tenantId}", ct);
+
+    public Task<OpportunityStageAdvisorDto?> GetOpportunityStageAdvisorAsync(
+        Guid tenantId, Guid opportunityId, CancellationToken ct = default) =>
+        GetAsync<OpportunityStageAdvisorDto>(
+            $"/api/crm/opportunities/{opportunityId}/stage-advisor?tenantId={tenantId}", ct);
 }
 
 public sealed record OpportunityRevenueBundleDto(
@@ -95,3 +101,17 @@ public sealed record OpportunityCompetitorItemDto(
 public sealed record LinkOpportunityCompetitorRequest(
     Guid TenantId, Guid BusinessUnitId, Guid OpportunityId, Guid CompetitorId,
     string Strength = "Unknown", string Outcome = "Open", string? Notes = null);
+
+public sealed record OpportunityStageAdvisorDto(
+    string Status,
+    DateTimeOffset StageEnteredAt,
+    int DaysInCurrentStage,
+    int? HealthScore,
+    string? HealthBand,
+    IReadOnlyList<string> HealthFactors,
+    IReadOnlyList<StageChecklistItemDto> Checklist);
+
+public sealed record StageChecklistItemDto(
+    string Label,
+    bool Completed,
+    bool RequiredForAdvance);
