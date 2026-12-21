@@ -1,4 +1,7 @@
+using IESEnterprise.SalesManagement.Application.Queries;
+
 namespace IESEnterprise.Web.Services;
+
 
 /// <summary>
 /// SLS-15B-3 — Customer HTTP methods. Requires <c>public sealed partial class ApiClient</c>.

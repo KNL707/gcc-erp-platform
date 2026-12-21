@@ -1053,7 +1053,7 @@
     private async Task LoadAsync()
     {
         _loading = true;
-        _advisor = await Api.GetOpportunityStageAdvisorAsync(OpportunityId);
+        _advisor = await Api.GetOpportunityStageAdvisorAsync(TenantId,OpportunityId);
         StateHasChanged();
         try
         {
@@ -1600,12 +1600,12 @@
     
     private async Task LoadRevenueAsync()
     {
-        _revenue = await Api.GetOpportunityRevenueAsync(OpportunityId);
+        _revenue = await Api.GetOpportunityRevenueAsync(TenantId,OpportunityId);
     }
 
     private async Task LoadCompetitorsAsync()
     {
-        _competitors = await Api.ListOpportunityCompetitorsAsync(OpportunityId)
+        _competitors = await Api.ListOpportunityCompetitorsAsync(TenantId,OpportunityId)
                        ?? Array.Empty<OpportunityCompetitorItemDto>();
     }
 

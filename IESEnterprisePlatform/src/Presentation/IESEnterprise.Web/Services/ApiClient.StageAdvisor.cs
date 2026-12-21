@@ -10,14 +10,3 @@ public sealed partial class ApiClient
 
 public sealed record StageChecklistItemClientDto(
     string Code, string Label, bool RequiredForAdvance, bool Completed);
-
-public sealed record OpportunityStageAdvisorDto(
-    Guid OpportunityId,
-    string Status,
-    DateTimeOffset StageEnteredAt,
-    int DaysInCurrentStage,
-    IReadOnlyList<StageChecklistItemClientDto> Checklist,
-    bool RequiredChecklistComplete,
-    int? HealthScore,
-    string HealthBand,
-    IReadOnlyList<string> HealthFactors);
