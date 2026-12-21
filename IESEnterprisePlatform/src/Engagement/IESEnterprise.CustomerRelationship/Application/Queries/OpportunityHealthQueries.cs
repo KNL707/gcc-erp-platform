@@ -2,6 +2,7 @@ using IESEnterprise.CustomerRelationship.Application.Services.Ai;
 using IESEnterprise.CustomerRelationship.Domain.Ports.Repositories;
 using IESEnterprise.CustomerRelationship.Domain.ValueObjects;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
+using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
 using MediatR;
 
 namespace IESEnterprise.CustomerRelationship.Application.Queries;

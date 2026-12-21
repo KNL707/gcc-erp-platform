@@ -600,6 +600,7 @@ app.MapCampaignEndpoints();
 app.MapEmailTrackingEndpoints(); 
 app.MapCrmEndpoints();
 app.MapCrmAiEndpoints();
+app.MapCrmScoringEndpoints();
 app.MapAiSettingsEndpoints();
 app.MapActivityEndpoints();
 app.MapWhatsAppWebhookEndpoints();
