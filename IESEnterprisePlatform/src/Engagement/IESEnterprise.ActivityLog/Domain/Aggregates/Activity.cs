@@ -1,4 +1,4 @@
-﻿using IESEnterprise.ActivityLog.Domain.DomainEvents;
+using IESEnterprise.ActivityLog.Domain.DomainEvents;
 using IESEnterprise.ActivityLog.Domain.Exceptions;
 using IESEnterprise.ActivityLog.Domain.ValueObjects;
 using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
@@ -24,22 +24,25 @@ public sealed class Activity : AggregateRoot<ActivityId>
     public ActivityStatus Status { get; private set; }
     public string Subject { get; private set; } = null!;
     public string? Description { get; private set; }
-    public DateTimeOffset? DueAt { get; private set; }       // Task only
-    public DateTimeOffset? OccurredAt { get; private set; }   // Call/Meeting — when it happened / is scheduled
-    public TimeSpan? Duration { get; private set; }           // Call/Meeting only
+    public DateTimeOffset? DueAt { get; private set; }
+    public DateTimeOffset? OccurredAt { get; private set; }
+    public TimeSpan? Duration { get; private set; }
     public Guid AssignedToUserId { get; private set; }
     public Guid CreatedByUserId { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset? CompletedAt { get; private set; }
-    public bool IsDeleted { get; private set; }               // soft delete — matches
-                                                              // OpportunityStageAttachment precedent (rule 5.27)
+    public bool IsDeleted { get; private set; }
 
-    // WA-3 (Productivity Gap Closure Plan, Track 5) — WhatsAppMessage only,
-    // all nullable, no existing caller/row affected (rule 5.24).
+    // WA-3 — WhatsAppMessage only, all nullable (rule 5.24).
     public string? WhatsAppNumber { get; private set; }
     public WhatsAppDirection? Direction { get; private set; }
-    public string? ProviderMessageId { get; private set; }     // Meta's "wamid.xxx" — correlates with webhook callbacks
+    public string? ProviderMessageId { get; private set; }
     public WhatsAppMessageStatus? DeliveryStatus { get; private set; }
+
+    // SLS-24 — external calendar/CRM sync metadata (nullable additive, rule 5.24).
+    public string? ExternalSyncProvider { get; private set; }
+    public string? ExternalSyncId { get; private set; }
+    public DateTimeOffset? ExternalSyncedAt { get; private set; }
 
     public static Activity CreateTask(
         TenantId tenantId, Guid businessUnitId, RelatedEntityType relatedType,
@@ -68,10 +71,6 @@ public sealed class Activity : AggregateRoot<ActivityId>
         return activity;
     }
 
-    /// <summary>
-    /// Logs a call that has ALREADY HAPPENED. Status starts Completed.
-    /// For a call that hasn't happened yet, use CreateScheduledCall.
-    /// </summary>
     public static Activity CreateLoggedCall(
         TenantId tenantId, Guid businessUnitId, RelatedEntityType relatedType,
         Guid relatedId, string subject, string? description,
@@ -101,12 +100,6 @@ public sealed class Activity : AggregateRoot<ActivityId>
         return activity;
     }
 
-    /// <summary>
-    /// Schedules a FUTURE call. Status starts Open; OccurredAt holds the
-    /// scheduled time until Complete() is called, at which point CompletedAt
-    /// is set to the actual completion time (which may differ from the
-    /// originally scheduled OccurredAt).
-    /// </summary>
     public static Activity CreateScheduledCall(
         TenantId tenantId, Guid businessUnitId, RelatedEntityType relatedType,
         Guid relatedId, string subject, string? description,
@@ -134,7 +127,6 @@ public sealed class Activity : AggregateRoot<ActivityId>
         return activity;
     }
 
-    /// <summary>Mirrors CreateLoggedCall — same shape, Type = Meeting.</summary>
     public static Activity CreateLoggedMeeting(
         TenantId tenantId, Guid businessUnitId, RelatedEntityType relatedType,
         Guid relatedId, string subject, string? description,
@@ -164,12 +156,6 @@ public sealed class Activity : AggregateRoot<ActivityId>
         return activity;
     }
 
-    /// <summary>
-    /// Mirrors CreateTask minus DueAt/AssignedToUserId — a Note has no
-    /// owner beyond its author. Status defaults to Completed since a Note
-    /// is never "open" (flagged design decision — see ACT-1 session note;
-    /// confirm before treating as final).
-    /// </summary>
     public static Activity CreateNote(
         TenantId tenantId, Guid businessUnitId, RelatedEntityType relatedType,
         Guid relatedId, string subject, string? description, Guid createdByUserId)
@@ -196,18 +182,6 @@ public sealed class Activity : AggregateRoot<ActivityId>
         return activity;
     }
 
-    /// <summary>
-    /// Logs an inbound or outbound WhatsApp message as an Activity (WA-3).
-    /// Status is always Completed at creation — a message-log entry has
-    /// nothing to "complete", mirroring CreateNote's precedent rather than
-    /// inventing new Status semantics for this type (same ACT-1 decision,
-    /// applied consistently here rather than re-litigated).
-    ///
-    /// DeliveryStatus starts at Sent for Outbound (a successful
-    /// IWhatsAppProvider.SendMessageAsync call is the only way this factory
-    /// gets called for an outbound message) and stays null for Inbound —
-    /// "delivery status" has no meaning for a message we received.
-    /// </summary>
     public static Activity CreateWhatsAppMessage(
         TenantId tenantId, Guid businessUnitId, RelatedEntityType relatedType,
         Guid relatedId, WhatsAppDirection direction, string whatsAppNumber,
@@ -249,12 +223,6 @@ public sealed class Activity : AggregateRoot<ActivityId>
         return activity;
     }
 
-    /// <summary>
-    /// Applies a delivery-status update from a webhook callback (WA-3).
-    /// No domain event — informational field update, same pattern as
-    /// Reschedule()/Opportunity.UpdateValue(). Only valid for Outbound
-    /// messages — an Inbound message never has a delivery status to update.
-    /// </summary>
     public void UpdateWhatsAppDeliveryStatus(WhatsAppMessageStatus newStatus)
     {
         if (Type != ActivityType.WhatsAppMessage)
@@ -263,6 +231,33 @@ public sealed class Activity : AggregateRoot<ActivityId>
             throw new ActivityDomainException($"Activity '{Id}' is Inbound — delivery status does not apply.");
 
         DeliveryStatus = newStatus;
+    }
+
+    /// <summary>SLS-24 — records external-system sync linkage (metadata only).</summary>
+    public void SetExternalSyncMetadata(string? provider, string? externalId, DateTimeOffset? syncedAt = null)
+    {
+        if (string.IsNullOrWhiteSpace(provider) && string.IsNullOrWhiteSpace(externalId))
+        {
+            ExternalSyncProvider = null;
+            ExternalSyncId = null;
+            ExternalSyncedAt = null;
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(provider))
+            throw new ActivityDomainException("External sync provider is required when an external id is set.");
+        if (string.IsNullOrWhiteSpace(externalId))
+            throw new ActivityDomainException("External sync id is required when a provider is set.");
+
+        ExternalSyncProvider = provider.Trim();
+        if (ExternalSyncProvider.Length > 50)
+            throw new ActivityDomainException("External sync provider cannot exceed 50 characters.");
+
+        ExternalSyncId = externalId.Trim();
+        if (ExternalSyncId.Length > 200)
+            throw new ActivityDomainException("External sync id cannot exceed 200 characters.");
+
+        ExternalSyncedAt = syncedAt ?? DateTimeOffset.UtcNow;
     }
 
     public void Complete(Guid completedByUserId)
@@ -285,7 +280,6 @@ public sealed class Activity : AggregateRoot<ActivityId>
             throw new ActivityDomainException($"Only an Open activity can be cancelled — '{Id}' is '{Status}'.");
 
         Status = ActivityStatus.Cancelled;
-        // No domain event — informational state change, same rationale as Reschedule below.
     }
 
     public void Reschedule(DateTimeOffset newDueAt)
@@ -296,8 +290,6 @@ public sealed class Activity : AggregateRoot<ActivityId>
             throw new ActivityDomainException($"Cannot reschedule a completed activity '{Id}'.");
 
         DueAt = newDueAt;
-        // No domain event — informational field update, same pattern as
-        // Opportunity.UpdateValue() (rule 5.24-adjacent).
     }
 
     public void SoftDelete()
