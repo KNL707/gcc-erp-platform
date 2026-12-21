@@ -608,6 +608,7 @@ app.MapWhatsAppConfigEndpoints();
 app.MapGlobalSearchEndpoints();
 app.MapSalesEndpoints();
 app.MapSalesOrderEndpoints();
+app.MapSalesContractEndpoints();
 app.MapSalesQuoteLifecycleEndpoints();
 app.MapPublicQuoteEndpoints();
 app.MapProductCatalogEndpoints();

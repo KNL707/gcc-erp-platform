@@ -146,6 +146,24 @@ public static class SalesOrderEndpoints
         })
         .WithName("CancelSalesOrder");
 
+        group.MapPut("/orders/{salesOrderId:guid}/assign-contract", async (
+            Guid salesOrderId,
+            [FromBody] AssignSalesContractApiRequest req,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            try
+            {
+                await mediator.Send(new AssignSalesContractCommand(
+                    req.TenantId, req.BusinessUnitId, salesOrderId, req.SalesContractId), ct);
+                return Results.Ok();
+            }
+            catch (SalesDomainException ex)
+            {
+                return Results.Problem(detail: ex.Message, statusCode: 400, title: "Assign contract failed");
+            }
+        }).WithName("AssignSalesContractToOrder");
+
         group.MapGet("/orders/{salesOrderId:guid}", async (
             Guid salesOrderId,
             [FromQuery] Guid tenantId,
@@ -204,3 +222,5 @@ public sealed record CancelSalesOrderApiRequest(
     Guid TenantId,
     Guid BusinessUnitId,
     string Reason);
+public sealed record AssignSalesContractApiRequest(
+    Guid TenantId, Guid BusinessUnitId, Guid SalesContractId);
