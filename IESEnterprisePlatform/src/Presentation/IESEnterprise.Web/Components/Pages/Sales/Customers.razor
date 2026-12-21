@@ -58,36 +58,36 @@
             </Columns>
         </RadzenDataGrid>
     }
-</RadzenStack>
 
-@if (_showCreate)
-{
-    <RadzenDialog>
-        <RadzenStack Gap="1rem" class="rz-p-3" Style="min-width: 360px;">
-            <RadzenText TextStyle="TextStyle.H6">New customer</RadzenText>
-            @if (!string.IsNullOrEmpty(_formError))
-            {
-                <RadzenAlert AlertStyle="AlertStyle.Warning" Variant="Variant.Flat">@_formError</RadzenAlert>
-            }
-            <RadzenFormField Text="Legal name *">
-                <RadzenTextBox @bind-Value="_legalName" Style="width:100%" />
-            </RadzenFormField>
-            <RadzenFormField Text="Trading name">
-                <RadzenTextBox @bind-Value="_tradingName" Style="width:100%" />
-            </RadzenFormField>
-            <RadzenFormField Text="Primary contact">
-                <RadzenTextBox @bind-Value="_contactName" Style="width:100%" Placeholder="Optional" />
-            </RadzenFormField>
-            <RadzenFormField Text="Contact email">
-                <RadzenTextBox @bind-Value="_contactEmail" Style="width:100%" />
-            </RadzenFormField>
-            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" JustifyContent="JustifyContent.End">
-                <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Click="@(() => _showCreate = false)" />
-                <RadzenButton Text="Create" ButtonStyle="ButtonStyle.Primary" Click="@CreateAsync" IsBusy="_creating" />
+    @if (_showCreate)
+    {
+        <RadzenCard>
+            <RadzenStack Gap="1rem">
+                <RadzenText TextStyle="TextStyle.H6">New customer</RadzenText>
+                @if (!string.IsNullOrEmpty(_formError))
+                {
+                    <RadzenAlert AlertStyle="AlertStyle.Warning" Variant="Variant.Flat">@_formError</RadzenAlert>
+                }
+                <RadzenFormField Text="Legal name *">
+                    <RadzenTextBox @bind-Value="_legalName" Style="width:100%" />
+                </RadzenFormField>
+                <RadzenFormField Text="Trading name">
+                    <RadzenTextBox @bind-Value="_tradingName" Style="width:100%" />
+                </RadzenFormField>
+                <RadzenFormField Text="Primary contact">
+                    <RadzenTextBox @bind-Value="_contactName" Style="width:100%" Placeholder="Optional" />
+                </RadzenFormField>
+                <RadzenFormField Text="Contact email">
+                    <RadzenTextBox @bind-Value="_contactEmail" Style="width:100%" />
+                </RadzenFormField>
+                <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem">
+                    <RadzenButton Text="Create" ButtonStyle="ButtonStyle.Primary" Click="@CreateAsync" IsBusy="_creating" />
+                    <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Click="@(() => _showCreate = false)" />
+                </RadzenStack>
             </RadzenStack>
-        </RadzenStack>
-    </RadzenDialog>
-}
+        </RadzenCard>
+    }
+</RadzenStack>
 
 @code {
     [CascadingParameter(Name = "ActiveBusinessUnitId")]
