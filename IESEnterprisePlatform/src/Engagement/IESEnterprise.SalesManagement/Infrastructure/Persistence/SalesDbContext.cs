@@ -1,7 +1,10 @@
+using DocumentFormat.OpenXml.Office2016.Drawing.ChartDrawing;
 using IESEnterprise.Platform.Multitenancy;
 using IESEnterprise.SalesManagement.Domain.Aggregates;
 using IESEnterprise.SalesManagement.Domain.Entities;
+using IESEnterprise.SalesManagement.Domain.Ports.Repositories;
 using IESEnterprise.SalesManagement.Infrastructure.Persistence.Configurations;
+using IESEnterprise.SalesManagement.Infrastructure.Persistence.Repositories;
 using Microsoft.EntityFrameworkCore;
 
 namespace IESEnterprise.SalesManagement.Infrastructure.Persistence;
@@ -45,6 +48,9 @@ public sealed class SalesDbContext : DbContext
     public DbSet<StageProbabilitySetting> StageProbabilitySetting => Set<StageProbabilitySetting>();
     public DbSet<SalesContract> SalesContracts => Set<SalesContract>();
     public DbSet<ContractCallOffEntry> ContractCallOffEntries => Set<ContractCallOffEntry>();
+    public DbSet<CallList> CallLists => Set<CallList>();
+
+
 
     public SalesDbContext(
         DbContextOptions<SalesDbContext> options,
@@ -90,10 +96,8 @@ public sealed class SalesDbContext : DbContext
         modelBuilder.ApplyConfiguration(new TerritoryAssignmentRuleConfiguration());
         modelBuilder.ApplyConfiguration(new SalesContractConfiguration());
         modelBuilder.ApplyConfiguration(new ContractCallOffEntryConfiguration());
-        // No global query filters — removed to prevent IConvertible / Sanitize
-        // crash in EF Core 10 when TenantId VO passes through ValueConverter.
-        // Every repository method includes explicit TenantId + BusinessUnitId
-        // WHERE clauses using EF.Property for defence-in-depth.
+        modelBuilder.ApplyConfiguration(new CallListConfiguration());
+
 
         base.OnModelCreating(modelBuilder);
     }

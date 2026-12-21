@@ -23,6 +23,46 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("IESEnterprise.SalesManagement.Domain.Aggregates.CallList", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("CallListId");
+
+                    b.Property<Guid>("BusinessUnitId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("ClosedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "BusinessUnitId");
+
+                    b.ToTable("CallLists", "sales");
+                });
+
             modelBuilder.Entity("IESEnterprise.SalesManagement.Domain.Aggregates.CommissionPlan", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1465,6 +1505,69 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
                     b.HasIndex("ProcessedAt", "OccurredAt");
 
                     b.ToTable("SalesOutboxMessages", "sales");
+                });
+
+            modelBuilder.Entity("IESEnterprise.SalesManagement.Domain.Aggregates.CallList", b =>
+                {
+                    b.OwnsMany("IESEnterprise.SalesManagement.Domain.Aggregates.CallListParticipant", "Participants", b1 =>
+                        {
+                            b1.Property<Guid>("Id")
+                                .HasColumnType("uniqueidentifier")
+                                .HasColumnName("CallListParticipantId");
+
+                            b1.Property<Guid>("CallListId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<DateTimeOffset?>("ClaimedAt")
+                                .HasColumnType("datetimeoffset");
+
+                            b1.Property<DateTimeOffset?>("CompletedAt")
+                                .HasColumnType("datetimeoffset");
+
+                            b1.Property<string>("DisplayName")
+                                .HasMaxLength(300)
+                                .HasColumnType("nvarchar(300)");
+
+                            b1.Property<DateTimeOffset?>("LeaseExpiresAt")
+                                .HasColumnType("datetimeoffset");
+
+                            b1.Property<Guid?>("LeaseOwnerUserId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<Guid>("RelatedEntityId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<string>("RelatedEntityType")
+                                .IsRequired()
+                                .HasMaxLength(30)
+                                .HasColumnType("nvarchar(30)");
+
+                            b1.Property<byte[]>("RowVersion")
+                                .IsConcurrencyToken()
+                                .IsRequired()
+                                .ValueGeneratedOnAddOrUpdate()
+                                .HasColumnType("rowversion");
+
+                            b1.Property<int>("SortOrder")
+                                .HasColumnType("int");
+
+                            b1.Property<string>("Status")
+                                .IsRequired()
+                                .HasMaxLength(20)
+                                .HasColumnType("nvarchar(20)");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("CallListId", "Status", "SortOrder")
+                                .HasDatabaseName("IX_CallListParticipants_List_Status_Sort");
+
+                            b1.ToTable("CallListParticipants", "sales");
+
+                            b1.WithOwner()
+                                .HasForeignKey("CallListId");
+                        });
+
+                    b.Navigation("Participants");
                 });
 
             modelBuilder.Entity("IESEnterprise.SalesManagement.Domain.Aggregates.CommissionPlan", b =>

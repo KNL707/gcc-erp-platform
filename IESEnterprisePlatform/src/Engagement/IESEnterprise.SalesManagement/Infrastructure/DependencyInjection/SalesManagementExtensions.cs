@@ -104,6 +104,9 @@ public static class SalesManagementExtensions
         services.AddScoped<ITerritoryAssignmentRuleRepository, SqlServerTerritoryAssignmentRuleRepository>();
         // SLS-22 — contract numbering (same lifetime as SalesOrderNumberAllocator; match it)
         services.AddScoped<ContractNumberAllocator>();
+        //SLS-25 — call list work queue
+        services.AddScoped<ICallListRepository, SqlServerCallListRepository>();
+
 
         return services;
     }
