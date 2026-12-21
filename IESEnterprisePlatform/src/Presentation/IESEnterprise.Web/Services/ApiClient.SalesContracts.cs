@@ -1,8 +1,9 @@
 using IESEnterprise.SalesManagement.Application.Queries;
+using IESEnterprise.SalesManagement.Application.Services;
 
 namespace IESEnterprise.Web.Services;
 
-/// <summary>SLS-22 — Sales contract HTTP methods. Requires partial ApiClient.</summary>
+/// <summary>SLS-22/23 — Sales contract HTTP methods. Requires partial ApiClient.</summary>
 public sealed partial class ApiClient
 {
     public Task<IReadOnlyList<SalesContractSummaryDto>?> ListSalesContractsAsync(
@@ -18,6 +19,18 @@ public sealed partial class ApiClient
     public Task<SalesContractDetailDto?> GetSalesContractAsync(
         Guid tenantId, Guid contractId, CancellationToken ct = default) =>
         GetAsync<SalesContractDetailDto>($"/api/sales/contracts/{contractId}?tenantId={tenantId}", ct);
+
+    public Task<ContractBalanceDto?> GetSalesContractBalanceAsync(
+        Guid tenantId, Guid contractId, CancellationToken ct = default) =>
+        GetAsync<ContractBalanceDto>($"/api/sales/contracts/{contractId}/balance?tenantId={tenantId}", ct);
+
+    public Task<IReadOnlyList<ContractExpiryAlertDto>?> ListContractExpiryAlertsAsync(
+        Guid tenantId, Guid? businessUnitId = null, int withinDays = 90, CancellationToken ct = default)
+    {
+        var qs = $"?tenantId={tenantId}&withinDays={withinDays}";
+        if (businessUnitId is { } bu) qs += $"&businessUnitId={bu}";
+        return GetAsync<IReadOnlyList<ContractExpiryAlertDto>>($"/api/sales/contracts/expiry-alerts{qs}", ct);
+    }
 
     public async Task<Guid?> CreateSalesContractAsync(
         CreateSalesContractClientRequest request, CancellationToken ct = default)
@@ -37,6 +50,12 @@ public sealed partial class ApiClient
         CancellationToken ct = default) =>
         PutAsync($"/api/sales/contracts/{contractId}/cancel",
             new { tenantId, businessUnitId, reason }, ct);
+
+    public Task AssignSalesContractToOrderAsync(
+        Guid salesOrderId, Guid tenantId, Guid businessUnitId, Guid salesContractId,
+        CancellationToken ct = default) =>
+        PutAsync($"/api/sales/orders/{salesOrderId}/assign-contract",
+            new { tenantId, businessUnitId, salesContractId }, ct);
 }
 
 public sealed record CreateSalesContractClientRequest(

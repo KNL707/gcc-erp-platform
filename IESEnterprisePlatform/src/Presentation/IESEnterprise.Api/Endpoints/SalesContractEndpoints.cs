@@ -1,12 +1,13 @@
 using IESEnterprise.SalesManagement.Application.Commands;
 using IESEnterprise.SalesManagement.Application.Queries;
+using IESEnterprise.SalesManagement.Application.Services;
 using IESEnterprise.SalesManagement.Domain.Exceptions;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
 
 namespace IESEnterprise.Api.Endpoints;
 
-/// <summary>SLS-22 — Sales contract list / get / create / activate / cancel.</summary>
+/// <summary>SLS-22/23 — Sales contract CRUD + call-off balance + expiry alerts.</summary>
 public static class SalesContractEndpoints
 {
     public static void MapSalesContractEndpoints(this WebApplication app)
@@ -43,6 +44,41 @@ public static class SalesContractEndpoints
             var dto = await mediator.Send(new GetSalesContractQuery(tenantId, contractId), ct);
             return dto is null ? Results.NotFound() : Results.Ok(dto);
         }).WithName("GetSalesContract");
+
+        group.MapGet("/contracts/{contractId:guid}/balance", async (
+            Guid contractId,
+            [FromQuery] Guid tenantId,
+            ContractCallOffService callOff,
+            CancellationToken ct) =>
+        {
+            if (tenantId == Guid.Empty)
+                return Results.BadRequest("tenantId is required.");
+            try
+            {
+                var bal = await callOff.GetBalanceAsync(tenantId, contractId, ct);
+                return Results.Ok(bal);
+            }
+            catch (SalesDomainException ex)
+            {
+                return Results.Problem(detail: ex.Message, statusCode: StatusCodes.Status400BadRequest,
+                    title: "Contract balance failed");
+            }
+        }).WithName("GetSalesContractBalance");
+
+        group.MapGet("/contracts/expiry-alerts", async (
+            [FromQuery] Guid tenantId,
+            [FromQuery] Guid? businessUnitId,
+            [FromQuery] int withinDays,
+            IMediator mediator,
+            CancellationToken ct) =>
+        {
+            if (tenantId == Guid.Empty)
+                return Results.BadRequest("tenantId is required.");
+            var days = withinDays <= 0 ? 90 : withinDays;
+            var items = await mediator.Send(
+                new ListContractExpiryAlertsQuery(tenantId, businessUnitId, days), ct);
+            return Results.Ok(items);
+        }).WithName("ListContractExpiryAlerts");
 
         group.MapPost("/contracts", async (
             [FromBody] CreateSalesContractApiRequest req,
