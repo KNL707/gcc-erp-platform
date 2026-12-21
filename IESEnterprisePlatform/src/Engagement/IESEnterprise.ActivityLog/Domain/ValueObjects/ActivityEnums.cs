@@ -1,4 +1,4 @@
-﻿namespace IESEnterprise.ActivityLog.Domain.ValueObjects;
+namespace IESEnterprise.ActivityLog.Domain.ValueObjects;
 
 /// <summary>
 /// Discriminator for the polymorphic Activity aggregate.
@@ -29,14 +29,21 @@ public enum ActivityStatus
 /// <summary>
 /// The aggregate type an Activity is linked to. Stored as a bare
 /// discriminator + Guid — NEVER a real foreign key, since a single
-/// column cannot reference four different tables (rule 5.45).
+/// column cannot reference multiple tables (rule 5.45).
+/// SLS-24: added Customer, Quote, SalesOrder, SalesContract (Sales commercial types).
+/// Persist with string conversion (existing rows use enum name strings).
 /// </summary>
 public enum RelatedEntityType
 {
     Lead = 1,
     Account = 2,
     Contact = 3,
-    Opportunity = 4
+    Opportunity = 4,
+    // SLS-24 — Sales commercial / document types (additive; no renumber of existing)
+    Customer = 5,
+    Quote = 6,
+    SalesOrder = 7,
+    SalesContract = 8
 }
 
 /// <summary>Applies only to Activity.Type == WhatsAppMessage.</summary>
