@@ -8,6 +8,7 @@ namespace IESEnterprise.McpServer.Tools;
 /// P2-09 (AI-10): activity create tools. dueAt / occurredAt / scheduledAt are REQUIRED
 /// so AI-scheduled work always carries explicit timestamps (domain already stores them).
 /// Each tool has an explicit Name so ToolCatalogSync / MCP scanners stay in sync.
+/// SLS-24: relatedEntityType may also be Customer, Quote, SalesOrder, SalesContract.
 /// </summary>
 [McpServerToolType]
 public static class ActivityTools
@@ -15,7 +16,7 @@ public static class ActivityTools
     [McpServerTool(Name = "activity_create_task"), Description(
         "Creates a Task activity linked to a CRM/Sales entity. dueAt is REQUIRED (ISO-8601) — " +
         "never omit a due date when scheduling follow-up work. relatedEntityType is typically " +
-        "Lead, Account, Contact, or Opportunity.")]
+        "Lead, Account, Contact, Opportunity, Customer, Quote, SalesOrder, or SalesContract.")]
     public static Task<Guid> ActivityCreateTask(
         McpToolContext context, McpApiClient api,
         string tenantSlug, Guid tenantId, Guid businessUnitId,
@@ -32,7 +33,8 @@ public static class ActivityTools
 
     [McpServerTool(Name = "activity_log_call"), Description(
         "Logs a completed Call activity. occurredAt is REQUIRED (when the call happened). " +
-        "Optional durationMinutes for length of the call.")]
+        "Optional durationMinutes for length of the call. relatedEntityType may be Lead, Account, " +
+        "Contact, Opportunity, Customer, Quote, SalesOrder, or SalesContract.")]
     public static Task<Guid> ActivityLogCall(
         McpToolContext context, McpApiClient api,
         string tenantSlug, Guid tenantId, Guid businessUnitId,
@@ -80,7 +82,8 @@ public static class ActivityTools
                 subject, description, occurredAt, durationMinutes, createdByUserId), ct);
 
     [McpServerTool(Name = "activity_create_note"), Description(
-        "Creates a Note activity linked to an entity. Notes have no due/occurred timestamp.")]
+        "Creates a Note activity linked to an entity. Notes have no due/occurred timestamp. " +
+        "relatedEntityType may be Lead, Account, Contact, Opportunity, Customer, Quote, SalesOrder, or SalesContract.")]
     public static Task<Guid> ActivityCreateNote(
         McpToolContext context, McpApiClient api,
         string tenantSlug, Guid tenantId, Guid businessUnitId,
