@@ -62,6 +62,15 @@ public sealed partial class ApiClient
             $"/api/sales/orders/{salesOrderId}/cancel",
             new { tenantId, businessUnitId, reason },
             ct);
+
+    /// <summary>SLS-23 — link Draft order to a contract for call-off on Confirm.</summary>
+    public Task AssignSalesContractAsync(
+        Guid salesOrderId, Guid tenantId, Guid businessUnitId, Guid salesContractId,
+        CancellationToken ct = default) =>
+        PutAsync(
+            $"/api/sales/orders/{salesOrderId}/assign-contract",
+            new { tenantId, businessUnitId, salesContractId },
+            ct);
 }
 
 public sealed record CreateSalesOrderClientRequest(
