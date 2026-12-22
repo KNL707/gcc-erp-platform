@@ -226,6 +226,10 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
                         .HasMaxLength(300)
                         .HasColumnType("nvarchar(300)");
 
+                    b.Property<string>("LegalNameAr")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
                     b.Property<Guid?>("MergedIntoCustomerId")
                         .HasColumnType("uniqueidentifier");
 
@@ -240,6 +244,10 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
                     b.Property<string>("PaymentTerms")
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("PreferredLanguage")
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
 
                     b.Property<Guid?>("SourceCrmAccountId")
                         .HasColumnType("uniqueidentifier");
@@ -1818,6 +1826,9 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
                             b1.Property<string>("Phone")
                                 .HasMaxLength(50)
                                 .HasColumnType("nvarchar(50)");
+
+                            b1.Property<int>("Usage")
+                                .HasColumnType("int");
 
                             b1.HasKey("Id");
 

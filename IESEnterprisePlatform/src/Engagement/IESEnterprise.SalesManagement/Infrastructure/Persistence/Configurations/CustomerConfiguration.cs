@@ -1,3 +1,4 @@
+using IESEnterprise.CustomerRelationship.Domain.Aggregates;
 using IESEnterprise.SalesManagement.Domain.Aggregates;
 using IESEnterprise.SalesManagement.Domain.ValueObjects;
 using Microsoft.EntityFrameworkCore;
@@ -89,6 +90,7 @@ internal sealed class CustomerConfiguration : IEntityTypeConfiguration<Customer>
             contact.Property(c => c.Email).HasMaxLength(320);
             contact.Property(c => c.Phone).HasMaxLength(50);
             contact.Property(c => c.IsPrimary).IsRequired();
+
         });
 
         builder.OwnsMany(x => x.Addresses, address =>
@@ -118,5 +120,10 @@ internal sealed class CustomerConfiguration : IEntityTypeConfiguration<Customer>
             .SetPropertyAccessMode(PropertyAccessMode.Field);
         builder.Metadata.FindNavigation(nameof(Customer.Addresses))!
             .SetPropertyAccessMode(PropertyAccessMode.Field);
+
+        builder.Property(x => x.LegalNameAr).HasMaxLength(300);
+        builder.Property(x => x.PreferredLanguage).HasMaxLength(10);
+
+       
     }
 }
