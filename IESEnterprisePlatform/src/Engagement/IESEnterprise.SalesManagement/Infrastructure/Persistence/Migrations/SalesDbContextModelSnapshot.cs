@@ -188,6 +188,11 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<bool>("AllowPartialShipment")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
                     b.Property<bool>("BillingBlock")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("bit")
@@ -203,6 +208,25 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("datetimeoffset");
 
+                    b.Property<string>("CreditClassCode")
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<bool>("CreditHold")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
+                    b.Property<DateTimeOffset?>("CreditHoldPlacedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("CreditHoldPlacedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("CreditHoldReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
                     b.Property<decimal?>("CreditLimit")
                         .HasPrecision(18, 4)
                         .HasColumnType("decimal(18,4)");
@@ -216,10 +240,32 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
                         .HasMaxLength(3)
                         .HasColumnType("nvarchar(3)");
 
+                    b.Property<Guid?>("DefaultPaymentTermId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("DefaultPriceBookId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<bool>("DeliveryBlock")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("bit")
                         .HasDefaultValue(false);
+
+                    b.Property<string>("FreightTerms")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("Incoterm")
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
+                    b.Property<string>("IncotermPlace")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("InvoiceDeliveryMethod")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
 
                     b.Property<string>("LegalName")
                         .IsRequired()
@@ -238,6 +284,10 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
                         .HasColumnType("bit")
                         .HasDefaultValue(false);
 
+                    b.Property<decimal?>("OverLimitTolerancePercent")
+                        .HasPrecision(9, 4)
+                        .HasColumnType("decimal(9,4)");
+
                     b.Property<Guid?>("ParentCustomerId")
                         .HasColumnType("uniqueidentifier");
 
@@ -248,6 +298,21 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
                     b.Property<string>("PreferredLanguage")
                         .HasMaxLength(10)
                         .HasColumnType("nvarchar(10)");
+
+                    b.Property<string>("RiskCategory")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasDefaultValue("Unknown");
+
+                    b.Property<string>("RiskReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("SalesChannelCode")
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
 
                     b.Property<Guid?>("SourceCrmAccountId")
                         .HasColumnType("uniqueidentifier");
@@ -1566,6 +1631,53 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("UnitsOfMeasure", "sales");
+                });
+
+            modelBuilder.Entity("IESEnterprise.SalesManagement.Domain.Entities.CustomerCreditLimitHistory", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("ApprovedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ChangeReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<Guid>("ChangedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("EffectiveFrom")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("EffectiveTo")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<decimal?>("NewLimit")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)");
+
+                    b.Property<decimal?>("OverLimitTolerancePercent")
+                        .HasPrecision(9, 4)
+                        .HasColumnType("decimal(9,4)");
+
+                    b.Property<decimal?>("PreviousLimit")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "CustomerId")
+                        .HasDatabaseName("IX_CustomerCreditLimitHistory_Tenant_Customer");
+
+                    b.ToTable("CustomerCreditLimitHistory", "sales");
                 });
 
             modelBuilder.Entity("IESEnterprise.SalesManagement.Domain.Entities.SalesOutboxMessage", b =>

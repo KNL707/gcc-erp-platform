@@ -145,6 +145,7 @@ public sealed partial class SalesOrder : AggregateRoot<SalesOrderId>
             DateTimeOffset.UtcNow));
     }
 
+
     public void Cancel(string reason)
     {
         if (Status is SalesOrderStatus.Cancelled or SalesOrderStatus.Fulfilled)

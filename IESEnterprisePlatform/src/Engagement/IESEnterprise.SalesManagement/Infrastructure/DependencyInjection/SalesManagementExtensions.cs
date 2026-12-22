@@ -1,11 +1,13 @@
 using IESEnterprise.CustomerRelationship.Domain.DomainEvents;
 using IESEnterprise.Platform.Multitenancy;
 using IESEnterprise.SalesManagement.Application.Services;
+using IESEnterprise.SalesManagement.Domain.Ports;
 using IESEnterprise.SalesManagement.Domain.Ports.Repositories;
 using IESEnterprise.SalesManagement.Domain.Services;
 using IESEnterprise.SalesManagement.Infrastructure.Messaging;
 using IESEnterprise.SalesManagement.Infrastructure.Persistence;
 using IESEnterprise.SalesManagement.Infrastructure.Persistence.Repositories;
+using IESEnterprise.SalesManagement.Infrastructure.Services;
 using MassTransit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -106,6 +108,7 @@ public static class SalesManagementExtensions
         services.AddScoped<ContractNumberAllocator>();
         //SLS-25 — call list work queue
         services.AddScoped<ICallListRepository, SqlServerCallListRepository>();
+        services.AddScoped<ICreditExposurePort, SalesConfirmedOrdersCreditExposureAdapter>();
 
 
         return services;
