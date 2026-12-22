@@ -29,10 +29,39 @@ namespace IESEnterprise.CustomerRelationship.Infrastructure.Persistence.Migratio
                         .HasColumnType("uniqueidentifier")
                         .HasColumnName("AccountId");
 
+                    b.Property<string>("AccountSource")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("AccountTier")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasDefaultValue("Unknown");
+
                     b.Property<string>("AccountType")
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");
+
+                    b.Property<decimal?>("AnnualRevenueAmount")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)");
+
+                    b.Property<int?>("AnnualRevenueAsOfYear")
+                        .HasColumnType("int");
+
+                    b.Property<string>("AnnualRevenueCurrency")
+                        .HasMaxLength(3)
+                        .HasColumnType("nvarchar(3)");
+
+                    b.Property<string>("AnnualRevenueSource")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasDefaultValue("Unknown");
 
                     b.Property<string>("BillingCity")
                         .HasMaxLength(100)
@@ -48,6 +77,19 @@ namespace IESEnterprise.CustomerRelationship.Infrastructure.Persistence.Migratio
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("datetimeoffset");
 
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("EmployeeBand")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)")
+                        .HasDefaultValue("Unknown");
+
+                    b.Property<int?>("EstablishedYear")
+                        .HasColumnType("int");
+
                     b.Property<string>("Industry")
                         .IsRequired()
                         .HasMaxLength(50)
@@ -56,8 +98,25 @@ namespace IESEnterprise.CustomerRelationship.Infrastructure.Persistence.Migratio
                     b.Property<bool>("IsActive")
                         .HasColumnType("bit");
 
+                    b.Property<string>("IsicCode")
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<DateTimeOffset?>("LastActivityAt")
+                        .HasColumnType("datetimeoffset");
+
                     b.Property<DateTimeOffset>("LastModifiedAt")
                         .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("LastModifiedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("LegalForm")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)")
+                        .HasDefaultValue("Unknown");
 
                     b.Property<Guid?>("MergedIntoAccountId")
                         .HasColumnType("uniqueidentifier");
@@ -67,7 +126,25 @@ namespace IESEnterprise.CustomerRelationship.Infrastructure.Persistence.Migratio
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
 
+                    b.Property<Guid?>("OwnerUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("OwnershipType")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)")
+                        .HasDefaultValue("Unknown");
+
                     b.Property<Guid?>("ParentAccountId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Roles")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
+
+                    b.Property<Guid?>("SalesTerritoryId")
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<string>("TaxRegistrationNumber")
@@ -93,8 +170,14 @@ namespace IESEnterprise.CustomerRelationship.Infrastructure.Persistence.Migratio
                     b.HasIndex("ParentAccountId")
                         .HasDatabaseName("IX_Accounts_ParentAccountId");
 
+                    b.HasIndex("SalesTerritoryId")
+                        .HasDatabaseName("IX_Accounts_SalesTerritoryId");
+
                     b.HasIndex("TenantId", "BusinessUnitId")
                         .HasDatabaseName("IX_Accounts_Tenant_BU");
+
+                    b.HasIndex("TenantId", "OwnerUserId")
+                        .HasDatabaseName("IX_Accounts_Tenant_Owner");
 
                     b.ToTable("Accounts", "crm");
                 });
@@ -767,6 +850,55 @@ namespace IESEnterprise.CustomerRelationship.Infrastructure.Persistence.Migratio
                     b.HasIndex("TenantId");
 
                     b.ToTable("OpportunityStageHistories", "crm");
+                });
+
+            modelBuilder.Entity("IESEnterprise.CustomerRelationship.Domain.Entities.AccountIdentifier", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("EmirateOrRegion")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("IdentifierType")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<bool>("IsVerified")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("IssuingAuthority")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateOnly?>("ValidUntil")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Value")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "AccountId")
+                        .HasDatabaseName("IX_AccountIdentifiers_Tenant_Account");
+
+                    b.HasIndex("TenantId", "IdentifierType", "Value")
+                        .HasDatabaseName("IX_AccountIdentifiers_Tenant_Type_Value");
+
+                    b.ToTable("AccountIdentifiers", "crm");
                 });
 
             modelBuilder.Entity("IESEnterprise.CustomerRelationship.Domain.Entities.AccountTeamMember", b =>

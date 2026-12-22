@@ -354,6 +354,53 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
                     b.ToTable("ExchangeRates", "sales");
                 });
 
+            modelBuilder.Entity("IESEnterprise.SalesManagement.Domain.Aggregates.PaymentTerm", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int?>("EarlyPayDiscountDays")
+                        .HasColumnType("int");
+
+                    b.Property<decimal?>("EarlyPayDiscountPercent")
+                        .HasPrecision(9, 4)
+                        .HasColumnType("decimal(9,4)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<int>("NetDays")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "Code")
+                        .IsUnique();
+
+                    b.ToTable("PaymentTerms", "sales");
+                });
+
             modelBuilder.Entity("IESEnterprise.SalesManagement.Domain.Aggregates.PriceBook", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1076,6 +1123,51 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
                     b.HasIndex("TenantId", "CustomerId");
 
                     b.ToTable("SalesContracts", "sales");
+                });
+
+            modelBuilder.Entity("IESEnterprise.SalesManagement.Domain.Aggregates.SalesLookup", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("DisplayName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsSystemSeed")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "Category");
+
+                    b.HasIndex("TenantId", "Category", "Code")
+                        .IsUnique();
+
+                    b.ToTable("SalesLookups", "sales");
                 });
 
             modelBuilder.Entity("IESEnterprise.SalesManagement.Domain.Aggregates.SalesMethod", b =>

@@ -35,6 +35,7 @@ public sealed class CrmDbContext : DbContext
     public DbSet<OpportunityRevenueScheduleEntry> OpportunityRevenueSchedule => Set<OpportunityRevenueScheduleEntry>();
     public DbSet<Competitor> Competitors => Set<Competitor>();
     public DbSet<OpportunityCompetitor> OpportunityCompetitors => Set<OpportunityCompetitor>();
+    public DbSet<AccountIdentifier> AccountIdentifiers => Set<AccountIdentifier>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -57,5 +58,7 @@ public sealed class CrmDbContext : DbContext
         modelBuilder.ApplyConfiguration(new OpportunityRevenueScheduleEntryConfiguration());
         modelBuilder.ApplyConfiguration(new CompetitorConfiguration());
         modelBuilder.ApplyConfiguration(new OpportunityCompetitorConfiguration());
+        modelBuilder.ApplyConfiguration(new AccountProfileConfiguration());
+        modelBuilder.ApplyConfiguration(new AccountIdentifierConfiguration());
     }
 }

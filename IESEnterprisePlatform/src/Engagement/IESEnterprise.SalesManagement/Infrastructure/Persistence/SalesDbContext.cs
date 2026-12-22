@@ -49,7 +49,9 @@ public sealed class SalesDbContext : DbContext
     public DbSet<SalesContract> SalesContracts => Set<SalesContract>();
     public DbSet<ContractCallOffEntry> ContractCallOffEntries => Set<ContractCallOffEntry>();
     public DbSet<CallList> CallLists => Set<CallList>();
-
+    // SalesDbContext
+    public DbSet<PaymentTerm> PaymentTerms => Set<PaymentTerm>();
+    public DbSet<SalesLookup> SalesLookups => Set<SalesLookup>();
 
 
     public SalesDbContext(
@@ -97,7 +99,8 @@ public sealed class SalesDbContext : DbContext
         modelBuilder.ApplyConfiguration(new SalesContractConfiguration());
         modelBuilder.ApplyConfiguration(new ContractCallOffEntryConfiguration());
         modelBuilder.ApplyConfiguration(new CallListConfiguration());
-
+        modelBuilder.ApplyConfiguration(new PaymentTermConfiguration());
+        modelBuilder.ApplyConfiguration(new SalesLookupConfiguration());
 
         base.OnModelCreating(modelBuilder);
     }
