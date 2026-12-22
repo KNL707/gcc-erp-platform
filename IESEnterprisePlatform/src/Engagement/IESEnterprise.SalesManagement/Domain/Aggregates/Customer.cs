@@ -93,11 +93,12 @@ public sealed class CustomerAddress : Entity<CustomerAddressId>
 }
 
 /// <summary>
-/// Sales customer master (SLS-15B / SLS-16b / CM-4).
+/// Sales customer master (SLS-15B / SLS-16b / CM-4 / CM-5).
 /// Invariants: LegalName required; Merged is terminal for edits; hierarchy depth capped;
 /// at most one default Billing and one default Shipping site.
+/// Commercial profile (credit hold, terms defaults) in Customer.Commercial.cs partial.
 /// </summary>
-public sealed class Customer : AggregateRoot<CustomerId>
+public sealed partial class Customer : AggregateRoot<CustomerId>
 {
     private readonly List<CustomerContact> _contacts = [];
     private readonly List<CustomerAddress> _addresses = [];
@@ -200,7 +201,6 @@ public sealed class Customer : AggregateRoot<CustomerId>
         return Create(tenantId, businessUnitId, customerNumber, legalName, tradingName, sourceCrmAccountId, now);
     }
 
-    /// <summary>CM-4 — merged customers are terminal for commercial edits.</summary>
     public void EnsureEditable()
     {
         if (Status == CustomerStatus.Merged || MergedIntoCustomerId is not null)
@@ -426,7 +426,6 @@ public sealed class Customer : AggregateRoot<CustomerId>
         bool setAsDefault = false)
     {
         EnsureEditable();
-        // Default is scoped per commercial site type (Billing / Shipping)
         if (setAsDefault && addressType is CustomerAddressType.Billing or CustomerAddressType.Shipping)
         {
             foreach (var a in _addresses.Where(x => x.AddressType == addressType))
