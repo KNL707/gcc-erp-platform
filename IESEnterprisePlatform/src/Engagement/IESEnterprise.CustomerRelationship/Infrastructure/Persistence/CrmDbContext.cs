@@ -1,9 +1,8 @@
 using IESEnterprise.CustomerRelationship.Domain.Aggregates;
+using IESEnterprise.CustomerRelationship.Domain.Entities;
 using IESEnterprise.CustomerRelationship.Infrastructure.Persistence.Configurations;
 using IESEnterprise.Platform.Multitenancy;
 using Microsoft.EntityFrameworkCore;
-using IESEnterprise.CustomerRelationship.Domain.Entities;
-
 
 namespace IESEnterprise.CustomerRelationship.Infrastructure.Persistence;
 
@@ -23,11 +22,8 @@ public sealed class CrmDbContext : DbContext
     public DbSet<Opportunity> Opportunities => Set<Opportunity>();
     public DbSet<OpportunityStageHistory> OpportunityStageHistories { get; set; } = null!;
     public DbSet<CrmOutboxMessage> CrmOutboxMessages => Set<CrmOutboxMessage>();
-    // Opportunity Pipeline Stage Attachments enhancement — Session 2
     public DbSet<OpportunityStageAttachment> OpportunityStageAttachments => Set<OpportunityStageAttachment>();
-    // AI Platform Upgrade — Track A pilot (crm.AiFieldValues)
     public DbSet<AiFieldValue> AiFieldValues => Set<AiFieldValue>();
-    // SLS-16a hierarchy / buying center
     public DbSet<AccountTeamMember> AccountTeamMembers => Set<AccountTeamMember>();
     public DbSet<BuyingCenterRelationship> BuyingCenterRelationships => Set<BuyingCenterRelationship>();
     public DbSet<OpportunityLine> OpportunityLines => Set<OpportunityLine>();
@@ -36,6 +32,14 @@ public sealed class CrmDbContext : DbContext
     public DbSet<Competitor> Competitors => Set<Competitor>();
     public DbSet<OpportunityCompetitor> OpportunityCompetitors => Set<OpportunityCompetitor>();
     public DbSet<AccountIdentifier> AccountIdentifiers => Set<AccountIdentifier>();
+
+    // CM-8
+    public DbSet<CommunicationConsent> CommunicationConsents => Set<CommunicationConsent>();
+
+    // CM-9
+    public DbSet<CustomFieldDefinition> CustomFieldDefinitions => Set<CustomFieldDefinition>();
+    public DbSet<CustomFieldValue> CustomFieldValues => Set<CustomFieldValue>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema(_schema);
@@ -47,11 +51,9 @@ public sealed class CrmDbContext : DbContext
         modelBuilder.ApplyConfiguration(new OpportunityStageHistoryConfiguration());
         modelBuilder.ApplyConfiguration(new CrmOutboxMessageConfiguration());
         modelBuilder.ApplyConfiguration(new AiFieldValueConfiguration());
-        // SLS-16a
         modelBuilder.ApplyConfiguration(new AccountHierarchyConfiguration());
         modelBuilder.ApplyConfiguration(new AccountTeamMemberConfiguration());
         modelBuilder.ApplyConfiguration(new BuyingCenterRelationshipConfiguration());
-
         modelBuilder.ApplyConfiguration(new OpportunityLineConfiguration());
         modelBuilder.ApplyConfiguration(new OpportunityRevenueSplitConfiguration());
         modelBuilder.ApplyConfiguration(new OpportunityRevenueScheduleEntryConfiguration());
@@ -59,5 +61,8 @@ public sealed class CrmDbContext : DbContext
         modelBuilder.ApplyConfiguration(new OpportunityCompetitorConfiguration());
         modelBuilder.ApplyConfiguration(new AccountProfileConfiguration());
         modelBuilder.ApplyConfiguration(new AccountIdentifierConfiguration());
+        modelBuilder.ApplyConfiguration(new CommunicationConsentConfiguration());
+        modelBuilder.ApplyConfiguration(new CustomFieldDefinitionConfiguration());
+        modelBuilder.ApplyConfiguration(new CustomFieldValueConfiguration());
     }
 }
