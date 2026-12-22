@@ -1,6 +1,5 @@
 namespace IESEnterprise.SalesManagement.Domain.ValueObjects;
 
-/// <summary>CM-1 — Incoterms 2020. Explicit string converter required at EF.</summary>
 public enum Incoterm2020
 {
     EXW = 1,
@@ -16,7 +15,6 @@ public enum Incoterm2020
     CIF = 11
 }
 
-/// <summary>CM-1 — freight terms on Customer / document defaults.</summary>
 public enum FreightTerms
 {
     Prepaid = 1,
@@ -24,7 +22,6 @@ public enum FreightTerms
     ThirdParty = 3
 }
 
-/// <summary>CM-1 — invoice delivery preference (banking/EDI deferred).</summary>
 public enum InvoiceDeliveryMethod
 {
     Email = 1,
@@ -32,9 +29,9 @@ public enum InvoiceDeliveryMethod
     Print = 3
 }
 
-/// <summary>CM-1 — risk category.</summary>
 public enum RiskCategory
 {
+    Unknown = 0,
     Low = 1,
     Medium = 2,
     High = 3,
