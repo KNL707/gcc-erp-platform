@@ -1,4 +1,3 @@
-using IESEnterprise.CustomerRelationship.Application.Queries;
 using IESEnterprise.CustomerRelationship.Domain.DomainEvents;
 using IESEnterprise.CustomerRelationship.Domain.Exceptions;
 using IESEnterprise.CustomerRelationship.Domain.ValueObjects;
@@ -299,7 +298,6 @@ public sealed class Account : AggregateRoot<AccountId>
             if (ancestorIdsOfParent.Contains(Id.Value))
                 throw new CrmDomainException(
                     "Setting this parent would create a cycle in the account hierarchy.");
-            // CM-3 — depth cap (self would sit at ancestors.Count + 1 levels from root)
             if (ancestorIdsOfParent.Count >= AccountHierarchyLimits.MaxDepth)
                 throw new CrmDomainException(
                     $"Account hierarchy cannot exceed {AccountHierarchyLimits.MaxDepth} levels.");
