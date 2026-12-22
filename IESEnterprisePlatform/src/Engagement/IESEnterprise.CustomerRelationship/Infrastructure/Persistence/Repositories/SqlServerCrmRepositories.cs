@@ -1,4 +1,5 @@
 using IESEnterprise.CustomerRelationship.Domain.Aggregates;
+using IESEnterprise.CustomerRelationship.Domain.Entities;
 using IESEnterprise.CustomerRelationship.Domain.Ports.Repositories;
 using IESEnterprise.CustomerRelationship.Domain.ValueObjects;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
@@ -47,6 +48,27 @@ public sealed class SqlServerAccountRepository(CrmDbContext db) : IAccountReposi
     {
         await db.Accounts.AddRangeAsync(accounts, ct);
         await db.SaveChangesAsync(ct);
+    }
+}
+
+internal sealed class SqlServerAccountIdentifierRepository(CrmDbContext db)
+    : IAccountIdentifierRepository
+{
+    public async Task AddAsync(AccountIdentifier identifier, CancellationToken ct = default)
+    {
+        await db.AccountIdentifiers.AddAsync(identifier, ct);
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task<IReadOnlyList<AccountIdentifier>> GetByAccountIdAsync(
+        AccountId accountId, TenantId tenantId, CancellationToken ct = default)
+    {
+        var results = await db.AccountIdentifiers
+            .Where(x => x.AccountId == accountId
+                     && EF.Property<TenantId>(x, "TenantId") == tenantId)
+            .ToListAsync(ct);
+
+        return results.AsReadOnly();
     }
 }
 

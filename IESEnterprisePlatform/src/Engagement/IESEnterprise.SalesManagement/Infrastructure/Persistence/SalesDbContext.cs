@@ -54,6 +54,8 @@ public sealed class SalesDbContext : DbContext
     public DbSet<SalesLookup> SalesLookups => Set<SalesLookup>();
     public DbSet<CustomerCreditLimitHistory> CustomerCreditLimitHistory => Set <CustomerCreditLimitHistory> ();
     public DbSet<Domain.Entities.CustomerRelationship> CustomerRelationships => Set<Domain.Entities.CustomerRelationship>();
+    public DbSet<CustomerTaxRegistration> CustomerTaxRegistrations => Set<CustomerTaxRegistration>();
+    public DbSet<CustomerTaxExemption> CustomerTaxExemptions => Set<CustomerTaxExemption>();
 
     public SalesDbContext(
         DbContextOptions<SalesDbContext> options,
@@ -105,6 +107,8 @@ public sealed class SalesDbContext : DbContext
         modelBuilder.ApplyConfiguration(new CustomerCommercialConfiguration());
         modelBuilder.ApplyConfiguration(new CustomerCreditLimitHistoryConfiguration());
         modelBuilder.ApplyConfiguration(new CustomerRelationshipConfiguration());
+        modelBuilder.ApplyConfiguration(new CustomerTaxRegistrationConfiguration());
+        modelBuilder.ApplyConfiguration(new CustomerTaxExemptionConfiguration());
 
         base.OnModelCreating(modelBuilder);
     }

@@ -78,6 +78,7 @@ public static class CustomerRelationshipExtensions
             cfg.RegisterServicesFromAssemblyContaining<CreateAccountHandler>());
 
         services.AddScoped<CampaignResponseRecordedConsumer>();
+        services.AddScoped<IAccountIdentifierRepository, SqlServerAccountIdentifierRepository>();
 
         return services;
     }

@@ -112,6 +112,12 @@ public static class SalesManagementExtensions
         services.AddScoped<ICreditExposurePort, SalesConfirmedOrdersCreditExposureAdapter>();
         services.AddScoped<ICustomerRepository, SqlServerCustomerRepository>();
         services.AddScoped<ICreditFamilyService, CreditFamilyService>();
+        // CM-7 / Customer Tax & Credit Limit repositories
+        services.AddScoped<ICustomerRelationshipRepository, SqlServerCustomerRelationshipRepository>();
+        services.AddScoped<ICustomerTaxRegistrationRepository, SqlServerCustomerTaxRegistrationRepository>();
+        services.AddScoped<ICustomerTaxExemptionRepository, SqlServerCustomerTaxExemptionRepository>();
+        services.AddScoped<ICustomerCreditLimitHistoryRepository, SqlServerCustomerCreditLimitHistoryRepository>();
+
 
         return services;
     }
