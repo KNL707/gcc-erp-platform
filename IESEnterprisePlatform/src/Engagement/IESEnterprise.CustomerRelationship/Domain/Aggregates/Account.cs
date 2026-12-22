@@ -15,6 +15,7 @@ namespace IESEnterprise.CustomerRelationship.Domain.Aggregates;
 /// - Name is required and cannot be empty
 /// - AccountType cannot be changed to a lower tier without explicit domain method
 /// - ParentAccountId must not introduce a cycle (SLS-16a)
+/// - CM-2: OwnerUserId is system of record for account manager; territory is Guid ref only
 /// </summary>
 public sealed class Account : AggregateRoot<AccountId>
 {
@@ -32,16 +33,28 @@ public sealed class Account : AggregateRoot<AccountId>
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset LastModifiedAt { get; private set; }
 
-    /// <summary>
-    /// Buyer tax registration number (UAE TRN / KSA VAT number, etc.).
-    /// Nullable (Rule 5.24 / ADR-022). Snapshotted onto SalesOrder at confirmation.
-    /// </summary>
     public string? TaxRegistrationNumber { get; private set; }
-
-    /// <summary>SLS-16a — parent in account hierarchy. Null = top-level.</summary>
     public Guid? ParentAccountId { get; private set; }
 
-    // EF Core constructor
+    // CM-2 profile (D1 / D3 / D9) — all additive nullable
+    public LegalForm LegalForm { get; private set; }
+    public int? EstablishedYear { get; private set; }
+    public EmployeeBand EmployeeBand { get; private set; }
+    public OwnershipType OwnershipType { get; private set; }
+    public AccountTier AccountTier { get; private set; }
+    public string? IsicCode { get; private set; }
+    public decimal? AnnualRevenueAmount { get; private set; }
+    public string? AnnualRevenueCurrency { get; private set; }
+    public int? AnnualRevenueAsOfYear { get; private set; }
+    public RevenueSource AnnualRevenueSource { get; private set; }
+    public Guid? OwnerUserId { get; private set; }
+    public LeadSource? AccountSource { get; private set; }
+    public Guid? SalesTerritoryId { get; private set; }
+    public AccountRoles Roles { get; private set; }
+    public Guid? CreatedByUserId { get; private set; }
+    public Guid? LastModifiedByUserId { get; private set; }
+    public DateTimeOffset? LastActivityAt { get; private set; }
+
     private Account() : base(new AccountId(Guid.NewGuid())) { }
 
     private Account(
@@ -52,14 +65,20 @@ public sealed class Account : AggregateRoot<AccountId>
         AccountType accountType,
         Industry industry) : base(id)
     {
-        TenantId       = tenantId;
+        TenantId = tenantId;
         BusinessUnitId = businessUnitId;
-        Name           = name;
-        AccountType    = accountType;
-        Industry       = industry;
-        IsActive       = true;
-        CreatedAt      = DateTimeOffset.UtcNow;
+        Name = name;
+        AccountType = accountType;
+        Industry = industry;
+        IsActive = true;
+        CreatedAt = DateTimeOffset.UtcNow;
         LastModifiedAt = DateTimeOffset.UtcNow;
+        LegalForm = LegalForm.Unknown;
+        EmployeeBand = EmployeeBand.Unknown;
+        OwnershipType = OwnershipType.Unknown;
+        AccountTier = AccountTier.Unknown;
+        AnnualRevenueSource = RevenueSource.Unknown;
+        Roles = DeriveRolesFromType(accountType);
     }
 
     public static Account Create(
@@ -67,22 +86,23 @@ public sealed class Account : AggregateRoot<AccountId>
         Guid businessUnitId,
         string name,
         AccountType accountType,
-        Industry industry = Industry.Unknown)
+        Industry industry = Industry.Unknown,
+        Guid? createdByUserId = null)
     {
         if (string.IsNullOrWhiteSpace(name))
             throw new CrmDomainException("Account name is required.");
-
         if (businessUnitId == Guid.Empty)
             throw new CrmDomainException("BusinessUnitId is required for Account.");
 
         var account = new Account(
             AccountId.New(), tenantId, businessUnitId,
             name.Trim(), accountType, industry);
+        account.CreatedByUserId = createdByUserId;
+        account.LastModifiedByUserId = createdByUserId;
 
         account.RaiseDomainEvent(new AccountCreated(
             account.Id.Value, tenantId.Value, name,
             accountType.ToString(), DateTimeOffset.UtcNow));
-
         return account;
     }
 
@@ -91,32 +111,127 @@ public sealed class Account : AggregateRoot<AccountId>
         Industry industry,
         string? website = null,
         string? billingCity = null,
-        string? billingCountry = null)
+        string? billingCountry = null,
+        Guid? modifiedByUserId = null)
     {
         if (string.IsNullOrWhiteSpace(name))
             throw new CrmDomainException("Account name cannot be empty.");
-
-        Name           = name.Trim();
-        Industry       = industry;
-        Website        = website?.Trim();
-        BillingCity    = billingCity?.Trim();
+        Name = name.Trim();
+        Industry = industry;
+        Website = website?.Trim();
+        BillingCity = billingCity?.Trim();
         BillingCountry = billingCountry?.Trim();
-        LastModifiedAt = DateTimeOffset.UtcNow;
-
+        Touch(modifiedByUserId);
         RaiseDomainEvent(new AccountUpdated(
             Id.Value, TenantId.Value, Name, DateTimeOffset.UtcNow));
     }
 
-    /// <summary>
-    /// Sets or clears the buyer tax registration number (ADR-022).
-    /// Pass null or whitespace to clear.
-    /// </summary>
+    public void UpdateProfile(
+        LegalForm legalForm,
+        int? establishedYear,
+        EmployeeBand employeeBand,
+        OwnershipType ownershipType,
+        AccountTier accountTier,
+        string? isicCode,
+        Guid? modifiedByUserId = null)
+    {
+        if (establishedYear is { } y && (y < 1800 || y > DateTime.UtcNow.Year + 1))
+            throw new CrmDomainException("EstablishedYear is out of range.");
+        if (isicCode is not null)
+        {
+            isicCode = isicCode.Trim();
+            if (isicCode.Length > 16)
+                throw new CrmDomainException("IsicCode cannot exceed 16 characters.");
+            if (isicCode.Length == 0) isicCode = null;
+        }
+        LegalForm = legalForm;
+        EstablishedYear = establishedYear;
+        EmployeeBand = employeeBand;
+        OwnershipType = ownershipType;
+        AccountTier = accountTier;
+        IsicCode = isicCode;
+        Touch(modifiedByUserId);
+    }
+
+    public void SetAnnualRevenue(
+        decimal? amount,
+        string? currencyCode,
+        int? asOfYear,
+        RevenueSource source,
+        Guid? modifiedByUserId = null)
+    {
+        if (amount is { } a && a < 0)
+            throw new CrmDomainException("Annual revenue cannot be negative.");
+        if (amount is not null)
+        {
+            if (string.IsNullOrWhiteSpace(currencyCode))
+                throw new CrmDomainException("Currency is required when annual revenue is set.");
+            currencyCode = currencyCode.Trim().ToUpperInvariant();
+            if (currencyCode.Length is < 3 or > 3)
+                throw new CrmDomainException("Currency must be a 3-letter ISO code.");
+        }
+        if (asOfYear is { } y && (y < 1900 || y > DateTime.UtcNow.Year + 1))
+            throw new CrmDomainException("AnnualRevenueAsOfYear is out of range.");
+
+        AnnualRevenueAmount = amount;
+        AnnualRevenueCurrency = amount is null ? null : currencyCode;
+        AnnualRevenueAsOfYear = amount is null ? null : asOfYear;
+        AnnualRevenueSource = amount is null ? RevenueSource.Unknown : source;
+        Touch(modifiedByUserId);
+    }
+
+    public void AssignOwner(Guid? ownerUserId, Guid? modifiedByUserId = null)
+    {
+        if (ownerUserId == Guid.Empty)
+            ownerUserId = null;
+        if (OwnerUserId == ownerUserId)
+            return;
+        var previous = OwnerUserId;
+        OwnerUserId = ownerUserId;
+        Touch(modifiedByUserId);
+        RaiseDomainEvent(new AccountOwnerChanged(
+            Id.Value, TenantId.Value, previous, ownerUserId, DateTimeOffset.UtcNow));
+    }
+
+    public void SetAccountSource(LeadSource? source, Guid? modifiedByUserId = null)
+    {
+        AccountSource = source;
+        Touch(modifiedByUserId);
+    }
+
+    public void AssignTerritory(Guid? salesTerritoryId, Guid? modifiedByUserId = null)
+    {
+        if (salesTerritoryId == Guid.Empty)
+            salesTerritoryId = null;
+        SalesTerritoryId = salesTerritoryId;
+        Touch(modifiedByUserId);
+    }
+
+    public void SetRoles(AccountRoles roles, Guid? modifiedByUserId = null)
+    {
+        Roles = roles;
+        if (roles.HasFlag(AccountRoles.Customer))
+            AccountType = AccountType.Customer;
+        else if (roles.HasFlag(AccountRoles.Partner))
+            AccountType = AccountType.Partner;
+        else if (roles.HasFlag(AccountRoles.Vendor))
+            AccountType = AccountType.Vendor;
+        else if (roles.HasFlag(AccountRoles.Prospect) || roles == AccountRoles.None)
+            AccountType = AccountType.Prospect;
+        Touch(modifiedByUserId);
+    }
+
+    public void RecordLastActivityAt(DateTimeOffset at)
+    {
+        if (LastActivityAt is { } existing && existing >= at)
+            return;
+        LastActivityAt = at;
+    }
+
     public void SetTaxRegistrationNumber(string? taxRegistrationNumber)
     {
         if (string.IsNullOrWhiteSpace(taxRegistrationNumber))
-        {
             TaxRegistrationNumber = null;
-        }
         else
         {
             var trimmed = taxRegistrationNumber.Trim();
@@ -124,7 +239,6 @@ public sealed class Account : AggregateRoot<AccountId>
                 throw new CrmDomainException("Tax registration number cannot exceed 50 characters.");
             TaxRegistrationNumber = trimmed;
         }
-
         LastModifiedAt = DateTimeOffset.UtcNow;
     }
 
@@ -133,7 +247,6 @@ public sealed class Account : AggregateRoot<AccountId>
         Email = email;
         Phone = phone;
         LastModifiedAt = DateTimeOffset.UtcNow;
-
         RaiseDomainEvent(new AccountContactInfoUpdated(
             Id.Value, TenantId.Value,
             email?.Value,
@@ -144,10 +257,9 @@ public sealed class Account : AggregateRoot<AccountId>
     public void ConvertToCustomer()
     {
         if (AccountType == AccountType.Customer) return;
-
         AccountType = AccountType.Customer;
+        Roles |= AccountRoles.Customer;
         LastModifiedAt = DateTimeOffset.UtcNow;
-
         RaiseDomainEvent(new AccountConvertedToCustomer(
             Id.Value, TenantId.Value, Name, DateTimeOffset.UtcNow));
     }
@@ -155,10 +267,8 @@ public sealed class Account : AggregateRoot<AccountId>
     public void Deactivate()
     {
         if (!IsActive) return;
-
         IsActive = false;
         LastModifiedAt = DateTimeOffset.UtcNow;
-
         RaiseDomainEvent(new AccountDeactivated(
             Id.Value, TenantId.Value, Name, DateTimeOffset.UtcNow));
     }
@@ -171,21 +281,13 @@ public sealed class Account : AggregateRoot<AccountId>
             throw new CrmDomainException($"Account '{Id}' has already been merged.");
         if (survivorAccountId == Id.Value)
             throw new CrmDomainException("An account cannot be merged into itself.");
-
         MergedIntoAccountId = survivorAccountId;
         IsActive = false;
         LastModifiedAt = DateTimeOffset.UtcNow;
-
         RaiseDomainEvent(new AccountMerged(
             Id.Value, TenantId.Value, survivorAccountId, survivorAccountName, DateTimeOffset.UtcNow));
     }
 
-    /// <summary>
-    /// SLS-16a — set or clear parent account. Caller must supply the full ancestor
-    /// chain of the proposed parent (including the parent itself) so the aggregate
-    /// can reject cycles without loading the graph.
-    /// Pass null parentAccountId to clear hierarchy.
-    /// </summary>
     public void SetParent(Guid? parentAccountId, IReadOnlySet<Guid>? ancestorIdsOfParent)
     {
         if (parentAccountId is null)
@@ -194,18 +296,29 @@ public sealed class Account : AggregateRoot<AccountId>
             LastModifiedAt = DateTimeOffset.UtcNow;
             return;
         }
-
         if (parentAccountId.Value == Guid.Empty)
             throw new CrmDomainException("ParentAccountId cannot be empty.");
-
         if (parentAccountId.Value == Id.Value)
             throw new CrmDomainException("An account cannot be its own parent.");
-
         if (ancestorIdsOfParent is not null && ancestorIdsOfParent.Contains(Id.Value))
             throw new CrmDomainException(
                 "Setting this parent would create a cycle in the account hierarchy.");
-
         ParentAccountId = parentAccountId.Value;
         LastModifiedAt = DateTimeOffset.UtcNow;
     }
+
+    private void Touch(Guid? modifiedByUserId)
+    {
+        LastModifiedAt = DateTimeOffset.UtcNow;
+        if (modifiedByUserId is not null)
+            LastModifiedByUserId = modifiedByUserId;
+    }
+
+    private static AccountRoles DeriveRolesFromType(AccountType type) => type switch
+    {
+        AccountType.Customer => AccountRoles.Customer,
+        AccountType.Partner => AccountRoles.Partner,
+        AccountType.Vendor => AccountRoles.Vendor,
+        _ => AccountRoles.Prospect
+    };
 }
