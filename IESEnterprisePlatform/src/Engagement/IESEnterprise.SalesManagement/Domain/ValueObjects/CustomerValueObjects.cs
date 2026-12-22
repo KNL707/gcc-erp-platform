@@ -1,5 +1,3 @@
-using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
-
 namespace IESEnterprise.SalesManagement.Domain.ValueObjects;
 
 public sealed record CustomerId(Guid Value)
@@ -26,10 +24,28 @@ public enum CustomerStatus
     Merged = 3
 }
 
-/// <summary>Address role. Persist with explicit ValueConverter.</summary>
+/// <summary>Site-use roles (CM-4). Billing/Shipping remain primary commercial defaults.</summary>
 public enum CustomerAddressType
 {
     Billing = 0,
     Shipping = 1,
-    Other = 2
+    Other = 2,
+    Registered = 3,
+    Service = 4
+}
+
+/// <summary>CM-4 — contact point usage (at most one primary overall; usage tags preference).</summary>
+public enum ContactUsage
+{
+    General = 0,
+    Billing = 1,
+    Sales = 2,
+    Support = 3,
+    Invoicing = 4
+}
+
+/// <summary>CM-3/CM-4 — shared hierarchy depth cap for Customer parent chain.</summary>
+public static class CustomerHierarchyLimits
+{
+    public const int MaxDepth = 5;
 }
