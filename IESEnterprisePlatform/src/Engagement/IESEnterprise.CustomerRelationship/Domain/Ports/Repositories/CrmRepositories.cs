@@ -1,4 +1,5 @@
 using IESEnterprise.CustomerRelationship.Domain.Aggregates;
+using IESEnterprise.CustomerRelationship.Domain.Entities;
 using IESEnterprise.CustomerRelationship.Domain.ValueObjects;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 
@@ -12,6 +13,13 @@ public interface IAccountRepository
     Task AddAsync(Account account, CancellationToken ct = default);
     Task UpdateAsync(Account account, CancellationToken ct = default);
     Task AddRangeAsync(IReadOnlyList<Account> accounts, CancellationToken ct = default);
+}
+
+/// <summary>CM-2 — AccountIdentifier child rows.</summary>
+public interface IAccountIdentifierRepository
+{
+    Task AddAsync(AccountIdentifier identifier, CancellationToken ct = default);
+    Task<IReadOnlyList<AccountIdentifier>> GetByAccountIdAsync(AccountId accountId, TenantId tenantId, CancellationToken ct = default);
 }
 
 public interface IContactRepository
