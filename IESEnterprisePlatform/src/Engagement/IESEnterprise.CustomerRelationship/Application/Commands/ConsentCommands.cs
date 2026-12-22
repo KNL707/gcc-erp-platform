@@ -1,5 +1,6 @@
 using IESEnterprise.CustomerRelationship.Domain.Aggregates;
 using IESEnterprise.CustomerRelationship.Domain.Entities;
+using IESEnterprise.CustomerRelationship.Domain.ValueObjects;
 using IESEnterprise.CustomerRelationship.Infrastructure.Persistence;
 using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;

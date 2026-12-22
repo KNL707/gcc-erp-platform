@@ -36,6 +36,8 @@ public sealed class CrmDbContext : DbContext
     public DbSet<Competitor> Competitors => Set<Competitor>();
     public DbSet<OpportunityCompetitor> OpportunityCompetitors => Set<OpportunityCompetitor>();
     public DbSet<AccountIdentifier> AccountIdentifiers => Set<AccountIdentifier>();
+    public DbSet<CommunicationConsent> CommunicationConsents => Set<CommunicationConsent>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema(_schema);
@@ -59,5 +61,6 @@ public sealed class CrmDbContext : DbContext
         modelBuilder.ApplyConfiguration(new OpportunityCompetitorConfiguration());
         modelBuilder.ApplyConfiguration(new AccountProfileConfiguration());
         modelBuilder.ApplyConfiguration(new AccountIdentifierConfiguration());
+        modelBuilder.ApplyConfiguration(new CommunicationConsentConfiguration());
     }
 }

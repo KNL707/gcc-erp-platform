@@ -1,3 +1,4 @@
+using IESEnterprise.CampaignManagement.Application.Services;
 using IESEnterprise.CustomerRelationship.Application.Commands;
 using IESEnterprise.CustomerRelationship.Application.Services.Ai;
 using IESEnterprise.CustomerRelationship.Domain.Ports.Repositories;
@@ -79,7 +80,7 @@ public static class CustomerRelationshipExtensions
 
         services.AddScoped<CampaignResponseRecordedConsumer>();
         services.AddScoped<IAccountIdentifierRepository, SqlServerAccountIdentifierRepository>();
-
+        services.AddScoped<ConsentEmailSuppressionBridge>();
         return services;
     }
 }
