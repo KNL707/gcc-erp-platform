@@ -1,3 +1,4 @@
+using IESEnterprise.CustomerRelationship.Application.Queries;
 using IESEnterprise.CustomerRelationship.Domain.DomainEvents;
 using IESEnterprise.CustomerRelationship.Domain.Exceptions;
 using IESEnterprise.CustomerRelationship.Domain.ValueObjects;
@@ -10,12 +11,6 @@ namespace IESEnterprise.CustomerRelationship.Domain.Aggregates;
 /// A company or organisation that is a prospective or existing customer.
 /// Note: Not a financial account — context distinguishes.
 /// UBIQUITOUS_LANGUAGE: Always use "Account" not "Customer" or "Client" in CRM context.
-///
-/// Invariants:
-/// - Name is required and cannot be empty
-/// - AccountType cannot be changed to a lower tier without explicit domain method
-/// - ParentAccountId must not introduce a cycle (SLS-16a)
-/// - CM-2: OwnerUserId is system of record for account manager; territory is Guid ref only
 /// </summary>
 public sealed class Account : AggregateRoot<AccountId>
 {
@@ -36,7 +31,6 @@ public sealed class Account : AggregateRoot<AccountId>
     public string? TaxRegistrationNumber { get; private set; }
     public Guid? ParentAccountId { get; private set; }
 
-    // CM-2 profile (D1 / D3 / D9) — all additive nullable
     public LegalForm LegalForm { get; private set; }
     public int? EstablishedYear { get; private set; }
     public EmployeeBand EmployeeBand { get; private set; }
@@ -300,9 +294,16 @@ public sealed class Account : AggregateRoot<AccountId>
             throw new CrmDomainException("ParentAccountId cannot be empty.");
         if (parentAccountId.Value == Id.Value)
             throw new CrmDomainException("An account cannot be its own parent.");
-        if (ancestorIdsOfParent is not null && ancestorIdsOfParent.Contains(Id.Value))
-            throw new CrmDomainException(
-                "Setting this parent would create a cycle in the account hierarchy.");
+        if (ancestorIdsOfParent is not null)
+        {
+            if (ancestorIdsOfParent.Contains(Id.Value))
+                throw new CrmDomainException(
+                    "Setting this parent would create a cycle in the account hierarchy.");
+            // CM-3 — depth cap (self would sit at ancestors.Count + 1 levels from root)
+            if (ancestorIdsOfParent.Count >= AccountHierarchyLimits.MaxDepth)
+                throw new CrmDomainException(
+                    $"Account hierarchy cannot exceed {AccountHierarchyLimits.MaxDepth} levels.");
+        }
         ParentAccountId = parentAccountId.Value;
         LastModifiedAt = DateTimeOffset.UtcNow;
     }
