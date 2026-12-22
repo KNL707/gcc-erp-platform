@@ -53,7 +53,7 @@ public sealed class SalesDbContext : DbContext
     public DbSet<PaymentTerm> PaymentTerms => Set<PaymentTerm>();
     public DbSet<SalesLookup> SalesLookups => Set<SalesLookup>();
     public DbSet<CustomerCreditLimitHistory> CustomerCreditLimitHistory => Set <CustomerCreditLimitHistory> ();
-    public DbSet<CustomerRelationship> CustomerRelationships => Set<CustomerRelationship>();
+    public DbSet<Domain.Entities.CustomerRelationship> CustomerRelationships => Set<Domain.Entities.CustomerRelationship>();
 
     public SalesDbContext(
         DbContextOptions<SalesDbContext> options,

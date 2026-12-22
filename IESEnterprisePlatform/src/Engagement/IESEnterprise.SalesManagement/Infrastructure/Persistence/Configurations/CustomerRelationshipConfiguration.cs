@@ -7,12 +7,12 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Configurations;
 
-internal sealed class CustomerRelationshipConfiguration : IEntityTypeConfiguration<CustomerRelationship>
+internal sealed class CustomerRelationshipConfiguration : IEntityTypeConfiguration<Domain.Entities.CustomerRelationship>
 {
     private static readonly ValueConverter<CustomerRelationshipKind, string> KindConverter =
         new(v => v.ToString(), v => Enum.Parse<CustomerRelationshipKind>(v));
 
-    public void Configure(EntityTypeBuilder<CustomerRelationship> builder)
+    public void Configure(EntityTypeBuilder<Domain.Entities.CustomerRelationship> builder)
     {
         builder.ToTable("CustomerRelationships");
         builder.HasKey(x => x.Id);

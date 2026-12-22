@@ -1683,6 +1683,52 @@ namespace IESEnterprise.SalesManagement.Infrastructure.Persistence.Migrations
                     b.ToTable("CustomerCreditLimitHistory", "sales");
                 });
 
+            modelBuilder.Entity("IESEnterprise.SalesManagement.Domain.Entities.CustomerRelationship", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateOnly>("EffectiveFrom")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("EffectiveTo")
+                        .HasColumnType("date");
+
+                    b.Property<Guid>("FromCustomerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ToCustomerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "FromCustomerId", "Kind")
+                        .HasDatabaseName("IX_CustomerRelationships_Tenant_From_Kind");
+
+                    b.HasIndex("TenantId", "ToCustomerId", "Kind")
+                        .HasDatabaseName("IX_CustomerRelationships_Tenant_To_Kind");
+
+                    b.ToTable("CustomerRelationships", "sales");
+                });
+
             modelBuilder.Entity("IESEnterprise.SalesManagement.Domain.Entities.SalesOutboxMessage", b =>
                 {
                     b.Property<Guid>("Id")

@@ -1,4 +1,4 @@
-using IESEnterprise.CustomerRelationship.Domain.DomainEvents;
+using IESEnterprise.CustomerRelationship.Domain;
 using IESEnterprise.Platform.Multitenancy;
 using IESEnterprise.SalesManagement.Application.Commands;
 using IESEnterprise.SalesManagement.Application.Services;
@@ -80,7 +80,7 @@ public static class SalesManagementExtensions
 
         // SLS-04 — margin floor + discount approver role ladder (ADR-024 Phase-1)
         services.Configure<MarginFloorOptions>(configuration.GetSection(MarginFloorOptions.SectionName));
-        services.AddSingleton<ApproverRoleResolver>();
+        services.AddSingleton<IESEnterprise.SalesManagement.Domain.Services.ApproverRoleResolver>();
         services.AddScoped<MarginFloorEvaluator>();
 
         services.AddScoped<IProductCategoryRepository, SqlServerProductCategoryRepository>();
@@ -110,7 +110,7 @@ public static class SalesManagementExtensions
         //SLS-25 — call list work queue
         services.AddScoped<ICallListRepository, SqlServerCallListRepository>();
         services.AddScoped<ICreditExposurePort, SalesConfirmedOrdersCreditExposureAdapter>();
-        services.AddScoped<ICustomerRelationshipRepository, /* Ef impl */>();
+        services.AddScoped<ICustomerRepository, SqlServerCustomerRepository>();
         services.AddScoped<ICreditFamilyService, CreditFamilyService>();
 
         return services;

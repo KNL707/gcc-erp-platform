@@ -49,7 +49,7 @@ public sealed class AddCustomerRelationshipHandler(
                     $"Customer '{request.ToCustomerId}' already has an active payer relationship.");
         }
 
-        var row = CustomerRelationship.Create(
+        var row = Domain.Entities.CustomerRelationship.Create(
             tenantId, fromId, toId, request.Kind, request.CreatedByUserId,
             request.EffectiveFrom, request.EffectiveTo, request.Notes);
 
@@ -122,17 +122,17 @@ public sealed class ListCustomerRelationshipsHandler(
 
 public interface ICustomerRelationshipRepository
 {
-    Task AddAsync(CustomerRelationship row, CancellationToken ct = default);
-    Task UpdateAsync(CustomerRelationship row, CancellationToken ct = default);
-    Task<CustomerRelationship?> FindByIdAsync(Guid id, TenantId tenantId, CancellationToken ct = default);
-    Task<CustomerRelationship?> FindActiveAsync(
+    Task AddAsync(Domain.Entities.CustomerRelationship row, CancellationToken ct = default);
+    Task UpdateAsync(Domain.Entities.CustomerRelationship row, CancellationToken ct = default);
+    Task<Domain.Entities.CustomerRelationship?> FindByIdAsync(Guid id, TenantId tenantId, CancellationToken ct = default);
+    Task<Domain.Entities.CustomerRelationship?> FindActiveAsync(
         TenantId tenantId, CustomerId from, CustomerId to, CustomerRelationshipKind kind, DateOnly asOf, CancellationToken ct = default);
-    Task<CustomerRelationship?> FindActivePayerForAsync(
+    Task<Domain.Entities.CustomerRelationship?> FindActivePayerForAsync(
         TenantId tenantId, CustomerId payee, DateOnly asOf, CancellationToken ct = default);
-    Task<IReadOnlyList<CustomerRelationship>> ListByFromAsync(
+    Task<IReadOnlyList<Domain.Entities.CustomerRelationship>> ListByFromAsync(
         TenantId tenantId, CustomerId from, CancellationToken ct = default);
-    Task<IReadOnlyList<CustomerRelationship>> ListInvolvingAsync(
+    Task<IReadOnlyList<Domain.Entities.CustomerRelationship>> ListInvolvingAsync(
         TenantId tenantId, CustomerId customerId, CancellationToken ct = default);
-    Task<IReadOnlyList<CustomerRelationship>> ListActivePaysForFromAsync(
+    Task<IReadOnlyList<Domain.Entities.CustomerRelationship>> ListActivePaysForFromAsync(
         TenantId tenantId, CustomerId from, DateOnly asOf, CancellationToken ct = default);
 }
