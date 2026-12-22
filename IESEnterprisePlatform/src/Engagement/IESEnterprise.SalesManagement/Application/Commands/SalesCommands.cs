@@ -445,7 +445,8 @@ public sealed record IssueQuoteCommand(
 }
 
 internal sealed class IssueQuoteHandler(
-    IQuoteRepository quoteRepository) : IRequestHandler<IssueQuoteCommand, Unit>
+    IQuoteRepository quoteRepository,
+    ICustomerRepository customerRepository) : IRequestHandler<IssueQuoteCommand, Unit>
 {
     public async Task<Unit> Handle(IssueQuoteCommand command, CancellationToken ct)
     {
@@ -455,9 +456,20 @@ internal sealed class IssueQuoteHandler(
         var quote = await quoteRepository.FindByIdAsync(quoteId, tenantId, ct)
             ?? throw new QuoteNotFoundException(quoteId);
 
+        if (quote.BusinessUnitId != command.BusinessUnitId)
+            throw new SalesDomainException("Quote does not belong to the requested business unit.");
+
+        // Rule 5.60 / CM-10 — hard blocks on issue; credit hold is warn-only at issue
+        if (quote.CustomerId is { } customerId && customerId != Guid.Empty)
+        {
+            var customer = await customerRepository.FindByIdAsync(new CustomerId(customerId), tenantId, ct)
+                ?? throw new SalesDomainException($"Customer '{customerId}' linked to quote was not found.");
+            customer.EnsureNotBlockedForIssue();
+            // Credit hold: do not block Issue (Confirm still blocks via EnsureNotOnCreditHoldForConfirm).
+        }
+
         quote.Issue();
         await quoteRepository.UpdateAsync(quote, ct);
-
         return Unit.Value;
     }
 }

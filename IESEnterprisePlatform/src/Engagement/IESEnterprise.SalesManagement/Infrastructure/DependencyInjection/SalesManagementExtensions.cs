@@ -117,7 +117,7 @@ public static class SalesManagementExtensions
         services.AddScoped<ICustomerTaxRegistrationRepository, SqlServerCustomerTaxRegistrationRepository>();
         services.AddScoped<ICustomerTaxExemptionRepository, SqlServerCustomerTaxExemptionRepository>();
         services.AddScoped<ICustomerCreditLimitHistoryRepository, SqlServerCustomerCreditLimitHistoryRepository>();
-
+        services.AddScoped<CustomerDefaultsApplicator>();
 
         return services;
     }

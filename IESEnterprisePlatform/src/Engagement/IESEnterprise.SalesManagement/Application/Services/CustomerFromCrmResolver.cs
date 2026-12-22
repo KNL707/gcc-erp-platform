@@ -5,8 +5,8 @@ using IESEnterprise.SalesManagement.Domain.Ports.Repositories;
 namespace IESEnterprise.SalesManagement.Application.Services;
 
 /// <summary>
-/// SLS-15B-2 / CM-10 — find-or-create Sales Customer from CRM Account id.
-/// Prefer <c>PromoteAccountToCustomerCommand</c> when full Account mapping is available.
+/// CM-10 — find-or-create remains; prefer <c>PromoteAccountToCustomerCommand</c> when
+/// full Account mapping is available from the API layer.
 /// </summary>
 public sealed class CustomerFromCrmResolver(
     ICustomerRepository customerRepository,
