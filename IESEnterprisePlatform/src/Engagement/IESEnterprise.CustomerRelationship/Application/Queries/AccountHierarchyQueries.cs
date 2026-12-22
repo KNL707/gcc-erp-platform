@@ -6,12 +6,6 @@ using Microsoft.EntityFrameworkCore;
 
 namespace IESEnterprise.CustomerRelationship.Application.Queries;
 
-/// <summary>CM-3 — max depth for Account parent chain (plan default 5).</summary>
-public static class AccountHierarchyLimits
-{
-    public const int MaxDepth = 5;
-}
-
 public sealed record AccountHierarchyNodeDto(
     Guid AccountId,
     string Name,
