@@ -130,6 +130,7 @@ internal static class SalesOrderFromAcceptedQuoteCreator
 /// <summary>
 /// Confirms a Draft SalesOrder and raises SalesOrderConfirmed (commission consumer later).
 /// SLS-16b / Rule 5.60 — when CustomerId is set, commercial blocks are enforced.
+/// CM-5 — CreditHold blocks confirm independently of Order/Delivery/Billing blocks.
 /// </summary>
 [Permission("SalesOrder:Confirm")]
 public sealed record ConfirmSalesOrderCommand(
@@ -153,17 +154,18 @@ internal sealed class ConfirmSalesOrderCommandHandler(
         if (order.BusinessUnitId != command.BusinessUnitId)
             throw new SalesDomainException("SalesOrder does not belong to the requested business unit.");
 
-        // Rule 5.60 — enforce commercial blocks when Customer is linked
+        // Rule 5.60 + CM-5 — commercial blocks and credit hold when Customer is linked
         if (order.CustomerId is { } customerId && customerId != Guid.Empty)
         {
             var customer = await customerRepository.FindByIdAsync(new CustomerId(customerId), tenantId, ct)
                 ?? throw new SalesDomainException($"Customer '{customerId}' linked to order was not found.");
             customer.EnsureNotBlockedForConfirm();
+            customer.EnsureNotOnCreditHoldForConfirm(); // CM-5
         }
 
         // SLS-23 — consume contract call-off before confirming order
         if (order.SalesContractId is { } contractId && contractId != Guid.Empty
-            && order.GrandTotal > 0m)   
+            && order.GrandTotal > 0m)
         {
             await callOff.EnsureCanConsumeAsync(
                 command.TenantId, contractId, order.GrandTotal, ct: ct);
@@ -214,4 +216,3 @@ internal sealed class CancelSalesOrderCommandHandler(
         return Unit.Value;
     }
 }
-
