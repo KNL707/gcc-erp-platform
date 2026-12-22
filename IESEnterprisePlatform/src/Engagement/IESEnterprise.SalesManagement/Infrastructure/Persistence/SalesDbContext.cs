@@ -53,6 +53,7 @@ public sealed class SalesDbContext : DbContext
     public DbSet<PaymentTerm> PaymentTerms => Set<PaymentTerm>();
     public DbSet<SalesLookup> SalesLookups => Set<SalesLookup>();
     public DbSet<CustomerCreditLimitHistory> CustomerCreditLimitHistory => Set <CustomerCreditLimitHistory> ();
+    public DbSet<CustomerRelationship> CustomerRelationships => Set<CustomerRelationship>();
 
     public SalesDbContext(
         DbContextOptions<SalesDbContext> options,
@@ -103,6 +104,7 @@ public sealed class SalesDbContext : DbContext
         modelBuilder.ApplyConfiguration(new SalesLookupConfiguration());
         modelBuilder.ApplyConfiguration(new CustomerCommercialConfiguration());
         modelBuilder.ApplyConfiguration(new CustomerCreditLimitHistoryConfiguration());
+        modelBuilder.ApplyConfiguration(new CustomerRelationshipConfiguration());
 
         base.OnModelCreating(modelBuilder);
     }

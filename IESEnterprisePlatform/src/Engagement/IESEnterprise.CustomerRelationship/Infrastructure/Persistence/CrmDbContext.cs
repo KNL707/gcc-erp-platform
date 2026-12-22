@@ -36,7 +36,6 @@ public sealed class CrmDbContext : DbContext
     public DbSet<Competitor> Competitors => Set<Competitor>();
     public DbSet<OpportunityCompetitor> OpportunityCompetitors => Set<OpportunityCompetitor>();
     public DbSet<AccountIdentifier> AccountIdentifiers => Set<AccountIdentifier>();
-
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema(_schema);

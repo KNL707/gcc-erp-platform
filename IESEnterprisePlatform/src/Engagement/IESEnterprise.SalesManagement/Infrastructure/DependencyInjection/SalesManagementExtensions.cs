@@ -1,5 +1,6 @@
 using IESEnterprise.CustomerRelationship.Domain.DomainEvents;
 using IESEnterprise.Platform.Multitenancy;
+using IESEnterprise.SalesManagement.Application.Commands;
 using IESEnterprise.SalesManagement.Application.Services;
 using IESEnterprise.SalesManagement.Domain.Ports;
 using IESEnterprise.SalesManagement.Domain.Ports.Repositories;
@@ -109,7 +110,8 @@ public static class SalesManagementExtensions
         //SLS-25 — call list work queue
         services.AddScoped<ICallListRepository, SqlServerCallListRepository>();
         services.AddScoped<ICreditExposurePort, SalesConfirmedOrdersCreditExposureAdapter>();
-
+        services.AddScoped<ICustomerRelationshipRepository, /* Ef impl */>();
+        services.AddScoped<ICreditFamilyService, CreditFamilyService>();
 
         return services;
     }
