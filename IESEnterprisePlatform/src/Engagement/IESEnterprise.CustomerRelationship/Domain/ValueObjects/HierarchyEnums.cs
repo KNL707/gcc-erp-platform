@@ -36,3 +36,9 @@ public enum Sentiment
     Neutral = 1,
     Unfavourable = 2
 }
+
+/// <summary>CM-3 — max parent-chain depth for Account hierarchy.</summary>
+public static class AccountHierarchyLimits
+{
+    public const int MaxDepth = 5;
+}
