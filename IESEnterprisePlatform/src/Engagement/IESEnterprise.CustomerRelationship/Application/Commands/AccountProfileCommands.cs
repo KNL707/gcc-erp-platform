@@ -1,8 +1,7 @@
-using IESEnterprise.CustomerRelationship.Domain.Aggregates;
 using IESEnterprise.CustomerRelationship.Domain.Entities;
 using IESEnterprise.CustomerRelationship.Domain.Exceptions;
+using IESEnterprise.CustomerRelationship.Domain.Ports.Repositories;
 using IESEnterprise.CustomerRelationship.Domain.ValueObjects;
-using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using MediatR;
 
@@ -24,8 +23,8 @@ public sealed class UpdateAccountProfileHandler(
 {
     public async Task Handle(UpdateAccountProfileCommand request, CancellationToken cancellationToken)
     {
-        var account = await accounts.GetByIdAsync(
-            new TenantId(request.TenantId), new AccountId(request.AccountId), cancellationToken)
+        var account = await accounts.FindByIdAsync(
+            new AccountId(request.AccountId), new TenantId(request.TenantId), cancellationToken)
             ?? throw new CrmDomainException($"Account '{request.AccountId}' not found.");
 
         account.UpdateProfile(
@@ -52,8 +51,8 @@ public sealed class AssignAccountOwnerHandler(
 {
     public async Task Handle(AssignAccountOwnerCommand request, CancellationToken cancellationToken)
     {
-        var account = await accounts.GetByIdAsync(
-            new TenantId(request.TenantId), new AccountId(request.AccountId), cancellationToken)
+        var account = await accounts.FindByIdAsync(
+            new AccountId(request.AccountId), new TenantId(request.TenantId), cancellationToken)
             ?? throw new CrmDomainException($"Account '{request.AccountId}' not found.");
 
         account.AssignOwner(request.OwnerUserId, request.ModifiedByUserId);
@@ -72,8 +71,8 @@ public sealed class AssignAccountTerritoryHandler(
 {
     public async Task Handle(AssignAccountTerritoryCommand request, CancellationToken cancellationToken)
     {
-        var account = await accounts.GetByIdAsync(
-            new TenantId(request.TenantId), new AccountId(request.AccountId), cancellationToken)
+        var account = await accounts.FindByIdAsync(
+            new AccountId(request.AccountId), new TenantId(request.TenantId), cancellationToken)
             ?? throw new CrmDomainException($"Account '{request.AccountId}' not found.");
 
         account.AssignTerritory(request.SalesTerritoryId, request.ModifiedByUserId);
@@ -95,8 +94,8 @@ public sealed class SetAccountAnnualRevenueHandler(
 {
     public async Task Handle(SetAccountAnnualRevenueCommand request, CancellationToken cancellationToken)
     {
-        var account = await accounts.GetByIdAsync(
-            new TenantId(request.TenantId), new AccountId(request.AccountId), cancellationToken)
+        var account = await accounts.FindByIdAsync(
+            new AccountId(request.AccountId), new TenantId(request.TenantId), cancellationToken)
             ?? throw new CrmDomainException($"Account '{request.AccountId}' not found.");
 
         account.SetAnnualRevenue(
@@ -116,8 +115,8 @@ public sealed class SetAccountRolesHandler(
 {
     public async Task Handle(SetAccountRolesCommand request, CancellationToken cancellationToken)
     {
-        var account = await accounts.GetByIdAsync(
-            new TenantId(request.TenantId), new AccountId(request.AccountId), cancellationToken)
+        var account = await accounts.FindByIdAsync(
+            new AccountId(request.AccountId), new TenantId(request.TenantId), cancellationToken)
             ?? throw new CrmDomainException($"Account '{request.AccountId}' not found.");
 
         account.SetRoles(request.Roles, request.ModifiedByUserId);
@@ -144,7 +143,7 @@ public sealed class AddAccountIdentifierHandler(
         var tenantId = new TenantId(request.TenantId);
         var accountId = new AccountId(request.AccountId);
 
-        _ = await accounts.GetByIdAsync(tenantId, accountId, cancellationToken)
+        _ = await accounts.FindByIdAsync(accountId, tenantId, cancellationToken)
             ?? throw new CrmDomainException($"Account '{request.AccountId}' not found.");
 
         var row = AccountIdentifier.Create(
@@ -160,16 +159,4 @@ public sealed class AddAccountIdentifierHandler(
         await identifiers.AddAsync(row, cancellationToken);
         return row.Id;
     }
-}
-
-/// <summary>CM-2 minimal surface — adapt to existing SqlServer account repository if signatures differ.</summary>
-public interface IAccountRepository
-{
-    Task<Account?> GetByIdAsync(TenantId tenantId, AccountId id, CancellationToken ct);
-    Task UpdateAsync(Account account, CancellationToken ct);
-}
-
-public interface IAccountIdentifierRepository
-{
-    Task AddAsync(AccountIdentifier identifier, CancellationToken ct);
 }
