@@ -6,15 +6,14 @@ using IESEnterprise.SalesManagement.Domain.ValueObjects;
 
 namespace IESEnterprise.SalesManagement.Domain.Aggregates;
 
-/// <summary>
-/// Contact person on a Customer. Owned by Customer — no independent lifecycle.
-/// </summary>
+/// <summary>Contact person on a Customer. Owned by Customer — no independent lifecycle.</summary>
 public sealed class CustomerContact : Entity<CustomerContactId>
 {
     public string FullName { get; private set; } = null!;
     public string? Email { get; private set; }
     public string? Phone { get; private set; }
     public bool IsPrimary { get; private set; }
+    public ContactUsage Usage { get; private set; }
 
     private CustomerContact() : base(CustomerContactId.New()) { }
 
@@ -23,7 +22,8 @@ public sealed class CustomerContact : Entity<CustomerContactId>
         string fullName,
         string? email,
         string? phone,
-        bool isPrimary) : base(id)
+        bool isPrimary,
+        ContactUsage usage = ContactUsage.General) : base(id)
     {
         if (string.IsNullOrWhiteSpace(fullName))
             throw new ArgumentException("Contact full name is required.", nameof(fullName));
@@ -32,23 +32,24 @@ public sealed class CustomerContact : Entity<CustomerContactId>
         Email = string.IsNullOrWhiteSpace(email) ? null : email.Trim();
         Phone = string.IsNullOrWhiteSpace(phone) ? null : phone.Trim();
         IsPrimary = isPrimary;
+        Usage = usage;
     }
 
     internal void SetPrimary(bool isPrimary) => IsPrimary = isPrimary;
 
-    internal void Update(string fullName, string? email, string? phone)
+    internal void Update(string fullName, string? email, string? phone, ContactUsage? usage = null)
     {
         if (string.IsNullOrWhiteSpace(fullName))
             throw new ArgumentException("Contact full name is required.", nameof(fullName));
         FullName = fullName.Trim();
         Email = string.IsNullOrWhiteSpace(email) ? null : email.Trim();
         Phone = string.IsNullOrWhiteSpace(phone) ? null : phone.Trim();
+        if (usage is not null)
+            Usage = usage.Value;
     }
 }
 
-/// <summary>
-/// Address on a Customer. Owned by Customer.
-/// </summary>
+/// <summary>Site / address on a Customer (CM-4 site-use roles).</summary>
 public sealed class CustomerAddress : Entity<CustomerAddressId>
 {
     public CustomerAddressType AddressType { get; private set; }
@@ -92,8 +93,9 @@ public sealed class CustomerAddress : Entity<CustomerAddressId>
 }
 
 /// <summary>
-/// Sales customer master (SLS-15B-1 / SLS-16b). Standalone commercial party; optional CRM account link.
-/// Hierarchy + commercial blocks added in SLS-16b (Rule 5.60).
+/// Sales customer master (SLS-15B / SLS-16b / CM-4).
+/// Invariants: LegalName required; Merged is terminal for edits; hierarchy depth capped;
+/// at most one default Billing and one default Shipping site.
 /// </summary>
 public sealed class Customer : AggregateRoot<CustomerId>
 {
@@ -104,7 +106,9 @@ public sealed class Customer : AggregateRoot<CustomerId>
     public Guid BusinessUnitId { get; private set; }
     public string CustomerNumber { get; private set; } = null!;
     public string LegalName { get; private set; } = null!;
+    public string? LegalNameAr { get; private set; }
     public string? TradingName { get; private set; }
+    public string? PreferredLanguage { get; private set; }
     public CustomerStatus Status { get; private set; }
     public Guid? SourceCrmAccountId { get; private set; }
 
@@ -113,10 +117,8 @@ public sealed class Customer : AggregateRoot<CustomerId>
     public string? TaxRegistrationNumber { get; private set; }
     public string? DefaultCurrencyCode { get; private set; }
 
-    /// <summary>SLS-16b — parent in customer hierarchy. Null = top-level.</summary>
     public Guid? ParentCustomerId { get; private set; }
 
-    /// <summary>SLS-16b / Rule 5.60 — blocks commercial documents when true.</summary>
     public bool OrderBlock { get; private set; }
     public bool DeliveryBlock { get; private set; }
     public bool BillingBlock { get; private set; }
@@ -128,6 +130,7 @@ public sealed class Customer : AggregateRoot<CustomerId>
     public IReadOnlyList<CustomerContact> Contacts => _contacts.AsReadOnly();
     public IReadOnlyList<CustomerAddress> Addresses => _addresses.AsReadOnly();
     public Guid? MergedIntoCustomerId { get; private set; }
+
     private Customer() : base(CustomerId.New()) { }
 
     private Customer(
@@ -154,6 +157,7 @@ public sealed class Customer : AggregateRoot<CustomerId>
         TradingName = string.IsNullOrWhiteSpace(tradingName) ? null : tradingName.Trim();
         SourceCrmAccountId = sourceCrmAccountId;
         Status = CustomerStatus.Active;
+        PreferredLanguage = "en";
         OrderBlock = false;
         DeliveryBlock = false;
         BillingBlock = false;
@@ -196,19 +200,37 @@ public sealed class Customer : AggregateRoot<CustomerId>
         return Create(tenantId, businessUnitId, customerNumber, legalName, tradingName, sourceCrmAccountId, now);
     }
 
+    /// <summary>CM-4 — merged customers are terminal for commercial edits.</summary>
+    public void EnsureEditable()
+    {
+        if (Status == CustomerStatus.Merged || MergedIntoCustomerId is not null)
+            throw new SalesDomainException(
+                $"Customer '{CustomerNumber}' is merged and cannot be edited.");
+    }
+
     public void UpdateProfile(
         string legalName,
         string? tradingName,
         decimal? creditLimit,
         string? paymentTerms,
         string? taxRegistrationNumber,
-        string? defaultCurrencyCode)
+        string? defaultCurrencyCode,
+        string? legalNameAr = null,
+        string? preferredLanguage = null)
     {
+        EnsureEditable();
         if (string.IsNullOrWhiteSpace(legalName))
             throw new ArgumentException("LegalName is required.", nameof(legalName));
 
         LegalName = legalName.Trim();
         TradingName = string.IsNullOrWhiteSpace(tradingName) ? null : tradingName.Trim();
+        LegalNameAr = string.IsNullOrWhiteSpace(legalNameAr) ? null : legalNameAr.Trim();
+        if (preferredLanguage is not null)
+        {
+            var lang = preferredLanguage.Trim().ToLowerInvariant();
+            PreferredLanguage = lang is "en" or "ar" ? lang : throw new SalesDomainException(
+                "PreferredLanguage must be 'en' or 'ar'.");
+        }
         CreditLimit = creditLimit;
         PaymentTerms = string.IsNullOrWhiteSpace(paymentTerms) ? null : paymentTerms.Trim();
         TaxRegistrationNumber = string.IsNullOrWhiteSpace(taxRegistrationNumber) ? null : taxRegistrationNumber.Trim();
@@ -241,28 +263,28 @@ public sealed class Customer : AggregateRoot<CustomerId>
 
     public void Activate()
     {
+        EnsureEditable();
         Status = CustomerStatus.Active;
         Touch();
     }
 
     public void Deactivate()
     {
+        EnsureEditable();
         Status = CustomerStatus.Inactive;
         Touch();
     }
 
     public void Block()
     {
+        EnsureEditable();
         Status = CustomerStatus.Blocked;
         Touch();
     }
 
-    /// <summary>
-    /// SLS-16b — set or clear parent customer. Caller supplies ancestor chain of
-    /// the proposed parent (including the parent) so cycles can be rejected.
-    /// </summary>
     public void SetParent(Guid? parentCustomerId, IReadOnlySet<Guid>? ancestorIdsOfParent)
     {
+        EnsureEditable();
         if (parentCustomerId is null)
         {
             ParentCustomerId = null;
@@ -276,24 +298,27 @@ public sealed class Customer : AggregateRoot<CustomerId>
         if (parentCustomerId.Value == Id.Value)
             throw new SalesDomainException("A customer cannot be its own parent.");
 
-        if (ancestorIdsOfParent is not null && ancestorIdsOfParent.Contains(Id.Value))
-            throw new SalesDomainException(
-                "Setting this parent would create a cycle in the customer hierarchy.");
+        if (ancestorIdsOfParent is not null)
+        {
+            if (ancestorIdsOfParent.Contains(Id.Value))
+                throw new SalesDomainException(
+                    "Setting this parent would create a cycle in the customer hierarchy.");
+            if (ancestorIdsOfParent.Count >= CustomerHierarchyLimits.MaxDepth)
+                throw new SalesDomainException(
+                    $"Customer hierarchy cannot exceed {CustomerHierarchyLimits.MaxDepth} levels.");
+        }
 
         ParentCustomerId = parentCustomerId.Value;
         Touch();
     }
 
-    /// <summary>
-    /// SLS-16b / Rule 5.60 — set commercial blocks. Any true block prevents
-    /// Quote.Issue (when Customer set) and SalesOrder.Confirm.
-    /// </summary>
     public void SetCommercialBlocks(
         bool orderBlock,
         bool deliveryBlock,
         bool billingBlock,
         string? reason = null)
     {
+        EnsureEditable();
         OrderBlock = orderBlock;
         DeliveryBlock = deliveryBlock;
         BillingBlock = billingBlock;
@@ -303,6 +328,7 @@ public sealed class Customer : AggregateRoot<CustomerId>
 
     public void ClearCommercialBlocks()
     {
+        EnsureEditable();
         OrderBlock = false;
         DeliveryBlock = false;
         BillingBlock = false;
@@ -310,61 +336,57 @@ public sealed class Customer : AggregateRoot<CustomerId>
         Touch();
     }
 
-    /// <summary>True when any commercial block is active or Status is Blocked.</summary>
     public bool IsCommerciallyBlocked =>
         Status == CustomerStatus.Blocked || OrderBlock || DeliveryBlock || BillingBlock;
 
-    /// <summary>
-    /// Rule 5.60 — call before Quote.Issue when CustomerId is present.
-    /// OrderBlock and BillingBlock block issue; DeliveryBlock is advisory at issue time.
-    /// </summary>
     public void EnsureNotBlockedForIssue()
     {
+        if (Status == CustomerStatus.Merged)
+            throw new SalesDomainException($"Customer '{CustomerNumber}' is merged and cannot have quotes issued.");
         if (Status == CustomerStatus.Blocked)
             throw new SalesDomainException(
                 $"Customer '{CustomerNumber}' is blocked and cannot have quotes issued." +
                 (CommercialBlockReason is { } r ? $" Reason: {r}" : ""));
-
         if (OrderBlock)
             throw new SalesDomainException(
                 $"Customer '{CustomerNumber}' has an Order block and cannot have quotes issued." +
                 (CommercialBlockReason is { } r ? $" Reason: {r}" : ""));
-
         if (BillingBlock)
             throw new SalesDomainException(
                 $"Customer '{CustomerNumber}' has a Billing block and cannot have quotes issued." +
                 (CommercialBlockReason is { } r ? $" Reason: {r}" : ""));
     }
 
-    /// <summary>
-    /// Rule 5.60 — call before SalesOrder.Confirm when CustomerId is present.
-    /// All three blocks (and Status.Blocked) prevent confirm.
-    /// </summary>
     public void EnsureNotBlockedForConfirm()
     {
+        if (Status == CustomerStatus.Merged)
+            throw new SalesDomainException($"Customer '{CustomerNumber}' is merged and cannot confirm orders.");
         if (Status == CustomerStatus.Blocked)
             throw new SalesDomainException(
                 $"Customer '{CustomerNumber}' is blocked and cannot confirm orders." +
                 (CommercialBlockReason is { } r ? $" Reason: {r}" : ""));
-
         if (OrderBlock)
             throw new SalesDomainException(
                 $"Customer '{CustomerNumber}' has an Order block and cannot confirm orders." +
                 (CommercialBlockReason is { } r ? $" Reason: {r}" : ""));
-
         if (DeliveryBlock)
             throw new SalesDomainException(
                 $"Customer '{CustomerNumber}' has a Delivery block and cannot confirm orders." +
                 (CommercialBlockReason is { } r ? $" Reason: {r}" : ""));
-
         if (BillingBlock)
             throw new SalesDomainException(
                 $"Customer '{CustomerNumber}' has a Billing block and cannot confirm orders." +
                 (CommercialBlockReason is { } r ? $" Reason: {r}" : ""));
     }
 
-    public CustomerContactId AddContact(string fullName, string? email, string? phone, bool setAsPrimary = false)
+    public CustomerContactId AddContact(
+        string fullName,
+        string? email,
+        string? phone,
+        bool setAsPrimary = false,
+        ContactUsage usage = ContactUsage.General)
     {
+        EnsureEditable();
         if (setAsPrimary)
         {
             foreach (var c in _contacts)
@@ -375,7 +397,8 @@ public sealed class Customer : AggregateRoot<CustomerId>
             setAsPrimary = true;
         }
 
-        var contact = new CustomerContact(CustomerContactId.New(), fullName, email, phone, setAsPrimary);
+        var contact = new CustomerContact(
+            CustomerContactId.New(), fullName, email, phone, setAsPrimary, usage);
         _contacts.Add(contact);
         Touch();
         return contact.Id;
@@ -383,6 +406,7 @@ public sealed class Customer : AggregateRoot<CustomerId>
 
     public void SetPrimaryContact(CustomerContactId contactId)
     {
+        EnsureEditable();
         var target = _contacts.FirstOrDefault(c => c.Id == contactId)
             ?? throw new SalesDomainException($"Contact '{contactId.Value}' not found on customer '{Id.Value}'.");
 
@@ -401,7 +425,14 @@ public sealed class Customer : AggregateRoot<CustomerId>
         string countryCode,
         bool setAsDefault = false)
     {
-        if (setAsDefault)
+        EnsureEditable();
+        // Default is scoped per commercial site type (Billing / Shipping)
+        if (setAsDefault && addressType is CustomerAddressType.Billing or CustomerAddressType.Shipping)
+        {
+            foreach (var a in _addresses.Where(x => x.AddressType == addressType))
+                a.SetDefault(false);
+        }
+        else if (setAsDefault)
         {
             foreach (var a in _addresses)
                 a.SetDefault(false);
@@ -420,11 +451,20 @@ public sealed class Customer : AggregateRoot<CustomerId>
 
     public void SetDefaultAddress(CustomerAddressId addressId)
     {
+        EnsureEditable();
         var target = _addresses.FirstOrDefault(a => a.Id == addressId)
             ?? throw new SalesDomainException($"Address '{addressId.Value}' not found on customer '{Id.Value}'.");
 
-        foreach (var a in _addresses)
-            a.SetDefault(a.Id == addressId);
+        if (target.AddressType is CustomerAddressType.Billing or CustomerAddressType.Shipping)
+        {
+            foreach (var a in _addresses.Where(x => x.AddressType == target.AddressType))
+                a.SetDefault(a.Id == addressId);
+        }
+        else
+        {
+            foreach (var a in _addresses)
+                a.SetDefault(a.Id == addressId);
+        }
         Touch();
     }
 
