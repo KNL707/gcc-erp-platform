@@ -1,0 +1,262 @@
+@page "/sales/settings"
+@using IESEnterprise.Web.Services
+@inject ApiClient Api
+@inject IESEnterprise.Web.Auth.ICurrentUserContext UserContext
+@inject NotificationService Notifications
+
+<PageTitle>Sales settings</PageTitle>
+
+<RadzenStack Gap="1.25rem">
+    <RadzenText TextStyle="TextStyle.H5">Sales commercial settings</RadzenText>
+    <RadzenText TextStyle="TextStyle.Body2" class="rz-color-secondary">
+        Tenant defaults (CM-12). Applied when a Customer has no value (document → customer → tenant).
+    </RadzenText>
+
+    @if (_loading)
+    {
+        <RadzenProgressBar Mode="ProgressBarMode.Indeterminate" />
+    }
+    else if (!string.IsNullOrEmpty(_error))
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Danger" Variant="Variant.Flat">@_error</RadzenAlert>
+    }
+    else
+    {
+        <RadzenTabs>
+            <Tabs>
+                <RadzenTabsItem Text="Tenant defaults">
+                    <RadzenCard class="rz-p-3 rz-mt-2">
+                        <RadzenStack Gap="0.75rem">
+                            <RadzenFormField Text="Default currency *">
+                                <RadzenTextBox @bind-Value="_currency" Style="width:100%; max-width:200px;" MaxLength="3" />
+                            </RadzenFormField>
+                            <RadzenFormField Text="Default credit class code">
+                                <RadzenTextBox @bind-Value="_creditClass" Style="width:100%; max-width:240px;" />
+                            </RadzenFormField>
+                            <RadzenFormField Text="Default sales channel code">
+                                <RadzenTextBox @bind-Value="_channel" Style="width:100%; max-width:240px;" />
+                            </RadzenFormField>
+                            <RadzenFormField Text="Default risk">
+                                <RadzenDropDown @bind-Value="_risk" Data="@_riskOptions" Style="width:100%; max-width:240px;" />
+                            </RadzenFormField>
+                            <RadzenFormField Text="Default VAT treatment">
+                                <RadzenDropDown @bind-Value="_vat" Data="@_vatOptions" Style="width:100%; max-width:240px;" />
+                            </RadzenFormField>
+                            <RadzenFormField Text="Credit warning %">
+                                <RadzenNumeric @bind-Value="_creditWarning" Min="0" Max="100" Style="width:120px;" />
+                            </RadzenFormField>
+                            <RadzenFormField Text="Over-limit tolerance %">
+                                <RadzenNumeric @bind-Value="_overLimit" Min="0" Max="100" Style="width:120px;" />
+                            </RadzenFormField>
+                            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" AlignItems="AlignItems.Center">
+                                <RadzenCheckBox @bind-Value="_partialShip" Name="partial" />
+                                <label for="partial">Allow partial shipment by default</label>
+                            </RadzenStack>
+                            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem">
+                                <RadzenButton Text="Save defaults" ButtonStyle="ButtonStyle.Primary"
+                                              Click="@SaveDefaultsAsync" IsBusy="@_saving" />
+                                <RadzenButton Text="Reload" ButtonStyle="ButtonStyle.Light" Click="@LoadAsync" />
+                            </RadzenStack>
+                        </RadzenStack>
+                    </RadzenCard>
+                </RadzenTabsItem>
+
+                <RadzenTabsItem Text="Lookups">
+                    <RadzenCard class="rz-p-3 rz-mt-2">
+                        <RadzenStack Gap="0.75rem">
+                            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem">
+                                <RadzenButton Text="Seed system lookups" Icon="playlist_add"
+                                              ButtonStyle="ButtonStyle.Secondary"
+                                              Click="@SeedLookupsAsync" IsBusy="@_saving" />
+                                <RadzenButton Text="Refresh" ButtonStyle="ButtonStyle.Light" Click="@LoadLookupsAsync" />
+                            </RadzenStack>
+                            <RadzenDataGrid TItem="SalesLookupClientDto" Data="@_lookups" Density="Density.Compact"
+                                            AllowPaging="true" PageSize="25" AllowSorting="true">
+                                <Columns>
+                                    <RadzenDataGridColumn TItem="SalesLookupClientDto" Property="Category" Title="Category" Width="140px" />
+                                    <RadzenDataGridColumn TItem="SalesLookupClientDto" Property="Code" Title="Code" Width="120px" />
+                                    <RadzenDataGridColumn TItem="SalesLookupClientDto" Property="DisplayName" Title="Name" />
+                                    <RadzenDataGridColumn TItem="SalesLookupClientDto" Property="SortOrder" Title="Order" Width="80px" />
+                                    <RadzenDataGridColumn TItem="SalesLookupClientDto" Property="IsActive" Title="Active" Width="80px" />
+                                    <RadzenDataGridColumn TItem="SalesLookupClientDto" Property="IsSystemSeed" Title="System" Width="80px" />
+                                </Columns>
+                            </RadzenDataGrid>
+                        </RadzenStack>
+                    </RadzenCard>
+                </RadzenTabsItem>
+
+                <RadzenTabsItem Text="Payment terms">
+                    <RadzenCard class="rz-p-3 rz-mt-2">
+                        <RadzenStack Gap="0.75rem">
+                            <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.End" Gap="0.75rem" Wrap="FlexWrap.Wrap">
+                                <RadzenFormField Text="Code"><RadzenTextBox @bind-Value="_ptCode" Style="width:100px;" /></RadzenFormField>
+                                <RadzenFormField Text="Name"><RadzenTextBox @bind-Value="_ptName" Style="width:180px;" /></RadzenFormField>
+                                <RadzenFormField Text="Net days"><RadzenNumeric @bind-Value="_ptDays" Min="0" Style="width:90px;" /></RadzenFormField>
+                                <RadzenButton Text="Add term" ButtonStyle="ButtonStyle.Primary"
+                                              Click="@AddPaymentTermAsync" IsBusy="@_saving" />
+                                <RadzenButton Text="Refresh" ButtonStyle="ButtonStyle.Light" Click="@LoadTermsAsync" />
+                            </RadzenStack>
+                            <RadzenDataGrid TItem="PaymentTermClientDto" Data="@_terms" Density="Density.Compact"
+                                            AllowPaging="true" PageSize="20">
+                                <Columns>
+                                    <RadzenDataGridColumn TItem="PaymentTermClientDto" Property="Code" Title="Code" Width="100px" />
+                                    <RadzenDataGridColumn TItem="PaymentTermClientDto" Property="Name" Title="Name" />
+                                    <RadzenDataGridColumn TItem="PaymentTermClientDto" Property="NetDays" Title="Net days" Width="100px" />
+                                    <RadzenDataGridColumn TItem="PaymentTermClientDto" Property="IsActive" Title="Active" Width="80px" />
+                                </Columns>
+                            </RadzenDataGrid>
+                        </RadzenStack>
+                    </RadzenCard>
+                </RadzenTabsItem>
+            </Tabs>
+        </RadzenTabs>
+    }
+</RadzenStack>
+
+@code {
+    private bool _loading = true;
+    private bool _saving;
+    private string? _error;
+
+    private string _currency = "AED";
+    private string? _creditClass;
+    private string? _channel;
+    private string _risk = "Low";
+    private string _vat = "Standard";
+    private decimal _creditWarning = 80;
+    private decimal? _overLimit;
+    private bool _partialShip;
+
+    private readonly string[] _riskOptions = ["Unknown", "Low", "Medium", "High", "Watchlist"];
+    private readonly string[] _vatOptions = ["Standard", "ZeroRated", "Exempt", "OutOfScope", "ReverseCharge", "DesignatedZone", "GovernmentEntity"];
+
+    private List<SalesLookupClientDto> _lookups = [];
+    private List<PaymentTermClientDto> _terms = [];
+
+    private string _ptCode = "";
+    private string _ptName = "";
+    private int _ptDays = 30;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await ((IESEnterprise.Web.Auth.BlazorCurrentUserContext)UserContext).InitialiseAsync();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _error = null;
+        try
+        {
+            var dto = await Api.GetSalesTenantSettingsAsync(UserContext.TenantId.Value);
+            if (dto is not null)
+            {
+                _currency = dto.DefaultCurrencyCode;
+                _creditClass = dto.DefaultCreditClassCode;
+                _channel = dto.DefaultSalesChannelCode;
+                _risk = dto.DefaultRiskCategory;
+                _vat = dto.DefaultVatTreatment;
+                _creditWarning = dto.CreditWarningPercent;
+                _overLimit = dto.DefaultOverLimitTolerancePercent;
+                _partialShip = dto.AllowPartialShipmentDefault;
+            }
+            await LoadLookupsAsync();
+            await LoadTermsAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task SaveDefaultsAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_currency) || _currency.Trim().Length != 3)
+        {
+            Notifications.Notify(NotificationSeverity.Warning, "Currency must be a 3-letter code.");
+            return;
+        }
+        _saving = true;
+        try
+        {
+            await Api.UpsertSalesTenantSettingsAsync(new UpsertSalesTenantSettingsClientRequest(
+                UserContext.TenantId.Value,
+                _currency.Trim().ToUpperInvariant(),
+                null, null,
+                string.IsNullOrWhiteSpace(_creditClass) ? null : _creditClass.Trim().ToUpperInvariant(),
+                string.IsNullOrWhiteSpace(_channel) ? null : _channel.Trim().ToUpperInvariant(),
+                _risk, _overLimit, _vat, _partialShip, null, null, _creditWarning));
+            Notifications.Notify(NotificationSeverity.Success, "Tenant defaults saved");
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, ex.Message);
+        }
+        finally { _saving = false; }
+    }
+
+    private async Task SeedLookupsAsync()
+    {
+        _saving = true;
+        try
+        {
+            var r = await Api.SeedSalesLookupsAsync(UserContext.TenantId.Value);
+            Notifications.Notify(NotificationSeverity.Success,
+                r is null ? "Seed requested" : $"Seeded {r.Seeded} lookup rows (0 = already present)");
+            await LoadLookupsAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, ex.Message);
+        }
+        finally { _saving = false; }
+    }
+
+    private async Task LoadLookupsAsync()
+    {
+        try
+        {
+            var list = await Api.ListSalesLookupsAsync(UserContext.TenantId.Value);
+            _lookups = list?.ToList() ?? [];
+        }
+        catch { }
+    }
+
+    private async Task LoadTermsAsync()
+    {
+        try
+        {
+            var list = await Api.ListPaymentTermsAsync(UserContext.TenantId.Value);
+            _terms = list?.ToList() ?? [];
+        }
+        catch { }
+    }
+
+    private async Task AddPaymentTermAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_ptCode) || string.IsNullOrWhiteSpace(_ptName))
+        {
+            Notifications.Notify(NotificationSeverity.Warning, "Code and name required");
+            return;
+        }
+        _saving = true;
+        try
+        {
+            await Api.CreatePaymentTermAsync(new CreatePaymentTermClientRequest(
+                UserContext.TenantId.Value, _ptCode.Trim(), _ptName.Trim(), _ptDays));
+            _ptCode = ""; _ptName = ""; _ptDays = 30;
+            Notifications.Notify(NotificationSeverity.Success, "Payment term created");
+            await LoadTermsAsync();
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, ex.Message);
+        }
+        finally { _saving = false; }
+    }
+}
