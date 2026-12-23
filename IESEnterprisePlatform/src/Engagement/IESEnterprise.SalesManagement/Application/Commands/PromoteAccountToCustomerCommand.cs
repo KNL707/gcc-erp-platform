@@ -2,15 +2,19 @@ using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using IESEnterprise.SalesManagement.Application.Services;
 using IESEnterprise.SalesManagement.Domain.Aggregates;
+using IESEnterprise.SalesManagement.Domain.DomainEvents;
+using IESEnterprise.SalesManagement.Domain.Entities;
 using IESEnterprise.SalesManagement.Domain.Exceptions;
 using IESEnterprise.SalesManagement.Domain.Ports.Repositories;
+using IESEnterprise.SalesManagement.Domain.ValueObjects;
+using MassTransit;
 using MediatR;
 
 namespace IESEnterprise.SalesManagement.Application.Commands;
 
 /// <summary>
 /// CM-10 — explicit Account → Customer promotion (Sales-owned payload).
-/// Idempotent on SourceCrmAccountId. API maps Account fields; no CRM project reference (ADR-029).
+/// Idempotent on SourceCrmAccountId. Applies tenant defaults (CM-12); seeds tax (CM-6).
 /// </summary>
 [Permission("Customer:Create")]
 public sealed record PromoteAccountToCustomerCommand(
@@ -26,14 +30,20 @@ public sealed record PromoteAccountToCustomerCommand(
     Guid? DefaultPriceBookId = null,
     Guid? DefaultPaymentTermId = null,
     Guid? ActorUserId = null,
-    string? PreferredLanguage = null) : ICommand<Guid>, IBusinessUnitScoped
+    string? PreferredLanguage = null,
+    string? CreditClassCode = null,
+    string? SalesChannelCode = null,
+    TaxJurisdiction TaxJurisdiction = TaxJurisdiction.UAE) : ICommand<Guid>, IBusinessUnitScoped
 {
     Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
 }
 
 internal sealed class PromoteAccountToCustomerHandler(
     ICustomerRepository customerRepository,
-    CustomerNumberAllocator numberAllocator) : IRequestHandler<PromoteAccountToCustomerCommand, Guid>
+    CustomerNumberAllocator numberAllocator,
+    ISalesTenantSettingsRepository tenantSettings,
+    ICustomerTaxRegistrationRepository taxRegistrations,
+    IBus bus) : IRequestHandler<PromoteAccountToCustomerCommand, Guid>
 {
     public async Task<Guid> Handle(PromoteAccountToCustomerCommand command, CancellationToken ct)
     {
@@ -48,6 +58,20 @@ internal sealed class PromoteAccountToCustomerHandler(
             command.SourceCrmAccountId, tenantId, ct);
         if (existing is not null)
             return existing.Id.Value;
+
+        var settings = await tenantSettings.FindByTenantAsync(tenantId, ct);
+
+        var currency = !string.IsNullOrWhiteSpace(command.DefaultCurrencyCode)
+            ? command.DefaultCurrencyCode
+            : settings?.DefaultCurrencyCode;
+        var paymentTermId = command.DefaultPaymentTermId ?? settings?.DefaultPaymentTermId;
+        var priceBookId = command.DefaultPriceBookId ?? settings?.DefaultPriceBookId;
+        var channel = !string.IsNullOrWhiteSpace(command.SalesChannelCode)
+            ? command.SalesChannelCode
+            : settings?.DefaultSalesChannelCode;
+        var creditClass = !string.IsNullOrWhiteSpace(command.CreditClassCode)
+            ? command.CreditClassCode
+            : settings?.DefaultCreditClassCode;
 
         var number = await numberAllocator.AllocateAsync(
             command.TenantId,
@@ -70,25 +94,59 @@ internal sealed class PromoteAccountToCustomerHandler(
             creditLimit: null,
             paymentTerms: command.PaymentTerms,
             taxRegistrationNumber: command.TaxRegistrationNumber,
-            defaultCurrencyCode: command.DefaultCurrencyCode,
+            defaultCurrencyCode: currency,
             legalNameAr: command.LegalNameAr,
             preferredLanguage: command.PreferredLanguage);
 
-        if (command.DefaultPriceBookId is not null || command.DefaultPaymentTermId is not null)
+        customer.SetCommercialDefaults(
+            defaultPaymentTermId: paymentTermId,
+            defaultPriceBookId: priceBookId,
+            freightTerms: settings?.DefaultFreightTerms,
+            incoterm: settings?.DefaultIncoterm,
+            incotermPlace: null,
+            allowPartialShipment: settings?.AllowPartialShipmentDefault,
+            invoiceDeliveryMethod: null,
+            salesChannelCode: channel);
+
+        if (!string.IsNullOrWhiteSpace(creditClass))
+            customer.SetCreditClass(creditClass);
+
+        if (settings is not null)
         {
-            customer.SetCommercialDefaults(
-                defaultPaymentTermId: command.DefaultPaymentTermId,
-                defaultPriceBookId: command.DefaultPriceBookId,
-                freightTerms: null,
-                incoterm: null,
-                incotermPlace: null,
-                allowPartialShipment: null,
-                invoiceDeliveryMethod: null,
-                salesChannelCode: null);
+            customer.SetRisk(settings.DefaultRiskCategory);
+            customer.SetVatTreatment(settings.DefaultVatTreatment);
+            if (settings.DefaultOverLimitTolerancePercent is { } tol)
+                customer.SetCreditLimit(null, tol);
         }
 
+        customer.SeedLegacyTaxRegistrationNumber(command.TaxRegistrationNumber);
         customer.RaisePromotedFromAccount();
+
+        var promotedEvt = customer.DomainEvents.OfType<CustomerPromotedFromAccount>().FirstOrDefault();
+
         await customerRepository.AddAsync(customer, ct);
+
+        if (!string.IsNullOrWhiteSpace(command.TaxRegistrationNumber))
+        {
+            try
+            {
+                var reg = CustomerTaxRegistration.Create(
+                    tenantId,
+                    customer.Id,
+                    command.TaxJurisdiction,
+                    TaxRegistrationKind.VatTrn,
+                    command.TaxRegistrationNumber.Trim());
+                await taxRegistrations.AddAsync(reg, ct);
+            }
+            catch (SalesDomainException)
+            {
+                // keep promotion if TRN format rejected
+            }
+        }
+
+        if (promotedEvt is not null)
+            await bus.Publish(promotedEvt, ct);
+
         return customer.Id.Value;
     }
 }
