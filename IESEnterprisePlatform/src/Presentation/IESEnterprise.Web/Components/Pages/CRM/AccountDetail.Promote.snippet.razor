@@ -1,0 +1,45 @@
+@* CM-13 — paste into AccountDetail.razor acct-actions and @code *@
+@*
+In acct-actions (when _account.IsActive):
+
+    <RadzenButton Text="@(_promoting ? "Promoting…" : "Promote to Customer")"
+                  Icon="upgrade"
+                  ButtonStyle="ButtonStyle.Primary"
+                  Variant="Variant.Outlined"
+                  Click="@PromoteToCustomerAsync"
+                  IsBusy="@_promoting"
+                  Disabled="@_promoting" />
+
+In @code add:
+
+    private bool _promoting;
+
+    private async Task PromoteToCustomerAsync()
+    {
+        if (_account is null) return;
+        _promoting = true;
+        try
+        {
+            var id = await Api.PromoteAccountToCustomerAsync(new PromoteAccountClientRequest(
+                CurrentUser.TenantId.Value,
+                CurrentUser.BusinessUnitId,
+                AccountId,
+                _account.Name,
+                TradingName: null,
+                TaxRegistrationNumber: null,
+                DefaultCurrencyCode: "AED"));
+            if (id is null)
+            {
+                Notifications.Notify(NotificationSeverity.Warning, "Promote returned no id");
+                return;
+            }
+            Notifications.Notify(NotificationSeverity.Success, "Customer created", "Opening customer workspace…");
+            Nav.NavigateTo($"/sales/customers/{id}");
+        }
+        catch (Exception ex)
+        {
+            Notifications.Notify(NotificationSeverity.Error, "Promote failed", ex.Message);
+        }
+        finally { _promoting = false; }
+    }
+*@
