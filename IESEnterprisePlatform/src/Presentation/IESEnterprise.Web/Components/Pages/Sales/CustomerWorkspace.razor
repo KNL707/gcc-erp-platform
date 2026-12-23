@@ -402,6 +402,31 @@ else
                 </RadzenStack>
             </RadzenCard>
         }
+
+        @if (_showPromote)
+        {
+            <RadzenCard class="rz-mt-3">
+                <RadzenText TextStyle="TextStyle.H6">Promote from CRM Account</RadzenText>
+                <RadzenFormField Text="CRM Account Id *"><RadzenTextBox @bind-Value="@_promoteCrmId" Style="width:100%;" /></RadzenFormField>
+                <RadzenFormField Text="Legal name *"><RadzenTextBox @bind-Value="@_promoteLegal" Style="width:100%;" /></RadzenFormField>
+                <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" class="rz-mt-2">
+                    <RadzenButton Text="Promote" ButtonStyle="ButtonStyle.Primary" Click="@PromoteAsync" />
+                    <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Click="@(() => _showPromote = false)" />
+                </RadzenStack>
+            </RadzenCard>
+        }
+
+        @if (_showMerge)
+        {
+            <RadzenCard class="rz-mt-3">
+                <RadzenText TextStyle="TextStyle.H6">Merge into this customer</RadzenText>
+                <RadzenFormField Text="Loser customer Id *"><RadzenTextBox @bind-Value="@_mergeLoserId" Style="width:100%;" /></RadzenFormField>
+                <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" class="rz-mt-2">
+                    <RadzenButton Text="Merge" ButtonStyle="ButtonStyle.Danger" Click="@MergeAsync" />
+                    <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Click="@(() => _showMerge = false)" />
+                </RadzenStack>
+            </RadzenCard>
+        }
     </div>
 }
 
@@ -579,4 +604,43 @@ else
         "Merged" => BadgeStyle.Light,
         _ => BadgeStyle.Light
     };
+
+    private async Task PromoteAsync()
+    {
+        if (!Guid.TryParse(_promoteCrmId, out var crmId) || string.IsNullOrWhiteSpace(_promoteLegal))
+        {
+            Notifications.Notify(NotificationSeverity.Warning, "CRM Account Id and Legal name required");
+            return;
+        }
+        var id = await Api.PromoteAccountToCustomerAsync(new PromoteAccountClientRequest(
+            UserContext.TenantId.Value,
+            ActiveBusinessUnitId == Guid.Empty ? _customer!.BusinessUnitId : ActiveBusinessUnitId,
+            crmId,
+            _promoteLegal.Trim(),
+            ActorUserId: UserContext.UserId));
+        _showPromote = false;
+        Notifications.Notify(NotificationSeverity.Success, "Promoted", id?.ToString() ?? "");
+        if (id is { } newId && newId != CustomerId)
+            Nav.NavigateTo($"/sales/customers/{newId}");
+        else
+            await LoadAsync();
+    }
+
+    private async Task MergeAsync()
+    {
+        if (!Guid.TryParse(_mergeLoserId, out var loserId))
+        {
+            Notifications.Notify(NotificationSeverity.Warning, "Invalid loser customer Id");
+            return;
+        }
+        await Api.MergeCustomersAsync(new MergeCustomersClientRequest(
+            UserContext.TenantId.Value,
+            ActiveBusinessUnitId == Guid.Empty ? _customer!.BusinessUnitId : ActiveBusinessUnitId,
+            CustomerId,
+            loserId,
+            ActorUserId: UserContext.UserId));
+        _showMerge = false;
+        Notifications.Notify(NotificationSeverity.Success, "Merge completed");
+        await LoadAsync();
+    }
 }
