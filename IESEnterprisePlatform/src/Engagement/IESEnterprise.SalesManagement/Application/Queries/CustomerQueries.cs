@@ -1,4 +1,4 @@
-﻿using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
+using IESEnterprise.Platform.SharedKernel.Domain.Primitives;
 using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using IESEnterprise.SalesManagement.Domain.Ports.Repositories;
 using IESEnterprise.SalesManagement.Domain.ValueObjects;
@@ -31,7 +31,8 @@ public sealed record CustomerSummaryDto(
     string? TradingName,
     string Status,
     Guid BusinessUnitId,
-    Guid? SourceCrmAccountId);
+    Guid? SourceCrmAccountId,
+    bool CreditHold);
 
 public sealed record CustomerDetailDto(
     Guid CustomerId,
@@ -45,12 +46,20 @@ public sealed record CustomerDetailDto(
     string? PaymentTerms,
     string? TaxRegistrationNumber,
     string? DefaultCurrencyCode,
+    bool CreditHold,
+    string? CreditHoldReason,
+    DateTimeOffset? CreditHoldPlacedAt,
+    bool OrderBlock,
+    bool DeliveryBlock,
+    bool BillingBlock,
+    string? CommercialBlockReason,
+    string RiskCategory,
+    string? CreditClassCode,
+    string? SalesChannelCode,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
     IReadOnlyList<CustomerContactDto> Contacts,
     IReadOnlyList<CustomerAddressDto> Addresses);
-
-// ── GetCustomerDetailQuery ────────────────────────────────────────────────────
 
 [Permission("Customer:Read")]
 public sealed record GetCustomerDetailQuery(
@@ -78,6 +87,16 @@ internal sealed class GetCustomerDetailHandler(
             customer.PaymentTerms,
             customer.TaxRegistrationNumber,
             customer.DefaultCurrencyCode,
+            customer.CreditHold,
+            customer.CreditHoldReason,
+            customer.CreditHoldPlacedAt,
+            customer.OrderBlock,
+            customer.DeliveryBlock,
+            customer.BillingBlock,
+            customer.CommercialBlockReason,
+            customer.RiskCategory.ToString(),
+            customer.CreditClassCode,
+            customer.SalesChannelCode,
             customer.CreatedAt,
             customer.UpdatedAt,
             customer.Contacts.Select(c => new CustomerContactDto(
@@ -87,8 +106,6 @@ internal sealed class GetCustomerDetailHandler(
                 a.PostalCode, a.CountryCode, a.IsDefault)).ToList());
     }
 }
-
-// ── ListCustomersByBusinessUnitQuery ──────────────────────────────────────────
 
 [Permission("Customer:Read")]
 public sealed record ListCustomersByBusinessUnitQuery(
@@ -111,6 +128,7 @@ internal sealed class ListCustomersByBusinessUnitHandler(
             c.TradingName,
             c.Status.ToString(),
             c.BusinessUnitId,
-            c.SourceCrmAccountId)).ToList();
+            c.SourceCrmAccountId,
+            c.CreditHold)).ToList();
     }
 }
