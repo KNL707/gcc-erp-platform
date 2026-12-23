@@ -49,10 +49,11 @@ public sealed class SalesDbContext : DbContext
     public DbSet<SalesContract> SalesContracts => Set<SalesContract>();
     public DbSet<ContractCallOffEntry> ContractCallOffEntries => Set<ContractCallOffEntry>();
     public DbSet<CallList> CallLists => Set<CallList>();
-    // SalesDbContext
+    // CM-1 / CM-12 catalogues & tenant defaults
     public DbSet<PaymentTerm> PaymentTerms => Set<PaymentTerm>();
     public DbSet<SalesLookup> SalesLookups => Set<SalesLookup>();
-    public DbSet<CustomerCreditLimitHistory> CustomerCreditLimitHistory => Set <CustomerCreditLimitHistory> ();
+    public DbSet<SalesTenantSettings> SalesTenantSettings => Set<SalesTenantSettings>();
+    public DbSet<CustomerCreditLimitHistory> CustomerCreditLimitHistory => Set<CustomerCreditLimitHistory>();
     public DbSet<Domain.Entities.CustomerRelationship> CustomerRelationships => Set<Domain.Entities.CustomerRelationship>();
     public DbSet<CustomerTaxRegistration> CustomerTaxRegistrations => Set<CustomerTaxRegistration>();
     public DbSet<CustomerTaxExemption> CustomerTaxExemptions => Set<CustomerTaxExemption>();
