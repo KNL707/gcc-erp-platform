@@ -624,6 +624,7 @@ app.MapReportEndpoints();
 app.MapSalesSettingsEndpoints();
 app.MapCustomerCmEndpoints();
 app.MapCustomerCm12Endpoints();
+app.MapCrmConsentCustomFieldEndpoints();
 
 
 // ── GET /connect/authorize ────────────────────────────────────────────────────
