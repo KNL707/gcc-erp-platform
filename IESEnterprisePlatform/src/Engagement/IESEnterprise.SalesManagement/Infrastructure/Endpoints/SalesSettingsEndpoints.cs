@@ -22,6 +22,21 @@ public static class SalesSettingsEndpoints
 
         g.MapPut("/tenant", async (UpsertSalesTenantSettingsRequest body, IMediator mediator, CancellationToken ct) =>
         {
+            if (!Enum.TryParse<RiskCategory>(body.DefaultRiskCategory, ignoreCase: true, out var risk))
+                return Results.BadRequest(new { error = $"Invalid DefaultRiskCategory: {body.DefaultRiskCategory}" });
+            if (!Enum.TryParse<VatTreatment>(body.DefaultVatTreatment, ignoreCase: true, out var vat))
+                return Results.BadRequest(new { error = $"Invalid DefaultVatTreatment: {body.DefaultVatTreatment}" });
+
+            FreightTerms? freight = null;
+            if (!string.IsNullOrWhiteSpace(body.DefaultFreightTerms)
+                && Enum.TryParse<FreightTerms>(body.DefaultFreightTerms, ignoreCase: true, out var f))
+                freight = f;
+
+            Incoterm2020? incoterm = null;
+            if (!string.IsNullOrWhiteSpace(body.DefaultIncoterm)
+                && Enum.TryParse<Incoterm2020>(body.DefaultIncoterm, ignoreCase: true, out var i))
+                incoterm = i;
+
             var id = await mediator.Send(new UpsertSalesTenantSettingsCommand(
                 body.TenantId,
                 body.DefaultCurrencyCode,
@@ -29,12 +44,12 @@ public static class SalesSettingsEndpoints
                 body.DefaultPriceBookId,
                 body.DefaultCreditClassCode,
                 body.DefaultSalesChannelCode,
-                body.DefaultRiskCategory,
+                risk,
                 body.DefaultOverLimitTolerancePercent,
-                body.DefaultVatTreatment,
+                vat,
                 body.AllowPartialShipmentDefault,
-                body.DefaultFreightTerms,
-                body.DefaultIncoterm,
+                freight,
+                incoterm,
                 body.CreditWarningPercent), ct);
             return Results.Ok(new { id });
         });
@@ -76,6 +91,7 @@ public static class SalesSettingsEndpoints
     }
 }
 
+/// <summary>HTTP body uses string enums so the Blazor client can send dropdown values as-is.</summary>
 public sealed record UpsertSalesTenantSettingsRequest(
     Guid TenantId,
     string DefaultCurrencyCode,
@@ -83,12 +99,12 @@ public sealed record UpsertSalesTenantSettingsRequest(
     Guid? DefaultPriceBookId,
     string? DefaultCreditClassCode,
     string? DefaultSalesChannelCode,
-    RiskCategory DefaultRiskCategory,
+    string DefaultRiskCategory,
     decimal? DefaultOverLimitTolerancePercent,
-    VatTreatment DefaultVatTreatment,
+    string DefaultVatTreatment,
     bool AllowPartialShipmentDefault,
-    FreightTerms? DefaultFreightTerms,
-    Incoterm2020? DefaultIncoterm,
+    string? DefaultFreightTerms,
+    string? DefaultIncoterm,
     decimal CreditWarningPercent = 80m);
 
 public sealed record CreateSalesLookupRequest(

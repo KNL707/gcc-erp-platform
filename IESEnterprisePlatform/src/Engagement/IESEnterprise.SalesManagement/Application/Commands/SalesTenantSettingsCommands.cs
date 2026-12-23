@@ -9,6 +9,7 @@ namespace IESEnterprise.SalesManagement.Application.Commands;
 [Permission("SalesSettings:Manage")]
 public sealed record GetSalesTenantSettingsQuery(Guid TenantId) : IRequest<SalesTenantSettingsDto>;
 
+/// <summary>Wire DTO — enum fields as strings so Blazor System.Text.Json does not fail on numeric enums.</summary>
 public sealed record SalesTenantSettingsDto(
     Guid Id,
     Guid TenantId,
@@ -17,12 +18,12 @@ public sealed record SalesTenantSettingsDto(
     Guid? DefaultPriceBookId,
     string? DefaultCreditClassCode,
     string? DefaultSalesChannelCode,
-    RiskCategory DefaultRiskCategory,
+    string DefaultRiskCategory,
     decimal? DefaultOverLimitTolerancePercent,
-    VatTreatment DefaultVatTreatment,
+    string DefaultVatTreatment,
     bool AllowPartialShipmentDefault,
-    FreightTerms? DefaultFreightTerms,
-    Incoterm2020? DefaultIncoterm,
+    string? DefaultFreightTerms,
+    string? DefaultIncoterm,
     decimal CreditWarningPercent);
 
 [Permission("SalesSettings:Manage")]
@@ -58,12 +59,20 @@ public sealed class GetSalesTenantSettingsHandler(ISalesTenantSettingsRepository
             ?? SalesTenantSettings.CreateDefault(tenantId);
 
         return new SalesTenantSettingsDto(
-            row.Id, row.TenantId.Value, row.DefaultCurrencyCode,
-            row.DefaultPaymentTermId, row.DefaultPriceBookId,
-            row.DefaultCreditClassCode, row.DefaultSalesChannelCode,
-            row.DefaultRiskCategory, row.DefaultOverLimitTolerancePercent,
-            row.DefaultVatTreatment, row.AllowPartialShipmentDefault,
-            row.DefaultFreightTerms, row.DefaultIncoterm, row.CreditWarningPercent);
+            row.Id,
+            row.TenantId.Value,
+            row.DefaultCurrencyCode,
+            row.DefaultPaymentTermId,
+            row.DefaultPriceBookId,
+            row.DefaultCreditClassCode,
+            row.DefaultSalesChannelCode,
+            row.DefaultRiskCategory.ToString(),
+            row.DefaultOverLimitTolerancePercent,
+            row.DefaultVatTreatment.ToString(),
+            row.AllowPartialShipmentDefault,
+            row.DefaultFreightTerms?.ToString(),
+            row.DefaultIncoterm?.ToString(),
+            row.CreditWarningPercent);
     }
 }
 
