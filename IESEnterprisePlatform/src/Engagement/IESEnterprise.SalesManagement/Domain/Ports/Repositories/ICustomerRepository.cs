@@ -14,6 +14,10 @@ public interface ICustomerRepository
     Task<IReadOnlyList<Customer>> FindByBusinessUnitAsync(
         Guid businessUnitId, TenantId tenantId, CancellationToken ct = default);
 
+    /// <summary>CM-12 — direct children for hierarchy tree.</summary>
+    Task<IReadOnlyList<Customer>> FindByParentCustomerIdAsync(
+        Guid parentCustomerId, TenantId tenantId, CancellationToken ct = default);
+
     Task AddAsync(Customer customer, CancellationToken ct = default);
     Task UpdateAsync(Customer customer, CancellationToken ct = default);
 }

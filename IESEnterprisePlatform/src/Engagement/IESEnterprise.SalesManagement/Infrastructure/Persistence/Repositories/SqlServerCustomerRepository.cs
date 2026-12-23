@@ -1,4 +1,4 @@
-﻿using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
+using IESEnterprise.Platform.SharedKernel.Domain.ValueObjects;
 using IESEnterprise.SalesManagement.Domain.Aggregates;
 using IESEnterprise.SalesManagement.Domain.Ports.Repositories;
 using IESEnterprise.SalesManagement.Domain.ValueObjects;
@@ -37,6 +37,17 @@ internal sealed class SqlServerCustomerRepository(SalesDbContext db) : ICustomer
             .Include(c => c.Contacts)
             .Include(c => c.Addresses)
             .Where(c => c.BusinessUnitId == businessUnitId
+                     && EF.Property<TenantId>(c, "TenantId") == tenantId)
+            .OrderBy(c => c.LegalName)
+            .ToListAsync(ct);
+        return results.AsReadOnly();
+    }
+
+    public async Task<IReadOnlyList<Customer>> FindByParentCustomerIdAsync(
+        Guid parentCustomerId, TenantId tenantId, CancellationToken ct = default)
+    {
+        var results = await db.Customers
+            .Where(c => c.ParentCustomerId == parentCustomerId
                      && EF.Property<TenantId>(c, "TenantId") == tenantId)
             .OrderBy(c => c.LegalName)
             .ToListAsync(ct);
