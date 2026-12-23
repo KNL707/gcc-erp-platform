@@ -623,6 +623,7 @@ app.MapWhatsAppUnmatchedEndpoints();
 app.MapReportEndpoints();
 app.MapSalesSettingsEndpoints();
 app.MapCustomerCmEndpoints();
+app.MapCustomerCm12Endpoints();
 
 
 // ── GET /connect/authorize ────────────────────────────────────────────────────
