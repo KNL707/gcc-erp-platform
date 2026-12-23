@@ -58,19 +58,27 @@ public sealed class SalesTenantSettingsClientDto
     public string? DefaultSalesChannelCode { get; set; }
     public string DefaultRiskCategory { get; set; } = "Low";
     public decimal? DefaultOverLimitTolerancePercent { get; set; }
+    public string DefaultVatTreatment { get; set; } = "Standard";
+    public bool AllowPartialShipmentDefault { get; set; }
+    public string? DefaultFreightTerms { get; set; }
+    public string? DefaultIncoterm { get; set; }
+    public decimal CreditWarningPercent { get; set; } = 80;
 }
 
-public sealed class UpsertSalesTenantSettingsClientRequest
-{
-    public Guid TenantId { get; set; }
-    public string DefaultCurrencyCode { get; set; } = "AED";
-    public Guid? DefaultPaymentTermId { get; set; }
-    public Guid? DefaultPriceBookId { get; set; }
-    public string? DefaultCreditClassCode { get; set; }
-    public string? DefaultSalesChannelCode { get; set; }
-    public string DefaultRiskCategory { get; set; } = "Low";
-    public decimal? DefaultOverLimitTolerancePercent { get; set; }
-}
+public sealed record UpsertSalesTenantSettingsClientRequest(
+    Guid TenantId,
+    string DefaultCurrencyCode,
+    Guid? DefaultPaymentTermId,
+    Guid? DefaultPriceBookId,
+    string? DefaultCreditClassCode,
+    string? DefaultSalesChannelCode,
+    string DefaultRiskCategory,
+    decimal? DefaultOverLimitTolerancePercent,
+    string DefaultVatTreatment,
+    bool AllowPartialShipmentDefault,
+    string? DefaultFreightTerms,
+    string? DefaultIncoterm,
+    decimal CreditWarningPercent);
 
 public sealed class SalesLookupClientDto
 {
@@ -80,6 +88,7 @@ public sealed class SalesLookupClientDto
     public string DisplayName { get; set; } = "";
     public int SortOrder { get; set; }
     public bool IsActive { get; set; }
+    public bool IsSystemSeed { get; set; }
 }
 
 public sealed class PaymentTermClientDto
@@ -88,18 +97,20 @@ public sealed class PaymentTermClientDto
     public string Code { get; set; } = "";
     public string Name { get; set; } = "";
     public int NetDays { get; set; }
+    public decimal? EarlyPayDiscountPercent { get; set; }
+    public int? EarlyPayDiscountDays { get; set; }
     public bool IsActive { get; set; }
 }
 
-public sealed class CreatePaymentTermClientRequest
-{
-    public Guid TenantId { get; set; }
-    public string Code { get; set; } = "";
-    public string Name { get; set; } = "";
-    public int NetDays { get; set; }
-}
+public sealed record CreatePaymentTermClientRequest(
+    Guid TenantId,
+    string Code,
+    string Name,
+    int NetDays,
+    decimal? EarlyPayDiscountPercent = null,
+    int? EarlyPayDiscountDays = null);
 
-/// <summary>CM-10 promote payload (optional Arabic / terms fields for workspace wizard).</summary>
+/// <summary>CM-10 promote payload. Optional fields support Customer workspace wizard.</summary>
 public sealed record PromoteAccountClientRequest(
     Guid TenantId,
     Guid BusinessUnitId,
