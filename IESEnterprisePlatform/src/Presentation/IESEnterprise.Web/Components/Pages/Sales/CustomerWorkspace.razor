@@ -468,16 +468,35 @@ else
             _customer = await Api.GetCustomerAsync(UserContext.TenantId.Value, CustomerId);
             if (_customer is null) return;
 
-            _exposure = await Api.GetCustomerExposureAsync(UserContext.TenantId.Value, CustomerId);
-            _hierarchy = await Api.GetCustomerHierarchyAsync(UserContext.TenantId.Value, CustomerId);
+            try
+            {
+                _exposure = await Api.GetCustomerExposureAsync(UserContext.TenantId.Value, CustomerId);
+                _hierarchy = await Api.GetCustomerHierarchyAsync(UserContext.TenantId.Value, CustomerId);
+            }
+            catch { /* sales extras optional */ }
 
-            // Optional until CRM routes exist:
-            if (_customer.SourceCrmAccountId is Guid crmId)
-                _consents = await Api.ListConsentsForSubjectAsync(UserContext.TenantId.Value, "Account", crmId);
-            _customFields = await Api.GetCustomFieldValuesAsync(UserContext.TenantId.Value, "Customer", CustomerId); 
+            try
+            {
+                if (_customer.SourceCrmAccountId is Guid crmId)
+                    _consents = await Api.ListConsentsForSubjectAsync(
+                        UserContext.TenantId.Value, "Account", crmId);
+                _customFields = await Api.GetCustomFieldValuesAsync(
+                    UserContext.TenantId.Value, "Customer", CustomerId);
+            }
+            catch
+            {
+                _consents = null;
+                _customFields = null;  // do NOT clear _customer
+            }
         }
-        catch { _customer = null; }
-        finally { _loading = false; }
+        catch
+        {
+            _customer = null;
+        }
+        finally
+        {
+            _loading = false;
+        }
     }
 
     private void OpenEdit()
