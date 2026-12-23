@@ -841,6 +841,12 @@ public static class SalesEndpoints
             var addressId = await mediator.Send(body, ct);
             return Results.Created($"/api/sales/customers/{customerId}/addresses/{addressId}", new { addressId });
         });
+
+        group.MapPost("/customers/promote-from-account", async (PromoteAccountToCustomerCommand cmd, IMediator m, CancellationToken ct) =>
+        {
+            var id = await m.Send(cmd, ct);
+            return Results.Created($"/api/sales/customers/{id}", new { id });
+        });
     }
     
 }

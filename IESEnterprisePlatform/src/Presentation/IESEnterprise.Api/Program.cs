@@ -40,6 +40,7 @@ using IESEnterprise.Reporting.Ops;
 using IESEnterprise.Reporting.Sales;
 using IESEnterprise.Reporting.Security;
 using IESEnterprise.SalesManagement.Infrastructure.DependencyInjection;
+using IESEnterprise.SalesManagement.Infrastructure.Endpoints;
 using IESEnterprise.SecurityAndAccess.Application.Commands;
 using IESEnterprise.SecurityAndAccess.Application.Ports;
 using IESEnterprise.SecurityAndAccess.Application.Queries;
@@ -620,6 +621,9 @@ app.MapAiStatusEndpoints();
 app.MapAiAuditEndpoints();
 app.MapWhatsAppUnmatchedEndpoints();
 app.MapReportEndpoints();
+app.MapSalesSettingsEndpoints();
+app.MapCustomerCmEndpoints();
+
 
 // ── GET /connect/authorize ────────────────────────────────────────────────────
 app.MapGet("/connect/authorize", async (HttpContext ctx) =>
