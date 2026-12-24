@@ -25,16 +25,7 @@ public sealed record CustomerAddressDto(
     string CountryCode,
     bool IsDefault);
 
-public sealed record CustomerSummaryDto(
-    Guid CustomerId,
-    string CustomerNumber,
-    string LegalName,
-    string? TradingName,
-    string Status,
-    Guid BusinessUnitId,
-    Guid? SourceCrmAccountId,
-    bool CreditHold);
-
+/// <summary>CM-13 detail surface — identity + commercial + tax snapshot for workspace UI.</summary>
 public sealed record CustomerDetailDto(
     Guid CustomerId,
     string CustomerNumber,
@@ -75,6 +66,16 @@ public sealed record CustomerDetailDto(
     DateTimeOffset UpdatedAt,
     IReadOnlyList<CustomerContactDto> Contacts,
     IReadOnlyList<CustomerAddressDto> Addresses);
+
+public sealed record CustomerSummaryDto(
+    Guid CustomerId,
+    string CustomerNumber,
+    string LegalName,
+    string? TradingName,
+    string Status,
+    Guid BusinessUnitId,
+    Guid? SourceCrmAccountId,
+    bool CreditHold);
 
 [Permission("Customer:Read")]
 public sealed record GetCustomerDetailQuery(
