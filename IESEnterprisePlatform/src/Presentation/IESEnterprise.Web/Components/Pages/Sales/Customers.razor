@@ -104,7 +104,7 @@
                 <RadzenStack Gap="0.75rem">
                     <RadzenText TextStyle="TextStyle.H6">Promote CRM Account → Customer</RadzenText>
                     <RadzenText TextStyle="TextStyle.Body2" class="rz-text-secondary">
-                        Selects an active CRM Account and creates a Sales Customer (CM-10). Accounts already linked as Source CRM are hidden.
+                        Selects an active CRM Account and creates a Sales Customer (CM-10). CRM contacts on the account are copied.
                     </RadzenText>
                     @if (!string.IsNullOrEmpty(_formError))
                     {
@@ -130,7 +130,8 @@
                                             Style="width:100%"
                                             Placeholder="Select account"
                                             AllowFiltering="true"
-                                            FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive" />
+                                            FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive"
+                                            Change="@OnAccountSelected" />
                         </RadzenFormField>
                         @if (_selectedAccount is not null)
                         {
@@ -138,6 +139,31 @@
                                 <div class="cw-row"><span class="cw-l">Name</span><span class="cw-v">@_selectedAccount.Name</span></div>
                                 <div class="cw-row"><span class="cw-l">Industry</span><span class="cw-v">@(_selectedAccount.Industry ?? "—")</span></div>
                                 <div class="cw-row"><span class="cw-l">City / Country</span><span class="cw-v">@($"{_selectedAccount.BillingCity ?? "—"} / {_selectedAccount.BillingCountry ?? "—"}")</span></div>
+                            </RadzenCard>
+                            <RadzenCard Variant="Variant.Outlined" class="rz-p-2">
+                                <RadzenText TextStyle="TextStyle.Subtitle2" class="rz-mb-1">CRM contacts to copy (@_accountContacts.Count)</RadzenText>
+                                @if (_loadingContacts)
+                                {
+                                    <RadzenProgressBar Mode="ProgressBarMode.Indeterminate" Style="height:3px" />
+                                }
+                                else if (_accountContacts.Count == 0)
+                                {
+                                    <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary">No contacts on this account — customer will be created without contacts.</RadzenText>
+                                }
+                                else
+                                {
+                                    <ul class="rz-m-0" style="padding-left:1.1rem;font-size:.85rem">
+                                        @foreach (var c in _accountContacts)
+                                        {
+                                            <li>
+                                                <strong>@c.FullName</strong>
+                                                @if (c.IsPrimary) { <span> · primary</span> }
+                                                @if (!string.IsNullOrWhiteSpace(c.Email)) { <span> · @c.Email</span> }
+                                                @if (!string.IsNullOrWhiteSpace(c.Phone)) { <span> · @c.Phone</span> }
+                                            </li>
+                                        }
+                                    </ul>
+                                }
                             </RadzenCard>
                         }
                         <RadzenFormField Text="Legal name override" Style="width:100%">
@@ -193,6 +219,8 @@
     private List<AccountResponse> _crmAccounts = [];
     private Guid? _selectedAccountId;
     private string? _promoteLegal, _promoteTrading, _promoteTrn, _promoteCcy = "AED";
+    private List<ContactResponse> _accountContacts = [];
+    private bool _loadingContacts;
 
     private AccountResponse? _selectedAccount =>
         _selectedAccountId is Guid id ? _crmAccounts.FirstOrDefault(a => a.AccountId == id) : null;
@@ -248,6 +276,7 @@
         _promoteTrading = null;
         _promoteTrn = null;
         _promoteCcy = "AED";
+        _accountContacts = [];
         _showCreate = false;
         _showPromote = true;
         await LoadCrmAccountsAsync();
@@ -317,6 +346,27 @@
         }
     }
 
+    private async Task OnAccountSelected()
+    {
+        _accountContacts = [];
+        if (_selectedAccountId is null) return;
+        _loadingContacts = true;
+        try
+        {
+            var list = await Api.ListContactsByAccountAsync(UserContext.TenantId.Value, _selectedAccountId.Value);
+            _accountContacts = list?.Where(c => c.IsActive).OrderByDescending(c => c.IsPrimary).ThenBy(c => c.FullName).ToList()
+                               ?? [];
+        }
+        catch
+        {
+            _accountContacts = [];
+        }
+        finally
+        {
+            _loadingContacts = false;
+        }
+    }
+
     private async Task PromoteAsync()
     {
         if (_selectedAccountId is null)
@@ -337,6 +387,16 @@
         _formError = null;
         try
         {
+            var contactSnapshots = _accountContacts
+                .Where(c => c.IsActive && !string.IsNullOrWhiteSpace(c.FullName))
+                .Select(c => new PromoteContactClientDto(
+                    c.FullName,
+                    c.Email,
+                    c.Phone,
+                    c.IsPrimary,
+                    c.JobTitle))
+                .ToList();
+
             var id = await Api.PromoteAccountToCustomerAsync(new PromoteAccountClientRequest(
                 TenantId: UserContext.TenantId.Value,
                 BusinessUnitId: ActiveBusinessUnitId,
@@ -345,10 +405,14 @@
                 TradingName: string.IsNullOrWhiteSpace(_promoteTrading) ? null : _promoteTrading.Trim(),
                 LegalNameAr: null,
                 TaxRegistrationNumber: string.IsNullOrWhiteSpace(_promoteTrn) ? null : _promoteTrn.Trim(),
-                DefaultCurrencyCode: string.IsNullOrWhiteSpace(_promoteCcy) ? null : _promoteCcy.Trim().ToUpperInvariant()));
+                DefaultCurrencyCode: string.IsNullOrWhiteSpace(_promoteCcy) ? null : _promoteCcy.Trim().ToUpperInvariant(),
+                Contacts: contactSnapshots));
 
             _showPromote = false;
-            Notifications.Notify(NotificationSeverity.Success, "CRM account promoted to customer");
+            Notifications.Notify(NotificationSeverity.Success,
+                contactSnapshots.Count > 0
+                    ? $"Promoted with {contactSnapshots.Count} contact(s)"
+                    : "CRM account promoted to customer");
             if (id is not null)
                 Nav.NavigateTo($"/sales/customers/{id}");
             else
