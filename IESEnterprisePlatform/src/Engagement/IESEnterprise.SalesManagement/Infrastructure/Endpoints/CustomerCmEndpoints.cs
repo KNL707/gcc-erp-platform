@@ -6,21 +6,15 @@ using Microsoft.AspNetCore.Routing;
 
 namespace IESEnterprise.SalesManagement.Infrastructure.Endpoints;
 
-/// <summary>CM-13 — promote-from-account + credit hold endpoints.</summary>
+/// <summary>
+/// CM-13 — credit hold / limit endpoints.
+/// Promote-from-account lives only in SalesEndpoints (avoid AmbiguousMatchException).
+/// </summary>
 public static class CustomerCmEndpoints
 {
     public static IEndpointRouteBuilder MapCustomerCmEndpoints(this IEndpointRouteBuilder app)
     {
         var g = app.MapGroup("/api/sales/customers").WithTags("Customers");
-
-        g.MapPost("/promote-from-account", async (
-            PromoteAccountToCustomerCommand body,
-            IMediator mediator,
-            CancellationToken ct) =>
-        {
-            var id = await mediator.Send(body, ct);
-            return Results.Created($"/api/sales/customers/{id}", new { id });
-        });
 
         g.MapPut("/{customerId:guid}/credit-hold", async (
             Guid customerId,
