@@ -1,28 +1,16 @@
-# CM UI — local apply
+# Customer workspace full edit + dropdowns
 
-## Pages
-- `/sales/settings` — SalesSettings.razor (tenant defaults, lookups seed, payment terms)
-- Existing `/sales/customers` and `/sales/customers/{id}` unchanged
+## Artifacts to copy
+- `CustomerWorkspace.UX.razor` → Web `Components/Pages/Sales/CustomerWorkspace.razor`
+- `ApiClient.CustomerWorkspaceEdit.cs` (on branch)
+- `CustomerWorkspaceEditEndpoints.cs` (on branch)
+- `SetCustomerCreditClassCommand.cs` (on branch)
 
-## ApiClient
-- `ApiClient.SalesSettings.cs` (partial) — settings + promote client methods
-
-## Nav (MainLayout.razor)
-Under **Sales** (IsAdmin || IsSalesManager preferred), add:
-
-```razor
-<RadzenPanelMenuItem Text="Commercial settings" Icon="tune" Path="/sales/settings" />
-```
-
-e.g. inside Pricing Setup or next to Customers.
-
-## API prerequisite
+## Wire
 ```csharp
-app.MapSalesSettingsEndpoints();
+app.MapCustomerWorkspaceEditEndpoints();
 ```
 
-And promote route if missing:
-`POST /api/sales/customers/promote-from-account`
+Also expand `UpdateCustomerCommand` with `LegalNameAr` + `PreferredLanguage` and pass them into `customer.UpdateProfile(...)`.
 
-## Permissions
-User needs `SalesSettings:Read` / `Manage` for settings page to succeed against API.
+Commercial dropdowns load from the same CM-12 APIs as Sales commercial settings (lookups + payment terms).
