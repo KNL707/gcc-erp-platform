@@ -15,6 +15,7 @@ namespace IESEnterprise.SalesManagement.Application.Commands;
 /// <summary>
 /// CM-10 — explicit Account → Customer promotion (Sales-owned payload).
 /// Idempotent on SourceCrmAccountId. Applies tenant defaults (CM-12); seeds tax (CM-6).
+/// Optionally copies CRM contact snapshots into Customer contacts.
 /// </summary>
 [Permission("Customer:Create")]
 public sealed record PromoteAccountToCustomerCommand(
@@ -33,10 +34,19 @@ public sealed record PromoteAccountToCustomerCommand(
     string? PreferredLanguage = null,
     string? CreditClassCode = null,
     string? SalesChannelCode = null,
-    TaxJurisdiction TaxJurisdiction = TaxJurisdiction.UAE) : ICommand<Guid>, IBusinessUnitScoped
+    TaxJurisdiction TaxJurisdiction = TaxJurisdiction.UAE,
+    IReadOnlyList<PromoteContactSnapshot>? Contacts = null) : ICommand<Guid>, IBusinessUnitScoped
 {
     Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
 }
+
+/// <summary>CRM → Sales contact snapshot at promote time (no shared entity id).</summary>
+public sealed record PromoteContactSnapshot(
+    string FullName,
+    string? Email = null,
+    string? Phone = null,
+    bool IsPrimary = false,
+    string? JobTitle = null);
 
 internal sealed class PromoteAccountToCustomerHandler(
     ICustomerRepository customerRepository,
@@ -119,6 +129,26 @@ internal sealed class PromoteAccountToCustomerHandler(
                 customer.SetCreditLimit(null, tol);
         }
 
+        if (command.Contacts is { Count: > 0 })
+        {
+            var ordered = command.Contacts
+                .Where(c => !string.IsNullOrWhiteSpace(c.FullName))
+                .OrderByDescending(c => c.IsPrimary)
+                .ToList();
+
+            var primaryAssigned = false;
+            foreach (var c in ordered)
+            {
+                var setPrimary = c.IsPrimary && !primaryAssigned;
+                if (setPrimary) primaryAssigned = true;
+                customer.AddContact(
+                    c.FullName.Trim(),
+                    string.IsNullOrWhiteSpace(c.Email) ? null : c.Email.Trim(),
+                    string.IsNullOrWhiteSpace(c.Phone) ? null : c.Phone.Trim(),
+                    setPrimary);
+            }
+        }
+
         customer.SeedLegacyTaxRegistrationNumber(command.TaxRegistrationNumber);
         customer.RaisePromotedFromAccount();
 
@@ -140,7 +170,6 @@ internal sealed class PromoteAccountToCustomerHandler(
             }
             catch (SalesDomainException)
             {
-                // keep promotion if TRN format rejected
             }
         }
 
