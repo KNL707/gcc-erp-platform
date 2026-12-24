@@ -2,7 +2,6 @@ using IESEnterprise.SalesManagement.Application.Queries;
 
 namespace IESEnterprise.Web.Services;
 
-
 /// <summary>
 /// SLS-15B-3 — Customer HTTP methods. Requires <c>public sealed partial class ApiClient</c>.
 /// Uses authenticated helpers (Bearer + X-Tenant-Slug) — bare PostAsJsonAsync causes 302.
@@ -78,6 +77,30 @@ public sealed partial class ApiClient
         if (body is null) return null;
         return body.Id != Guid.Empty ? body.Id : body.ContactId;
     }
+
+    /// <summary>POST /api/sales/customers/{id}/addresses — maps to AddCustomerAddressCommand.</summary>
+    public async Task<Guid?> AddCustomerAddressAsync(
+        Guid customerId, AddCustomerAddressClientRequest request, CancellationToken ct = default)
+    {
+        var body = await PostClassAsync<object, CreateCustomerClientResponse>(
+            $"/api/sales/customers/{customerId}/addresses",
+            new
+            {
+                request.TenantId,
+                request.BusinessUnitId,
+                CustomerId = customerId,
+                request.AddressType,
+                request.Line1,
+                request.CountryCode,
+                request.Line2,
+                request.City,
+                request.Region,
+                request.PostalCode,
+                SetAsDefault = request.SetAsDefault
+            },
+            ct);
+        return body?.Id != Guid.Empty ? body?.Id : null;
+    }
 }
 
 public sealed record CreateCustomerClientRequest(
@@ -108,6 +131,18 @@ public sealed record AddCustomerContactClientRequest(
     string? Email = null,
     string? Phone = null,
     bool SetAsPrimary = false);
+
+public sealed record AddCustomerAddressClientRequest(
+    Guid TenantId,
+    Guid BusinessUnitId,
+    string AddressType,
+    string Line1,
+    string CountryCode,
+    string? Line2 = null,
+    string? City = null,
+    string? Region = null,
+    string? PostalCode = null,
+    bool SetAsDefault = false);
 
 public sealed class CreateCustomerClientResponse
 {

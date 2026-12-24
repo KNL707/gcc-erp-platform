@@ -12,10 +12,15 @@
 
     <RadzenStack Orientation="Orientation.Horizontal"
                  AlignItems="AlignItems.Center"
-                 JustifyContent="JustifyContent.SpaceBetween">
-        <RadzenText TextStyle="TextStyle.H5">Customers</RadzenText>
-        <RadzenButton Text="New Customer" Icon="person_add" ButtonStyle="ButtonStyle.Primary"
-                      Click="@OpenCreatePanel" />
+                 JustifyContent="JustifyContent.SpaceBetween"
+                 Wrap="FlexWrap.Wrap" Gap="0.5rem">
+        <RadzenText TextStyle="TextStyle.H5" class="rz-my-0">Customers</RadzenText>
+        <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" Wrap="FlexWrap.Wrap">
+            <RadzenButton Text="Promote from CRM" Icon="upgrade" ButtonStyle="ButtonStyle.Info" Variant="Variant.Outlined"
+                          Click="@OpenPromotePanel" title="Convert a CRM Account into a Sales Customer (CM-10)" />
+            <RadzenButton Text="New Customer" Icon="person_add" ButtonStyle="ButtonStyle.Primary"
+                          Click="@OpenCreatePanel" />
+        </RadzenStack>
     </RadzenStack>
 
     @if (_loading)
@@ -61,33 +66,112 @@
 
     @if (_showCreate)
     {
-        <RadzenCard>
-            <RadzenStack Gap="1rem">
-                <RadzenText TextStyle="TextStyle.H6">New customer</RadzenText>
-                @if (!string.IsNullOrEmpty(_formError))
-                {
-                    <RadzenAlert AlertStyle="AlertStyle.Warning" Variant="Variant.Flat">@_formError</RadzenAlert>
-                }
-                <RadzenFormField Text="Legal name *">
-                    <RadzenTextBox @bind-Value="_legalName" Style="width:100%" />
-                </RadzenFormField>
-                <RadzenFormField Text="Trading name">
-                    <RadzenTextBox @bind-Value="_tradingName" Style="width:100%" />
-                </RadzenFormField>
-                <RadzenFormField Text="Primary contact">
-                    <RadzenTextBox @bind-Value="_contactName" Style="width:100%" Placeholder="Optional" />
-                </RadzenFormField>
-                <RadzenFormField Text="Contact email">
-                    <RadzenTextBox @bind-Value="_contactEmail" Style="width:100%" />
-                </RadzenFormField>
-                <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem">
-                    <RadzenButton Text="Create" ButtonStyle="ButtonStyle.Primary" Click="@CreateAsync" IsBusy="_creating" />
-                    <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Click="@(() => _showCreate = false)" />
+        <div class="cw-overlay" @onclick="@(() => { if (!_creating) _showCreate = false; })">
+            <div class="cw-modal" @onclick:stopPropagation="true">
+                <RadzenStack Gap="0.75rem">
+                    <RadzenText TextStyle="TextStyle.H6">New customer</RadzenText>
+                    @if (!string.IsNullOrEmpty(_formError))
+                    {
+                        <RadzenAlert AlertStyle="AlertStyle.Warning" Variant="Variant.Flat">@_formError</RadzenAlert>
+                    }
+                    <RadzenFormField Text="Legal name *" Style="width:100%">
+                        <RadzenTextBox @bind-Value="_legalName" Style="width:100%" />
+                    </RadzenFormField>
+                    <RadzenFormField Text="Trading name" Style="width:100%">
+                        <RadzenTextBox @bind-Value="_tradingName" Style="width:100%" />
+                    </RadzenFormField>
+                    <RadzenFormField Text="Primary contact" Style="width:100%">
+                        <RadzenTextBox @bind-Value="_contactName" Style="width:100%" Placeholder="Optional" />
+                    </RadzenFormField>
+                    <RadzenFormField Text="Contact email" Style="width:100%">
+                        <RadzenTextBox @bind-Value="_contactEmail" Style="width:100%" />
+                    </RadzenFormField>
+                    <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
+                        <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Click="@(() => _showCreate = false)" Disabled="@_creating" />
+                        <RadzenButton Text="Create" ButtonStyle="ButtonStyle.Primary" Click="@CreateAsync" IsBusy="@_creating" />
+                    </RadzenStack>
                 </RadzenStack>
-            </RadzenStack>
-        </RadzenCard>
+            </div>
+        </div>
+    }
+
+    @if (_showPromote)
+    {
+        <div class="cw-overlay" @onclick="@(() => { if (!_promoting) _showPromote = false; })">
+            <div class="cw-modal cw-modal-lg" @onclick:stopPropagation="true">
+                <RadzenStack Gap="0.75rem">
+                    <RadzenText TextStyle="TextStyle.H6">Promote CRM Account → Customer</RadzenText>
+                    <RadzenText TextStyle="TextStyle.Body2" class="rz-text-secondary">
+                        Selects an active CRM Account and creates a Sales Customer (CM-10). Accounts already linked as Source CRM are hidden.
+                    </RadzenText>
+                    @if (!string.IsNullOrEmpty(_formError))
+                    {
+                        <RadzenAlert AlertStyle="AlertStyle.Warning" Variant="Variant.Flat">@_formError</RadzenAlert>
+                    }
+                    @if (_loadingAccounts)
+                    {
+                        <RadzenProgressBar Mode="ProgressBarMode.Indeterminate" Style="height:4px" />
+                    }
+                    else if (_crmAccounts.Count == 0)
+                    {
+                        <RadzenAlert AlertStyle="AlertStyle.Info" Variant="Variant.Flat" AllowClose="false">
+                            No promotable CRM accounts in this business unit (empty list or all already customers).
+                        </RadzenAlert>
+                    }
+                    else
+                    {
+                        <RadzenFormField Text="CRM Account *" Style="width:100%">
+                            <RadzenDropDown @bind-Value="@_selectedAccountId"
+                                            Data="@_crmAccounts"
+                                            TextProperty="Name"
+                                            ValueProperty="AccountId"
+                                            Style="width:100%"
+                                            Placeholder="Select account"
+                                            AllowFiltering="true"
+                                            FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive" />
+                        </RadzenFormField>
+                        @if (_selectedAccount is not null)
+                        {
+                            <RadzenCard Variant="Variant.Outlined" class="rz-p-2">
+                                <div class="cw-row"><span class="cw-l">Name</span><span class="cw-v">@_selectedAccount.Name</span></div>
+                                <div class="cw-row"><span class="cw-l">Industry</span><span class="cw-v">@(_selectedAccount.Industry ?? "—")</span></div>
+                                <div class="cw-row"><span class="cw-l">City / Country</span><span class="cw-v">@($"{_selectedAccount.BillingCity ?? "—"} / {_selectedAccount.BillingCountry ?? "—"}")</span></div>
+                            </RadzenCard>
+                        }
+                        <RadzenFormField Text="Legal name override" Style="width:100%">
+                            <RadzenTextBox @bind-Value="@_promoteLegal" Style="width:100%" Placeholder="Defaults to CRM account name" />
+                        </RadzenFormField>
+                        <RadzenFormField Text="Trading name" Style="width:100%">
+                            <RadzenTextBox @bind-Value="@_promoteTrading" Style="width:100%" />
+                        </RadzenFormField>
+                        <RadzenFormField Text="Tax registration (optional)" Style="width:100%">
+                            <RadzenTextBox @bind-Value="@_promoteTrn" Style="width:100%" />
+                        </RadzenFormField>
+                        <RadzenFormField Text="Default currency" Style="width:100%">
+                            <RadzenTextBox @bind-Value="@_promoteCcy" Style="width:100%" MaxLength="3" Placeholder="AED" />
+                        </RadzenFormField>
+                    }
+                    <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
+                        <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Click="@(() => _showPromote = false)" Disabled="@_promoting" />
+                        <RadzenButton Text="Promote" Icon="upgrade" ButtonStyle="ButtonStyle.Primary"
+                                      Click="@PromoteAsync" IsBusy="@_promoting"
+                                      Disabled="@(_selectedAccountId is null || _crmAccounts.Count == 0)" />
+                    </RadzenStack>
+                </RadzenStack>
+            </div>
+        </div>
     }
 </RadzenStack>
+
+<style>
+.cw-overlay { position:fixed; inset:0; z-index:1100; background:rgba(15,23,42,.45); display:flex; align-items:center; justify-content:center; padding:1rem; }
+.cw-modal { background:var(--rz-base-background-color,#fff); border-radius:12px; box-shadow:0 20px 50px rgba(0,0,0,.25); width:min(460px,100%); max-height:min(90vh,760px); overflow:auto; padding:1.25rem 1.35rem; }
+.cw-modal-lg { width:min(560px,100%); }
+.cw-row { display:flex; justify-content:space-between; gap:1rem; padding:.3rem 0; border-bottom:1px solid var(--rz-border-color, rgba(0,0,0,.06)); }
+.cw-row:last-child { border-bottom:none; }
+.cw-l { color: var(--rz-text-secondary-color); font-size:.85rem; }
+.cw-v { font-size:.85rem; text-align:end; }
+</style>
 
 @code {
     [CascadingParameter(Name = "ActiveBusinessUnitId")]
@@ -98,13 +182,18 @@
     private string? _error;
     private Guid _loadedBuId;
 
-    private bool _showCreate;
-    private bool _creating;
+    private bool _showCreate, _creating;
+    private bool _showPromote, _promoting, _loadingAccounts;
     private string? _formError;
     private string _legalName = "";
-    private string? _tradingName;
-    private string? _contactName;
-    private string? _contactEmail;
+    private string? _tradingName, _contactName, _contactEmail;
+
+    private List<AccountResponse> _crmAccounts = [];
+    private Guid? _selectedAccountId;
+    private string? _promoteLegal, _promoteTrading, _promoteTrn, _promoteCcy = "AED";
+
+    private AccountResponse? _selectedAccount =>
+        _selectedAccountId is Guid id ? _crmAccounts.FirstOrDefault(a => a.AccountId == id) : null;
 
     protected override async Task OnInitializedAsync()
     {
@@ -145,7 +234,48 @@
         _tradingName = null;
         _contactName = null;
         _contactEmail = null;
+        _showPromote = false;
         _showCreate = true;
+    }
+
+    private async Task OpenPromotePanel()
+    {
+        _formError = null;
+        _selectedAccountId = null;
+        _promoteLegal = null;
+        _promoteTrading = null;
+        _promoteTrn = null;
+        _promoteCcy = "AED";
+        _showCreate = false;
+        _showPromote = true;
+        await LoadCrmAccountsAsync();
+    }
+
+    private async Task LoadCrmAccountsAsync()
+    {
+        _loadingAccounts = true;
+        try
+        {
+            var accounts = await Api.ListAccountsAsync(UserContext.TenantId.Value, ActiveBusinessUnitId)
+                           ?? Array.Empty<AccountResponse>();
+            var already = _customers
+                .Where(c => c.SourceCrmAccountId is not null)
+                .Select(c => c.SourceCrmAccountId!.Value)
+                .ToHashSet();
+            _crmAccounts = accounts
+                .Where(a => a.IsActive && !already.Contains(a.AccountId))
+                .OrderBy(a => a.Name)
+                .ToList();
+        }
+        catch (Exception ex)
+        {
+            _crmAccounts = [];
+            _formError = $"Could not load CRM accounts: {ex.Message}";
+        }
+        finally
+        {
+            _loadingAccounts = false;
+        }
     }
 
     private async Task CreateAsync()
@@ -182,6 +312,52 @@
         finally
         {
             _creating = false;
+        }
+    }
+
+    private async Task PromoteAsync()
+    {
+        if (_selectedAccountId is null)
+        {
+            _formError = "Select a CRM account.";
+            return;
+        }
+
+        var acc = _selectedAccount;
+        var legal = string.IsNullOrWhiteSpace(_promoteLegal) ? acc?.Name : _promoteLegal.Trim();
+        if (string.IsNullOrWhiteSpace(legal))
+        {
+            _formError = "Legal name is required.";
+            return;
+        }
+
+        _promoting = true;
+        _formError = null;
+        try
+        {
+            var id = await Api.PromoteAccountToCustomerAsync(new PromoteAccountClientRequest(
+                UserContext.TenantId.Value,
+                ActiveBusinessUnitId,
+                _selectedAccountId.Value,
+                legal,
+                string.IsNullOrWhiteSpace(_promoteTrading) ? null : _promoteTrading.Trim(),
+                string.IsNullOrWhiteSpace(_promoteTrn) ? null : _promoteTrn.Trim(),
+                string.IsNullOrWhiteSpace(_promoteCcy) ? null : _promoteCcy.Trim().ToUpperInvariant()));
+
+            _showPromote = false;
+            Notifications.Notify(NotificationSeverity.Success, "CRM account promoted to customer");
+            if (id is not null)
+                Nav.NavigateTo($"/sales/customers/{id}");
+            else
+                await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _promoting = false;
         }
     }
 
