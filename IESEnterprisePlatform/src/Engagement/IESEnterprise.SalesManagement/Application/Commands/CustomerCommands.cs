@@ -80,7 +80,9 @@ public sealed record UpdateCustomerCommand(
     decimal? CreditLimit = null,
     string? PaymentTerms = null,
     string? TaxRegistrationNumber = null,
-    string? DefaultCurrencyCode = null) : ICommand, IBusinessUnitScoped
+    string? DefaultCurrencyCode = null,
+    string? LegalNameAr = null,
+    string? PreferredLanguage = null) : ICommand, IBusinessUnitScoped
 {
     Guid IBusinessUnitScoped.BusinessUnitId => BusinessUnitId;
 }
@@ -102,7 +104,9 @@ internal sealed class UpdateCustomerHandler(
             command.CreditLimit,
             command.PaymentTerms,
             command.TaxRegistrationNumber,
-            command.DefaultCurrencyCode);
+            command.DefaultCurrencyCode,
+            command.LegalNameAr,
+            command.PreferredLanguage);
 
         await customerRepository.UpdateAsync(customer, ct);
         return Unit.Value;

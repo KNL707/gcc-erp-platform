@@ -625,7 +625,7 @@ app.MapSalesSettingsEndpoints();
 app.MapCustomerCmEndpoints();
 app.MapCustomerCm12Endpoints();
 app.MapCrmConsentCustomFieldEndpoints();
-
+app.MapCustomerWorkspaceEditEndpoints();
 
 // ── GET /connect/authorize ────────────────────────────────────────────────────
 app.MapGet("/connect/authorize", async (HttpContext ctx) =>
