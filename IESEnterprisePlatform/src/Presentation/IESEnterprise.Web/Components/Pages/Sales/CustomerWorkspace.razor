@@ -763,7 +763,7 @@ else
     private string? _editOwnerUserIdText;
     private List<ParentOption> _parentCustomerOptions = [];
     private List<SalesLookupClientDto> _accountTierOptions = [];
-    private List<SalesTerritoryDto> _territoryOptions = [];
+    private List<TerritoryOption> _territoryOptions = [];
     private string? _editRisk, _editRiskReason, _editIncoterm, _editIncotermPlace, _editFreight, _editInvoiceDelivery;
     private string? _editBlockReason, _editCreditChangeReason, _cEmail, _cPhone, _aLine2, _aCity, _aRegion, _aPostal;
     private Guid? _editPaymentTermId;
@@ -827,9 +827,11 @@ else
                 try
                 {
                     var territories = await Api.ListTerritoriesAsync(tenantId, _customer.BusinessUnitId);
-                    var match = territories?.FirstOrDefault(x => x.Id == stid);
-                    if (match is not null)
-                        _sourceTerritoryLabel = match.Name;
+                    var matchName = territories?
+                        .Select(x => (Id: TerritoryKey(x), x.Name))
+                        .FirstOrDefault(x => x.Id == stid);
+                    if (matchName is { Name: { Length: > 0 } n })
+                        _sourceTerritoryLabel = n;
                 }
                 catch { }
             }
@@ -931,6 +933,74 @@ else
         }
         catch (Exception ex) { _formError = ex.Message; }
         finally { _saving = false; }
+    }
+
+
+    private async Task LoadHierarchyEditOptionsAsync()
+    {
+        var tid = UserContext.TenantId.Value;
+        try
+        {
+            var customers = await Api.ListCustomersAsync(tid, BuId) ?? [];
+            _parentCustomerOptions = customers
+                .Where(c => c.CustomerId != CustomerId)
+                .Select(c => new ParentOption
+                {
+                    Id = c.CustomerId,
+                    Label = string.IsNullOrWhiteSpace(c.CustomerNumber)
+                        ? c.LegalName
+                        : $"{c.CustomerNumber} — {c.LegalName}"
+                })
+                .OrderBy(x => x.Label)
+                .ToList();
+        }
+        catch { _parentCustomerOptions = []; }
+
+        try
+        {
+            var tiers = await Api.ListSalesLookupsAsync(tid, "AccountTier");
+            _accountTierOptions = tiers?.Where(x => x.IsActive).OrderBy(x => x.SortOrder).ToList() ?? [];
+        }
+        catch { _accountTierOptions = []; }
+
+        try
+        {
+            var terr = await Api.ListTerritoriesAsync(tid, BuId);
+            _territoryOptions = (terr ?? Array.Empty<SalesTerritoryDto>())
+                .Where(x =>
+                {
+                    // IsActive may exist on both shapes
+                    var p = x.GetType().GetProperty("IsActive");
+                    return p is null || p.GetValue(x) is true;
+                })
+                .Select(x => new TerritoryOption { Id = TerritoryKey(x), Name = x.Name ?? "" })
+                .Where(x => x.Id != Guid.Empty)
+                .OrderBy(x => x.Name)
+                .ToList();
+
+            if (_customer?.SourceCrmAccountId is Guid accId)
+            {
+                try
+                {
+                    var det = await Api.GetAccountDetailAsync(tid, accId);
+                    _editTerritoryId = det?.SalesTerritoryId;
+                    if (string.IsNullOrWhiteSpace(_editAccountTier)
+                        && !string.IsNullOrWhiteSpace(det?.AccountTier)
+                        && det!.AccountTier != "Unknown")
+                    {
+                        _editAccountTier = det.AccountTier switch
+                        {
+                            "Strategic" => "STRATEGIC",
+                            _ => det.AccountTier
+                        };
+                    }
+                    if (string.IsNullOrWhiteSpace(_editOwnerUserIdText) && det?.OwnerUserId is Guid ou)
+                        _editOwnerUserIdText = ou.ToString("D");
+                }
+                catch { /* optional enrichment */ }
+            }
+        }
+        catch { _territoryOptions = []; }
     }
 
     private async Task SaveHierarchyAsync()
@@ -1136,6 +1206,15 @@ else
         return "•••,•••.••";
     }
     private sealed class ParentOption { public Guid? Id { get; set; } public string Label { get; set; } = ""; }
+    private sealed class TerritoryOption { public Guid Id { get; set; } public string Name { get; set; } = ""; }
+    /// <summary>SalesTerritoryDto property name differs (Id vs TerritoryId) across clients — resolve safely.</summary>
+    private static Guid TerritoryKey(object territory)
+    {
+        var type = territory.GetType();
+        var prop = type.GetProperty("TerritoryId") ?? type.GetProperty("Id");
+        if (prop?.GetValue(territory) is Guid g) return g;
+        return Guid.Empty;
+    }
     private static string GuidShort(Guid? g) => g is null ? "—" : g.Value.ToString("N")[..8] + "…";
     private static string FormatSourceCrm(Guid? g)
         => g is null ? "—" : g.Value.ToString("D");
