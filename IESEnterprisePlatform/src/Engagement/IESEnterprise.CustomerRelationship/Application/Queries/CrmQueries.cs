@@ -17,6 +17,7 @@ namespace IESEnterprise.CustomerRelationship.Application.Queries;
 public sealed record AccountResponse(Guid AccountId, Guid BusinessUnitId, string Name,
     string AccountType, string Industry, string? Website, string? Email,
     string? Phone, string? BillingCity, string? BillingCountry, bool IsActive, DateTimeOffset CreatedAt,
+    // CM-2 profile (optional for backward-compatible clients)
     string? AccountTier = null,
     Guid? OwnerUserId = null,
     Guid? SalesTerritoryId = null,
@@ -164,8 +165,11 @@ internal sealed class ListAccountsQueryHandler(IAccountRepository repo)
         return accounts.Select(a => new AccountResponse(a.Id.Value, a.BusinessUnitId, a.Name,
             a.AccountType.ToString(), a.Industry.ToString(), a.Website,
             a.Email?.Value, a.Phone?.Value, a.BillingCity, a.BillingCountry,
-            a.IsActive, a.CreatedAt, a.AccountTier.ToString(), a.OwnerUserId,
-            a.SalesTerritoryId, a.ParentAccountId)).ToList().AsReadOnly();
+            a.IsActive, a.CreatedAt,
+            a.AccountTier.ToString(),
+            a.OwnerUserId,
+            a.SalesTerritoryId,
+            a.ParentAccountId)).ToList().AsReadOnly();
     }
 }
 

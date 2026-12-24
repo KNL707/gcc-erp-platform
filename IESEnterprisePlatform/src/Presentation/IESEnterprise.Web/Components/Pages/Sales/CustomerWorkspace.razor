@@ -380,13 +380,50 @@ else
 @if (_showHierarchyEdit && _customer is not null)
 {
     <div class="cw-overlay" @onclick="@(() => { if (!_saving) _showHierarchyEdit = false; })">
-        <div class="cw-modal" @onclick:stopPropagation="true">
+        <div class="cw-modal cw-modal-lg" @onclick:stopPropagation="true">
             <RadzenStack Gap="0.65rem">
-                <RadzenText TextStyle="TextStyle.H6">Edit channel &amp; risk</RadzenText>
+                <RadzenText TextStyle="TextStyle.H6">Edit hierarchy &amp; channel</RadzenText>
                 @if (!string.IsNullOrEmpty(_formError))
                 {
                     <RadzenAlert AlertStyle="AlertStyle.Warning" Variant="Variant.Flat">@_formError</RadzenAlert>
                 }
+
+                <RadzenText TextStyle="TextStyle.Subtitle2" class="rz-mb-0">Customer hierarchy</RadzenText>
+                <RadzenFormField Text="Parent customer" Style="width:100%;">
+                    <RadzenDropDown @bind-Value="@_editParentId"
+                                    Data="@_parentCustomerOptions"
+                                    TextProperty="Label"
+                                    ValueProperty="Id"
+                                    Style="width:100%;"
+                                    AllowClear="true"
+                                    AllowFiltering="true"
+                                    FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive"
+                                    Placeholder="None (top-level)" />
+                </RadzenFormField>
+
+                <RadzenText TextStyle="TextStyle.Subtitle2" class="rz-mb-0 rz-mt-2">CRM account (source)</RadzenText>
+                @if (_customer.SourceCrmAccountId is null)
+                {
+                    <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary">
+                        No source CRM account — tier, territory, and owner are managed on CRM Account after promote.
+                    </RadzenText>
+                }
+                else
+                {
+                    <RadzenFormField Text="Account tier" Style="width:100%;">
+                        <RadzenDropDown @bind-Value="@_editAccountTier" Data="@_accountTierOptions" TextProperty="DisplayName" ValueProperty="Code"
+                                        Style="width:100%;" AllowClear="true" Placeholder="Select tier" />
+                    </RadzenFormField>
+                    <RadzenFormField Text="Sales territory" Style="width:100%;">
+                        <RadzenDropDown @bind-Value="@_editTerritoryId" Data="@_territoryOptions" TextProperty="Name" ValueProperty="Id"
+                                        Style="width:100%;" AllowClear="true" Placeholder="Select territory" />
+                    </RadzenFormField>
+                    <RadzenFormField Text="Account owner (user id)" Style="width:100%;">
+                        <RadzenTextBox @bind-Value="@_editOwnerUserIdText" Style="width:100%;" Placeholder="Paste user GUID or leave blank" />
+                    </RadzenFormField>
+                }
+
+                <RadzenText TextStyle="TextStyle.Subtitle2" class="rz-mb-0 rz-mt-2">Channel &amp; risk</RadzenText>
                 <RadzenFormField Text="Sales channel" Style="width:100%;">
                     <RadzenDropDown @bind-Value="@_editChannel" Data="@_channelOptions" TextProperty="DisplayName" ValueProperty="Code"
                                     Style="width:100%;" AllowClear="true" Placeholder="Select channel" />
@@ -720,6 +757,13 @@ else
 
     private string _editLegal = "", _holdReason = "", _cName = "", _aLine1 = "", _aCountry = "AE", _aType = "Billing";
     private string? _editLegalAr, _editTrading, _editLang, _editTrn, _editCcy, _editVat, _editChannel, _editCreditClass;
+    private Guid? _editParentId;
+    private string? _editAccountTier;
+    private Guid? _editTerritoryId;
+    private string? _editOwnerUserIdText;
+    private List<ParentOption> _parentCustomerOptions = [];
+    private List<SalesLookupClientDto> _accountTierOptions = [];
+    private List<SalesTerritoryDto> _territoryOptions = [];
     private string? _editRisk, _editRiskReason, _editIncoterm, _editIncotermPlace, _editFreight, _editInvoiceDelivery;
     private string? _editBlockReason, _editCreditChangeReason, _cEmail, _cPhone, _aLine2, _aCity, _aRegion, _aPostal;
     private Guid? _editPaymentTermId;
@@ -818,11 +862,25 @@ else
         _editLegal = _customer.LegalName; _editLegalAr = _customer.LegalNameAr; _editTrading = _customer.TradingName;
         _editLang = _customer.PreferredLanguage; _formError = null; _showIdentityEdit = true;
     }
-    private void OpenHierarchyEdit()
+    private async Task OpenHierarchyEdit()
     {
         if (_customer is null) return;
-        _editChannel = _customer.SalesChannelCode; _editCreditClass = _customer.CreditClassCode;
-        _editRisk = _customer.RiskCategory; _editRiskReason = _customer.RiskReason; _formError = null; _showHierarchyEdit = true;
+        _editChannel = _customer.SalesChannelCode;
+        _editCreditClass = _customer.CreditClassCode;
+        _editRisk = _customer.RiskCategory;
+        _editRiskReason = _customer.RiskReason;
+        _editParentId = _customer.ParentCustomerId;
+        _editAccountTier = _sourceAccountTier switch
+        {
+            "Strategic" => "STRATEGIC",
+            "A" or "B" or "C" => _sourceAccountTier,
+            _ => _sourceAccountTier
+        };
+        _editTerritoryId = null;
+        _editOwnerUserIdText = _sourceOwnerLabel;
+        _formError = null;
+        _showHierarchyEdit = true;
+        await LoadHierarchyEditOptionsAsync();
     }
     private void OpenTaxEdit()
     {
@@ -880,14 +938,46 @@ else
         _saving = true; _formError = null;
         try
         {
+            var tid = UserContext.TenantId.Value;
+
+            // Parent (Sales)
+            await Api.SetCustomerParentAsync(CustomerId, tid, BuId, _editParentId);
+
+            // CRM source account fields
+            if (_customer!.SourceCrmAccountId is Guid accId)
+            {
+                if (!string.IsNullOrWhiteSpace(_editAccountTier))
+                {
+                    // Map lookup codes STRATEGIC/A/B/C → enum names Strategic/A/B/C
+                    var tier = _editAccountTier.Trim() switch
+                    {
+                        "STRATEGIC" => "Strategic",
+                        "A" => "A",
+                        "B" => "B",
+                        "C" => "C",
+                        _ => _editAccountTier.Trim()
+                    };
+                    await Api.SetAccountTierAsync(accId, tid, tier);
+                }
+                await Api.AssignAccountTerritoryAsync(accId, tid, _editTerritoryId);
+                Guid? ownerId = null;
+                if (!string.IsNullOrWhiteSpace(_editOwnerUserIdText) && Guid.TryParse(_editOwnerUserIdText.Trim(), out var parsed))
+                    ownerId = parsed;
+                await Api.AssignAccountOwnerAsync(accId, tid, ownerId);
+            }
+
+            // Channel / risk (Sales customer)
             await Api.SetCustomerCommercialDefaultsAsync(CustomerId, new SetCustomerCommercialDefaultsClientRequest(
-                UserContext.TenantId.Value, _customer!.DefaultPaymentTermId, _customer.DefaultPriceBookId,
+                tid, _customer.DefaultPaymentTermId, _customer.DefaultPriceBookId,
                 _customer.FreightTerms, _customer.Incoterm, _customer.IncotermPlace, _customer.AllowPartialShipment,
                 _customer.InvoiceDeliveryMethod, _editChannel));
-            await Api.SetCustomerCreditClassAsync(CustomerId, UserContext.TenantId.Value, _editCreditClass);
+            await Api.SetCustomerCreditClassAsync(CustomerId, tid, _editCreditClass);
             if (!string.IsNullOrWhiteSpace(_editRisk))
-                await Api.SetCustomerRiskAsync(CustomerId, UserContext.TenantId.Value, _editRisk!, _editRiskReason);
-            _showHierarchyEdit = false; Notifications.Notify(NotificationSeverity.Success, "Saved"); await LoadAsync();
+                await Api.SetCustomerRiskAsync(CustomerId, tid, _editRisk!, _editRiskReason);
+
+            _showHierarchyEdit = false;
+            Notifications.Notify(NotificationSeverity.Success, "Hierarchy & channel saved");
+            await LoadAsync();
         }
         catch (Exception ex) { _formError = ex.Message; }
         finally { _saving = false; }
@@ -1045,6 +1135,7 @@ else
         if (!_masked) return v.Value.ToString("N2");
         return "•••,•••.••";
     }
+    private sealed class ParentOption { public Guid? Id { get; set; } public string Label { get; set; } = ""; }
     private static string GuidShort(Guid? g) => g is null ? "—" : g.Value.ToString("N")[..8] + "…";
     private static string FormatSourceCrm(Guid? g)
         => g is null ? "—" : g.Value.ToString("D");

@@ -82,6 +82,17 @@ public static class CustomerWorkspaceEditEndpoints
             return Results.NoContent();
         });
 
+
+        g.MapPut("/{customerId:guid}/parent", async (
+            Guid customerId, SetCustomerParentBody body, IMediator mediator, CancellationToken ct) =>
+        {
+            if (customerId != body.CustomerId)
+                return Results.BadRequest("Route customerId must match body.");
+            await mediator.Send(new SetCustomerParentCommand(
+                body.TenantId, body.BusinessUnitId, body.CustomerId, body.ParentCustomerId), ct);
+            return Results.NoContent();
+        });
+
         return app;
     }
 }
@@ -97,3 +108,5 @@ public sealed record SetCustomerBlocksBody(
     Guid TenantId, Guid BusinessUnitId, Guid CustomerId,
     bool OrderBlock, bool DeliveryBlock, bool BillingBlock, string? Reason);
 public sealed record SetCustomerVatBody(Guid TenantId, Guid CustomerId, string VatTreatment);
+public sealed record SetCustomerParentBody(
+    Guid TenantId, Guid BusinessUnitId, Guid CustomerId, Guid? ParentCustomerId);
