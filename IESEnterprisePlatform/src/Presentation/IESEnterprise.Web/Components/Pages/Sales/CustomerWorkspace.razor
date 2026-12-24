@@ -116,7 +116,7 @@ else
                                 <div class="cw-row"><span class="cw-l">Trading name</span><span class="cw-v">@(_customer.TradingName ?? "—")</span></div>
                                 <div class="cw-row"><span class="cw-l">Master customer ID</span><span class="cw-v mono">@_customer.CustomerNumber</span></div>
                                 <div class="cw-row"><span class="cw-l">Status</span><span class="cw-v">@_customer.Status</span></div>
-                                <div class="cw-row"><span class="cw-l">Source CRM account</span><span class="cw-v">@GuidShort(_customer.SourceCrmAccountId)</span></div>
+                                <div class="cw-row"><span class="cw-l">Source CRM account</span><span class="cw-v mono">@FormatSourceCrm(_customer.SourceCrmAccountId)</span></div>
                                 <div class="cw-row"><span class="cw-l">Preferred language</span><span class="cw-v">@(_customer.PreferredLanguage ?? "—")</span></div>
                                 <div class="cw-row"><span class="cw-l">Merged into</span><span class="cw-v">@GuidShort(_customer.MergedIntoCustomerId)</span></div>
                             </RadzenCard>
@@ -128,6 +128,9 @@ else
                                     <RadzenButton Text="Edit" Icon="edit" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light" Click="@OpenHierarchyEdit" />
                                 </RadzenStack>
                                 <div class="cw-row"><span class="cw-l">Parent customer</span><span class="cw-v">@GuidShort(_customer.ParentCustomerId)</span></div>
+                                <div class="cw-row"><span class="cw-l">Account tier</span><span class="cw-v">@(_sourceAccountTier ?? "—")</span></div>
+                                <div class="cw-row"><span class="cw-l">Sales territory</span><span class="cw-v">@(_sourceTerritoryLabel ?? "—")</span></div>
+                                <div class="cw-row"><span class="cw-l">Account owner</span><span class="cw-v">@(_sourceOwnerLabel ?? "—")</span></div>
                                 <div class="cw-row"><span class="cw-l">Sales channel</span><span class="cw-v">@(_customer.SalesChannelCode ?? "—")</span></div>
                                 <div class="cw-row"><span class="cw-l">Credit class</span><span class="cw-v">@(_customer.CreditClassCode ?? "—")</span></div>
                                 <div class="cw-row"><span class="cw-l">Risk category</span><span class="cw-v">@(_customer.RiskCategory ?? "—")</span></div>
@@ -697,6 +700,7 @@ else
     [CascadingParameter(Name = "ActiveBusinessUnitId")] private Guid ActiveBusinessUnitId { get; set; }
 
     private CustomerDetailDto? _customer;
+    private string? _sourceAccountTier, _sourceTerritoryLabel, _sourceOwnerLabel;
     private CustomerExposureDto? _exposure;
     private bool _loading = true, _masked = true, _saving, _creditBusy;
     private bool _showIdentityEdit, _showHierarchyEdit, _showTaxEdit, _showCommercialEdit, _showBlocksEdit;
@@ -751,9 +755,42 @@ else
             var tid = UserContext.TenantId.Value;
             _customer = await Api.GetCustomerAsync(tid, CustomerId);
             try { _exposure = await Api.GetCustomerExposureAsync(tid, CustomerId); } catch { _exposure = null; }
+            await LoadSourceAccountAsync(tid);
         }
         catch { _customer = null; }
         finally { _loading = false; }
+    }
+
+
+    private async Task LoadSourceAccountAsync(Guid tenantId)
+    {
+        _sourceAccountTier = null;
+        _sourceTerritoryLabel = null;
+        _sourceOwnerLabel = null;
+        if (_customer?.SourceCrmAccountId is not Guid accId || accId == Guid.Empty)
+            return;
+        try
+        {
+            var acc = await Api.GetAccountDetailAsync(tenantId, accId);
+            if (acc is null) return;
+            _sourceAccountTier = string.IsNullOrWhiteSpace(acc.AccountTier) || acc.AccountTier == "Unknown"
+                ? null : acc.AccountTier;
+            if (acc.OwnerUserId is Guid ou)
+                _sourceOwnerLabel = ou.ToString("D");
+            if (acc.SalesTerritoryId is Guid stid)
+            {
+                _sourceTerritoryLabel = stid.ToString("D");
+                try
+                {
+                    var territories = await Api.ListTerritoriesAsync(tenantId, _customer.BusinessUnitId);
+                    var match = territories?.FirstOrDefault(x => x.Id == stid);
+                    if (match is not null)
+                        _sourceTerritoryLabel = match.Name;
+                }
+                catch { }
+            }
+        }
+        catch { }
     }
 
     private Guid BuId => ActiveBusinessUnitId == Guid.Empty ? _customer!.BusinessUnitId : ActiveBusinessUnitId;
@@ -1009,6 +1046,8 @@ else
         return "•••,•••.••";
     }
     private static string GuidShort(Guid? g) => g is null ? "—" : g.Value.ToString("N")[..8] + "…";
+    private static string FormatSourceCrm(Guid? g)
+        => g is null ? "—" : g.Value.ToString("D");
     private static string? NullIfEmpty(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
     private static BadgeStyle StatusStyle(string status) => status switch
     {

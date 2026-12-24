@@ -16,7 +16,11 @@ namespace IESEnterprise.CustomerRelationship.Application.Queries;
 
 public sealed record AccountResponse(Guid AccountId, Guid BusinessUnitId, string Name,
     string AccountType, string Industry, string? Website, string? Email,
-    string? Phone, string? BillingCity, string? BillingCountry, bool IsActive, DateTimeOffset CreatedAt);
+    string? Phone, string? BillingCity, string? BillingCountry, bool IsActive, DateTimeOffset CreatedAt,
+    string? AccountTier = null,
+    Guid? OwnerUserId = null,
+    Guid? SalesTerritoryId = null,
+    Guid? ParentAccountId = null);
 
 public sealed record ContactResponse(Guid ContactId, Guid AccountId, string FullName,
     string FirstName, string LastName, string? JobTitle, string? Email, string? Phone,
@@ -137,7 +141,11 @@ internal sealed class GetAccountQueryHandler(IAccountRepository repo)
         return new AccountResponse(account.Id.Value, account.BusinessUnitId, account.Name,
             account.AccountType.ToString(), account.Industry.ToString(), account.Website,
             account.Email?.Value, account.Phone?.Value, account.BillingCity,
-            account.BillingCountry, account.IsActive, account.CreatedAt);
+            account.BillingCountry, account.IsActive, account.CreatedAt,
+            account.AccountTier.ToString(),
+            account.OwnerUserId,
+            account.SalesTerritoryId,
+            account.ParentAccountId);
     }
 }
 
@@ -156,7 +164,8 @@ internal sealed class ListAccountsQueryHandler(IAccountRepository repo)
         return accounts.Select(a => new AccountResponse(a.Id.Value, a.BusinessUnitId, a.Name,
             a.AccountType.ToString(), a.Industry.ToString(), a.Website,
             a.Email?.Value, a.Phone?.Value, a.BillingCity, a.BillingCountry,
-            a.IsActive, a.CreatedAt)).ToList().AsReadOnly();
+            a.IsActive, a.CreatedAt, a.AccountTier.ToString(), a.OwnerUserId,
+            a.SalesTerritoryId, a.ParentAccountId)).ToList().AsReadOnly();
     }
 }
 
