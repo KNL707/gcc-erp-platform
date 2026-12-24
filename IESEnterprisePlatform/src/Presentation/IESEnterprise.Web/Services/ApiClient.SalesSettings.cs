@@ -37,7 +37,7 @@ public sealed partial class ApiClient
         return body?.Id;
     }
 
-    /// <summary>CM-10 — promote CRM Account to Sales Customer (idempotent on SourceCrmAccountId).</summary>
+    /// <summary>CM-10 — promote CRM Account to Sales Customer. Pass Contacts to copy onto Customer.</summary>
     public async Task<Guid?> PromoteAccountToCustomerAsync(
         PromoteAccountClientRequest request, CancellationToken ct = default)
     {
@@ -110,7 +110,7 @@ public sealed record CreatePaymentTermClientRequest(
     decimal? EarlyPayDiscountPercent = null,
     int? EarlyPayDiscountDays = null);
 
-/// <summary>CM-10 promote payload. Optional fields support Customer workspace wizard.</summary>
+/// <summary>CM-10 promote payload. Contacts are snapshots copied onto the new Customer.</summary>
 public sealed record PromoteAccountClientRequest(
     Guid TenantId,
     Guid BusinessUnitId,
@@ -122,7 +122,15 @@ public sealed record PromoteAccountClientRequest(
     string? DefaultCurrencyCode = null,
     string? PaymentTerms = null,
     Guid? ActorUserId = null,
-    string? PreferredLanguage = null);
+    string? PreferredLanguage = null,
+    IReadOnlyList<PromoteContactClientDto>? Contacts = null);
+
+public sealed record PromoteContactClientDto(
+    string FullName,
+    string? Email = null,
+    string? Phone = null,
+    bool IsPrimary = false,
+    string? JobTitle = null);
 
 public sealed class SeedLookupsClientResponse
 {
