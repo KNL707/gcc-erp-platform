@@ -6,8 +6,6 @@
 @inject NotificationService Notifications
 @inject NavigationManager Nav
 
-@* Customer Master workspace — layout aligned to CM mock (field-complete for available DTO). *@
-
 <PageTitle>@(_customer?.LegalName ?? "Customer")</PageTitle>
 
 @if (_loading)
@@ -16,7 +14,8 @@
 }
 else if (_customer is null)
 {
-    <RadzenAlert AlertStyle="AlertStyle.Danger">Customer could not be loaded.
+    <RadzenAlert AlertStyle="AlertStyle.Danger">
+        Customer could not be loaded.
         <RadzenButton Text="Back" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small" class="rz-ms-2"
                       Click="@(() => Nav.NavigateTo("/sales/customers"))" />
     </RadzenAlert>
@@ -24,7 +23,6 @@ else if (_customer is null)
 else
 {
     <div class="cw">
-        @* ── Header ──────────────────────────────────────────────── *@
         <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween"
                      AlignItems="AlignItems.Start" Wrap="FlexWrap.Wrap" Gap="0.75rem" class="rz-mb-2">
             <RadzenStack Gap="0.25rem">
@@ -43,7 +41,7 @@ else
                     {
                         <text> · CRM @crm.ToString("N")[..8]</text>
                     }
-                    · Customer since @_customer.CreatedAt.ToString("dd MMM yyyy")
+                    · since @_customer.CreatedAt.ToString("dd MMM yyyy")
                 </RadzenText>
                 <RadzenStack Orientation="Orientation.Horizontal" Gap="0.35rem" Wrap="FlexWrap.Wrap" class="rz-mt-1">
                     <RadzenBadge BadgeStyle="@StatusStyle(_customer.Status)" Text="@_customer.Status" IsPill="true" />
@@ -70,23 +68,13 @@ else
                     }
                     @if (_customer.CreditLimit is { } lim)
                     {
-                        <RadzenBadge BadgeStyle="BadgeStyle.Secondary" Text="@($"Credit limit: {MaskMoney(lim)}")" IsPill="true" />
+                        <RadzenBadge BadgeStyle="BadgeStyle.Secondary" Text="@($"Credit: {MaskMoney(lim)}")" IsPill="true" />
                     }
                 </RadzenStack>
             </RadzenStack>
-
             <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" Wrap="FlexWrap.Wrap" AlignItems="AlignItems.Center">
-                <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.35rem">
-                    <RadzenText TextStyle="TextStyle.Caption" class="rz-my-0">RBAC masking</RadzenText>
-                    <RadzenSwitch @bind-Value="@_masked" />
-                </RadzenStack>
-                @if (_customer.SourceCrmAccountId is null)
-                {
-                    <RadzenButton Text="Promote CRM Account" Icon="upgrade" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Info"
-                                  Click="@(() => { _showPromote = true; })" />
-                }
-                <RadzenButton Text="Merge" Icon="merge" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light"
-                              Click="@(() => _showMerge = true)" />
+                <RadzenText TextStyle="TextStyle.Caption" class="rz-my-0">RBAC masking</RadzenText>
+                <RadzenSwitch @bind-Value="@_masked" />
                 @if (_customer.CreditHold)
                 {
                     <RadzenButton Text="Release hold" Icon="lock_open" ButtonStyle="ButtonStyle.Success" Size="ButtonSize.Small"
@@ -103,23 +91,18 @@ else
         @if (_masked)
         {
             <RadzenAlert AlertStyle="AlertStyle.Warning" Variant="Variant.Flat" Shade="Shade.Lighter" AllowClose="false" class="rz-mb-3">
-                <strong>Restricted view</strong> — credit limit and tax registration figures are masked (UI-only). Every temporary reveal should be recorded in the D-7 sensitive audit log when audit API is wired.
+                Restricted view — credit limit and tax IDs are masked (UI-only).
             </RadzenAlert>
         }
         @if (_customer.CreditHold)
         {
             <RadzenAlert AlertStyle="AlertStyle.Danger" Variant="Variant.Flat" Shade="Shade.Lighter" AllowClose="false" class="rz-mb-3">
                 <strong>Credit hold</strong> @(_customer.CreditHoldReason ?? "Orders cannot be confirmed until released.")
-                @if (_customer.CreditHoldPlacedAt is { } at)
-                {
-                    <text> · since @at.ToString("dd MMM yyyy HH:mm")</text>
-                }
             </RadzenAlert>
         }
 
         <RadzenTabs @bind-SelectedIndex="@_tab">
             <Tabs>
-                @* ════════ Overview & Identity ════════ *@
                 <RadzenTabsItem Text="Overview & Identity">
                     <RadzenRow Gap="1rem" class="rz-mt-3">
                         <RadzenColumn Size="12" SizeMD="6">
@@ -133,31 +116,27 @@ else
                                 <div class="cw-row"><span class="cw-l">Trading name</span><span class="cw-v">@(_customer.TradingName ?? "—")</span></div>
                                 <div class="cw-row"><span class="cw-l">Master customer ID</span><span class="cw-v mono">@_customer.CustomerNumber</span></div>
                                 <div class="cw-row"><span class="cw-l">Status</span><span class="cw-v">@_customer.Status</span></div>
-                                <div class="cw-row"><span class="cw-l">Source CRM account</span><span class="cw-v">@(_customer.SourceCrmAccountId is Guid a ? a.ToString("N")[..8] + "…" : "—")</span></div>
+                                <div class="cw-row"><span class="cw-l">Source CRM account</span><span class="cw-v">@GuidShort(_customer.SourceCrmAccountId)</span></div>
                                 <div class="cw-row"><span class="cw-l">Preferred language</span><span class="cw-v">@(_customer.PreferredLanguage ?? "—")</span></div>
-                                <div class="cw-row"><span class="cw-l">Merged into</span><span class="cw-v">@(_customer.MergedIntoCustomerId is Guid m ? m.ToString("N")[..8] + "…" : "—")</span></div>
+                                <div class="cw-row"><span class="cw-l">Merged into</span><span class="cw-v">@GuidShort(_customer.MergedIntoCustomerId)</span></div>
                             </RadzenCard>
                         </RadzenColumn>
                         <RadzenColumn Size="12" SizeMD="6">
                             <RadzenCard Variant="Variant.Outlined" class="rz-p-3">
                                 <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" class="rz-mb-2">
-                                    <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-my-0">Corporate hierarchy &amp; rollup</RadzenText>
-                                    <RadzenBadge BadgeStyle="BadgeStyle.Light" Text="@(_customer.ParentCustomerId is null ? "Root" : "Child")" IsPill="true" />
+                                    <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-my-0">Hierarchy &amp; channel</RadzenText>
+                                    <RadzenButton Text="Edit" Icon="edit" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light" Click="@OpenHierarchyEdit" />
                                 </RadzenStack>
-                                <div class="cw-row"><span class="cw-l">Parent customer</span><span class="cw-v">@(_customer.ParentCustomerId is Guid p ? p.ToString("N")[..8] + "…" : "—")</span></div>
+                                <div class="cw-row"><span class="cw-l">Parent customer</span><span class="cw-v">@GuidShort(_customer.ParentCustomerId)</span></div>
                                 <div class="cw-row"><span class="cw-l">Sales channel</span><span class="cw-v">@(_customer.SalesChannelCode ?? "—")</span></div>
                                 <div class="cw-row"><span class="cw-l">Credit class</span><span class="cw-v">@(_customer.CreditClassCode ?? "—")</span></div>
                                 <div class="cw-row"><span class="cw-l">Risk category</span><span class="cw-v">@(_customer.RiskCategory ?? "—")</span></div>
                                 <div class="cw-row"><span class="cw-l">Risk reason</span><span class="cw-v">@(_customer.RiskReason ?? "—")</span></div>
-                                <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary rz-mt-2">
-                                    Ultimate parent / consolidated payer / territory require hierarchy + relationship APIs (CM-3 / CM-7).
-                                </RadzenText>
                             </RadzenCard>
                         </RadzenColumn>
                     </RadzenRow>
                 </RadzenTabsItem>
 
-                @* ════════ Tax & Identifiers ════════ *@
                 <RadzenTabsItem Text="Tax & Identifiers">
                     <RadzenRow Gap="1rem" class="rz-mt-3">
                         <RadzenColumn Size="12" SizeMD="6">
@@ -173,9 +152,6 @@ else
                                 <div class="cw-row"><span class="cw-l">FTA verification</span><span class="cw-v">—</span></div>
                                 <div class="cw-row"><span class="cw-l">IBAN / settlement</span><span class="cw-v mono">—</span></div>
                                 <div class="cw-row"><span class="cw-l">E-invoicing / ZATCA</span><span class="cw-v">—</span></div>
-                                <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary rz-mt-2">
-                                    Multi-jurisdiction registrations (CM-6 collection) and IBAN appear when tax-profile APIs return them on this DTO.
-                                </RadzenText>
                             </RadzenCard>
                         </RadzenColumn>
                         <RadzenColumn Size="12" SizeMD="6">
@@ -184,26 +160,21 @@ else
                                 <div class="cw-row"><span class="cw-l">Certificate reference</span><span class="cw-v">—</span></div>
                                 <div class="cw-row"><span class="cw-l">Validity window</span><span class="cw-v">—</span></div>
                                 <div class="cw-row"><span class="cw-l">Fallback tax treatment</span><span class="cw-v">@_customer.VatTreatment</span></div>
-                                <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary rz-mt-2">
-                                    CustomerTaxExemption entities (CM-6) list here when the detail query projects them.
-                                </RadzenText>
                             </RadzenCard>
                         </RadzenColumn>
                     </RadzenRow>
                 </RadzenTabsItem>
 
-                @* ════════ Sites & Addresses ════════ *@
                 <RadzenTabsItem Text="Sites & Addresses">
                     <div class="rz-mt-3">
                         <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" class="rz-mb-2">
                             <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-my-0">Sites &amp; addresses (@_customer.Addresses.Count)</RadzenText>
+                            <RadzenButton Text="Add address" Icon="add_location" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Primary" Click="@OpenAddAddress" />
                         </RadzenStack>
                         @if (_customer.Addresses.Count == 0)
                         {
                             <RadzenCard Variant="Variant.Outlined" class="rz-p-3">
-                                <RadzenText TextStyle="TextStyle.Body2" class="rz-text-secondary">
-                                    No sites on file. Mock shows Bill-To / Ship-To cards with verification badges — add addresses via API when site commands are exposed.
-                                </RadzenText>
+                                <RadzenText TextStyle="TextStyle.Body2" class="rz-text-secondary">No sites on file. Use Add address to create Bill-To / Ship-To sites.</RadzenText>
                             </RadzenCard>
                         }
                         else
@@ -214,9 +185,9 @@ else
                                     <RadzenColumn Size="12" SizeMD="4">
                                         <RadzenCard Variant="Variant.Outlined" class="rz-p-3">
                                             <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" class="rz-mb-1">
-                                                <RadzenText TextStyle="TextStyle.Subtitle2" class="rz-my-0">@a.AddressType site</RadzenText>
+                                                <RadzenText TextStyle="TextStyle.Subtitle2" class="rz-my-0">@a.AddressType</RadzenText>
                                                 <RadzenBadge BadgeStyle="@(a.IsDefault ? BadgeStyle.Primary : BadgeStyle.Light)"
-                                                             Text="@(a.IsDefault ? $"{a.AddressType} · Default" : a.AddressType)" IsPill="true" />
+                                                             Text="@(a.IsDefault ? "Default" : a.AddressType)" IsPill="true" />
                                             </RadzenStack>
                                             <RadzenText TextStyle="TextStyle.Body2">@a.Line1</RadzenText>
                                             @if (!string.IsNullOrWhiteSpace(a.Line2))
@@ -225,8 +196,7 @@ else
                                             }
                                             <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary">
                                                 @(a.City ?? "") @(a.Region is null ? "" : "· " + a.Region)
-                                                @(a.PostalCode is null ? "" : "· " + a.PostalCode)
-                                                · @a.CountryCode
+                                                @(a.PostalCode is null ? "" : "· " + a.PostalCode) · @a.CountryCode
                                             </RadzenText>
                                         </RadzenCard>
                                     </RadzenColumn>
@@ -236,13 +206,12 @@ else
                     </div>
                 </RadzenTabsItem>
 
-                @* ════════ Contacts & Consent ════════ *@
                 <RadzenTabsItem Text="Contacts & Consent">
                     <RadzenRow Gap="1rem" class="rz-mt-3">
                         <RadzenColumn Size="12" SizeMD="7">
                             <RadzenCard Variant="Variant.Outlined" class="rz-p-3">
                                 <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" class="rz-mb-2">
-                                    <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-my-0">Customer contact points (@_customer.Contacts.Count)</RadzenText>
+                                    <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-my-0">Contact points (@_customer.Contacts.Count)</RadzenText>
                                     <RadzenButton Text="Add contact" Icon="person_add" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Primary" Click="@OpenAddContact" />
                                 </RadzenStack>
                                 @if (_customer.Contacts.Count == 0)
@@ -255,12 +224,8 @@ else
                                         <Columns>
                                             <RadzenDataGridColumn TItem="CustomerContactDto" Property="FullName" Title="Name" />
                                             <RadzenDataGridColumn TItem="CustomerContactDto" Property="Usage" Title="Usage" Width="100px" />
-                                            <RadzenDataGridColumn TItem="CustomerContactDto" Property="Email" Title="Email">
-                                                <Template Context="c">@(c.Email ?? "—")</Template>
-                                            </RadzenDataGridColumn>
-                                            <RadzenDataGridColumn TItem="CustomerContactDto" Property="Phone" Title="Phone">
-                                                <Template Context="c">@(c.Phone ?? "—")</Template>
-                                            </RadzenDataGridColumn>
+                                            <RadzenDataGridColumn TItem="CustomerContactDto" Property="Email" Title="Email" />
+                                            <RadzenDataGridColumn TItem="CustomerContactDto" Property="Phone" Title="Phone" />
                                             <RadzenDataGridColumn TItem="CustomerContactDto" Property="IsPrimary" Title="Primary" Width="80px">
                                                 <Template Context="c">@(c.IsPrimary ? "Yes" : "")</Template>
                                             </RadzenDataGridColumn>
@@ -271,25 +236,23 @@ else
                         </RadzenColumn>
                         <RadzenColumn Size="12" SizeMD="5">
                             <RadzenCard Variant="Variant.Outlined" class="rz-p-3 rz-mb-3">
-                                <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-mb-2">Document &amp; campaign preferences</RadzenText>
+                                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" class="rz-mb-2">
+                                    <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-my-0">Document preferences</RadzenText>
+                                    <RadzenButton Text="Edit" Icon="edit" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light" Click="@OpenPrefsEdit" />
+                                </RadzenStack>
                                 <div class="cw-row"><span class="cw-l">Preferred language</span><span class="cw-v">@(_customer.PreferredLanguage ?? "—")</span></div>
                                 <div class="cw-row"><span class="cw-l">Invoice delivery</span><span class="cw-v">@(_customer.InvoiceDeliveryMethod ?? "—")</span></div>
-                                <div class="cw-row"><span class="cw-l">Operational timezone</span><span class="cw-v">—</span></div>
                             </RadzenCard>
                             <RadzenCard Variant="Variant.Outlined" class="rz-p-3">
                                 <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-mb-2">CRM consent ledger</RadzenText>
-                                <RadzenText TextStyle="TextStyle.Body2" class="rz-text-secondary">
-                                    Consent is governed in CRM (CM-8). Email / WhatsApp / voice status is a live read-through — no local copy on Sales Customer.
-                                </RadzenText>
-                                <div class="cw-row rz-mt-2"><span class="cw-l">Email marketing</span><span class="cw-v">—</span></div>
-                                <div class="cw-row"><span class="cw-l">WhatsApp notifications</span><span class="cw-v">—</span></div>
-                                <div class="cw-row"><span class="cw-l">Telemarketing / voice</span><span class="cw-v">—</span></div>
+                                <div class="cw-row"><span class="cw-l">Email marketing</span><span class="cw-v">—</span></div>
+                                <div class="cw-row"><span class="cw-l">WhatsApp</span><span class="cw-v">—</span></div>
+                                <div class="cw-row"><span class="cw-l">Telemarketing</span><span class="cw-v">—</span></div>
                             </RadzenCard>
                         </RadzenColumn>
                     </RadzenRow>
                 </RadzenTabsItem>
 
-                @* ════════ Commercial & Terms ════════ *@
                 <RadzenTabsItem Text="Commercial & Terms">
                     <RadzenRow Gap="1rem" class="rz-mt-3">
                         <RadzenColumn Size="12" SizeMD="6">
@@ -298,74 +261,61 @@ else
                                     <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-my-0">Commercial terms &amp; waterfall</RadzenText>
                                     <RadzenButton Text="Edit" Icon="edit" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light" Click="@OpenCommercialEdit" />
                                 </RadzenStack>
-                                <div class="cw-row"><span class="cw-l">Payment terms</span><span class="cw-v">@(_customer.PaymentTerms ?? "—")</span></div>
-                                <div class="cw-row"><span class="cw-l">Payment term Id</span><span class="cw-v mono">@(_customer.DefaultPaymentTermId?.ToString("N")[..8] ?? "—")</span></div>
+                                <div class="cw-row"><span class="cw-l">Payment terms</span><span class="cw-v">@PaymentTermLabel()</span></div>
                                 <div class="cw-row"><span class="cw-l">Incoterms 2020</span><span class="cw-v">@DisplayIncoterm()</span></div>
-                                <div class="cw-row"><span class="cw-l">Assigned price book</span><span class="cw-v mono">@(_customer.DefaultPriceBookId?.ToString("N")[..8] ?? "—")</span></div>
+                                <div class="cw-row"><span class="cw-l">Price book</span><span class="cw-v mono">@GuidShort(_customer.DefaultPriceBookId)</span></div>
                                 <div class="cw-row"><span class="cw-l">Sales channel</span><span class="cw-v">@(_customer.SalesChannelCode ?? "—")</span></div>
                             </RadzenCard>
                         </RadzenColumn>
                         <RadzenColumn Size="12" SizeMD="6">
                             <RadzenCard Variant="Variant.Outlined" class="rz-p-3">
-                                <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-mb-2">Order gate &amp; fulfillment</RadzenText>
+                                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" class="rz-mb-2">
+                                    <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-my-0">Order gate &amp; fulfillment</RadzenText>
+                                    <RadzenButton Text="Edit blocks" Icon="edit" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light" Click="@OpenBlocksEdit" />
+                                </RadzenStack>
                                 <div class="cw-row"><span class="cw-l">Settlement currency</span><span class="cw-v">@(_customer.DefaultCurrencyCode ?? "—")</span></div>
                                 <div class="cw-row"><span class="cw-l">Freight terms</span><span class="cw-v">@(_customer.FreightTerms ?? "—")</span></div>
-                                <div class="cw-row"><span class="cw-l">Allow partial shipments</span><span class="cw-v">@(_customer.AllowPartialShipment ? "Yes" : "No")</span></div>
+                                <div class="cw-row"><span class="cw-l">Partial shipments</span><span class="cw-v">@(_customer.AllowPartialShipment ? "Yes" : "No")</span></div>
                                 <div class="cw-row"><span class="cw-l">Invoice delivery</span><span class="cw-v">@(_customer.InvoiceDeliveryMethod ?? "—")</span></div>
-                                <RadzenText TextStyle="TextStyle.Subtitle2" class="rz-mt-3 rz-mb-1">Commercial blocks</RadzenText>
                                 <div class="cw-row"><span class="cw-l">Order block</span><span class="cw-v">@(_customer.OrderBlock ? "Yes" : "No")</span></div>
                                 <div class="cw-row"><span class="cw-l">Delivery block</span><span class="cw-v">@(_customer.DeliveryBlock ? "Yes" : "No")</span></div>
                                 <div class="cw-row"><span class="cw-l">Billing block</span><span class="cw-v">@(_customer.BillingBlock ? "Yes" : "No")</span></div>
-                                <div class="cw-row"><span class="cw-l">Reason</span><span class="cw-v">@(_customer.CommercialBlockReason ?? "—")</span></div>
+                                <div class="cw-row"><span class="cw-l">Block reason</span><span class="cw-v">@(_customer.CommercialBlockReason ?? "—")</span></div>
                             </RadzenCard>
                         </RadzenColumn>
                     </RadzenRow>
                 </RadzenTabsItem>
 
-                @* ════════ Credit & Risk ════════ *@
                 <RadzenTabsItem Text="Credit & Risk">
                     <RadzenRow Gap="1rem" class="rz-mt-3">
                         <RadzenColumn Size="12" SizeMD="6">
                             <RadzenCard Variant="Variant.Outlined" class="rz-p-3">
                                 <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" class="rz-mb-2">
-                                    <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-my-0">Credit policy &amp; exposure</RadzenText>
-                                    <RadzenButton Text="Edit limit" Icon="edit" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light" Click="@OpenCreditLimitEdit" />
+                                    <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-my-0">Credit policy</RadzenText>
+                                    <RadzenButton Text="Edit" Icon="edit" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light" Click="@OpenCreditEdit" />
                                 </RadzenStack>
                                 <div class="cw-row"><span class="cw-l">Credit limit</span><span class="cw-v mono">@MaskMoney(_customer.CreditLimit)</span></div>
-                                <div class="cw-row"><span class="cw-l">Current open exposure</span><span class="cw-v mono">—</span></div>
-                                <div class="cw-row"><span class="cw-l">Utilization ratio</span><span class="cw-v">—</span></div>
+                                <div class="cw-row"><span class="cw-l">Open exposure</span><span class="cw-v mono">@(_exposure is null ? "—" : MaskMoney(_exposure.OpenOrderExposure))</span></div>
+                                <div class="cw-row"><span class="cw-l">Utilization</span><span class="cw-v">@(_exposure?.UtilizationPercent is { } u ? $"{u:0.#}%" : "—")</span></div>
                                 <div class="cw-row"><span class="cw-l">Over-limit tolerance</span><span class="cw-v">@(_customer.OverLimitTolerancePercent is { } o ? $"{o:0.##}%" : "—")</span></div>
                                 <div class="cw-row"><span class="cw-l">Credit class</span><span class="cw-v">@(_customer.CreditClassCode ?? "—")</span></div>
                                 <div class="cw-row"><span class="cw-l">Risk category</span><span class="cw-v">@_customer.RiskCategory</span></div>
                                 <div class="cw-row"><span class="cw-l">Risk reason</span><span class="cw-v">@(_customer.RiskReason ?? "—")</span></div>
-                                <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary rz-mt-2">
-                                    Open exposure / utilization require GetCreditFamilyExposure (CM-7) on this page.
-                                </RadzenText>
                             </RadzenCard>
                         </RadzenColumn>
                         <RadzenColumn Size="12" SizeMD="6">
                             <RadzenCard Variant="Variant.Outlined" class="rz-p-3">
-                                <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-mb-2">Tax profile snapshot &amp; credit hold</RadzenText>
-                                <div class="cw-row"><span class="cw-l">UAE VAT TRN</span><span class="cw-v mono">@MaskTax(_customer.TaxRegistrationNumber)</span></div>
-                                <div class="cw-row"><span class="cw-l">VAT treatment</span><span class="cw-v">@_customer.VatTreatment</span></div>
-                                <RadzenText TextStyle="TextStyle.Subtitle2" class="rz-mt-3 rz-mb-1">Manual credit hold</RadzenText>
+                                <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-mb-2">Credit hold</RadzenText>
                                 @if (_customer.CreditHold)
                                 {
                                     <RadzenBadge BadgeStyle="BadgeStyle.Danger" Text="ON HOLD" IsPill="true" />
                                     <RadzenText TextStyle="TextStyle.Body2" class="rz-mt-2">@(_customer.CreditHoldReason ?? "—")</RadzenText>
-                                    @if (_customer.CreditHoldPlacedAt is { } at)
-                                    {
-                                        <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary">Since @at.ToString("dd MMM yyyy HH:mm")</RadzenText>
-                                    }
                                     <RadzenButton Text="Release hold" Icon="lock_open" ButtonStyle="ButtonStyle.Success" Size="ButtonSize.Small"
                                                   class="rz-mt-2" IsBusy="@_creditBusy" Click="@ReleaseHoldAsync" />
                                 }
                                 else
                                 {
                                     <RadzenBadge BadgeStyle="BadgeStyle.Success" Text="CLEAR" IsPill="true" />
-                                    <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary rz-mt-1 d-block">
-                                        Hold blocks order confirmation; quoting remains available.
-                                    </RadzenText>
                                     <RadzenButton Text="Place credit hold" Icon="lock" ButtonStyle="ButtonStyle.Danger" Variant="Variant.Outlined" Size="ButtonSize.Small"
                                                   class="rz-mt-2" Click="@OpenHoldDialog" />
                                 }
@@ -374,33 +324,20 @@ else
                     </RadzenRow>
                 </RadzenTabsItem>
 
-                @* ════════ Custom & Audit ════════ *@
                 <RadzenTabsItem Text="Custom & Audit">
                     <RadzenRow Gap="1rem" class="rz-mt-3">
                         <RadzenColumn Size="12" SizeMD="6">
                             <RadzenCard Variant="Variant.Outlined" class="rz-p-3">
-                                <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-mb-2">Tenant custom attributes (Domain 9)</RadzenText>
-                                <RadzenText TextStyle="TextStyle.Body2" class="rz-text-secondary">
-                                    Custom fields appear when Sales mirrors CRM CM-9 attribute definitions onto the customer.
-                                </RadzenText>
-                            </RadzenCard>
-                            <RadzenCard Variant="Variant.Outlined" class="rz-p-3 rz-mt-3">
-                                <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-mb-2">Lifecycle &amp; retention</RadzenText>
+                                <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-mb-2">Lifecycle</RadzenText>
                                 <div class="cw-row"><span class="cw-l">Status</span><span class="cw-v">@_customer.Status</span></div>
-                                <div class="cw-row"><span class="cw-l">Merged into</span><span class="cw-v">@(_customer.MergedIntoCustomerId is Guid m ? m.ToString("N")[..8] + "…" : "—")</span></div>
-                                <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary rz-mt-2">
-                                    Soft-delete disabled per legal retention policy (§3.9).
-                                </RadzenText>
+                                <div class="cw-row"><span class="cw-l">Merged into</span><span class="cw-v">@GuidShort(_customer.MergedIntoCustomerId)</span></div>
                             </RadzenCard>
                         </RadzenColumn>
                         <RadzenColumn Size="12" SizeMD="6">
                             <RadzenCard Variant="Variant.Outlined" class="rz-p-3">
-                                <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-mb-2">Effective-dated history &amp; audit (D-6 / D-7)</RadzenText>
+                                <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-mb-2">Audit timestamps</RadzenText>
                                 <div class="cw-row"><span class="cw-l">Created</span><span class="cw-v">@_customer.CreatedAt.ToString("dd MMM yyyy HH:mm")</span></div>
                                 <div class="cw-row"><span class="cw-l">Updated</span><span class="cw-v">@_customer.UpdatedAt.ToString("dd MMM yyyy HH:mm")</span></div>
-                                <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary rz-mt-2">
-                                    Credit-limit history, sensitive-field reveals, and merge events list here when audit APIs are wired.
-                                </RadzenText>
                             </RadzenCard>
                         </RadzenColumn>
                     </RadzenRow>
@@ -410,16 +347,23 @@ else
     </div>
 }
 
-@* ── Modals (tab-scoped) ─────────────────────────────────────────────── *@
+@* ── Identity edit ───────────────────────────────────────────────────── *@
 @if (_showIdentityEdit && _customer is not null)
 {
     <div class="cw-overlay" @onclick="@(() => { if (!_saving) _showIdentityEdit = false; })">
         <div class="cw-modal" @onclick:stopPropagation="true">
-            <RadzenStack Gap="0.75rem">
+            <RadzenStack Gap="0.65rem">
                 <RadzenText TextStyle="TextStyle.H6">Edit identity</RadzenText>
-                @if (!string.IsNullOrEmpty(_formError)) { <RadzenAlert AlertStyle="AlertStyle.Warning" Variant="Variant.Flat">@_formError</RadzenAlert> }
+                @if (!string.IsNullOrEmpty(_formError))
+                {
+                    <RadzenAlert AlertStyle="AlertStyle.Warning" Variant="Variant.Flat">@_formError</RadzenAlert>
+                }
                 <RadzenFormField Text="Legal name (EN) *" Style="width:100%;"><RadzenTextBox @bind-Value="@_editLegal" Style="width:100%;" /></RadzenFormField>
+                <RadzenFormField Text="Legal name (AR)" Style="width:100%;"><RadzenTextBox @bind-Value="@_editLegalAr" Style="width:100%;" /></RadzenFormField>
                 <RadzenFormField Text="Trading name" Style="width:100%;"><RadzenTextBox @bind-Value="@_editTrading" Style="width:100%;" /></RadzenFormField>
+                <RadzenFormField Text="Preferred language" Style="width:100%;">
+                    <RadzenDropDown @bind-Value="@_editLang" Data="@_langOptions" Style="width:100%;" AllowClear="true" Placeholder="Select" />
+                </RadzenFormField>
                 <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
                     <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Click="@(() => _showIdentityEdit = false)" Disabled="@_saving" />
                     <RadzenButton Text="Save" Icon="save" ButtonStyle="ButtonStyle.Primary" IsBusy="@_saving" Click="@SaveIdentityAsync" />
@@ -428,14 +372,54 @@ else
         </div>
     </div>
 }
+
+@* ── Hierarchy / channel / risk (overview right card) ────────────────── *@
+@if (_showHierarchyEdit && _customer is not null)
+{
+    <div class="cw-overlay" @onclick="@(() => { if (!_saving) _showHierarchyEdit = false; })">
+        <div class="cw-modal" @onclick:stopPropagation="true">
+            <RadzenStack Gap="0.65rem">
+                <RadzenText TextStyle="TextStyle.H6">Edit channel &amp; risk</RadzenText>
+                @if (!string.IsNullOrEmpty(_formError))
+                {
+                    <RadzenAlert AlertStyle="AlertStyle.Warning" Variant="Variant.Flat">@_formError</RadzenAlert>
+                }
+                <RadzenFormField Text="Sales channel" Style="width:100%;">
+                    <RadzenDropDown @bind-Value="@_editChannel" Data="@_channelOptions" TextProperty="DisplayName" ValueProperty="Code"
+                                    Style="width:100%;" AllowClear="true" Placeholder="Select channel" />
+                </RadzenFormField>
+                <RadzenFormField Text="Credit class" Style="width:100%;">
+                    <RadzenDropDown @bind-Value="@_editCreditClass" Data="@_creditClassOptions" TextProperty="DisplayName" ValueProperty="Code"
+                                    Style="width:100%;" AllowClear="true" Placeholder="Select class" />
+                </RadzenFormField>
+                <RadzenFormField Text="Risk category" Style="width:100%;">
+                    <RadzenDropDown @bind-Value="@_editRisk" Data="@_riskOptions" Style="width:100%;" />
+                </RadzenFormField>
+                <RadzenFormField Text="Risk reason" Style="width:100%;"><RadzenTextBox @bind-Value="@_editRiskReason" Style="width:100%;" /></RadzenFormField>
+                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
+                    <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Click="@(() => _showHierarchyEdit = false)" Disabled="@_saving" />
+                    <RadzenButton Text="Save" Icon="save" ButtonStyle="ButtonStyle.Primary" IsBusy="@_saving" Click="@SaveHierarchyAsync" />
+                </RadzenStack>
+            </RadzenStack>
+        </div>
+    </div>
+}
+
+@* ── Tax edit ────────────────────────────────────────────────────────── *@
 @if (_showTaxEdit && _customer is not null)
 {
     <div class="cw-overlay" @onclick="@(() => { if (!_saving) _showTaxEdit = false; })">
         <div class="cw-modal" @onclick:stopPropagation="true">
-            <RadzenStack Gap="0.75rem">
+            <RadzenStack Gap="0.65rem">
                 <RadzenText TextStyle="TextStyle.H6">Edit tax &amp; currency</RadzenText>
-                @if (!string.IsNullOrEmpty(_formError)) { <RadzenAlert AlertStyle="AlertStyle.Warning" Variant="Variant.Flat">@_formError</RadzenAlert> }
+                @if (!string.IsNullOrEmpty(_formError))
+                {
+                    <RadzenAlert AlertStyle="AlertStyle.Warning" Variant="Variant.Flat">@_formError</RadzenAlert>
+                }
                 <RadzenFormField Text="Tax registration (TRN)" Style="width:100%;"><RadzenTextBox @bind-Value="@_editTrn" Style="width:100%;" /></RadzenFormField>
+                <RadzenFormField Text="VAT treatment" Style="width:100%;">
+                    <RadzenDropDown @bind-Value="@_editVat" Data="@_vatOptions" Style="width:100%;" />
+                </RadzenFormField>
                 <RadzenFormField Text="Default currency" Style="width:100%;"><RadzenTextBox @bind-Value="@_editCcy" Style="width:100%;" MaxLength="3" /></RadzenFormField>
                 <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
                     <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Click="@(() => _showTaxEdit = false)" Disabled="@_saving" />
@@ -445,18 +429,41 @@ else
         </div>
     </div>
 }
+
+@* ── Commercial terms (dropdowns) ────────────────────────────────────── *@
 @if (_showCommercialEdit && _customer is not null)
 {
     <div class="cw-overlay" @onclick="@(() => { if (!_saving) _showCommercialEdit = false; })">
-        <div class="cw-modal" @onclick:stopPropagation="true">
-            <RadzenStack Gap="0.75rem">
+        <div class="cw-modal cw-modal-lg" @onclick:stopPropagation="true">
+            <RadzenStack Gap="0.65rem">
                 <RadzenText TextStyle="TextStyle.H6">Edit commercial terms</RadzenText>
-                @if (!string.IsNullOrEmpty(_formError)) { <RadzenAlert AlertStyle="AlertStyle.Warning" Variant="Variant.Flat">@_formError</RadzenAlert> }
-                <RadzenFormField Text="Payment terms" Style="width:100%;"><RadzenTextBox @bind-Value="@_editTerms" Style="width:100%;" Placeholder="e.g. Net 30" /></RadzenFormField>
+                @if (!string.IsNullOrEmpty(_formError))
+                {
+                    <RadzenAlert AlertStyle="AlertStyle.Warning" Variant="Variant.Flat">@_formError</RadzenAlert>
+                }
+                <RadzenFormField Text="Payment terms" Style="width:100%;">
+                    <RadzenDropDown @bind-Value="@_editPaymentTermId" Data="@_paymentTerms" TextProperty="Name" ValueProperty="Id"
+                                    Style="width:100%;" AllowClear="true" Placeholder="Select payment term" />
+                </RadzenFormField>
+                <RadzenFormField Text="Incoterms 2020" Style="width:100%;">
+                    <RadzenDropDown @bind-Value="@_editIncoterm" Data="@_incotermOptions" Style="width:100%;" AllowClear="true" Placeholder="Select" />
+                </RadzenFormField>
+                <RadzenFormField Text="Incoterm place" Style="width:100%;"><RadzenTextBox @bind-Value="@_editIncotermPlace" Style="width:100%;" Placeholder="e.g. Dubai" /></RadzenFormField>
+                <RadzenFormField Text="Freight terms" Style="width:100%;">
+                    <RadzenDropDown @bind-Value="@_editFreight" Data="@_freightOptions" Style="width:100%;" AllowClear="true" Placeholder="Select" />
+                </RadzenFormField>
+                <RadzenFormField Text="Sales channel" Style="width:100%;">
+                    <RadzenDropDown @bind-Value="@_editChannel" Data="@_channelOptions" TextProperty="DisplayName" ValueProperty="Code"
+                                    Style="width:100%;" AllowClear="true" Placeholder="Select channel" />
+                </RadzenFormField>
+                <RadzenFormField Text="Invoice delivery" Style="width:100%;">
+                    <RadzenDropDown @bind-Value="@_editInvoiceDelivery" Data="@_invoiceOptions" Style="width:100%;" AllowClear="true" />
+                </RadzenFormField>
                 <RadzenFormField Text="Default currency" Style="width:100%;"><RadzenTextBox @bind-Value="@_editCcy" Style="width:100%;" MaxLength="3" /></RadzenFormField>
-                <RadzenText TextStyle="TextStyle.Caption" class="rz-text-secondary">
-                    Incoterm / freight / price-book / partial-ship use SetCustomerCommercialDefaults — wire dedicated form when that endpoint is on ApiClient.
-                </RadzenText>
+                <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
+                    <RadzenCheckBox @bind-Value="@_editPartialShip" Name="partial" />
+                    <RadzenLabel Text="Allow partial shipments &amp; split invoices" Component="partial" />
+                </RadzenStack>
                 <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
                     <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Click="@(() => _showCommercialEdit = false)" Disabled="@_saving" />
                     <RadzenButton Text="Save" Icon="save" ButtonStyle="ButtonStyle.Primary" IsBusy="@_saving" Click="@SaveCommercialAsync" />
@@ -465,34 +472,109 @@ else
         </div>
     </div>
 }
-@if (_showCreditLimitEdit && _customer is not null)
+
+@* ── Blocks ──────────────────────────────────────────────────────────── *@
+@if (_showBlocksEdit && _customer is not null)
 {
-    <div class="cw-overlay" @onclick="@(() => { if (!_saving) _showCreditLimitEdit = false; })">
+    <div class="cw-overlay" @onclick="@(() => { if (!_saving) _showBlocksEdit = false; })">
         <div class="cw-modal" @onclick:stopPropagation="true">
-            <RadzenStack Gap="0.75rem">
-                <RadzenText TextStyle="TextStyle.H6">Edit credit limit</RadzenText>
-                @if (!string.IsNullOrEmpty(_formError)) { <RadzenAlert AlertStyle="AlertStyle.Warning" Variant="Variant.Flat">@_formError</RadzenAlert> }
-                <RadzenFormField Text="Credit limit" Style="width:100%;"><RadzenNumeric TValue="decimal?" @bind-Value="@_editCreditLimit" Style="width:100%;" /></RadzenFormField>
+            <RadzenStack Gap="0.65rem">
+                <RadzenText TextStyle="TextStyle.H6">Edit commercial blocks</RadzenText>
+                @if (!string.IsNullOrEmpty(_formError))
+                {
+                    <RadzenAlert AlertStyle="AlertStyle.Warning" Variant="Variant.Flat">@_formError</RadzenAlert>
+                }
+                <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
+                    <RadzenCheckBox @bind-Value="@_editOrderBlock" Name="ob" /><RadzenLabel Text="Order block" Component="ob" />
+                </RadzenStack>
+                <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
+                    <RadzenCheckBox @bind-Value="@_editDeliveryBlock" Name="db" /><RadzenLabel Text="Delivery block" Component="db" />
+                </RadzenStack>
+                <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
+                    <RadzenCheckBox @bind-Value="@_editBillingBlock" Name="bb" /><RadzenLabel Text="Billing block" Component="bb" />
+                </RadzenStack>
+                <RadzenFormField Text="Reason" Style="width:100%;"><RadzenTextArea @bind-Value="@_editBlockReason" Style="width:100%;" Rows="2" /></RadzenFormField>
                 <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
-                    <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Click="@(() => _showCreditLimitEdit = false)" Disabled="@_saving" />
-                    <RadzenButton Text="Save" Icon="save" ButtonStyle="ButtonStyle.Primary" IsBusy="@_saving" Click="@SaveCreditLimitAsync" />
+                    <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Click="@(() => _showBlocksEdit = false)" Disabled="@_saving" />
+                    <RadzenButton Text="Save" Icon="save" ButtonStyle="ButtonStyle.Primary" IsBusy="@_saving" Click="@SaveBlocksAsync" />
                 </RadzenStack>
             </RadzenStack>
         </div>
     </div>
 }
+
+@* ── Credit policy ───────────────────────────────────────────────────── *@
+@if (_showCreditEdit && _customer is not null)
+{
+    <div class="cw-overlay" @onclick="@(() => { if (!_saving) _showCreditEdit = false; })">
+        <div class="cw-modal" @onclick:stopPropagation="true">
+            <RadzenStack Gap="0.65rem">
+                <RadzenText TextStyle="TextStyle.H6">Edit credit policy</RadzenText>
+                @if (!string.IsNullOrEmpty(_formError))
+                {
+                    <RadzenAlert AlertStyle="AlertStyle.Warning" Variant="Variant.Flat">@_formError</RadzenAlert>
+                }
+                <RadzenFormField Text="Credit limit" Style="width:100%;"><RadzenNumeric TValue="decimal?" @bind-Value="@_editCreditLimit" Style="width:100%;" /></RadzenFormField>
+                <RadzenFormField Text="Over-limit tolerance %" Style="width:100%;"><RadzenNumeric TValue="decimal?" @bind-Value="@_editOverLimit" Style="width:100%;" /></RadzenFormField>
+                <RadzenFormField Text="Credit class" Style="width:100%;">
+                    <RadzenDropDown @bind-Value="@_editCreditClass" Data="@_creditClassOptions" TextProperty="DisplayName" ValueProperty="Code"
+                                    Style="width:100%;" AllowClear="true" />
+                </RadzenFormField>
+                <RadzenFormField Text="Risk category" Style="width:100%;">
+                    <RadzenDropDown @bind-Value="@_editRisk" Data="@_riskOptions" Style="width:100%;" />
+                </RadzenFormField>
+                <RadzenFormField Text="Risk reason" Style="width:100%;"><RadzenTextBox @bind-Value="@_editRiskReason" Style="width:100%;" /></RadzenFormField>
+                <RadzenFormField Text="Change reason" Style="width:100%;"><RadzenTextBox @bind-Value="@_editCreditChangeReason" Style="width:100%;" /></RadzenFormField>
+                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
+                    <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Click="@(() => _showCreditEdit = false)" Disabled="@_saving" />
+                    <RadzenButton Text="Save" Icon="save" ButtonStyle="ButtonStyle.Primary" IsBusy="@_saving" Click="@SaveCreditAsync" />
+                </RadzenStack>
+            </RadzenStack>
+        </div>
+    </div>
+}
+
+@* ── Prefs (language / invoice) ──────────────────────────────────────── *@
+@if (_showPrefsEdit && _customer is not null)
+{
+    <div class="cw-overlay" @onclick="@(() => { if (!_saving) _showPrefsEdit = false; })">
+        <div class="cw-modal" @onclick:stopPropagation="true">
+            <RadzenStack Gap="0.65rem">
+                <RadzenText TextStyle="TextStyle.H6">Document preferences</RadzenText>
+                @if (!string.IsNullOrEmpty(_formError))
+                {
+                    <RadzenAlert AlertStyle="AlertStyle.Warning" Variant="Variant.Flat">@_formError</RadzenAlert>
+                }
+                <RadzenFormField Text="Preferred language" Style="width:100%;">
+                    <RadzenDropDown @bind-Value="@_editLang" Data="@_langOptions" Style="width:100%;" AllowClear="true" />
+                </RadzenFormField>
+                <RadzenFormField Text="Invoice delivery" Style="width:100%;">
+                    <RadzenDropDown @bind-Value="@_editInvoiceDelivery" Data="@_invoiceOptions" Style="width:100%;" AllowClear="true" />
+                </RadzenFormField>
+                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
+                    <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Click="@(() => _showPrefsEdit = false)" Disabled="@_saving" />
+                    <RadzenButton Text="Save" Icon="save" ButtonStyle="ButtonStyle.Primary" IsBusy="@_saving" Click="@SavePrefsAsync" />
+                </RadzenStack>
+            </RadzenStack>
+        </div>
+    </div>
+}
+
 @if (_showContact)
 {
     <div class="cw-overlay" @onclick="@(() => { if (!_saving) _showContact = false; })">
         <div class="cw-modal" @onclick:stopPropagation="true">
-            <RadzenStack Gap="0.75rem">
+            <RadzenStack Gap="0.65rem">
                 <RadzenText TextStyle="TextStyle.H6">Add contact</RadzenText>
-                @if (!string.IsNullOrEmpty(_formError)) { <RadzenAlert AlertStyle="AlertStyle.Warning" Variant="Variant.Flat">@_formError</RadzenAlert> }
+                @if (!string.IsNullOrEmpty(_formError))
+                {
+                    <RadzenAlert AlertStyle="AlertStyle.Warning" Variant="Variant.Flat">@_formError</RadzenAlert>
+                }
                 <RadzenFormField Text="Full name *" Style="width:100%;"><RadzenTextBox @bind-Value="@_cName" Style="width:100%;" /></RadzenFormField>
                 <RadzenFormField Text="Email" Style="width:100%;"><RadzenTextBox @bind-Value="@_cEmail" Style="width:100%;" /></RadzenFormField>
                 <RadzenFormField Text="Phone" Style="width:100%;"><RadzenTextBox @bind-Value="@_cPhone" Style="width:100%;" /></RadzenFormField>
                 <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
-                    <RadzenCheckBox @bind-Value="@_cPrimary" Name="pri" /><RadzenLabel Text="Primary contact" Component="pri" />
+                    <RadzenCheckBox @bind-Value="@_cPrimary" Name="pri" /><RadzenLabel Text="Primary" Component="pri" />
                 </RadzenStack>
                 <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
                     <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Click="@(() => _showContact = false)" Disabled="@_saving" />
@@ -502,11 +584,43 @@ else
         </div>
     </div>
 }
+
+@if (_showAddress)
+{
+    <div class="cw-overlay" @onclick="@(() => { if (!_saving) _showAddress = false; })">
+        <div class="cw-modal" @onclick:stopPropagation="true">
+            <RadzenStack Gap="0.65rem">
+                <RadzenText TextStyle="TextStyle.H6">Add address</RadzenText>
+                @if (!string.IsNullOrEmpty(_formError))
+                {
+                    <RadzenAlert AlertStyle="AlertStyle.Warning" Variant="Variant.Flat">@_formError</RadzenAlert>
+                }
+                <RadzenFormField Text="Type" Style="width:100%;">
+                    <RadzenDropDown @bind-Value="@_aType" Data="@_addressTypes" Style="width:100%;" />
+                </RadzenFormField>
+                <RadzenFormField Text="Line 1 *" Style="width:100%;"><RadzenTextBox @bind-Value="@_aLine1" Style="width:100%;" /></RadzenFormField>
+                <RadzenFormField Text="Line 2" Style="width:100%;"><RadzenTextBox @bind-Value="@_aLine2" Style="width:100%;" /></RadzenFormField>
+                <RadzenFormField Text="City" Style="width:100%;"><RadzenTextBox @bind-Value="@_aCity" Style="width:100%;" /></RadzenFormField>
+                <RadzenFormField Text="Region" Style="width:100%;"><RadzenTextBox @bind-Value="@_aRegion" Style="width:100%;" /></RadzenFormField>
+                <RadzenFormField Text="Postal code" Style="width:100%;"><RadzenTextBox @bind-Value="@_aPostal" Style="width:100%;" /></RadzenFormField>
+                <RadzenFormField Text="Country code *" Style="width:100%;"><RadzenTextBox @bind-Value="@_aCountry" Style="width:100%;" MaxLength="2" Placeholder="AE" /></RadzenFormField>
+                <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
+                    <RadzenCheckBox @bind-Value="@_aDefault" Name="adef" /><RadzenLabel Text="Default for type" Component="adef" />
+                </RadzenStack>
+                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
+                    <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Click="@(() => _showAddress = false)" Disabled="@_saving" />
+                    <RadzenButton Text="Add" ButtonStyle="ButtonStyle.Primary" IsBusy="@_saving" Click="@AddAddressAsync" />
+                </RadzenStack>
+            </RadzenStack>
+        </div>
+    </div>
+}
+
 @if (_showHold)
 {
     <div class="cw-overlay" @onclick="@(() => { if (!_creditBusy) _showHold = false; })">
         <div class="cw-modal" @onclick:stopPropagation="true">
-            <RadzenStack Gap="0.75rem">
+            <RadzenStack Gap="0.65rem">
                 <RadzenText TextStyle="TextStyle.H6">Place credit hold</RadzenText>
                 <RadzenFormField Text="Reason *" Style="width:100%;"><RadzenTextArea @bind-Value="@_holdReason" Style="width:100%;" Rows="3" /></RadzenFormField>
                 <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
@@ -517,50 +631,65 @@ else
         </div>
     </div>
 }
-@if (_showPromote)
-{
-    <div class="cw-overlay" @onclick="@(() => _showPromote = false)">
-        <div class="cw-modal" @onclick:stopPropagation="true">
-            <RadzenStack Gap="0.75rem">
-                <RadzenText TextStyle="TextStyle.H6">Promote CRM Account (CM-10)</RadzenText>
-                <RadzenFormField Text="CRM Account Id *" Style="width:100%;"><RadzenTextBox @bind-Value="@_promoteCrmId" Style="width:100%;" /></RadzenFormField>
-                <RadzenFormField Text="Legal name *" Style="width:100%;"><RadzenTextBox @bind-Value="@_promoteLegal" Style="width:100%;" /></RadzenFormField>
-                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
-                    <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Click="@(() => _showPromote = false)" />
-                    <RadzenButton Text="Promote" ButtonStyle="ButtonStyle.Primary" Click="@PromoteAsync" />
-                </RadzenStack>
-            </RadzenStack>
-        </div>
-    </div>
-}
-@if (_showMerge)
-{
-    <div class="cw-overlay" @onclick="@(() => _showMerge = false)">
-        <div class="cw-modal" @onclick:stopPropagation="true">
-            <RadzenStack Gap="0.75rem">
-                <RadzenText TextStyle="TextStyle.H6">Merge customers (CM-11)</RadzenText>
-                <RadzenAlert AlertStyle="AlertStyle.Warning" Variant="Variant.Flat" AllowClose="false">
-                    Survivor is this customer. Loser is re-pointed (never hard-deleted).
-                </RadzenAlert>
-                <RadzenFormField Text="Loser customer Id *" Style="width:100%;"><RadzenTextBox @bind-Value="@_mergeLoserId" Style="width:100%;" /></RadzenFormField>
-                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
-                    <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Click="@(() => _showMerge = false)" />
-                    <RadzenButton Text="Merge" ButtonStyle="ButtonStyle.Danger" Click="@MergeAsync" />
-                </RadzenStack>
-            </RadzenStack>
-        </div>
-    </div>
-}
 
 <style>
-    .cw { max-width: 1180px; }
-    .cw-row { display:flex; justify-content:space-between; gap:1rem; padding:.4rem 0; border-bottom:1px solid var(--rz-border-color, rgba(0,0,0,.06)); }
-    .cw-row:last-child { border-bottom:none; }
-    .cw-l { color: var(--rz-text-secondary-color); font-size:.875rem; flex-shrink:0; max-width:45%; }
-    .cw-v { font-size:.875rem; text-align:end; word-break:break-word; }
-    .cw-v.mono, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-    .cw-overlay { position:fixed; inset:0; z-index:1100; background:rgba(15,23,42,.45); display:flex; align-items:center; justify-content:center; padding:1rem; }
-    .cw-modal { background:var(--rz-base-background-color,#fff); border-radius:12px; box-shadow:0 20px 50px rgba(0,0,0,.25); width:min(460px,100%); max-height:min(90vh,720px); overflow:auto; padding:1.25rem 1.35rem; }
+    .cw {
+        max-width: 1180px;
+    }
+
+    .cw-row {
+        display: flex;
+        justify-content: space-between;
+        gap: 1rem;
+        padding: .4rem 0;
+        border-bottom: 1px solid var(--rz-border-color, rgba(0,0,0,.06));
+    }
+
+        .cw-row:last-child {
+            border-bottom: none;
+        }
+
+    .cw-l {
+        color: var(--rz-text-secondary-color);
+        font-size: .875rem;
+        flex-shrink: 0;
+        max-width: 48%;
+    }
+
+    .cw-v {
+        font-size: .875rem;
+        text-align: end;
+        word-break: break-word;
+    }
+
+        .cw-v.mono, .mono {
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        }
+
+    .cw-overlay {
+        position: fixed;
+        inset: 0;
+        z-index: 1100;
+        background: rgba(15,23,42,.45);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 1rem;
+    }
+
+    .cw-modal {
+        background: var(--rz-base-background-color,#fff);
+        border-radius: 12px;
+        box-shadow: 0 20px 50px rgba(0,0,0,.25);
+        width: min(460px,100%);
+        max-height: min(90vh,760px);
+        overflow: auto;
+        padding: 1.25rem 1.35rem;
+    }
+
+    .cw-modal-lg {
+        width: min(520px,100%);
+    }
 </style>
 
 @code {
@@ -568,86 +697,242 @@ else
     [CascadingParameter(Name = "ActiveBusinessUnitId")] private Guid ActiveBusinessUnitId { get; set; }
 
     private CustomerDetailDto? _customer;
+    private CustomerExposureDto? _exposure;
     private bool _loading = true, _masked = true, _saving, _creditBusy;
-    private bool _showIdentityEdit, _showTaxEdit, _showCommercialEdit, _showCreditLimitEdit;
-    private bool _showContact, _showHold, _showPromote, _showMerge;
+    private bool _showIdentityEdit, _showHierarchyEdit, _showTaxEdit, _showCommercialEdit, _showBlocksEdit;
+    private bool _showCreditEdit, _showPrefsEdit, _showContact, _showAddress, _showHold;
     private int _tab;
     private string? _formError;
-    private string _editLegal = "", _holdReason = "", _promoteCrmId = "", _promoteLegal = "", _mergeLoserId = "", _cName = "";
-    private string? _editTrading, _editTerms, _editTrn, _editCcy, _cEmail, _cPhone;
-    private decimal? _editCreditLimit;
-    private bool _cPrimary;
+
+    private List<SalesLookupClientDto> _channelOptions = new(), _creditClassOptions = new();
+    private List<PaymentTermClientDto> _paymentTerms = new();
+    private readonly string[] _riskOptions = { "Unknown", "Low", "Medium", "High", "Watchlist" };
+    private readonly string[] _vatOptions = { "Standard", "ZeroRated", "Exempt", "OutOfScope", "ReverseCharge", "DesignatedZone", "GovernmentEntity" };
+    private readonly string[] _incotermOptions = { "EXW", "FCA", "CPT", "CIP", "DAP", "DPU", "DDP", "FAS", "FOB", "CFR", "CIF" };
+    private readonly string[] _freightOptions = { "Prepaid", "Collect", "ThirdParty" };
+    private readonly string[] _invoiceOptions = { "Email", "Portal", "Print" };
+    private readonly string[] _langOptions = { "en", "ar" };
+    private readonly string[] _addressTypes = { "Billing", "Shipping", "Registered", "Service", "Other" };
+
+    private string _editLegal = "", _holdReason = "", _cName = "", _aLine1 = "", _aCountry = "AE", _aType = "Billing";
+    private string? _editLegalAr, _editTrading, _editLang, _editTrn, _editCcy, _editVat, _editChannel, _editCreditClass;
+    private string? _editRisk, _editRiskReason, _editIncoterm, _editIncotermPlace, _editFreight, _editInvoiceDelivery;
+    private string? _editBlockReason, _editCreditChangeReason, _cEmail, _cPhone, _aLine2, _aCity, _aRegion, _aPostal;
+    private Guid? _editPaymentTermId;
+    private decimal? _editCreditLimit, _editOverLimit;
+    private bool _editPartialShip, _editOrderBlock, _editDeliveryBlock, _editBillingBlock, _cPrimary, _aDefault;
 
     protected override async Task OnInitializedAsync()
     {
         if (UserContext is IESEnterprise.Web.Auth.BlazorCurrentUserContext ctx)
             await ctx.InitialiseAsync();
-        await LoadAsync();
+        await Task.WhenAll(LoadLookupsAsync(), LoadAsync());
+    }
+
+    private async Task LoadLookupsAsync()
+    {
+        try
+        {
+            var tid = UserContext.TenantId.Value;
+            var lookups = await Api.ListSalesLookupsAsync(tid) ?? Array.Empty<SalesLookupClientDto>();
+            _channelOptions = lookups.Where(l => l.Category == "SalesChannel" && l.IsActive).OrderBy(l => l.SortOrder).ToList();
+            _creditClassOptions = lookups.Where(l => l.Category == "CreditClass" && l.IsActive).OrderBy(l => l.SortOrder).ToList();
+            _paymentTerms = (await Api.ListPaymentTermsAsync(tid, activeOnly: true) ?? Array.Empty<PaymentTermClientDto>()).ToList();
+        }
+        catch { /* lookups optional for read */ }
     }
 
     private async Task LoadAsync()
     {
         if (CustomerId == Guid.Empty) return;
         _loading = true;
-        try { _customer = await Api.GetCustomerAsync(UserContext.TenantId.Value, CustomerId); }
+        try
+        {
+            var tid = UserContext.TenantId.Value;
+            _customer = await Api.GetCustomerAsync(tid, CustomerId);
+            try { _exposure = await Api.GetCustomerExposureAsync(tid, CustomerId); } catch { _exposure = null; }
+        }
         catch { _customer = null; }
         finally { _loading = false; }
     }
 
     private Guid BuId => ActiveBusinessUnitId == Guid.Empty ? _customer!.BusinessUnitId : ActiveBusinessUnitId;
-    private static string? NullIfEmpty(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+
+    private string PaymentTermLabel()
+    {
+        if (_customer?.DefaultPaymentTermId is Guid id)
+        {
+            var pt = _paymentTerms.FirstOrDefault(p => p.Id == id);
+            if (pt is not null) return $"{pt.Name} ({pt.Code})";
+            return id.ToString("N")[..8] + "…";
+        }
+        return _customer?.PaymentTerms ?? "—";
+    }
 
     private string DisplayIncoterm()
     {
-        if (_customer is null) return "—";
-        if (string.IsNullOrWhiteSpace(_customer.Incoterm)) return "—";
-        return string.IsNullOrWhiteSpace(_customer.IncotermPlace)
-            ? _customer.Incoterm
-            : $"{_customer.Incoterm} · {_customer.IncotermPlace}";
+        if (_customer is null || string.IsNullOrWhiteSpace(_customer.Incoterm)) return "—";
+        return string.IsNullOrWhiteSpace(_customer.IncotermPlace) ? _customer.Incoterm : $"{_customer.Incoterm} · {_customer.IncotermPlace}";
     }
 
     private void OpenIdentityEdit()
     {
         if (_customer is null) return;
-        _editLegal = _customer.LegalName; _editTrading = _customer.TradingName; _formError = null; _showIdentityEdit = true;
+        _editLegal = _customer.LegalName; _editLegalAr = _customer.LegalNameAr; _editTrading = _customer.TradingName;
+        _editLang = _customer.PreferredLanguage; _formError = null; _showIdentityEdit = true;
+    }
+    private void OpenHierarchyEdit()
+    {
+        if (_customer is null) return;
+        _editChannel = _customer.SalesChannelCode; _editCreditClass = _customer.CreditClassCode;
+        _editRisk = _customer.RiskCategory; _editRiskReason = _customer.RiskReason; _formError = null; _showHierarchyEdit = true;
     }
     private void OpenTaxEdit()
     {
         if (_customer is null) return;
-        _editTrn = _customer.TaxRegistrationNumber; _editCcy = _customer.DefaultCurrencyCode; _formError = null; _showTaxEdit = true;
+        _editTrn = _customer.TaxRegistrationNumber; _editVat = _customer.VatTreatment; _editCcy = _customer.DefaultCurrencyCode;
+        _formError = null; _showTaxEdit = true;
     }
     private void OpenCommercialEdit()
     {
         if (_customer is null) return;
-        _editTerms = _customer.PaymentTerms; _editCcy = _customer.DefaultCurrencyCode; _formError = null; _showCommercialEdit = true;
+        _editPaymentTermId = _customer.DefaultPaymentTermId; _editIncoterm = _customer.Incoterm; _editIncotermPlace = _customer.IncotermPlace;
+        _editFreight = _customer.FreightTerms; _editChannel = _customer.SalesChannelCode; _editInvoiceDelivery = _customer.InvoiceDeliveryMethod;
+        _editCcy = _customer.DefaultCurrencyCode; _editPartialShip = _customer.AllowPartialShipment; _formError = null; _showCommercialEdit = true;
     }
-    private void OpenCreditLimitEdit()
+    private void OpenBlocksEdit()
     {
         if (_customer is null) return;
-        _editCreditLimit = _customer.CreditLimit; _formError = null; _showCreditLimitEdit = true;
+        _editOrderBlock = _customer.OrderBlock; _editDeliveryBlock = _customer.DeliveryBlock; _editBillingBlock = _customer.BillingBlock;
+        _editBlockReason = _customer.CommercialBlockReason; _formError = null; _showBlocksEdit = true;
+    }
+    private void OpenCreditEdit()
+    {
+        if (_customer is null) return;
+        _editCreditLimit = _customer.CreditLimit; _editOverLimit = _customer.OverLimitTolerancePercent;
+        _editCreditClass = _customer.CreditClassCode; _editRisk = _customer.RiskCategory; _editRiskReason = _customer.RiskReason;
+        _editCreditChangeReason = null; _formError = null; _showCreditEdit = true;
+    }
+    private void OpenPrefsEdit()
+    {
+        if (_customer is null) return;
+        _editLang = _customer.PreferredLanguage; _editInvoiceDelivery = _customer.InvoiceDeliveryMethod; _formError = null; _showPrefsEdit = true;
     }
     private void OpenAddContact() { _cName = ""; _cEmail = null; _cPhone = null; _cPrimary = false; _formError = null; _showContact = true; }
+    private void OpenAddAddress() { _aType = "Billing"; _aLine1 = ""; _aLine2 = null; _aCity = null; _aRegion = null; _aPostal = null; _aCountry = "AE"; _aDefault = false; _formError = null; _showAddress = true; }
     private void OpenHoldDialog() { _holdReason = ""; _showHold = true; _tab = 5; }
 
     private async Task SaveIdentityAsync()
     {
         if (string.IsNullOrWhiteSpace(_editLegal)) { _formError = "Legal name is required."; return; }
-        await SaveAsync(_editLegal.Trim(), NullIfEmpty(_editTrading), _customer!.PaymentTerms, _customer.TaxRegistrationNumber, _customer.DefaultCurrencyCode, _customer.CreditLimit, () => _showIdentityEdit = false);
+        _saving = true; _formError = null;
+        try
+        {
+            await Api.UpdateCustomerProfileAsync(CustomerId, new UpdateCustomerProfileClientRequest(
+                UserContext.TenantId.Value, BuId, _editLegal.Trim(), NullIfEmpty(_editTrading),
+                NullIfEmpty(_editLegalAr), NullIfEmpty(_editLang), _customer!.CreditLimit, _customer.PaymentTerms,
+                _customer.TaxRegistrationNumber, _customer.DefaultCurrencyCode));
+            _showIdentityEdit = false; Notifications.Notify(NotificationSeverity.Success, "Identity saved"); await LoadAsync();
+        }
+        catch (Exception ex) { _formError = ex.Message; }
+        finally { _saving = false; }
     }
-    private async Task SaveTaxAsync() =>
-        await SaveAsync(_customer!.LegalName, _customer.TradingName, _customer.PaymentTerms, NullIfEmpty(_editTrn), NullIfEmpty(_editCcy), _customer.CreditLimit, () => _showTaxEdit = false);
-    private async Task SaveCommercialAsync() =>
-        await SaveAsync(_customer!.LegalName, _customer.TradingName, NullIfEmpty(_editTerms), _customer.TaxRegistrationNumber, NullIfEmpty(_editCcy), _customer.CreditLimit, () => _showCommercialEdit = false);
-    private async Task SaveCreditLimitAsync() =>
-        await SaveAsync(_customer!.LegalName, _customer.TradingName, _customer.PaymentTerms, _customer.TaxRegistrationNumber, _customer.DefaultCurrencyCode, _editCreditLimit, () => _showCreditLimitEdit = false);
 
-    private async Task SaveAsync(string legal, string? trading, string? terms, string? trn, string? ccy, decimal? credit, Action ok)
+    private async Task SaveHierarchyAsync()
     {
         _saving = true; _formError = null;
         try
         {
-            await Api.UpdateCustomerAsync(CustomerId, new UpdateCustomerClientRequest(UserContext.TenantId.Value, BuId, legal, trading, credit, terms, trn, ccy));
-            ok(); Notifications.Notify(NotificationSeverity.Success, "Saved"); await LoadAsync();
+            await Api.SetCustomerCommercialDefaultsAsync(CustomerId, new SetCustomerCommercialDefaultsClientRequest(
+                UserContext.TenantId.Value, _customer!.DefaultPaymentTermId, _customer.DefaultPriceBookId,
+                _customer.FreightTerms, _customer.Incoterm, _customer.IncotermPlace, _customer.AllowPartialShipment,
+                _customer.InvoiceDeliveryMethod, _editChannel));
+            await Api.SetCustomerCreditClassAsync(CustomerId, UserContext.TenantId.Value, _editCreditClass);
+            if (!string.IsNullOrWhiteSpace(_editRisk))
+                await Api.SetCustomerRiskAsync(CustomerId, UserContext.TenantId.Value, _editRisk!, _editRiskReason);
+            _showHierarchyEdit = false; Notifications.Notify(NotificationSeverity.Success, "Saved"); await LoadAsync();
+        }
+        catch (Exception ex) { _formError = ex.Message; }
+        finally { _saving = false; }
+    }
+
+    private async Task SaveTaxAsync()
+    {
+        _saving = true; _formError = null;
+        try
+        {
+            await Api.UpdateCustomerProfileAsync(CustomerId, new UpdateCustomerProfileClientRequest(
+                UserContext.TenantId.Value, BuId, _customer!.LegalName, _customer.TradingName, _customer.LegalNameAr,
+                _customer.PreferredLanguage, _customer.CreditLimit, _customer.PaymentTerms, NullIfEmpty(_editTrn), NullIfEmpty(_editCcy)));
+            if (!string.IsNullOrWhiteSpace(_editVat))
+                await Api.SetCustomerVatTreatmentAsync(CustomerId, UserContext.TenantId.Value, _editVat!);
+            _showTaxEdit = false; Notifications.Notify(NotificationSeverity.Success, "Tax saved"); await LoadAsync();
+        }
+        catch (Exception ex) { _formError = ex.Message; }
+        finally { _saving = false; }
+    }
+
+    private async Task SaveCommercialAsync()
+    {
+        _saving = true; _formError = null;
+        try
+        {
+            var termName = _paymentTerms.FirstOrDefault(p => p.Id == _editPaymentTermId)?.Name;
+            await Api.UpdateCustomerProfileAsync(CustomerId, new UpdateCustomerProfileClientRequest(
+                UserContext.TenantId.Value, BuId, _customer!.LegalName, _customer.TradingName, _customer.LegalNameAr,
+                _customer.PreferredLanguage, _customer.CreditLimit, termName ?? _customer.PaymentTerms,
+                _customer.TaxRegistrationNumber, NullIfEmpty(_editCcy)));
+            await Api.SetCustomerCommercialDefaultsAsync(CustomerId, new SetCustomerCommercialDefaultsClientRequest(
+                UserContext.TenantId.Value, _editPaymentTermId, _customer.DefaultPriceBookId,
+                _editFreight, _editIncoterm, _editIncotermPlace, _editPartialShip, _editInvoiceDelivery, _editChannel));
+            _showCommercialEdit = false; Notifications.Notify(NotificationSeverity.Success, "Commercial terms saved"); await LoadAsync();
+        }
+        catch (Exception ex) { _formError = ex.Message; }
+        finally { _saving = false; }
+    }
+
+    private async Task SaveBlocksAsync()
+    {
+        _saving = true; _formError = null;
+        try
+        {
+            await Api.SetCustomerBlocksAsync(CustomerId, new SetCustomerBlocksClientRequest(
+                UserContext.TenantId.Value, BuId, _editOrderBlock, _editDeliveryBlock, _editBillingBlock, NullIfEmpty(_editBlockReason)));
+            _showBlocksEdit = false; Notifications.Notify(NotificationSeverity.Success, "Blocks saved"); await LoadAsync();
+        }
+        catch (Exception ex) { _formError = ex.Message; }
+        finally { _saving = false; }
+    }
+
+    private async Task SaveCreditAsync()
+    {
+        _saving = true; _formError = null;
+        try
+        {
+            await Api.SetCustomerCreditLimitAsync(CustomerId, new SetCustomerCreditLimitClientRequest(
+                UserContext.TenantId.Value, _editCreditLimit, _editOverLimit, UserContext.UserId, null, NullIfEmpty(_editCreditChangeReason)));
+            await Api.SetCustomerCreditClassAsync(CustomerId, UserContext.TenantId.Value, _editCreditClass);
+            if (!string.IsNullOrWhiteSpace(_editRisk))
+                await Api.SetCustomerRiskAsync(CustomerId, UserContext.TenantId.Value, _editRisk!, _editRiskReason);
+            _showCreditEdit = false; Notifications.Notify(NotificationSeverity.Success, "Credit policy saved"); await LoadAsync();
+        }
+        catch (Exception ex) { _formError = ex.Message; }
+        finally { _saving = false; }
+    }
+
+    private async Task SavePrefsAsync()
+    {
+        _saving = true; _formError = null;
+        try
+        {
+            await Api.UpdateCustomerProfileAsync(CustomerId, new UpdateCustomerProfileClientRequest(
+                UserContext.TenantId.Value, BuId, _customer!.LegalName, _customer.TradingName, _customer.LegalNameAr,
+                NullIfEmpty(_editLang), _customer.CreditLimit, _customer.PaymentTerms, _customer.TaxRegistrationNumber, _customer.DefaultCurrencyCode));
+            await Api.SetCustomerCommercialDefaultsAsync(CustomerId, new SetCustomerCommercialDefaultsClientRequest(
+                UserContext.TenantId.Value, _customer.DefaultPaymentTermId, _customer.DefaultPriceBookId,
+                _customer.FreightTerms, _customer.Incoterm, _customer.IncotermPlace, _customer.AllowPartialShipment,
+                _editInvoiceDelivery, _customer.SalesChannelCode));
+            _showPrefsEdit = false; Notifications.Notify(NotificationSeverity.Success, "Preferences saved"); await LoadAsync();
         }
         catch (Exception ex) { _formError = ex.Message; }
         finally { _saving = false; }
@@ -659,8 +944,28 @@ else
         _saving = true; _formError = null;
         try
         {
-            await Api.AddCustomerContactAsync(CustomerId, new AddCustomerContactClientRequest(UserContext.TenantId.Value, BuId, _cName.Trim(), NullIfEmpty(_cEmail), NullIfEmpty(_cPhone), _cPrimary));
+            await Api.AddCustomerContactAsync(CustomerId, new AddCustomerContactClientRequest(
+                UserContext.TenantId.Value, BuId, _cName.Trim(), NullIfEmpty(_cEmail), NullIfEmpty(_cPhone), _cPrimary));
             _showContact = false; Notifications.Notify(NotificationSeverity.Success, "Contact added"); await LoadAsync();
+        }
+        catch (Exception ex) { _formError = ex.Message; }
+        finally { _saving = false; }
+    }
+
+    private async Task AddAddressAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_aLine1) || string.IsNullOrWhiteSpace(_aCountry))
+        { _formError = "Line 1 and country are required."; return; }
+        _saving = true; _formError = null;
+        try
+        {
+            await Api.AddCustomerAddressAsync(CustomerId, new AddCustomerAddressClientRequest(
+                UserContext.TenantId.Value, BuId, _aType, _aLine1.Trim(),
+                _aCountry.Trim().ToUpperInvariant(), NullIfEmpty(_aLine2), NullIfEmpty(_aCity),
+                NullIfEmpty(_aRegion), NullIfEmpty(_aPostal), _aDefault));
+            _showAddress = false;
+            Notifications.Notify(NotificationSeverity.Success, "Address added");
+            await LoadAsync();
         }
         catch (Exception ex) { _formError = ex.Message; }
         finally { _saving = false; }
@@ -691,29 +996,6 @@ else
         finally { _creditBusy = false; }
     }
 
-    private async Task PromoteAsync()
-    {
-        if (!Guid.TryParse(_promoteCrmId, out var crmId) || string.IsNullOrWhiteSpace(_promoteLegal))
-        {
-            Notifications.Notify(NotificationSeverity.Warning, "CRM Account Id and legal name required");
-            return;
-        }
-        try
-        {
-            var id = await Api.PromoteAccountToCustomerAsync(new PromoteAccountClientRequest(UserContext.TenantId.Value, BuId, crmId, _promoteLegal.Trim()));
-            _showPromote = false;
-            if (id is not null) Nav.NavigateTo($"/sales/customers/{id}");
-        }
-        catch (Exception ex) { Notifications.Notify(NotificationSeverity.Error, ex.Message); }
-    }
-
-    private async Task MergeAsync()
-    {
-        Notifications.Notify(NotificationSeverity.Info, "Wire MergeCustomers client call when endpoint is ready");
-        _showMerge = false;
-        await Task.CompletedTask;
-    }
-
     private string MaskTax(string? v)
     {
         if (string.IsNullOrWhiteSpace(v)) return "—";
@@ -726,6 +1008,8 @@ else
         if (!_masked) return v.Value.ToString("N2");
         return "•••,•••.••";
     }
+    private static string GuidShort(Guid? g) => g is null ? "—" : g.Value.ToString("N")[..8] + "…";
+    private static string? NullIfEmpty(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
     private static BadgeStyle StatusStyle(string status) => status switch
     {
         "Active" => BadgeStyle.Success,
