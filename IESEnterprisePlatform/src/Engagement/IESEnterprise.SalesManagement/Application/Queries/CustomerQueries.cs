@@ -11,7 +11,8 @@ public sealed record CustomerContactDto(
     string FullName,
     string? Email,
     string? Phone,
-    bool IsPrimary);
+    bool IsPrimary,
+    string Usage);
 
 public sealed record CustomerAddressDto(
     Guid AddressId,
@@ -58,8 +59,18 @@ public sealed record CustomerDetailDto(
     bool BillingBlock,
     string? CommercialBlockReason,
     string RiskCategory,
+    string? RiskReason,
     string? CreditClassCode,
     string? SalesChannelCode,
+    decimal? OverLimitTolerancePercent,
+    Guid? DefaultPaymentTermId,
+    Guid? DefaultPriceBookId,
+    string? FreightTerms,
+    string? Incoterm,
+    string? IncotermPlace,
+    bool AllowPartialShipment,
+    string? InvoiceDeliveryMethod,
+    string VatTreatment,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
     IReadOnlyList<CustomerContactDto> Contacts,
@@ -103,12 +114,22 @@ internal sealed class GetCustomerDetailHandler(
             customer.BillingBlock,
             customer.CommercialBlockReason,
             customer.RiskCategory.ToString(),
+            customer.RiskReason,
             customer.CreditClassCode,
             customer.SalesChannelCode,
+            customer.OverLimitTolerancePercent,
+            customer.DefaultPaymentTermId,
+            customer.DefaultPriceBookId,
+            customer.FreightTerms?.ToString(),
+            customer.Incoterm?.ToString(),
+            customer.IncotermPlace,
+            customer.AllowPartialShipment,
+            customer.InvoiceDeliveryMethod?.ToString(),
+            customer.VatTreatment.ToString(),
             customer.CreatedAt,
             customer.UpdatedAt,
             customer.Contacts.Select(c => new CustomerContactDto(
-                c.Id.Value, c.FullName, c.Email, c.Phone, c.IsPrimary)).ToList(),
+                c.Id.Value, c.FullName, c.Email, c.Phone, c.IsPrimary, c.Usage.ToString())).ToList(),
             customer.Addresses.Select(a => new CustomerAddressDto(
                 a.Id.Value, a.AddressType.ToString(), a.Line1, a.Line2, a.City, a.Region,
                 a.PostalCode, a.CountryCode, a.IsDefault)).ToList());
@@ -116,6 +137,7 @@ internal sealed class GetCustomerDetailHandler(
 }
 
 [Permission("Customer:Read")]
+
 public sealed record ListCustomersByBusinessUnitQuery(
     Guid TenantId,
     Guid BusinessUnitId) : IRequest<IReadOnlyList<CustomerSummaryDto>>;
