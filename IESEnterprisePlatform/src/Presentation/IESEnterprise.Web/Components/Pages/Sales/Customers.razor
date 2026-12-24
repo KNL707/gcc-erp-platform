@@ -5,6 +5,7 @@
 @inject IESEnterprise.Web.Auth.ICurrentUserContext UserContext
 @inject NotificationService Notifications
 @inject NavigationManager Nav
+@rendermode InteractiveServer
 
 <PageTitle>Customers</PageTitle>
 
@@ -33,27 +34,28 @@
     }
     else
     {
-        <RadzenDataGrid TItem="CustomerSummaryDto" Data="@_customers"
+        <RadzenDataGrid Data="@_customers"
+                        TItem="IESEnterprise.SalesManagement.Application.Queries.CustomerSummaryDto"
                         AllowSorting="true" AllowPaging="true" PageSize="20"
                         GridLines="DataGridGridLines.Horizontal"
                         Density="Density.Compact">
             <Columns>
-                <RadzenDataGridColumn TItem="CustomerSummaryDto" Property="CustomerNumber" Title="Number" Width="140px" />
-                <RadzenDataGridColumn TItem="CustomerSummaryDto" Property="LegalName" Title="Legal name" />
-                <RadzenDataGridColumn TItem="CustomerSummaryDto" Property="TradingName" Title="Trading name" Width="180px">
+                <RadzenDataGridColumn TItem="IESEnterprise.SalesManagement.Application.Queries.CustomerSummaryDto" Property="CustomerNumber" Title="Number" Width="140px" />
+                <RadzenDataGridColumn TItem="IESEnterprise.SalesManagement.Application.Queries.CustomerSummaryDto" Property="LegalName" Title="Legal name" />
+                <RadzenDataGridColumn TItem="IESEnterprise.SalesManagement.Application.Queries.CustomerSummaryDto" Property="TradingName" Title="Trading name" Width="180px">
                     <Template Context="c">@(c.TradingName ?? "—")</Template>
                 </RadzenDataGridColumn>
-                <RadzenDataGridColumn TItem="CustomerSummaryDto" Property="Status" Title="Status" Width="110px">
+                <RadzenDataGridColumn TItem="IESEnterprise.SalesManagement.Application.Queries.CustomerSummaryDto" Property="Status" Title="Status" Width="110px">
                     <Template Context="c">
                         <RadzenBadge BadgeStyle="@StatusStyle(c.Status)" Text="@c.Status" />
                     </Template>
                 </RadzenDataGridColumn>
-                <RadzenDataGridColumn TItem="CustomerSummaryDto" Property="SourceCrmAccountId" Title="CRM Account" Width="160px">
+                <RadzenDataGridColumn TItem="IESEnterprise.SalesManagement.Application.Queries.CustomerSummaryDto" Property="SourceCrmAccountId" Title="CRM Account" Width="160px">
                     <Template Context="c">
                         @(c.SourceCrmAccountId is null ? "—" : c.SourceCrmAccountId.Value.ToString("N")[..8] + "…")
                     </Template>
                 </RadzenDataGridColumn>
-                <RadzenDataGridColumn TItem="CustomerSummaryDto" Width="100px" Title="" TextAlign="TextAlign.Center">
+                <RadzenDataGridColumn TItem="IESEnterprise.SalesManagement.Application.Queries.CustomerSummaryDto" Width="100px" Title="" TextAlign="TextAlign.Center">
                     <Template Context="c">
                         <RadzenButton Icon="visibility" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light"
                                       Click="@(() => Nav.NavigateTo($"/sales/customers/{c.CustomerId}"))"
@@ -336,13 +338,14 @@
         try
         {
             var id = await Api.PromoteAccountToCustomerAsync(new PromoteAccountClientRequest(
-                UserContext.TenantId.Value,
-                ActiveBusinessUnitId,
-                _selectedAccountId.Value,
-                legal,
-                string.IsNullOrWhiteSpace(_promoteTrading) ? null : _promoteTrading.Trim(),
-                string.IsNullOrWhiteSpace(_promoteTrn) ? null : _promoteTrn.Trim(),
-                string.IsNullOrWhiteSpace(_promoteCcy) ? null : _promoteCcy.Trim().ToUpperInvariant()));
+                TenantId: UserContext.TenantId.Value,
+                BusinessUnitId: ActiveBusinessUnitId,
+                SourceCrmAccountId: _selectedAccountId.Value,
+                LegalName: legal,
+                TradingName: string.IsNullOrWhiteSpace(_promoteTrading) ? null : _promoteTrading.Trim(),
+                LegalNameAr: null,
+                TaxRegistrationNumber: string.IsNullOrWhiteSpace(_promoteTrn) ? null : _promoteTrn.Trim(),
+                DefaultCurrencyCode: string.IsNullOrWhiteSpace(_promoteCcy) ? null : _promoteCcy.Trim().ToUpperInvariant()));
 
             _showPromote = false;
             Notifications.Notify(NotificationSeverity.Success, "CRM account promoted to customer");
